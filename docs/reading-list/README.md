@@ -7,7 +7,7 @@ What storage and sync and the language of paths promise, and what checks it. Eac
 | Document | Rules | No test |
 | --- | ---: | ---: |
 | [Data model](data-model.md) | 13 | 1 |
-| [Identifiers and clocks](identifiers-and-clocks.md) | 71 | 2 |
+| [Identifiers and clocks](identifiers-and-clocks.md) | 73 | 2 |
 | [Operations](operations.md) | 151 | 5 |
 | [Unknown and invalid operations](unknown-and-invalid-operations.md) | 38 | 2 |
 | [Merge semantics](merge-semantics.md) | 44 | 1 |
@@ -15,7 +15,7 @@ What storage and sync and the language of paths promise, and what checks it. Eac
 | [Writing and applying changes](writing-and-applying-changes.md) | 109 | 7 |
 | [Copies and device identity](copies-and-device-identity.md) | 16 | 2 |
 | [Rebuilding and recovery](rebuilding-and-recovery.md) | 346 | 17 |
-| [Blobs](blobs.md) | 135 | 7 |
+| [Blobs](blobs.md) | 144 | 7 |
 | [Processes on one device](processes-on-one-device.md) | 87 | 16 |
 | [Object storage](object-storage.md) | 147 | 10 |
 | [Encryption](encryption.md) | 267 | 21 |
@@ -30,8 +30,8 @@ What storage and sync and the language of paths promise, and what checks it. Eac
 | [Commands and configuration](commands-and-configuration.md) | 101 | 15 |
 | [Commands and paths](commands.md) | 366 | 12 |
 | [The path language](path-language.md) | 279 | 1 |
-| **All** | **3000** | **154** |
+| **All** | **3011** | **154** |
 
-[Tests that no rule names](tests-that-no-rule-names.md): 1913.
+[Tests that no rule names](tests-that-no-rule-names.md): 1937.
 
 scripts/merge.sh makes these pages at each landing. Don't edit them.

@@ -255,7 +255,7 @@ One sign of it alone would make Markdown of shell comments and of plain lists, <
 <b>When the app shows an image or gives it to another program, what the content is counts more than the stated type</b>, since an image can be told by its content.
 
 - app: [names have the extension of the type](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#L65)
-- app: [a row keeps its image](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L833) – A row that is scrolled away and back doesn't make its image again. The image shows although the graph states another type.
+- app: [a row keeps its image](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L908) – A row that is scrolled away and back doesn't make its image again. The image shows although the graph states another type.
 
 <b>For all else only the stated type counts</b>, since the content of a text doesn't say which kind of text it is.
 
@@ -274,7 +274,7 @@ One sign of it alone would make Markdown of shell comments and of plain lists, <
 <b>Other programs never get a blob's path, only a copy, since a program that saves over the file destroys the data.</b>
 
 - app: [copies are not the graphs file](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#L35)
-- app: [data in the database and in a file](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L218)
+- app: [data in the database and in a file](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L220)
 
 ### [When a file changes](../../docs/storage-sync-next/imports-types-and-migration.md#when-a-file-changes)
 

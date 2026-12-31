@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/identifiers-and-clocks.md) · [All documents](README.md)
 
-<details><summary>2 of 71 rules have no test</summary>
+<details><summary>2 of 73 rules have no test</summary>
 
 - Every other new node gets a random id, plain label nodes included. [↓](#no-test-1)
 - … a segment with one in its framing, is invalid. [↓](#no-test-2)
@@ -356,15 +356,23 @@ If the clock was behind, <b>the creation time of the nodes that the edit added i
 
 <b>The engine records the offset between its clock and the `Date` header</b> of object-storage responses, in `sync_state.clock_offset_ms`.
 
-- app: [clock skew](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L219)
+- app: [clock skew](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L240)
 - app: [clock offsets](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1643) – A difference of a few seconds isn't worth a write, unless the warning comes or goes with it.
 - Not checked: Measurement and storage are tested separately.
 
 The engine and the CLI <b>warn when the offset exceeds half of `maxDrift`</b>.
 
 - ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2878)
-- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L278)
+- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L283)
 - app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L53)
+
+<b>Only a time before or after the whole request counts as an offset</b>, since the body of an answer can take minutes to come after its `Date`, and a …
+
+- app: [clock offset of a slow request](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L358)
+
+<b>The last offset stays as long as it fits the request</b>, since a request that is longer than the offset can't tell it, and the warning would come and go.
+
+- app: [clock offset after a slow request](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L372) – A request that is longer than the offset can't tell it, and says nothing against it. One that can does.
 
 <b>The warning is computed from that number and goes by itself</b>, so there is nothing to dismiss.
 
@@ -375,8 +383,8 @@ The engine and the CLI <b>warn when the offset exceeds half of `maxDrift`</b>.
 It says that this device's <b>edits will show a time that is wrong by about that much</b>.
 
 - ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2878)
-- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L278)
-- app: [new credentials reach the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L726) – The service has no credentials at first, and gets others later. It also records how far the clock is off.
+- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L283)
+- app: [new credentials reach the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L727) – The service has no credentials at first, and gets others later. It also records how far the clock is off.
 
 <b>It is never used to stamp changes.</b>
 

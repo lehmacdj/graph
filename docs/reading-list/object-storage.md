@@ -173,7 +173,7 @@ A retried upload may put different bytes with the same plaintext there, because 
 
 … <b>with a start position and a delimiter</b>.
 
-- app: [requests and responses](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L356)
+- app: [requests and responses](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L399)
 - app: [lists page by page](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L62)
 
 They <b>return each key's ETag, size and `LastModified`</b>.
@@ -200,7 +200,7 @@ A client takes an answer as a page of a listing <b>only if it has the expected r
 
 Conditional writes: <b>`If-Match` with an ETag and `If-None-Match: *`, checked atomically</b> against the committed object.
 
-- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L414)
+- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L457)
 - app: [conditional writes](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L94)
 - app: [racing writers](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L121) – Of writers that all read the same version, one gets through each time.
 
@@ -211,7 +211,7 @@ Conditional writes: <b>`If-Match` with an ETag and `If-None-Match: *`, checked a
 
 Conditional reads: <b>a `GET` with `If-None-Match` and an ETag, which answers 304</b> when the object has not changed.
 
-- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L414)
+- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L457)
 - app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L62)
 
 <b>Readers also use the object's `LastModified` from responses.</b>
@@ -221,12 +221,12 @@ Conditional reads: <b>a `GET` with `If-None-Match` and an ETag, which answers 30
 
 <b>Ranged reads that carry `If-Match`.</b>
 
-- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L414)
+- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L457)
 - app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L62)
 
 <b>A `Date` header on responses</b>, which the engine uses to notice clock skew (see Identifiers and clocks).
 
-- app: [clock skew](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L219)
+- app: [clock skew](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L240)
 
 <a name="no-test-5"></a><b>Nothing in the protocol depends on whether a listing's start position is inclusive.</b>
 
@@ -273,7 +273,7 @@ The script `infra/buckets` <b>creates buckets and credentials that meet these re
 
 <b>The objects and their names are the same as on S3</b>, so a graph can move between the two like between any two buckets (see …
 
-- app: [syncs two devices](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L228) – Two devices sync through the service, with failures on the way.
+- app: [syncs two devices](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L249) – Two devices sync through the service, with failures on the way.
 
 Put Blob takes `If-Match` and `If-None-Match` (`*` fails if the blob exists) and <b>fails with 412 and the code `ConditionNotMet` or `TargetConditionNotMet`</b>.
 
@@ -421,11 +421,11 @@ It <b>checks and performs each conditional write under a lock</b>.
 It carries <b>`If-Match` with the ETag of the version that the writer last read or wrote</b>, or `If-None-Match: *` when it knows of none.
 
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
-- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L414)
+- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L457)
 
 … <b>`If-None-Match: *` when it knows of none</b>.
 
-- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L414)
+- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L457)
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
 - model: [controls](../../formalization/test_first_sync.py#L238)
 
@@ -435,7 +435,7 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 
 <b>412 means that the condition failed</b> (on Azure, only with the codes named above).
 
-- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L414)
+- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L457)
 - app: [refusals](../../Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#L23)
 
 <b>The writer reads the object again and decides by what it finds.</b>
@@ -446,7 +446,7 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 
 <b>409, 429 and server errors alone establish neither success nor a competing write.</b>
 
-- app: [failed writes](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L453)
+- app: [failed writes](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L496)
 - app: [other reasons](../../Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#L50)
 
 <b>A lost response can also hide a successful write.</b>
@@ -704,7 +704,7 @@ If the plaintext isn't such an array, or <b>element 0 isn't a uint, a segment is
 <b>It counts as a listed segment that holds nothing, so its changes count as missing</b> (see Discovery and upload: What the bucket lacks).
 
 - app: [segments that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L318)
-- app: [lost segment](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L213) – Neither a damaged segment nor a missing one holds up the join. It says what is missing, and after a repair all is there.
+- app: [lost segment](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L286) – Neither a damaged segment nor a missing one holds up the join. It says what is missing, and after a repair all is there.
 
 <b>The notice names the object</b>, and says: if other devices report it too, delete it in the bucket, and then …
 

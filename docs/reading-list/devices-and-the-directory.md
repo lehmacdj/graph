@@ -318,7 +318,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 … <b>joining and rejoining refuse with the same report</b>.
 
-- app: [refusals](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L301) – Nothing is created, and nothing is written to the bucket.
+- app: [refusals](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L374) – Nothing is created, and nothing is written to the bucket.
 - app: [newer directory](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1327) – The new id couldn't be added to such a list.
 
 <b>Checks. The envelope opens as kind 6.</b> The plaintext is in the encoding of Operations (Encoding and Decoding), with …

@@ -143,12 +143,12 @@ A listed segment that answers 404 is gone, for example because the user deleted 
 
 <b>A request in which nothing moves for 60 seconds fails</b>, so that a dead connection doesn't hold up the engine.
 
-- app: [a silent request ends](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L352)
+- app: [a silent request ends](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L395)
 - Not checked: The test reads the session's setting, and waits for no request.
 
 <b>A listing also fails if a continuation token comes twice or 1,000 pages in a row are empty</b>, since it could go on for ever, and the engine sends no edits while it lists.
 
-- app: [endless listing](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L292) – A listing that would never end fails. Until then the engine sends no edits.
+- app: [endless listing](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L294) – A listing that would never end fails. Until then the engine sends no edits.
 - app: [edits go though no listing works](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L974) – A listing that would never end is reported, and isn't taken for complete. The edits go in the same cycle, and the next one lists again.
 - app: [report after a failed listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1140) – Without the bucket, uploads of files wait, so that they are counted.
 
@@ -179,7 +179,7 @@ A listing may take any time, for example if the device sleeps meanwhile: version
 
 <b>A segment that it can't use, because it is invalid or of an unknown version, doesn't hold this up.</b>
 
-- app: [lost segment](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L213) – Neither a damaged segment nor a missing one holds up the join. It says what is missing, and after a repair all is there.
+- app: [lost segment](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L286) – Neither a damaged segment nor a missing one holds up the join. It says what is missing, and after a repair all is there.
 - Not checked: Only for a damaged segment, not for an unknown version.
 
 <b>One that can't be fetched at all does, since the changes that seem to be missing could be in it.</b>
@@ -208,7 +208,7 @@ A listing may take any time, for example if the device sleeps meanwhile: version
 
 a change that something names and that this device lacks: <b>as the previous one of a change it holds</b>, or among the last ids of a status.
 
-- app: [lost segment](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L213)
+- app: [lost segment](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L286)
 
 … <b>among the last ids of a status</b>.
 
@@ -309,15 +309,15 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>when the app comes to the foreground, or the service starts;</b>
 
-- app: [looks on return](../../Nodal/NodalTests/SyncSettingsTests.swift#L144) – Only the lock is held here, since an engine could look by itself meanwhile.
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L161) – The app goes to the background and comes back. What it sent at last is announced.
+- app: [looks on return](../../Nodal/NodalTests/SyncSettingsTests.swift#L145) – Only the lock is held here, since an engine could look by itself meanwhile.
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L163) – The app goes to the background and comes back. What it sent at last is announced.
 
 <b>when somebody asks for it: `ge sync now`, "Look now", or a person who comes back to the app, but then at most every 30 seconds</b>.
 
 - app: [looks when it is asked](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L487) – Another program asks. Nothing else becomes due by that.
 - app: [asks again only after a while](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L600) – Somebody who opens the app again and again asks for one look.
 
-<b>That makes nothing else due, so a failed upload keeps its own waiting time;</b>
+<b>That makes no change due, so an upload that failed keeps its own waiting time.</b>
 
 - app: [looks when it is asked](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L487)
 
@@ -403,7 +403,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 <b>the app goes to the background, or the service is asked to stop.</b>
 
 - app: [stopped twice](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1389) – A second stop doesn't cut the last upload short.
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L161)
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L163)
 - Not checked: The actual iOS lifecycle callback is unchecked.
 
 <b>Uploads wait while a repair is asked for and hasn't yet marked what the bucket lacks (`sync_state.repair` is 1, see Rebuilding and recovery: The repair).</b>
@@ -515,7 +515,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>On iOS, a background upload must include the status write too.</b>
 
-- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L261) – In the background, the app sends what waits and looks for what others have sent, and ends.
+- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L289) – In the background, the app sends what waits and looks for what others have sent, and ends.
 - Not checked: Another device finds the change at its next look, which could also list the log.
 
 <b>After a crash, a refusal or an unknown outcome, the changes are still marked as not sent.</b>

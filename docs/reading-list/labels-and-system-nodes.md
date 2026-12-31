@@ -35,13 +35,13 @@
 <b>The kind and texts of a label are worked out from the current state at every read. Nothing records them on an edge</b>, so nothing needs repair when an operation or a text arrives late, or when a text is edited.
 
 - ge: **no test**
-- app: [names in conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L976)
-- app: [removal while a text arrives](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L519) – The user saw the edge before the label's text arrived, and removes it after that, or the other way round.
+- app: [names in conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1002)
+- app: [removal while a text arrives](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L545) – The user saw the edge before the label's text arrived, and removes it after that, or the other way round.
 
 <b>Plain labels with the same text count as one label.</b>
 
 - ge: [takes the edges of every twin of a label away, and of one that has an id](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2255)
-- app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L458)
+- app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L484)
 
 What makes a node a semantic label is <b>being used as a label without being a plain label or a system label</b>.
 
@@ -74,7 +74,7 @@ What makes a node a semantic label is <b>being used as a label without being a p
 <b>A command that takes away an edge takes away every edge with the same source and sink whose label is a twin.</b>
 
 - ge: [takes the edges of every twin of a label away, and of one that has an id](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2255)
-- app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L458)
+- app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L484)
 
 <b>A path that names one twin by its id acts only on that one.</b>
 
@@ -84,7 +84,7 @@ What makes a node a semantic label is <b>being used as a label without being a p
 
 - ge: [uses the first of the plain labels with one text](../../cli/src/DAL/Log/LabelsSpec.hs#L181)
 - ge: [labels an edge with the first of several twins, not the hierarchy's own](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2374)
-- app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L458)
+- app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L484)
 
 <b>They are never merged automatically.</b>
 
@@ -113,8 +113,8 @@ What makes a node a semantic label is <b>being used as a label without being a p
 A plain label is created only when the command is certain to write its edge, so <b>a refused or ambiguous construction creates nothing</b>.
 
 - ge: **no test**
-- app: [refused edits leave nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L960) – Some fail only after they have written something.
-- app: [ambiguous texts create nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L568) – The new nodes would stay without the edge that they were made for.
+- app: [refused edits leave nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L986) – Some fail only after they have written something.
+- app: [ambiguous texts create nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L594) – The new nodes would stay without the edge that they were made for.
 
 `rn`, `mv` and similar commands <b>never change a plain label's text</b>.
 
@@ -138,7 +138,7 @@ Concurrent edits are an ordinary data conflict, and <b>until it is resolved the 
 
 The app shows such a label in a row of its own, and <b>removing an edge there removes only edges whose labels have the same set of texts</b>.
 
-- app: [removal with a label in conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L640) – The app shows a label in conflict in a row of its own. Removing that edge, or one with a text of it, must not take the other rows along.
+- app: [removal with a label in conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L666) – The app shows a label in conflict in a row of its own. Removing that edge, or one with a text of it, must not take the other rows along.
 
 ## [Semantic labels](../../docs/storage-sync-next/labels-and-system-nodes.md#semantic-labels)
 
@@ -155,13 +155,13 @@ The app shows such a label in a row of its own, and <b>removing an edge there re
 <b>The one shown is the first known name in code point order.</b>
 
 - ge: [writes a label that a text doesn't find with its id, and takes it back](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2228)
-- app: [names in conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L976)
+- app: [names in conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1002)
 - Not checked: No test has two names in an order that would tell.
 
 <b>A name never makes a text find its node.</b>
 
 - ge: [finds a label by its keys, and not by its names](../../cli/src/DAL/Log/LabelsSpec.hs#L192)
-- app: [indexed labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L536) – A label with a name of its own, found under a key.
+- app: [indexed labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L562) – A label with a name of its own, found under a key.
 
 ## [The label index](../../docs/storage-sync-next/labels-and-system-nodes.md#the-label-index)
 
@@ -184,7 +184,7 @@ The app shows such a label in a row of its own, and <b>removing an edge there re
 <b>If the sink is a stub, readers resolve it to its survivor with the rules for stub ids. They refuse at cycles and forks.</b>
 
 - ge: [finds a merged label by the index entries of its stub](../../cli/src/DAL/Log/MergeSpec.hs#L190)
-- app: [stubs as labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L687)
+- app: [stubs as labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L713)
 - Not checked: No test has a stub in a cycle or at a fork there.
 
 `mk @labels/author/@S` indexes `S` under `author`, and <b>`rm @labels/author/@S` removes the entry, from every twin of the key</b>.
@@ -195,7 +195,7 @@ The app shows such a label in a row of its own, and <b>removing an edge there re
 <b>A construction step out of `labels` resolves a bare text only to the plain label for that text, never to an indexed label.</b>
 
 - ge: [finds both the plain label and what the index has under a text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2237)
-- app: [indexed labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L536)
+- app: [indexed labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L562)
 - Not checked: For ge, none indexes a second label under a text that is indexed already. It refuses that if a path leads to `labels`.
 
 Any other write under `labels` is refused with a readable error: <b>an entry whose key is not a plain label (`index-key-not-plain`), or whose sink is a plain label (`index-plain-sink`)</b>.
@@ -205,13 +205,13 @@ Any other write under `labels` is refused with a readable error: <b>an entry who
 If two devices index two labels under one text, <b>a construction with that text is refused as ambiguous until the user removes an entry or merges the labels</b>.
 
 - ge: **no test**
-- app: [indexed labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L536)
+- app: [indexed labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L562)
 - Not checked: The indexes of two devices are not merged in the test.
 
 <b>An entry whose key was deleted concurrently has no effect.</b>
 
 - ge: [finds no label by a key that another device deleted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3620)
-- app: [key deleted concurrently](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L588) – The text would lead to a label whose key nobody can see any more. If the key's text was changed too, its data outlives the deletion.
+- app: [key deleted concurrently](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L614) – The text would lead to a label whose key nobody can see any more. If the key's text was changed too, its data outlives the deletion.
 
 ## [System nodes](../../docs/storage-sync-next/labels-and-system-nodes.md#system-nodes)
 
@@ -278,7 +278,7 @@ The plain labels of the hierarchy are labels like any other in this, <b>so their
 <b>If the user gives `description` the text `name`, a construction with `name` is refused as ambiguous until one of them is changed.</b>
 
 - ge: **no test**
-- app: [indexed labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L536)
+- app: [indexed labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L562)
 
 When a program ensures a hierarchy label, it creates the node and its membership, and <b>it sets the text only if the node has no current version</b>.
 
@@ -384,13 +384,13 @@ If a twin arises later, <b>the usual rules for twins apply, and the hierarchy's 
 
 - ge: [writes membership as .](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3010)
 - ge: [lists a node with every name of the tags that it is a member of](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3457)
-- app: [tags and lists](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L514)
-- app: [tags](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1003)
+- app: [tags and lists](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L516)
+- app: [tags](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1029)
 
 <b>Tag nodes of one name are read as one tag, and a writer uses the first by node id in code point order.</b>
 
 - ge: [tags with the first of several nodes that are one tag](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2401)
-- app: [removing tags](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1107)
+- app: [removing tags](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1133)
 
 <b>`tag #t x` creates what is missing, then adds the member edge to `T`</b> as `mk` would.
 
@@ -398,7 +398,7 @@ If a twin arises later, <b>the usual rules for twins apply, and the hierarchy's 
 
 <b>The app trims white space from the start and end of tag names, and normalizes them to NFC.</b>
 
-- app: [tags](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1003)
+- app: [tags](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1029)
 - Not checked: NFC is untried in the app.
 
 `ge` normalizes them too, but <b>keeps white space that the user typed inside quotes</b>.
@@ -407,43 +407,43 @@ If a twin arises later, <b>the usual rules for twins apply, and the hierarchy's 
 
 <b>In the app, "Remove tag" in the menu of a row deletes the member edges from all tag nodes of that name.</b>
 
-- app: [removing tags](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1107)
+- app: [removing tags](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1133)
 
 <b>The backlinks leave out exactly the member edges that have a row under Tags.</b>
 
-- app: [each tag node has a row](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L610) – The backlinks leave out exactly the edges that have a row among the tags.
+- app: [each tag node has a row](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L612) – The backlinks leave out exactly the edges that have a row among the tags.
 
 <b>If nothing else leads to the node from the origin or a tag, as plain `gc` in `ge` counts it, the app asks first</b>, and says that the node and its data stay in the graph.
 
-- app: [removing links and tags](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L573) – The app asks only about the last way to a node, and then nothing has changed yet.
-- app: [removing the last link is refused](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1072)
-- app: [unreached nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1036) – The graph of `spec_unreachedNodes` in `ge`, where `gc` lists 2, 3, 9 and 8.
+- app: [removing links and tags](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L575) – The app asks only about the last way to a node, and then nothing has changed yet.
+- app: [removing the last link is refused](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1098)
+- app: [unreached nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1062) – The graph of `spec_unreachedNodes` in `ge`, where `gc` lists 2, 3, 9 and 8.
 - app: [same edits make the same graph](../../Nodal/GraphKit/Tests/GraphLogStoreTests/CompareWithGeTests.swift#L21)
 
 <b>If the user has left the screen before the app knows, it says instead that nothing was removed.</b>
 
-- app: [a removal that the screen cannot ask about](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L466) – The write can have waited until the row is gone, which would have asked.
+- app: [a removal that the screen cannot ask about](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L468) – The write can have waited until the row is gone, which would have asked.
 - Not checked: No test sees that a row that is gone counts as one that can't ask.
 
 <b>Removing the last link from a parent also takes the node out of that parent's favorites and worse lists.</b>
 
-- app: [removing one of two links](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1098) – With another link left, the node stays in the list.
-- app: [removing a tag also removes it from the lists](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1132) – A tag has lists as any node does, and they lead to the node too.
-- app: [removing the last link is refused](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1072)
+- app: [removing one of two links](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1124) – With another link left, the node stays in the list.
+- app: [removing a tag also removes it from the lists](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1158) – A tag has lists as any node does, and they lead to the node too.
+- app: [removing the last link is refused](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1098)
 
 <b>The question says both numbers, and that they go on every device.</b>
 
-- app: [edges deleted with a node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L614) – Each edge counts once, whichever places the node has in it.
-- app: [the question before deleting a label](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L875) – The screen of a label shows only the links from and to it.
+- app: [edges deleted with a node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L640) – Each edge counts once, whichever places the node has in it.
+- app: [the question before deleting a label](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L950) – The screen of a label shows only the links from and to it.
 
 <b>Its screen says that the node was deleted, whichever device deleted it, and offers no edits.</b>
 
-- app: [the screen of a deleted node says so](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L887) – It looks like an empty node otherwise.
+- app: [the screen of a deleted node says so](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L962) – It looks like an empty node otherwise.
 - Not checked: The test sees that the screen knows of the deletion, not what it shows.
 
 <b>The member label is shown as a symbol and the word "member", not as `.`.</b>
 
-- app: [system labels have their own look](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L663)
+- app: [system labels have their own look](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L665)
 
 <b>`desc` links the current node to a new node that holds the text, with the system label `description`</b>.
 
@@ -451,19 +451,19 @@ If a twin arises later, <b>the usual rules for twins apply, and the hierarchy's 
 
 <b>It adds the member edge from the list node to the child as an explicit add.</b>
 
-- app: [lists](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1014)
+- app: [lists](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1040)
 - Not checked: That the add is explicit is not looked at.
 
 <b>If there are several list nodes, it uses the first by node id in code point order. If there is none, it creates one with a random id.</b>
 
-- app: [lists](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1014)
-- app: [a list node is used again](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L694) – Taking a child out keeps the list node, which is used the next time.
-- app: [uses the first of several lists](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1059) – Two devices can make a list at once. If each went on with another one, the user would have two lists for good.
+- app: [lists](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1040)
+- app: [a list node is used again](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L696) – Taking a child out keeps the list node, which is used the next time.
+- app: [uses the first of several lists](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1085) – Two devices can make a list at once. If each went on with another one, the user would have two lists for good.
 
 <b>Taking a child out removes its member edges from every list node of that list.</b>
 
-- app: [a list is the union of its list nodes](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L719) – Two devices may each create a list node of the same list.
-- app: [lists](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1014)
+- app: [a list is the union of its list nodes](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L721) – Two devices may each create a list node of the same list.
+- app: [lists](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1040)
 
 ## [Typing labels](../../docs/storage-sync-next/labels-and-system-nodes.md#typing-labels)
 
@@ -482,12 +482,12 @@ So <b>a label is found, used and not duplicated even when its text is long and i
 
 - ge: [finds a label by its keys, and not by its names](../../cli/src/DAL/Log/LabelsSpec.hs#L192)
 - ge: [uses the first of the plain labels with one text](../../cli/src/DAL/Log/LabelsSpec.hs#L181)
-- app: [indexed labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L536)
+- app: [indexed labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L562)
 
 <b>A plain label or a name whose data is in conflict has the text of each of its current versions.</b>
 
 - ge: [finds a label in conflict by either text](../../cli/src/DAL/Log/LabelsSpec.hs#L155)
-- app: [names in conflict](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L389) – A label is marked where it is on an edge, and its own screen shows the conflict.
+- app: [names in conflict](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L391) – A label is marked where it is on an edge, and its own screen shows the conflict.
 
 `text@N` <b>is refused unless the text is one of the texts of `N`</b>.
 
@@ -512,7 +512,7 @@ In a query, <b>a bare text matches every label found by it, of any kind</b>.
 <b>One label that is not plain is used, so `mk x/description` uses the system label. Several such labels are refused as ambiguous</b>, with each listed as `text@N`.
 
 - ge: **no test**
-- app: [indexed labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L536)
+- app: [indexed labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L562)
 - Not checked: No test of ge types a text with several indexed labels.
 
 <b>A label whose text is not on the device is offered as `*@id`.</b>
@@ -539,9 +539,9 @@ In a query, <b>a bare text matches every label found by it, of any kind</b>.
 
 - ge: [is sorted by the text it is shown by, and last without one](../../cli/src/Models/Label.hs#L361)
 - ge: [orders labels as their texts](../../cli/src/Graph/TextLabels.hs#L152)
-- app: [listing order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L708)
-- app: [text sorts by code points](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L913) – `String`'s `<` finds these equal.
-- app: [labels without text come last](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L933)
+- app: [listing order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L734)
+- app: [text sorts by code points](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L988) – `String`'s `<` finds these equal.
+- app: [labels without text come last](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L1008)
 - Not checked: The order by id is unchecked.
 
 <b>If a label's name is in conflict, `ge` writes the label with its id and adds one note</b> that gives the versions and how to keep one on the name node.
@@ -568,7 +568,7 @@ When `mk` or `tag` creates a plain label, <b>it prints `created 1 plain label` i
 A program that shows a label whose text is a missing blob <b>wants the blob as a client does, shows the label by its id, and goes on</b>.
 
 - ge: [says how many labels have a text that isn't on this device](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2411)
-- app: [a tag whose text is not here](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L815) – The app shows its id, and not as if that were its name (\``EdgeLabelText`\`).
+- app: [a tag whose text is not here](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L890) – The app shows its id, and not as if that were its name (\``EdgeLabelText`\`).
 - app: [downloads what the user looks at](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L86) – Data that is only on another device shows when it comes, and until then why it doesn't.
 
 <b>During maintenance, the program only notes that the text is missing.</b>
@@ -605,7 +605,7 @@ If a text doesn't arrive within the time that a client waits for a file, or no e
 
 <b>The app shows the label's full node id</b>, all 12 characters, in secondary grey and monospaced.
 
-- app: [a tag whose text is not here](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L815)
+- app: [a tag whose text is not here](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L890)
 - Not checked: The color, the font and the cloud symbol are not looked at.
 
 <b>Without a known hash, the label matches no typed text.</b>
@@ -661,12 +661,12 @@ A text whose file is damaged or can't be read <b>counts as one that is missing, 
 <b>Data that is not valid UTF-8, or not in NFC, counts as no text.</b>
 
 - ge: [tells a text that is missing from data that is no text](../../cli/src/DAL/Log/LabelsSpec.hs#L219)
-- app: [texts that are none](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L436)
+- app: [texts that are none](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L462)
 
 <b>A text over 64 KiB is shown in the same way</b>, and programs don't read it to show a node, since a label's data can be a file of any size.
 
 - ge: [doesn't read a text over 64 KiB, and finds its label](../../cli/src/DAL/Log/LabelsSpec.hs#L243)
-- app: [texts that are not read](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L403) – The label is shown by its id, and all else goes by the hash of its text.
+- app: [texts that are not read](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L429) – The label is shown by its id, and all else goes by the hash of its text.
 
 <b>`vi` drops the final newline that an editor such as vim adds, but only for data of the type `text/noeol`</b>, which labels have (see Imports, types and migration: Text without a final newline).
 

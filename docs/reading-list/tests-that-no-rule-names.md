@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-1913 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+1937 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -392,17 +392,17 @@
 **exception as user error**
 
 - [says what the codes of SQLite mean, without the statement](../../cli/src/Error/Catching.hs#L82)
-- [says what the codes of the system mean](../../cli/src/Error/Catching.hs#L94)
-- [says how a program ended and what it said](../../cli/src/Error/Catching.hs#L97)
+- [says what the codes of the system mean](../../cli/src/Error/Catching.hs#L103)
+- [says how a program ended and what it said](../../cli/src/Error/Catching.hs#L106)
 
 **embed catching errors**
 
-- [makes a user error of an exception of the action](../../cli/src/Error/Catching.hs#L110)
-- [makes a user error of an error call](../../cli/src/Error/Catching.hs#L113)
-- [passes on the Ctrl-C of the REPL](../../cli/src/Error/Catching.hs#L116)
-- [passes on an interrupt signal](../../cli/src/Error/Catching.hs#L119)
-- [passes on the killing of the thread](../../cli/src/Error/Catching.hs#L121)
-- [is ended by a time-out](../../cli/src/Error/Catching.hs#L123)
+- [makes a user error of an exception of the action](../../cli/src/Error/Catching.hs#L119)
+- [makes a user error of an error call](../../cli/src/Error/Catching.hs#L122)
+- [passes on the Ctrl-C of the REPL](../../cli/src/Error/Catching.hs#L125)
+- [passes on an interrupt signal](../../cli/src/Error/Catching.hs#L128)
+- [passes on the killing of the thread](../../cli/src/Error/Catching.hs#L130)
+- [is ended by a time-out](../../cli/src/Error/Catching.hs#L132)
 
 </details>
 
@@ -421,8 +421,8 @@
 - [takes a copy that can't go on for a failure](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L157)
 - [says once that the files can't be read if it may only list their directories](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L244)
 - [doesn't wait for a pipe that has the name of a file](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L256)
-- [reports changes of the log that can't be read, and keeps the copy](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L458)
-- [copies one graph if a link to it is changed meanwhile](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L480)
+- [reports changes of the log that can't be read, and keeps the copy](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L470)
+- [copies one graph if a link to it is changed meanwhile](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L492)
 
 </details>
 
@@ -481,7 +481,7 @@
 
 </details>
 
-<details><summary>cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs: 43 of 56</summary>
+<details><summary>cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs: 44 of 57</summary>
 
 - [after edits, and leaves the directory as it is](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L171)
 - [in a new graph, to which it adds no system nodes](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L180)
@@ -500,32 +500,33 @@
 - [a pending change whose row says nothing of it](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L447)
 - [an invalid change whose bytes are damaged, which could name files](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L456)
 - [that the directory of files is missing](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L472)
-- [damaged pages of a WAL that another program uses](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L481)
-- [a repair of a graph that syncs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L622)
-- [the same place for the new graph, also if the directory is given with a slash](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L626)
-- [what comes before the repair of a graph that doesn't sync here](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L631)
-- [no repair of one with a damaged change and a damaged page of the tables](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L651)
-- [no repair of one with a damaged index](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L662)
-- [no rebuild that can't go on](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L671)
-- [no rebuild while the log has a change that this ge can't read](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L675)
-- [no repair of a synced graph whose rebuild can't go on](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L679)
-- [what a rebuild does with …](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L699)
-- [a rebuild that meets what it applied already, and begins again](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L703)
-- [a rebuild that applies what waits needlessly](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L707)
-- [a rebuild of a synced graph, which keeps what wasn't sent](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L711)
-- [control characters, invalid UTF-8 and a maintenance that there isn't](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L718)
-- [values that are too long](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L724)
-- [a wrong hash in the tables, for which it asks for no file](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L730)
-- [in a line with others, of which it stops none](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L735)
-- [a writer that commits during the copy and the check](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L742)
-- [says nothing of another graph that took the place, and makes none there](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L771)
-- [a full disk](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L780)
-- [a temporary directory where the copy can't be](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L784)
-- [a signal, after which the copy is gone](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L790)
-- [a page of a table](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L811)
-- [the beginning of the file](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L816)
-- [a file that is cut off](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L819)
-- [files behind a link: …](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L866)
+- [how the files of a missing directory come back in a synced graph](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L481)
+- [damaged pages of a WAL that another program uses](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L492)
+- [a repair of a graph that syncs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L633)
+- [the same place for the new graph, also if the directory is given with a slash](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L637)
+- [what comes before the repair of a graph that doesn't sync here](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L642)
+- [no repair of one with a damaged change and a damaged page of the tables](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L662)
+- [no repair of one with a damaged index](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L673)
+- [no rebuild that can't go on](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L682)
+- [no rebuild while the log has a change that this ge can't read](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L686)
+- [no repair of a synced graph whose rebuild can't go on](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L690)
+- [what a rebuild does with …](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L710)
+- [a rebuild that meets what it applied already, and begins again](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L714)
+- [a rebuild that applies what waits needlessly](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L718)
+- [a rebuild of a synced graph, which keeps what wasn't sent](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L722)
+- [control characters, invalid UTF-8 and a maintenance that there isn't](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L729)
+- [values that are too long](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L735)
+- [a wrong hash in the tables, for which it asks for no file](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L741)
+- [in a line with others, of which it stops none](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L746)
+- [a writer that commits during the copy and the check](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L753)
+- [says nothing of another graph that took the place, and makes none there](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L782)
+- [a full disk](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L791)
+- [a temporary directory where the copy can't be](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L795)
+- [a signal, after which the copy is gone](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L801)
+- [a page of a table](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L822)
+- [the beginning of the file](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L827)
+- [a file that is cut off](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L830)
+- [files behind a link: …](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L877)
 
 </details>
 
@@ -2309,6 +2310,13 @@
 
 </details>
 
+<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/AwaitedHistoryTests.swift: 2 of 2</summary>
+
+- [costs the same in any graph](../../Nodal/GraphKit/Tests/GraphLogStoreTests/AwaitedHistoryTests.swift#L10)
+- [costs little in a graph of the app](../../Nodal/GraphKit/Tests/GraphLogStoreTests/AwaitedHistoryTests.swift#L42)
+
+</details>
+
 <details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift: 2 of 6</summary>
 
 - [stores several](../../Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#L55)
@@ -2362,14 +2370,15 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift: 6 of 54</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift: 7 of 55</summary>
 
 - [times of neighbors](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L32)
 - [edges without a text name no type](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L270)
 - [damaged index of data](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L373)
-- [labels of a view](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L479)
-- [a view reads its plain labels together](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L505)
-- [summaries](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L720)
+- [damaged node ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L404)
+- [labels of a view](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L505)
+- [a view reads its plain labels together](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L531)
+- [summaries](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L746)
 
 </details>
 
@@ -2533,11 +2542,11 @@
 <details><summary>Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift: 6 of 6</summary>
 
 - [says what a failure of SQ lite means](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L6)
-- [says what an error of the system means](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L25)
-- [says who finishes removing a graph](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L39)
-- [describes errors of foundation](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L45)
-- [describes JSON without the types of the program](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L61)
-- [describes other errors by their words or their code](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L77)
+- [says what an error of the system means](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L32)
+- [says who finishes removing a graph](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L46)
+- [describes errors of foundation](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L52)
+- [describes JSON without the types of the program](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L68)
+- [describes other errors by their words or their code](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L84)
 
 </details>
 
@@ -2556,15 +2565,16 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift: 7 of 12</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift: 8 of 13</summary>
 
 - [what a repair sends is said as sending](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L122)
 - [short uploads are not said](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L144)
 - [downloads](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L164)
 - [the next try](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L196)
 - [the next try of a change](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L211)
-- [of another version](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L293)
-- [at rest](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L302)
+- [the next try of files](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L229)
+- [of another version](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L322)
+- [at rest](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L331)
 
 </details>
 
@@ -2577,24 +2587,27 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift: 16 of 48</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift: 19 of 51</summary>
 
-- [stopped download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L340)
-- [replaced during a download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L374)
-- [small ones pass large ones](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L463)
-- [lost and then refused](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L618)
-- [lost and then missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L639)
-- [only clients were tried](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L657)
-- [one of two is no longer wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L697)
-- [due while another is under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L719)
-- [client file that is pinned](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L752)
-- [lost while many are under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L770)
-- [counts a file once that a client wants too](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L894)
-- [takes out a file without looking at the others](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L915)
-- [when pinned ones are tried again](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L974)
-- [few wait for a slow disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L988)
-- [full disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1023)
-- [many missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1048)
+- [stopped download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L343)
+- [replaced during a download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L377)
+- [small ones pass large ones](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L466)
+- [lost and then refused](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L621)
+- [lost and then missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L642)
+- [only clients were tried](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L660)
+- [one of two is no longer wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L700)
+- [due while another is under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L722)
+- [client file that is pinned](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L755)
+- [lost while many are under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L773)
+- [counts a file once that a client wants too](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L897)
+- [takes out a file without looking at the others](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L918)
+- [when pinned ones are tried again](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L977)
+- [few wait for a slow disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L991)
+- [full disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1026)
+- [keeps space free](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1059)
+- [file that does not fit](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1084)
+- [space that goes during a download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1105)
+- [many missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1122)
 
 </details>
 
@@ -2632,23 +2645,23 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift: 7 of 16</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift: 7 of 28</summary>
 
 - [complete cycles](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L107)
-- [stops with a wrong key](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L220)
-- [order](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L344)
-- [stops in the middle](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L365)
-- [kinds of failures](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L392)
-- [forgets what arrived](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L419)
-- [forgets waits](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L435)
+- [stops with a wrong key](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L579)
+- [order](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L703)
+- [stops in the middle](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L724)
+- [kinds of failures](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L751)
+- [forgets what arrived](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L781)
+- [forgets waits](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L797)
 
 </details>
 
 <details><summary>Nodal/GraphKit/Tests/GraphSyncTests/FilesToUploadTests.swift: 3 of 3</summary>
 
-- [answers](../../Nodal/GraphKit/Tests/GraphSyncTests/FilesToUploadTests.swift#L42)
-- [looks at few files](../../Nodal/GraphKit/Tests/GraphSyncTests/FilesToUploadTests.swift#L102)
-- [looks at few files that fail](../../Nodal/GraphKit/Tests/GraphSyncTests/FilesToUploadTests.swift#L120)
+- [answers](../../Nodal/GraphKit/Tests/GraphSyncTests/FilesToUploadTests.swift#L51)
+- [looks at few files](../../Nodal/GraphKit/Tests/GraphSyncTests/FilesToUploadTests.swift#L113)
+- [looks at few files that fail](../../Nodal/GraphKit/Tests/GraphSyncTests/FilesToUploadTests.swift#L131)
 
 </details>
 
@@ -2667,7 +2680,7 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift: 6 of 13</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift: 6 of 14</summary>
 
 - [missing bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L53)
 - [large bodies](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L78)
@@ -2678,15 +2691,17 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift: 7 of 15</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift: 9 of 17</summary>
 
 - [empty graph](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L111)
-- [total without statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L121)
-- [total grows](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L132)
-- [progress grows](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L155)
-- [segment that cannot be fetched](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L237)
-- [what has to wait](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L257)
-- [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L521)
+- [joins during the first upload](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L122)
+- [lost beginning](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L177)
+- [total without statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L194)
+- [total grows](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L205)
+- [progress grows](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L228)
+- [segment that cannot be fetched](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L310)
+- [what has to wait](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L330)
+- [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L594)
 
 </details>
 
@@ -2725,7 +2740,7 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift: 5 of 17</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift: 5 of 19</summary>
 
 
 **in memory object store tests**
@@ -2743,7 +2758,7 @@
 
 **S3 object store tests**
 
-- [first page after many hidden objects](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L327)
+- [first page after many hidden objects](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L329)
 
 </details>
 
@@ -2912,7 +2927,7 @@
 - [starts no service on IOS](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L97)
 - [errors stay apart](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L102)
 - [rebuilding](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L160)
-- [tells the connection from the bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L274)
+- [tells the connection from the bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L279)
 
 </details>
 
@@ -2947,40 +2962,43 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift: 4 of 6</summary>
+<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift: 5 of 7</summary>
 
-- [in place](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L159)
-- [missing setting](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L260)
-- [no state of the engine](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L285)
-- [joining again beside it](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L294)
-
-</details>
-
-<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift: 3 of 8</summary>
-
-- [ends downloads](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L208)
-- [late hurry](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L294)
-- [damaged graph stays stopped](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L349)
+- [in place](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L160)
+- [missing setting](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L261)
+- [no state of the engine](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L286)
+- [merges into a new graph when every key is lost](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L296)
+- [joining again beside it](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L344)
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift: 15 of 17</summary>
+<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift: 4 of 9</summary>
+
+- [logs what the status cannot say](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L184)
+- [ends downloads](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L236)
+- [late hurry](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L322)
+- [damaged graph stays stopped](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L377)
+
+</details>
+
+<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift: 16 of 18</summary>
 
 - [configures and moves](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L57)
 - [add comes too late](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L85)
 - [configures another graph than the entry](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L114)
 - [names what the app has for another bucket](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L131)
 - [does nothing without a yes](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L158)
-- [shows the key code](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L171)
-- [retires only while the graph syncs](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L278)
-- [repair looks again at the place](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L322)
-- [merge names an entry that leads elsewhere](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L369)
-- [leaves a graph without its key](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L398)
-- [can be cancelled](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L409)
-- [cancellation is no failure](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L427)
-- [status for the app](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L466)
-- [stores entered credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L484)
-- [names the settings instead of commands](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L523)
+- [all files that do not fit](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L171)
+- [shows the key code](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L195)
+- [retires only while the graph syncs](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L302)
+- [repair looks again at the place](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L346)
+- [merge names an entry that leads elsewhere](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L393)
+- [leaves a graph without its key](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L422)
+- [can be cancelled](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L433)
+- [cancellation is no failure](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L451)
+- [status for the app](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L490)
+- [stores entered credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L508)
+- [names the settings instead of commands](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L547)
 
 </details>
 
@@ -3029,38 +3047,40 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift: 30 of 108</summary>
+<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift: 32 of 110</summary>
 
-- [add refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L242)
-- [a folder without permission is no graph of node files](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L286)
-- [keychain refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L349)
-- [merges where it is](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L394)
-- [status begins with one line](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L598)
-- [join refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1077)
-- [join waits for a slow service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1107)
-- [status of a file that turned up](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1194)
-- [paused while a rebuild waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1295)
-- [moved before the request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1534)
-- [merge refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1604)
-- [parent of a symbolic link](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1694)
-- [leftovers go](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1728)
-- [says why a graph cant be opened](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1796)
-- [says that the database cant be written](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1820)
-- [says what the service lacks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1834)
-- [says that the service has no credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1848)
-- [warns of a protected folder](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1867)
-- [dismisses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1911)
-- [requests that are refused](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2140)
-- [a recovery is no engine](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2304)
-- [retires beside a newer program](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2431)
-- [interrupted before the listing](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2471)
-- [interrupted during the write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2504)
-- [waits for changes](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2545)
-- [paused meanwhile](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2581)
-- [recovery stops only its graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2633)
-- [credentials that cannot be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2661)
-- [paused during another join](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2864)
-- [request of another database](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L3291)
+- [add refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L243)
+- [a folder without permission is no graph of node files](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L287)
+- [keychain refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L350)
+- [merges where it is](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L395)
+- [status begins with one line](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L599)
+- [join refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1078)
+- [join waits for a slow service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1108)
+- [join before the graph is sent](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1140)
+- [status of a file that turned up](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1237)
+- [paused while a rebuild waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1338)
+- [moved before the request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1577)
+- [merge refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1647)
+- [parent of a symbolic link](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1737)
+- [leftovers go](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1771)
+- [says why a graph cant be opened](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1839)
+- [says that the database cant be written](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1863)
+- [says what the service lacks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1877)
+- [says that the service has no credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1891)
+- [warns of a protected folder](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1910)
+- [dismisses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1954)
+- [requests that are refused](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2183)
+- [says how to forget a deleted graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2235)
+- [a recovery is no engine](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2365)
+- [retires beside a newer program](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2492)
+- [interrupted before the listing](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2532)
+- [interrupted during the write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2565)
+- [waits for changes](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2606)
+- [paused meanwhile](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2642)
+- [recovery stops only its graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2694)
+- [credentials that cannot be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2722)
+- [paused during another join](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2925)
+- [request of another database](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L3352)
 
 </details>
 
@@ -3087,22 +3107,23 @@
 
 **keychain error tests**
 
-- [readable statuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L517)
-- [file store](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L535)
-- [file of keys](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L551)
+- [readable statuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L528)
+- [file store](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L546)
+- [file of keys](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L562)
 
 **launch agent tests**
 
-- [loaded](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L600)
-- [only the installed app owns the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L629)
+- [loaded](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L611)
+- [only the installed app owns the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L640)
 
 </details>
 
-<details><summary>Nodal/NodalTests/EmbeddedServiceTests.swift: 3 of 6</summary>
+<details><summary>Nodal/NodalTests/EmbeddedServiceTests.swift: 4 of 7</summary>
 
 - [syncs two devices through a folder](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L47)
 - [a download that was asked for stays](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L297)
-- [local graph has nothing to download](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L314)
+- [what no background refresh means](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L313)
+- [local graph has nothing to download](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L323)
 
 </details>
 
@@ -3157,49 +3178,56 @@
 
 </details>
 
-<details><summary>Nodal/NodalTests/LogGraphRepositoryTests.swift: 15 of 42</summary>
+<details><summary>Nodal/NodalTests/LogGraphRepositoryTests.swift: 20 of 47</summary>
 
 - [later watchers of a node](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L130)
-- [a watched node is not read for each watcher](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L148)
-- [a row does not read the edges of its node](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L163)
-- [who comes back sees nothing old](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L178)
-- [follows the texts of labels](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L206)
-- [data that is not shown is described](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L295)
-- [what counts as text](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L311)
-- [notices](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L409)
-- [the row of a tag removes only that tag](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L637)
-- [damaged data is not available locally](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L753)
-- [unreadable data counts as remote](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L761)
-- [new data is not shown with the old content](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L777)
-- [the node shows without its data](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L795)
-- [a refused deletion is reported](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L903)
-- [sort orders](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L921)
+- [a watched node is not read for each watcher](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L150)
+- [a row does not read the edges of its node](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L165)
+- [who comes back sees nothing old](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L180)
+- [follows the texts of labels](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L208)
+- [data that is not shown is described](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L297)
+- [what counts as text](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L313)
+- [notices](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L411)
+- [the row of a tag removes only that tag](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L639)
+- [damaged data is not available locally](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L755)
+- [unreadable data counts as remote](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L763)
+- [new data is not shown with the old content](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L779)
+- [the node shows without its data](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L797)
+- [the node shows although asking for its data fails](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L815)
+- [a node that cannot be read fails](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L830)
+- [a row whose node cannot be read fails](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L842)
+- [data that cannot be read is unavailable](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L853)
+- [a shown node outlives a failed reading](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L874)
+- [a refused deletion is reported](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L978)
+- [sort orders](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L996)
 
 </details>
 
-<details><summary>Nodal/NodalTests/SyncSettingsTests.swift: 21 of 34</summary>
+<details><summary>Nodal/NodalTests/SyncSettingsTests.swift: 23 of 36</summary>
 
-- [looks](../../Nodal/NodalTests/SyncSettingsTests.swift#L127)
-- [stops waiting for a look](../../Nodal/NodalTests/SyncSettingsTests.swift#L163)
-- [notices its own window](../../Nodal/NodalTests/SyncSettingsTests.swift#L184)
-- [asks before it goes on](../../Nodal/NodalTests/SyncSettingsTests.swift#L259)
-- [can stop waiting](../../Nodal/NodalTests/SyncSettingsTests.swift#L308)
-- [ends with its screen](../../Nodal/NodalTests/SyncSettingsTests.swift#L358)
-- [begins one action at a time](../../Nodal/NodalTests/SyncSettingsTests.swift#L453)
-- [says that it waits for the configuration](../../Nodal/NodalTests/SyncSettingsTests.swift#L472)
-- [opens a graph again](../../Nodal/NodalTests/SyncSettingsTests.swift#L495)
-- [keeps no secret](../../Nodal/NodalTests/SyncSettingsTests.swift#L508)
-- [begins only with accepted credentials](../../Nodal/NodalTests/SyncSettingsTests.swift#L540)
-- [hidden screen stores no credentials](../../Nodal/NodalTests/SyncSettingsTests.swift#L580)
-- [finds the region without an entry](../../Nodal/NodalTests/SyncSettingsTests.swift#L610)
-- [asks azure only for ASAS](../../Nodal/NodalTests/SyncSettingsTests.swift#L620)
-- [leaves out credentials that no field shows](../../Nodal/NodalTests/SyncSettingsTests.swift#L627)
-- [says why stored credentials cannot be read](../../Nodal/NodalTests/SyncSettingsTests.swift#L638)
-- [marks a copied key code as secret](../../Nodal/NodalTests/SyncSettingsTests.swift#L686)
-- [a secret field takes a pasted code](../../Nodal/NodalTests/SyncSettingsTests.swift#L755)
-- [secrets go with their fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L890)
-- [shows no key code that was hidden](../../Nodal/NodalTests/SyncSettingsTests.swift#L917)
-- [cleans what is entered](../../Nodal/NodalTests/SyncSettingsTests.swift#L941)
+- [looks](../../Nodal/NodalTests/SyncSettingsTests.swift#L128)
+- [stops waiting for a look](../../Nodal/NodalTests/SyncSettingsTests.swift#L164)
+- [notices its own window](../../Nodal/NodalTests/SyncSettingsTests.swift#L185)
+- [asks before it goes on](../../Nodal/NodalTests/SyncSettingsTests.swift#L260)
+- [can stop waiting](../../Nodal/NodalTests/SyncSettingsTests.swift#L309)
+- [ends with its screen](../../Nodal/NodalTests/SyncSettingsTests.swift#L359)
+- [begins one action at a time](../../Nodal/NodalTests/SyncSettingsTests.swift#L454)
+- [says that it waits for the configuration](../../Nodal/NodalTests/SyncSettingsTests.swift#L473)
+- [opens a graph again](../../Nodal/NodalTests/SyncSettingsTests.swift#L496)
+- [rebuilds a graph that damage keeps from opening](../../Nodal/NodalTests/SyncSettingsTests.swift#L542)
+- [says what is left of a graph whose database cannot be opened](../../Nodal/NodalTests/SyncSettingsTests.swift#L561)
+- [keeps no secret](../../Nodal/NodalTests/SyncSettingsTests.swift#L575)
+- [begins only with accepted credentials](../../Nodal/NodalTests/SyncSettingsTests.swift#L607)
+- [hidden screen stores no credentials](../../Nodal/NodalTests/SyncSettingsTests.swift#L647)
+- [finds the region without an entry](../../Nodal/NodalTests/SyncSettingsTests.swift#L677)
+- [asks azure only for ASAS](../../Nodal/NodalTests/SyncSettingsTests.swift#L687)
+- [leaves out credentials that no field shows](../../Nodal/NodalTests/SyncSettingsTests.swift#L694)
+- [says why stored credentials cannot be read](../../Nodal/NodalTests/SyncSettingsTests.swift#L705)
+- [marks a copied key code as secret](../../Nodal/NodalTests/SyncSettingsTests.swift#L753)
+- [a secret field takes a pasted code](../../Nodal/NodalTests/SyncSettingsTests.swift#L822)
+- [secrets go with their fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L957)
+- [shows no key code that was hidden](../../Nodal/NodalTests/SyncSettingsTests.swift#L984)
+- [cleans what is entered](../../Nodal/NodalTests/SyncSettingsTests.swift#L1008)
 
 </details>
 
@@ -3233,16 +3261,17 @@
 
 </details>
 
-<details><summary>Nodal/NodalTests/ZoomableViewTests.swift: 2 of 2</summary>
+<details><summary>Nodal/NodalTests/ZoomableViewTests.swift: 3 of 3</summary>
 
 
 **UI image**
 
-- [zoomable view zooms to fit initially](../../Nodal/NodalTests/ZoomableViewTests.swift#L65)
+- [zoomable view zooms to fit initially](../../Nodal/NodalTests/ZoomableViewTests.swift#L70)
 
-**prevent sleeping host**
+**prevent sleeping tests**
 
-- [toggling prevent sleeping preserves content identity](../../Nodal/NodalTests/ZoomableViewTests.swift#L123)
+- [toggling prevent sleeping preserves content identity](../../Nodal/NodalTests/ZoomableViewTests.swift#L130)
+- [screen stays on while files arrive](../../Nodal/NodalTests/ZoomableViewTests.swift#L165)
 
 </details>
 

@@ -76,7 +76,7 @@
 
 … <b>one user action in the app</b>.
 
-- app: [an action is one change](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L550) – Whatever ends the app, and on every other device, an action is there whole or not at all.
+- app: [an action is one change](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L552) – Whatever ends the app, and on every other device, an action is there whole or not at all.
 
 <b>Each command of a `;` sequence is its own change.</b>
 
@@ -350,7 +350,7 @@ While the programs have no version numbers that anyone raises, the version is <b
 <b>The apps on iOS and the Mac are called `nodal`</b>, and the service `graph-syncd`, if it ever writes a change.
 
 - ge: **no test**
-- app: [changes name the build](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L196) – The app has the commit if it was built in the repository, and its version otherwise.
+- app: [changes name the build](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L198) – The app has the commit if it was built in the repository, and its version otherwise.
 
 <a name="no-test-3"></a>… <b>the service `graph-syncd`, if it ever writes a change</b>.
 
@@ -782,7 +782,7 @@ It also holds for <b>copies by hash: `mg`, `sd p`, `swd p` and `split` take the 
 <b>A writer refers to a hash only when it holds the blob, or when the hash is current.</b>
 
 - ge: [has the blobs stored before the change that refers to them](../../cli/src/DAL/Log/StoreSpec.hs#L445)
-- app: [keeps no version that is gone](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L919) – Only a file that is here or that the bucket has may be named.
+- app: [keeps no version that is gone](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L945) – Only a file that is here or that the bucket has may be named.
 - Not checked: For ge, new content is checked, but copies by hash and the current-hash exception are not.
 
 ## [Limits](../../docs/storage-sync-next/operations.md#limits)

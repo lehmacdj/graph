@@ -161,7 +161,7 @@ After it, in both modes, <b>the writer posts the Darwin notification `io.github.
 
 <b>The engine also scans when it starts.</b>
 
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L161) – The app goes to the background and comes back. What it sent at last is announced.
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L163) – The app goes to the background and comes back. What it sent at last is announced.
 
 ## [Applying a change](../../docs/storage-sync-next/writing-and-applying-changes.md#applying-a-change)
 
@@ -526,11 +526,11 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 
 Failed edits in the app <b>are told over any screen until the user dismisses them, also after the app was started again.</b>
 
-- app: [failures of edits](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L435) – Whoever made an edit may be on another screen when it fails, or iOS may have ended the app.
+- app: [failures of edits](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L437) – Whoever made an edit may be on another screen when it fails, or iOS may have ended the app.
 
 <b>An edit that was going on when the app ended is told then too, as one to check, since it may have been written.</b>
 
-- app: [failures of edits](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L435)
+- app: [failures of edits](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L437)
 
 <b>In `ge`, the user can interrupt it.</b>
 
@@ -582,13 +582,13 @@ Failed edits in the app <b>are told over any screen until the user dismisses the
 
 `ge sync status` and the app <b>show waiting changes by reason</b>, and whether a long write is running.
 
-- ge: [changes that wait](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1881) – By their reasons: an update, or what the error says.
+- ge: [changes that wait](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1924) – By their reasons: an update, or what the error says.
 - app: **no test**
 
 … <b>whether a long write is running</b>.
 
 - ge: **no test**
-- app: [status during a long write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1965)
+- app: [status during a long write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2008)
 
 ## [Tombstones](../../docs/storage-sync-next/writing-and-applying-changes.md#tombstones)
 

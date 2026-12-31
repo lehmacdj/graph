@@ -1798,7 +1798,7 @@ On a `;` line the commands run from left to right, and the line stops at the fir
 
 <b>On a SQLite graph `fsck` also fails if it couldn't check all</b>.
 
-- ge: [a file that can't be read, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L886)
+- ge: [a file that can't be read, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L897)
 
 `ge --dry-run` (with `-e` or as a REPL) <b>prints the changes instead of writing them, and leaves the node files as they were</b>.
 
