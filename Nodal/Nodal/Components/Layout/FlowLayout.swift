@@ -33,7 +33,7 @@ public struct FlowLayout: Layout {
         var maxX: CGFloat = 0
 
         for size in sizes {
-            if currentPosition.x + size.width > containerWidth {
+            if currentPosition.x > 0, currentPosition.x + size.width > containerWidth {
                 currentPosition.x = 0
                 currentPosition.y += lineHeight + verticalSpacing
                 lineHeight = 0
@@ -49,13 +49,22 @@ public struct FlowLayout: Layout {
         return (result, CGSize(width: maxX, height: currentPosition.y + lineHeight))
     }
 
+    /// One that is wider than the container gets its width, so that a long text wraps.
+    private func sizes(of subviews: Subviews, containerWidth: CGFloat) -> [CGSize] {
+        subviews.map {
+            let ideal = $0.sizeThatFits(.unspecified)
+            return ideal.width > containerWidth
+                ? $0.sizeThatFits(ProposedViewSize(width: containerWidth, height: nil)) : ideal
+        }
+    }
+
     public func sizeThatFits(
         proposal: ProposedViewSize,
         subviews: Subviews,
         cache _: inout ()
     ) -> CGSize {
         let containerWidth = proposal.width ?? .infinity
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let sizes = sizes(of: subviews, containerWidth: containerWidth)
 
         return layout(
             sizes: sizes,
@@ -69,19 +78,19 @@ public struct FlowLayout: Layout {
         subviews: Subviews,
         cache _: inout ()
     ) {
-        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let sizes = sizes(of: subviews, containerWidth: bounds.width)
         let offsets = layout(
             sizes: sizes,
             containerWidth: bounds.width
         ).offsets
 
-        for (offset, subview) in zip(offsets, subviews) {
+        for ((offset, size), subview) in zip(zip(offsets, sizes), subviews) {
             subview.place(
                 at: CGPoint(
                     x: offset.x + bounds.minX,
                     y: offset.y + bounds.minY
                 ),
-                proposal: .unspecified
+                proposal: ProposedViewSize(size)
             )
         }
     }

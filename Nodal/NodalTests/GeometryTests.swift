@@ -60,3 +60,28 @@ func unitPointPointConversion(args: (UnitPoint, CGRect, CGPoint)) {
         ) == UnitPoint(x: 0.5, y: 0.5)
     )
 }
+
+@MainActor
+@Test func aFlowKeepsWhatIsTooWideInItsWidth() async throws {
+    var frames: [String: CGRect] = [:]
+    let long = String(repeating: "a long tag ", count: 20)
+    let window = try await makeWindow(size: CGSize(width: 300, height: 600))
+    window.rootViewController = UIHostingController(rootView: FlowLayout(spacing: 4) {
+        ForEach(["one", long, "two", "three"], id: \.self) { text in
+            Text(text).onGeometryChange(for: CGRect.self) { $0.frame(in: .named("flow")) } action: {
+                frames[text] = $0
+            }
+        }
+    }.coordinateSpace(.named("flow")).frame(width: 200))
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    try await eventually("a layout") { frames.count == 4 }
+    let (one, wrapped) = (try #require(frames["one"]), try #require(frames[long]))
+    let (two, three) = (try #require(frames["two"]), try #require(frames["three"]))
+    #expect(wrapped.minX == 0 && wrapped.maxX <= 200)
+    // all of its text shows
+    #expect(wrapped.height > 5 * one.height)
+    // each row is right below the one before
+    #expect(abs(wrapped.minY - one.maxY - 4) < 1 && abs(two.minY - wrapped.maxY - 4) < 1)
+    #expect(three.minY == two.minY && three.minX > two.maxX)
+}
