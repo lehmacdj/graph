@@ -296,11 +296,3 @@ final class GraphRepositoryTransitionVM: TransitionVM {
         tagNames = section.tagNames
     }
 }
-
-extension GraphRepositoryTransitionVM {
-    func logContext() -> [String] {
-        let d = self.direction == .forward ? ">" : "<"
-        let description = "\(type(of: self)):\(sourceNid)\(d)\(transition)\(d)\(destinationNid))"
-        return [description]
-    }
-}
