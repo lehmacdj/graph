@@ -93,7 +93,7 @@ The content says what kind of file it is, and the extension says which one exact
 ### Reading types
 
 - Of several types, a program uses the first that it can show, in its own order of preference. A stored mark for the preferred one would be one more thing to keep up to date, and programs differ in what they can show anyway. [AGENT CHOICE: choosing-among-types]
-- What the content is counts more than the stated type, which is for what the content can't tell, such as data that has not been downloaded. A reader corrects nothing.
+- When the app shows an image or gives it to another program, what the content is counts more than the stated type, since an image can be told by its content. For all else only the stated type counts, since the content of a text doesn't say which kind of text it is. `ge`'s `vi` names the file for the editor by the stated type, also for an image, and by the content if none is stated. The stated type is also all there is of data that has not been downloaded. A reader corrects nothing.
 - Opening a node in the app downloads its data only up to 20 MB, on every kind of connection. A limit for mobile data only would be a second rule. The 20 MB are an estimate. [AGENT CHOICE: downloads-on-opening]
 - **Other programs never get a blob's path,** only a copy, since a program that saves over the file destroys the data.
 

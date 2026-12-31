@@ -32,7 +32,7 @@ A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory
 
 A program refuses to open a database whose `user_version` is newer than it knows. **A program raises `user_version` before older ones would misread its edits.** It does so in the transaction in which it first writes a change that programs of the current version can't read. So no program ever has to upload or judge a change of its own device that it can't read. `ge` warns before it writes such a change, since the older programs on that device then refuse the graph until they are updated. If one of them is the sync service, the device doesn't sync until then. An engine that is running stops when it sees the newer version. Newer programs can open both versions. Going back to an older program means setting the device up again from the bucket, which loses edits that weren't sent, and a local graph can't go back.
 
-Apart from that, only the program that creates or migrates a database changes its schema.
+Apart from that, only the program that creates or migrates a database changes its schema. The one exception is the index of the changes that aren't sent: the service makes it again if it is missing or damaged, since it would hide edits from the upload (see Discovery and upload).
 
 **No transaction stays open** across user input, network I/O, waiting for a blob, or writing output that may block (such as a pipe whose reader is slow).
 

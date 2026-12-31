@@ -379,11 +379,26 @@ app = [
 
 [[rule]]
 section = "reading-types"
-text = "What the content is counts more than the stated type"
+text = "When the app shows an image or gives it to another program, what the content is counts more than the stated type"
+ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#namesHaveTheExtensionOfTheType",
   "Nodal/NodalTests/LogGraphRepositoryTests.swift#aRowKeepsItsImage",
 ]
+
+[[rule]]
+section = "reading-types"
+text = "For all else only the stated type counts"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#namesHaveTheExtensionOfTheType",
+]
+
+[[rule]]
+section = "reading-types"
+text = "names the file for the editor by the stated type, also for an image, and by the content if none is stated"
+app = "-"
+gap = "Only run by hand."
 
 [[rule]]
 section = "reading-types"

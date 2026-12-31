@@ -239,6 +239,12 @@ app = [
 
 [[rule]]
 section = "connections-and-transactions"
+text = "the service makes it again if it is missing or damaged"
+ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UnsentIndexTests.swift#mendedOnceADay"]
+
+[[rule]]
+section = "connections-and-transactions"
 text = "A command collects what it prints and writes it after its transaction ends."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#prints what a command prints after its transaction, holding up no writer",

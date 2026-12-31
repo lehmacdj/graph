@@ -836,7 +836,7 @@ app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceRemo
 
 [[rule]]
 section = "the-place-of-a-graph"
-text = "it says that the move or the merge isn't finished, that the sync service finishes it, and, except on iOS, that the service's log has the reason if that takes long."
+text = "it says that the move or the merge isn't finished, that the sync service finishes it, and, in `ge` and `ge sync`, that the service's log has the reason if that takes long."
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceDoesTheStep",
 ]
