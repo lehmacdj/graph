@@ -21,6 +21,7 @@ app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#silentDevice"]
 [[rule]]
 section = "retiring-pausing-and-rejoining"
 text = "There is no command to undo a retirement"
+gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "requests-end-with-their-command"
@@ -565,6 +566,7 @@ ge = "-"
 section = "rejoining"
 text = "The reason why a rejoin failed is in `last_error`."
 ge = "-"
+gap = "The tests read the reason from the request, not from last_error."
 
 [[rule]]
 section = "rejoining"

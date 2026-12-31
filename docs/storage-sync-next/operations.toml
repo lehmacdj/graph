@@ -229,6 +229,7 @@ formal = ["operations.json#action-over-item-cap"]
 [[rule]]
 section = "decoding"
 text = "No program reads an item as a stream"
+gap = "It is about how the readers are written."
 
 [[rule]]
 section = "decoding"
@@ -247,6 +248,7 @@ formal = [
 [[rule]]
 section = "decoding"
 text = "A large change is checked in one pass, which also computes its id, and applied in a second."
+gap = "It is about how the readers are written. The tests of large changes see only the result."
 
 [[rule]]
 section = "decoding"
@@ -444,6 +446,7 @@ app = ["Nodal/NodalTests/LogGraphRepositoryTests.swift#changesNameTheBuild"]
 section = "the-operation-map"
 text = "the service `graph-syncd`, if it ever writes a change"
 ge = "-"
+gap = "It writes none in version 1."
 
 [[rule]]
 section = "the-operation-map"
@@ -573,6 +576,8 @@ gap = "Canonical field sets are pinned for sample changes."
 [[rule]]
 section = "the-operation-map"
 text = "No field holds a device's name"
+formal = ["operations.json#largest-integers"]
+gap = "The vectors have every field of a change, and none has a name."
 
 [[rule]]
 section = "the-operation-map"
@@ -750,6 +755,7 @@ formal = [
 [[rule]]
 section = "actions"
 text = "No version-1 program writes an action of kind 0"
+gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "actions"
@@ -912,6 +918,7 @@ gap = "Only the presence of a folder date is checked."
 section = "add-node"
 text = "Only the import of a folder writes it."
 app = "-"
+gap = "No test looks for it after other commands."
 
 [[rule]]
 section = "add-node"
@@ -921,6 +928,7 @@ formal = ["merge.json#folder-date"]
 [[rule]]
 section = "add-node"
 text = "no version-1 program shows it"
+gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "add-node"

@@ -34,6 +34,7 @@ app = "-"
 section = "url-imports"
 text = "A new session downloads a URL again"
 app = "-"
+gap = "It needs a web server."
 
 [[rule]]
 section = "where-imported-urls-are-stored"
@@ -222,6 +223,7 @@ ge = [
 section = "text-without-a-final-newline"
 text = "no program finds it from the content"
 formal = []
+gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "text-without-a-final-newline"

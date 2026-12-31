@@ -95,6 +95,7 @@ app = [
 section = "how-ge-behaves"
 text = "A dry run keeps its request to download a blob"
 app = "-"
+gap = "No test has a dry run that lacks a file."
 
 [[rule]]
 section = "how-ge-behaves"
@@ -156,6 +157,7 @@ gap = "The text is on the device in the test."
 section = "ge-sync"
 text = "The CLI never runs an engine, and never reads a credential or a key."
 app = "-"
+gap = "It is about what the program leaves out. ge has no code for it."
 
 [[rule]]
 section = "ge-sync"
@@ -646,6 +648,7 @@ app = [
 section = "settings-in-the-app"
 text = "A graph of node files has no such action"
 ge = "-"
+gap = "The app has no action yet that deletes a graph."
 
 [[rule]]
 section = "settings-in-the-app"

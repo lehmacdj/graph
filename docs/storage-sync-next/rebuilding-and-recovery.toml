@@ -372,6 +372,7 @@ gap = "The rejoin instruction is unchecked."
 section = "the-repair"
 text = "If no engine runs, the program says that the repair starts when the sync service runs (`sync-service-not-running`)."
 ge = "-"
+gap = "The words are tested for moves and requests, not for a repair."
 
 [[rule]]
 section = "new-devices"
@@ -845,21 +846,26 @@ gap = "That the service's log has the reason isn't checked."
 section = "the-place-of-a-graph"
 text = "The engine itself never writes the configuration file"
 ge = "-"
+gap = "No test compares the file before and after a run of the engine alone."
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "On iOS, a background refresh runs an engine once and tries nothing again."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#refreshes"]
+gap = "That it tries nothing again is not tested."
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "**The order of the locks** is always the engine lock, the file's lock, the database transaction."
 ge = "-"
+gap = "Another order would show only as two programs that wait for each other."
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "Nobody waits for the file's lock inside a transaction, since `add`, `join` and `repair` write to the database while they hold it."
 ge = "-"
+gap = "Another order would show only as two programs that wait for each other."
 
 [[rule]]
 section = "the-place-of-a-graph"
@@ -980,6 +986,7 @@ ge = "-"
 section = "the-place-of-a-graph"
 text = "The step needs no network, so a mistyped bucket doesn't get in the way: after it, the graph can move on or back."
 ge = "-"
+gap = "No test has a mistyped bucket whose graph moves back."
 
 [[rule]]
 section = "merging-graphs"
@@ -1362,6 +1369,10 @@ ge = "-"
 [[rule]]
 section = "moving-a-graph"
 text = "Until then their short ids are shown."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#namesOfDevices",
+]
 
 [[rule]]
 section = "moving-a-graph"
@@ -1484,6 +1495,7 @@ gap = "The missing-entry case is unchecked."
 section = "moving-a-graph"
 text = "The command also says what may stay behind: what other devices have sent to the old graph since."
 ge = "-"
+gap = "No test reads this line."
 
 [[rule]]
 section = "moving-a-graph"
@@ -1641,6 +1653,7 @@ gap = "Only a read-only graph without a second connection is checked."
 section = "backups"
 text = "The error says that the graph's directory has to be writable and needs some free space."
 app = "-"
+gap = "No test makes a backup of a graph that is read-only."
 
 [[rule]]
 section = "backups"
@@ -2048,11 +2061,14 @@ gap = "The order of application is unchecked."
 section = "rebuilding"
 text = "A large change gets a transaction of its own."
 ge = "-"
+gap = "The tests of rebuilding count no transactions."
 
 [[rule]]
 section = "rebuilding"
 text = "Others share transactions of about a second."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#manySmallSegments"]
+gap = "The test has the limits by size and number. None goes by time."
 
 [[rule]]
 section = "rebuilding"

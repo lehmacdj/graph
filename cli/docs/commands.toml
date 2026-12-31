@@ -224,6 +224,7 @@ gap = "The test sets both to the empty text; none leaves them unset."
 [[rule]]
 section = "1-which-commands-take-paths"
 text = "as Ctrl-G at the prompt does"
+gap = "No test has an editor for both."
 
 [[rule]]
 section = "1-which-commands-take-paths"
@@ -1130,6 +1131,7 @@ ge = ["cli/test/golden/ge/path/resolve.golden"]
 [[rule]]
 section = "28-resolve"
 text = "A list of more than 20 is cut short"
+gap = "No golden of resolve lists so many missing nodes."
 
 [[rule]]
 section = "29-allp"
@@ -1151,14 +1153,17 @@ ge = [
 [[rule]]
 section = "29-allp"
 text = "is estimated of the path as typed with each `%all(…)` counted as one step, before anything is looked up"
+gap = "No test comes near the limit with a %all."
 
 [[rule]]
 section = "29-allp"
 text = "again of the path that each round of expanding leaves"
+gap = "No test comes near the limit with a %all."
 
 [[rule]]
 section = "29-allp"
 text = "a `%all(…)` with `n` matches after `k` steps counts about `n × (k + 1)` of the 256"
+gap = "No test comes near the limit with a %all."
 
 [[rule]]
 section = "3-the-edge-commands-rm-mv-cp-rn-cl"
@@ -1464,6 +1469,7 @@ ge = [
 [[rule]]
 section = "41-what-a-step-does"
 text = "The edge that one step of a join creates is never one that another step of the same join follows"
+gap = "No test names it. The random tests of mk against its laws may reach it."
 
 [[rule]]
 section = "41-what-a-step-does"
@@ -1516,6 +1522,7 @@ ge = [
 [[rule]]
 section = "41-what-a-step-does"
 text = "An edge that one of them creates counts for other steps at the distance of the step that created it"
+gap = "No test names it. The random tests of mk against its laws may reach it."
 
 [[rule]]
 section = "41-what-a-step-does"
@@ -2109,6 +2116,7 @@ ge = [
 [[rule]]
 section = "51-what-a-path-compiles-to"
 text = "An `ls` or `at` of a URL counts as writing, since it imports the URL"
+gap = "It needs a web server."
 
 [[rule]]
 section = "51-what-a-path-compiles-to"
@@ -2144,6 +2152,7 @@ gap = "The tests are of the parts. None types half a line in a REPL and reads th
 [[rule]]
 section = "51-what-a-path-compiles-to"
 text = "one right after Enter stops that line's command"
+gap = "Not tested: it depends on when the key is pressed."
 
 [[rule]]
 section = "51-what-a-path-compiles-to"
@@ -2490,6 +2499,7 @@ ge = ["cli/test/golden/ge/damaged/fix-dry-run.golden"]
 [[rule]]
 section = "6-when-a-command-fails"
 text = "`fix` under `ge --dry-run` lists them and then `Would write node: …` lines"
+gap = "No golden has fix under --dry-run."
 
 [[rule]]
 section = "6-when-a-command-fails"

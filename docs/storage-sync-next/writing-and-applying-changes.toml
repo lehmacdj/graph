@@ -68,6 +68,7 @@ ge = ["formalization/stores/compare.py#edit"]
 [[rule]]
 section = "writing-a-change"
 text = "encodes and hashes each action as it makes it"
+gap = "It is about how the writer works. The tests see only the result."
 
 [[rule]]
 section = "writing-a-change"
@@ -185,11 +186,8 @@ app = [
 
 [[rule]]
 section = "applying-a-change"
-text = "Only the engine applies received changes and retries those that wait."
-
-[[rule]]
-section = "applying-a-change"
 text = "Only the engine applies received changes and retries those that wait. Clients never do."
+gap = "It is about what the clients leave out."
 
 [[rule]]
 section = "applying-a-change"
@@ -397,6 +395,7 @@ formal = [
 section = "the-steps"
 text = "The engine posts the change notification after it commits."
 ge = "-"
+gap = "No test looks at the order."
 
 [[rule]]
 section = "the-steps"
@@ -544,6 +543,7 @@ gap = "Configured thresholds do not pin the default."
 [[rule]]
 section = "long-transactions"
 text = "Large changes need no confirmation beyond the one that `mg` asks for"
+gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "long-transactions"
@@ -565,6 +565,7 @@ app = [
 section = "long-transactions"
 text = "A change that doesn't fit in a background session is applied when the app is in the foreground."
 ge = "-"
+gap = "It needs the background of iOS, which no test has."
 
 [[rule]]
 section = "long-transactions"
@@ -752,11 +753,13 @@ gap = "Only the start of the message is checked in ge, and nothing in the app."
 section = "waiting-writers"
 text = "The app adds that it has to stay open, since the latest edits may otherwise be lost: nothing keeps an edit on disk that isn't written yet."
 ge = "-"
+gap = "No test reads this text."
 
 [[rule]]
 section = "waiting-writers"
 text = "On iOS, the app asks for time in the background until it is."
 ge = "-"
+gap = "It needs the background of iOS, which no test has."
 
 [[rule]]
 section = "waiting-writers"
@@ -771,6 +774,7 @@ ge = [
 section = "waiting-writers"
 text = "In the app, an edit that waits can't be cancelled."
 ge = "-"
+gap = "The app has no button for it."
 
 [[rule]]
 section = "waiting-writers"

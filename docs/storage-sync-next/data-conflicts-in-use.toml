@@ -127,6 +127,7 @@ gap = "The app's list is checked, not ge's."
 [[rule]]
 section = "naming-and-showing-a-version"
 text = "A version from the import shows the time of the import's operation, like any other version, although node times leave that time out."
+gap = "No test shows a conflict with a version of an import."
 
 [[rule]]
 section = "naming-and-showing-a-version"
@@ -365,6 +366,7 @@ app = [
 section = "the-app"
 text = "A child whose data is in conflict has a badge on its row."
 ge = "-"
+gap = "No test looks at how a row is drawn."
 
 [[rule]]
 section = "the-app"
@@ -402,6 +404,7 @@ formal = ["test_commands.py#test_moves_under_each_other"]
 [[rule]]
 section = "nodes-that-dropped-out-of-view"
 text = "Nothing repairs this, and no notice is stored."
+gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "garbage-collection"

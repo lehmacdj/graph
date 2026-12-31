@@ -38,6 +38,7 @@ ge = [
 [[rule]]
 section = "plain-labels"
 text = "listings of a label's uses leave that edge out"
+gap = "No test lists the uses of a label that has only this edge."
 
 [[rule]]
 section = "plain-labels"
@@ -174,6 +175,7 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#removalWi
 [[rule]]
 section = "semantic-labels"
 text = "A name is never a plain label node."
+gap = "No test looks at what kind of node a name is."
 
 [[rule]]
 section = "semantic-labels"
@@ -214,6 +216,7 @@ ge = [
 [[rule]]
 section = "the-label-index"
 text = "Listings of a label's uses leave it out."
+gap = "No test lists the uses of a label with an entry."
 
 [[rule]]
 section = "the-label-index"
@@ -420,6 +423,7 @@ ge = ["cli/src/DAL/Log/LabelsSpec.hs#finds the system labels that are indexed"]
 [[rule]]
 section = "system-labels"
 text = "An entry that a user adds for them by hand works like any other."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#matches only the member label by a step ., and keeps the white space of a tag"]
 
 [[rule]]
 section = "system-labels"
@@ -480,6 +484,7 @@ ge = [
 [[rule]]
 section = "the-hierarchy"
 text = "do not go through `plain-labels`, `labels` or the other large system nodes"
+gap = "Not tested: another way would only be slower."
 
 [[rule]]
 section = "naming-system-nodes-in-ge"
@@ -537,6 +542,7 @@ gap = "NFC is untried in the app."
 section = "membership-tags-descriptions-and-lists"
 text = "keeps white space that the user typed inside quotes"
 app = "-"
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#matches only the member label by a step ., and keeps the white space of a tag"]
 
 [[rule]]
 section = "membership-tags-descriptions-and-lists"
@@ -684,6 +690,7 @@ section = "typing-labels"
 text = "A query step `.` matches only the member label."
 app = "-"
 gap = "No test queries with a step `.`."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#matches only the member label by a step ., and keeps the white space of a tag"]
 
 [[rule]]
 section = "typing-labels"
@@ -861,6 +868,7 @@ ge = [
 [[rule]]
 section = "label-texts-on-a-device"
 text = "Constructions aren't refused for it, unless a regex step on the way to a single target skipped a label (see above). `mk` goes ahead with a note"
+gap = "No test makes a path at a node whose label has no text here."
 
 [[rule]]
 section = "label-texts-on-a-device"

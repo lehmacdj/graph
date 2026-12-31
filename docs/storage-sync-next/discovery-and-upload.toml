@@ -8,6 +8,8 @@ ge = "-"
 section = "discovery"
 text = "Reads the directory with a conditional `GET`."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#recordsStatuses"]
+gap = "The test counts the read, and not whether it was conditional."
 
 [[rule]]
 section = "discovery"
@@ -30,6 +32,7 @@ gap = "LastModified is unchecked."
 section = "discovery"
 text = "ETags aren't stored, so after a start the engine reads each status whole once."
 ge = "-"
+gap = "Not tested: another way would only change how much is downloaded."
 
 [[rule]]
 section = "discovery"
@@ -101,6 +104,7 @@ ge = "-"
 section = "discovery"
 text = "The complete listing finds it again after an update."
 ge = "-"
+gap = "No test updates a program that has read past a newer version."
 
 [[rule]]
 section = "discovery"
@@ -374,7 +378,8 @@ ge = "-"
 [[rule]]
 section = "what-the-bucket-lacks"
 text = "`ge sync status` goes on showing the number"
-app = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#lateChanges"]
+gap = "The test reads the number itself, not the line of the command."
 
 [[rule]]
 section = "what-the-bucket-lacks"
@@ -397,7 +402,7 @@ ge = "-"
 [[rule]]
 section = "what-the-bucket-lacks"
 text = "`ge sync status` there says how many changes wait for a file"
-app = "-"
+gap = "The test of this line has changes that wait for an update, not for a file."
 
 [[rule]]
 section = "what-the-bucket-lacks"
@@ -419,6 +424,10 @@ ge = "-"
 section = "when-discovery-runs"
 text = "when the app comes to the foreground, or the service starts;"
 ge = "-"
+app = [
+  "Nodal/NodalTests/SyncSettingsTests.swift#looksOnReturn",
+  "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#stopsAndStartsAgain",
+]
 
 [[rule]]
 section = "when-discovery-runs"
@@ -719,6 +728,8 @@ ge = "-"
 section = "upload"
 text = "On iOS, a background upload must include the status write too."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#refreshes"]
+gap = "Another device finds the change at its next look, which could also list the log."
 
 [[rule]]
 section = "upload"
@@ -977,6 +988,8 @@ ge = "-"
 section = "writing-the-status"
 text = "It keeps the ETag of its status, as last read or written, in memory."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#updatesTheStatus"]
+gap = "The test shows that nothing is written again, not where the ETag is kept."
 
 [[rule]]
 section = "when-discovery-runs"

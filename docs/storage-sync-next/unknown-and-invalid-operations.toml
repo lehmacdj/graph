@@ -186,6 +186,7 @@ ge = "-"
 section = "invalid-operations"
 text = "Version 1 has no repair for one that really is invalid."
 ge = "-"
+gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "unknown-operations-wait"
@@ -257,10 +258,12 @@ gap = "One additional cycle checks persistence without dismissal."
 [[rule]]
 section = "unknown-operations-wait"
 text = "There is no list of affected nodes."
+gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "changing-the-format-later"
 text = "Anything permanent can change only with a new format version"
+gap = "Nothing to run: it decides about later versions."
 
 [[rule]]
 section = "changing-the-format-later"
@@ -274,6 +277,7 @@ formal = [
 [[rule]]
 section = "changing-the-format-later"
 text = "anything new in a change, a further detail included, comes with a new format version"
+gap = "Nothing to run: it decides about later versions."
 
 [[rule]]
 section = "changing-the-format-later"

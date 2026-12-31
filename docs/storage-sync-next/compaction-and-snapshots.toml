@@ -2,11 +2,13 @@
 section = "compaction-and-snapshots"
 text = "Version 1 merges no segments."
 ge = "-"
+gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "compaction-and-snapshots"
 text = "Version 1 has no snapshots."
 ge = "-"
+gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "compaction-and-snapshots"

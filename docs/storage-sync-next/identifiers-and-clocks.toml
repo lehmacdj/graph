@@ -49,6 +49,7 @@ gap = "The resulting ids are checked independently of which table was used."
 [[rule]]
 section = "identifiers"
 text = "Every other new node gets a random id, plain label nodes included."
+gap = "No test looks at the ids of new nodes."
 
 [[rule]]
 section = "identifiers"
@@ -556,3 +557,5 @@ app = [
 [[rule]]
 section = "drift"
 text = "It is never used to stamp changes."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#timesOfAWrongClock"]
+gap = "The test is of the clock alone, without an offset from a bucket."

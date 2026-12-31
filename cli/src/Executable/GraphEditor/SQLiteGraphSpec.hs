@@ -3388,6 +3388,24 @@ spec_versionsInCommands = do
     code `shouldBe` 0
     out `shouldSatisfy` isInfixOf ("would set the data of " <> tshow n1 <> " (5 bytes), replacing 2 versions\n")
     versionsIn dir `shouldReturn` [one, two]
+  it "matches only the member label by a step ., and keeps the white space of a tag" $ withVersions [] \dir -> do
+    let ls path = (\(code, out, _) -> (code, out)) . printed <$> ge dir ["-e", "ls " <> path]
+        run command = ge dir ["-e", command] >>= (`shouldSatisfy` \(code, _, _) -> code == 0)
+        finds path = ls path >>= (`shouldSatisfy` \(code, out) -> code == 0 && tshow n1 `isInfixOf` out)
+        findsNothing path = snd <$> ls path `shouldReturn` "no targets\n"
+        tag = show tagsNID <> "/\"  spaced t \""
+    -- typed white space stays
+    run "tag #\"  spaced t \" a"
+    finds (tag <> "/.")
+    findsNothing (show tagsNID <> "/\"spaced t\"/.")
+    findsNothing (tag <> "/\".\"")
+    -- a typed "." is an ordinary label
+    run ("mk o/\".\"/" <> show n1)
+    finds "o/\".\""
+    findsNothing "o/."
+    -- by an entry that a user adds, the text finds the member label too
+    run ("mk " <> show labelsNID <> "/\".\"/" <> show memberLabelNID)
+    finds (tag <> "/\".\"")
   it "makes a new label in the change that renames an edge" $ withVersions [] \dir -> do
     let counts = withLogGraph "ge test" (pure ()) dir \g ->
           (,) <$> query g.database "SELECT count(*) FROM change" [] <*> query g.database "SELECT count(DISTINCT n) FROM node" []

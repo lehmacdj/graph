@@ -48,6 +48,8 @@ ge = "-"
 [[rule]]
 section = "copies-and-device-identity"
 text = "**In the device list,** the two show as one device, with the name of the last one to write."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#copies"]
+gap = "The copies have one name in the test."
 
 [[rule]]
 section = "copies-and-device-identity"
@@ -109,3 +111,4 @@ gap = "The vectors check hashing, not the source or freshness of the eight bytes
 [[rule]]
 section = "copies-and-device-identity"
 text = "Both must then also make the same edit at the same clock, and the two edits count as one."
+gap = "It explains why that never happens: the random bytes of two changes would have to be equal too."
