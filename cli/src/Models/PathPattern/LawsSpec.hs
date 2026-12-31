@@ -1824,15 +1824,12 @@ rightWithin how (r, conjuncts) =
 -- the things a clause of 4.7 or 4.8 is about: a join in a walk, a join
 -- in a side of a union, a fork of walks, such a fork in a side of a
 -- union, a @++@.
-genDistribution :: Gen ([P.Path], P.Path, P.Path)
-genDistribution = genDistributionAimed True
-
--- | 'genDistribution', or, without the argument, the same with nothing
--- aimed at a clause: the conjuncts and what they are sequenced with are
--- all random paths, and the context is the bare hole three times in
--- five and a random one otherwise. Most of these draws are within the
--- conditions of 4.7 and 4.8, which the small paths of 'genDistribution'
--- mostly are not.
+--
+-- Without the argument nothing is aimed at a clause: the conjuncts and
+-- what they are sequenced with are all random paths, and the context is
+-- the bare hole three times in five and a random one otherwise. Most of
+-- these draws are within the conditions of 4.7 and 4.8, which the small
+-- paths mostly are not.
 genDistributionAimed :: Bool -> Gen ([P.Path], P.Path, P.Path)
 genDistributionAimed aimed
   | aimed =
@@ -1874,8 +1871,8 @@ leftPair (conjuncts, c) = (conj conjuncts P.:/ c, conj [a P.:/ c | a <- conjunct
 rightPair :: (P.Path, [P.Path]) -> (P.Path, P.Path)
 rightPair (r, conjuncts) = (r P.:/ conj conjuncts, conj [r P.:/ p | p <- conjuncts])
 
--- | The pairs of 4.7 for the draws chosen: of 'genDistribution', or,
--- without the first argument, of the generator with nothing aimed.
+-- | The pairs of 4.7 for the draws chosen, aimed or not
+-- ('genDistributionAimed').
 leftCases :: Bool -> (([P.Path], P.Path) -> Bool) -> [(P.Path, P.Path)]
 leftCases aimed chosen =
   [ pair
