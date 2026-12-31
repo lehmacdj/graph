@@ -231,7 +231,7 @@ private final class HangingBucket: PassingObjectStore {
     private static let hour: Int64 = 3_600_000
 
     /// Of a time in which the app isn't open, only the first hours count for a failure, however long it
-    /// is, and also if the app has ended meanwhile.
+    /// is, also if the app has ended meanwhile, and if the system lets it refresh more often than that.
     @Test(arguments: [false, true]) func failuresOfAClosedApp(hasEnded: Bool) async throws {
         let app = App(), store = try await app.create("g")
         var service = app.service
@@ -255,7 +255,12 @@ private final class HangingBucket: PassingObjectStore {
 
         // Not open for three days.
         await service.stop().value
-        app.clock.advance(hours: 72)
+        for _ in 1...18 {
+            app.clock.advance(hours: 4)
+            if hasEnded { service = app.service }
+            await service.refresh().value
+            #expect(try await since() == start)
+        }
         try await open()
         #expect(try await since() == start + 66 * Self.hour)
         #expect(try await !isRed())
