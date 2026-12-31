@@ -20,7 +20,29 @@ final class WriteNotices {
     private var waits: [LogStore.Wait: Int] = [:]
     private(set) var hasLargeChange = false
     /// Failures of the user's edits, whose screens may be gone.
-    private(set) var failures: [WriteProblem] = []
+    private(set) var failures: [WriteProblem] { didSet { save() } }
+    /// The titles of the writes that go on.
+    private var running: [UUID: String] = [:] { didSet { save() } }
+
+    private let defaults: UserDefaults
+    private static let key = "failures of edits"
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        failures = defaults.data(forKey: Self.key)
+            .flatMap { try? JSONDecoder().decode([WriteProblem].self, from: $0) } ?? []
+    }
+
+    /// Keeps what the next run of the app shows if this one ends before the user has dismissed it: the
+    /// failures, and that writes were going on.
+    private func save() {
+        let unfinished = running.values.sorted().map {
+            WriteProblem(
+                title: $0,
+                message: "The app ended while this was going on, so check whether it was done (app-ended)")
+        }
+        defaults.set(try? JSONEncoder().encode(failures + unfinished), forKey: Self.key)
+    }
 
     /// What the user is told that the writes wait for.
     var wait: LogStore.Wait? { [.largeChange, .otherChanges].first { waits[$0, default: 0] > 0 } }
@@ -51,19 +73,22 @@ final class WriteNotices {
             time = .invalid
         }
         time = application.beginBackgroundTask(withName: "Write an edit") { end() }
+        let id = UUID()
+        running[id] = title
         Task {
             do {
                 try await write()
             } catch {
                 failures.append(WriteProblem(title: title, message: describe(error)))
             }
+            running[id] = nil
             end()
         }
     }
 }
 
 /// A write that the graph refused or that failed, shown until dismissed.
-struct WriteProblem {
+struct WriteProblem: Codable, Equatable {
     let title: String
     let message: String
 }

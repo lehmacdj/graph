@@ -24,6 +24,16 @@ func perform(_ write: @escaping () async throws -> Void, as title: String) {
     WriteNotices.shared.run(as: title) { try await write() }
 }
 
+/// Whether to take away the last way to a node, asked by the view that has the
+/// ``SwiftUICore/View/removalAlert(_:)``.
+@MainActor
+@Observable
+final class RemovalQuestion {
+    fileprivate(set) var removal: Removal?
+    /// Whether the view is on the screen. A question that it can't ask would get lost.
+    var canAsk = false
+}
+
 /// A link or a tag that the user takes away.
 struct Removal {
     /// "link" or "tag".
@@ -32,18 +42,17 @@ struct Removal {
     var node = "this node"
     let remove: @MainActor (_ evenIfLost: Bool) async throws -> Void
 
-    /// Takes it away. If the node would be lost, puts the removal in `question` instead, for
-    /// ``SwiftUICore/View/removalAlert(_:)`` to ask first.
+    /// Takes it away. If the node would be lost, puts the removal in `question` instead. If the user has
+    /// left the screen by then, since the write had to wait, the refusal is a failure like any other.
     @MainActor
-    func begin(asking question: Binding<Removal?>) {
-        perform(
-            {
-                do {
-                    try await remove(false)
-                } catch GraphEditError.wouldBeLost {
-                    question.wrappedValue = self
-                }
-            }, as: "Can't remove the \(what)")
+    func begin(asking question: RemovalQuestion, notices: WriteNotices = .shared) {
+        notices.run(as: "Can't remove the \(what)") {
+            do {
+                try await remove(false)
+            } catch GraphEditError.wouldBeLost where question.canAsk {
+                question.removal = self
+            }
+        }
     }
 }
 
@@ -51,13 +60,13 @@ struct Removal {
 struct RemoveTagButtons: View {
     let tags: [EdgeLabel]
     let remove: @MainActor (_ tag: EdgeLabel, _ evenIfLost: Bool) async throws -> Void
-    @Binding var removal: Removal?
+    let question: RemovalQuestion
 
     var body: some View {
         ForEach(tags, id: \.self) { tag in
             Button((tag.isTextKnown ? "#" : "") + tag.shownName, role: .destructive) {
                 Removal(what: "tag") { try await remove(tag, $0) }
-                    .begin(asking: $removal)
+                    .begin(asking: question)
             }
         }
     }
@@ -65,12 +74,12 @@ struct RemoveTagButtons: View {
 
 extension View {
     /// Asks whether to take away the last way to a node.
-    func removalAlert(_ removal: Binding<Removal?>) -> some View {
+    func removalAlert(_ question: RemovalQuestion) -> some View {
         alert(
-            "Remove the last way to \(removal.wrappedValue?.node ?? "")?",
+            "Remove the last way to \(question.removal?.node ?? "")?",
             isPresented: Binding(
-                get: { removal.wrappedValue != nil }, set: { if !$0 { removal.wrappedValue = nil } }),
-            presenting: removal.wrappedValue
+                get: { question.removal != nil }, set: { if !$0 { question.removal = nil } }),
+            presenting: question.removal
         ) { removal in
             Button("Remove", role: .destructive) {
                 perform({ try await removal.remove(true) }, as: "Can't remove the \(removal.what)")
@@ -82,6 +91,8 @@ extension View {
                 its data are kept, and running gc in ge lists nodes like this one.
                 """)
         }
+        .onAppear { question.canAsk = true }
+        .onDisappear { question.canAsk = false }
     }
 }
 
@@ -111,7 +122,7 @@ private struct AddTagAlert: ViewModifier {
 struct TransitionCell: View {
     @State var vm: AnyTransitionVM
     @State var addingTag = false
-    @State private var removal: Removal?
+    @State private var question = RemovalQuestion()
 
     init(_ transitionVM: AnyTransitionVM) {
         _vm = State(wrappedValue: transitionVM)
@@ -266,7 +277,7 @@ struct TransitionCell: View {
             Removal(
                 what: what, node: vm.direction == .forward ? "this node" : "the open node",
                 remove: vm.removeLink
-            ).begin(asking: $removal)
+            ).begin(asking: question)
         } label: {
             Label("Remove", systemImage: vm.isTag ? "tag.slash" : "minus.circle")
         }
@@ -278,7 +289,7 @@ struct TransitionCell: View {
         // the row of a tag offers only to remove that one
         if !vm.isTag, let tags = vm.tags.loaded, !tags.isEmpty {
             Menu {
-                RemoveTagButtons(tags: tags, remove: vm.removeTag, removal: $removal)
+                RemoveTagButtons(tags: tags, remove: vm.removeTag, question: question)
             } label: {
                 Label("Remove tag", systemImage: "tag.slash")
             }
@@ -348,7 +359,7 @@ struct TransitionCell: View {
                 }
             }
             .addTagAlert(isPresented: $addingTag, addTag: vm.addTag)
-            .removalAlert($removal)
+            .removalAlert(question)
             .task { await vm.subscribe() }
     }
 }

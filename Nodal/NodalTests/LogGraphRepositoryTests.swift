@@ -407,7 +407,10 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
     }
 
     @MainActor @Test func notices() async throws {
-        let notices = WriteNotices()
+        let suite = "notices-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let notices = WriteNotices(defaults: defaults)
         func settle(until condition: () -> Bool) async {
             for _ in 0..<1_000 where !condition() { await Task.yield() }
         }
@@ -428,16 +431,51 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         #expect(!notices.hasLargeChange)
     }
 
-    /// Whoever made an edit may be on another screen when it fails.
+    /// Whoever made an edit may be on another screen when it fails, or iOS may have ended the app.
     @MainActor @Test func failuresOfEdits() async throws {
-        let notices = WriteNotices()
+        let suite = "failuresOfEdits-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        /// As after the app was started again.
+        func kept() -> [WriteProblem] { WriteNotices(defaults: defaults).failures }
+
+        let notices = WriteNotices(defaults: defaults)
         for title in ["one", "another"] {
             notices.run(as: title) { throw CocoaError(.fileNoSuchFile) }
         }
-        for _ in 0..<1_000 where notices.failures.count < 2 { await Task.yield() }
+        try await eventually("the failures") { notices.failures.count == 2 }
         #expect(notices.failures.map(\.title) == ["one", "another"])
+        #expect(kept() == notices.failures)
         notices.dismissFailures()
+        #expect(notices.failures.isEmpty && kept().isEmpty)
+
+        let (release, continuation) = AsyncStream<Void>.makeStream()
+        var isWritten = false
+        notices.run(as: "slow") {
+            for await _ in release {}
+            isWritten = true
+        }
+        #expect(kept().map(\.title) == ["slow"] && kept()[0].message.contains("(app-ended)"))
+        continuation.finish()
+        try await eventually("the write") { isWritten && kept().isEmpty }
         #expect(notices.failures.isEmpty)
+    }
+
+    /// The write can have waited until the row is gone, which would have asked.
+    @MainActor @Test(arguments: [true, false])
+    func aRemovalThatTheScreenCannotAskAbout(isShown: Bool) async throws {
+        let suite = "aRemovalThatTheScreenCannotAskAbout-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let (notices, question) = (WriteNotices(defaults: defaults), RemovalQuestion())
+        question.canAsk = isShown
+        let lost = GraphEditError.wouldBeLost(node(a))
+        Removal(what: "link") { _ in throw lost }.begin(asking: question, notices: notices)
+        try await eventually("the answer") { question.removal != nil || !notices.failures.isEmpty }
+        #expect((question.removal != nil) == isShown)
+        #expect(
+            notices.failures
+                == (isShown ? [] : [WriteProblem(title: "Can't remove the link", message: lost.description)]))
     }
 
     @Test func timesOfVersions() {

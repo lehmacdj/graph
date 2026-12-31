@@ -760,6 +760,18 @@ gap = "It needs the background of iOS, which no test has."
 
 [[rule]]
 section = "waiting-writers"
+text = "are told over any screen until the user dismisses them, also after the app was started again."
+ge = "-"
+app = ["Nodal/NodalTests/LogGraphRepositoryTests.swift#failuresOfEdits"]
+
+[[rule]]
+section = "waiting-writers"
+text = "An edit that was going on when the app ended is told then too, as one to check, since it may have been written."
+ge = "-"
+app = ["Nodal/NodalTests/LogGraphRepositoryTests.swift#failuresOfEdits"]
+
+[[rule]]
+section = "waiting-writers"
 text = "In `ge`, the user can interrupt it."
 app = "-"
 ge = [

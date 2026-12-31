@@ -585,6 +585,13 @@ app = [
 
 [[rule]]
 section = "membership-tags-descriptions-and-lists"
+text = "If the user has left the screen before the app knows, it says instead that nothing was removed."
+ge = "-"
+app = ["Nodal/NodalTests/LogGraphRepositoryTests.swift#aRemovalThatTheScreenCannotAskAbout"]
+gap = "No test sees that a row that is gone counts as one that can't ask."
+
+[[rule]]
+section = "membership-tags-descriptions-and-lists"
 text = "Removing the last link from a parent also takes the node out of that parent's favorites and worse lists."
 ge = "-"
 app = [
