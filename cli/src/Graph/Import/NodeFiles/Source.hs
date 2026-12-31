@@ -362,6 +362,12 @@ spec_sourceFiles = do
       removeFile original
       createFileLink copy original
       said `shouldReturn` [shownName copy <> " has the same content as " <> pack id' <> ".data"]
+  it "names a conflict copy of a missing node file also if iCloud has its content" $
+    withSystemTempDirectory "conflict-copies" \dir -> do
+      writeFile (dir </> id' <> " 2.json") "x"
+      files <- sourceFiles (\_ -> pure (Just Evicted)) dir
+      let (_, copies) = besideMissingNodeFiles dir files
+      [(shownName (id' <> " 2.json") <> " may be the missing ") `isPrefixOf` copy | copy <- copies] `shouldBe` [True]
   it "names each file to download, or has the shell find them if they are many" do
     downloadCommand "/g" ["a", "b"] `shouldBe` "`brctl download /g/a; brctl download /g/b`"
     downloadCommand "/a b" (replicate 6 "a")

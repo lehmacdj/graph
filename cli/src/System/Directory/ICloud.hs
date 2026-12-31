@@ -51,7 +51,10 @@ isInICloud _ = pure False
 -- This does neither. Always False on other systems than macOS.
 isEvicted :: FilePath -> IO Bool
 #ifdef darwin_HOST_OS
-isEvicted path = (/= 0) . (.&. c_SF_DATALESS) <$> flagsOf path
+isEvicted path = isDataless <$> flagsOf path
+
+isDataless :: CUInt -> Bool
+isDataless flags = flags .&. c_SF_DATALESS /= 0
 
 -- | As `ls -lO` shows them
 flagsOf :: FilePath -> IO CUInt
@@ -144,6 +147,8 @@ spec_isEvicted =
       flagsOf file `shouldReturn` 0
       runProcess_ (proc "/usr/bin/chflags" ["hidden", file])
       flagsOf file `shouldReturn` c_UF_HIDDEN
+      -- (SF_DATALESS and SF_ARCHIVED of sys/stat.h)
+      map isDataless [0x40000000, 0x40000000 + c_UF_HIDDEN, 0x00010000, c_UF_HIDDEN] `shouldBe` [True, True, False, False]
       isEvicted (dir </> "missing") `shouldThrow` anyIOException
 
 foreign import capi unsafe "sys/stat.h value UF_HIDDEN" c_UF_HIDDEN :: CUInt
