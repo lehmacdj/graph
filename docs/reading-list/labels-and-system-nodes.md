@@ -292,8 +292,8 @@ When a program ensures a hierarchy label, it creates the node and its membership
 
 <b>If one of these nodes has data in a node-file graph, the origin included, an import moves the data to a new node (`system-node-data`, see Importing node files).</b>
 
-- ge: [lists all that stops an import at once, before it reads data](../../cli/src/Graph/Import/NodeFilesSpec.hs#L165)
-- other check: [check refusal, in formalization/import/check.py](../../formalization/import/check.py#L178) – What an import without a terminal says: each kind with its number
+- ge: [lists all that stops an import at once, before it reads data](../../cli/src/Graph/Import/NodeFilesSpec.hs#L169)
+- other check: [check refusal, in formalization/import/check.py](../../formalization/import/check.py#L180) – What an import without a terminal says: each kind with its number
 
 ### [System labels](../../docs/storage-sync-next/labels-and-system-nodes.md#system-labels)
 
@@ -569,7 +569,7 @@ A program that shows a label whose text is a missing blob <b>wants the blob as a
 
 - ge: [says how many labels have a text that isn't on this device](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2605)
 - app: [a tag whose text is not here](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L893) – The app shows its id, and not as if that were its name (\``EdgeLabelText`\`).
-- app: [downloads what the user looks at](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L86) – Data that is only on another device shows when it comes, and until then why it doesn't.
+- app: [downloads what the user looks at](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L39) – Data that is only on another device shows when it comes, and until then why it doesn't.
 
 <b>During maintenance, the program only notes that the text is missing.</b>
 

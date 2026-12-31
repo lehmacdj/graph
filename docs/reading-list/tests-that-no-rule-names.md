@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-1948 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+1947 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -942,20 +942,20 @@
 
 <details><summary>cli/src/Graph/Import/NodeFiles/Fixes.hs: 14 of 15</summary>
 
-- [moves what a day has to a new node, or leaves it out](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L395)
-- [keeps the edge that led to the old node](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L408)
-- [puts new nodes under a new node, also if its label is in use](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L413)
-- [moves both ends of an edge between two nodes that are left out](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L421)
-- [keeps an edge to an index, which the new graph doesn't have](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L441)
-- [decides on each node singly](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L447)
-- [moves only the source of an edge from import-urls that is no URL](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L461)
-- [makes no two edges one when it takes U+0000 out of labels](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L466)
-- [gives another name to an edge with the name of a system node](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L469)
-- [moves the data of system nodes](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L472)
-- [gives another id to a node with one of a SQLite graph](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L478)
-- [takes a date from a system node, with its times](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L487)
-- [uses a data file whose name differs in capitals, but only one for a node](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L495)
-- [leaves out data that can't be read or is too large, and times later than now](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L506)
+- [moves what a day has to a new node, or leaves it out](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L397)
+- [keeps the edge that led to the old node](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L410)
+- [puts new nodes under a new node, also if its label is in use](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L415)
+- [moves both ends of an edge between two nodes that are left out](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L423)
+- [keeps an edge to an index, which the new graph doesn't have](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L443)
+- [decides on each node singly](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L449)
+- [moves only the source of an edge from import-urls that is no URL](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L463)
+- [makes no two edges one when it takes U+0000 out of labels](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L468)
+- [gives another name to an edge with the name of a system node](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L471)
+- [moves the data of system nodes](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L474)
+- [gives another id to a node with one of a SQLite graph](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L480)
+- [takes a date from a system node, with its times](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L489)
+- [uses a data file whose name differs in capitals, but only one for a node](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L497)
+- [leaves out data that can't be read or is too large, and times later than now](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L508)
 
 </details>
 
@@ -981,36 +981,36 @@
 
 </details>
 
-<details><summary>cli/src/Graph/Import/NodeFiles/Source.hs: 3 of 7</summary>
+<details><summary>cli/src/Graph/Import/NodeFiles/Source.hs: 3 of 8</summary>
 
-- [knows node files and data files under their exact names only](../../cli/src/Graph/Import/NodeFiles/Source.hs#L331)
-- [names each file to download, or has the shell find them if they are many](../../cli/src/Graph/Import/NodeFiles/Source.hs#L371)
-- [counts all else but what macOS puts there, and the copies that fix kept apart](../../cli/src/Graph/Import/NodeFiles/Source.hs#L383)
+- [knows node files and data files under their exact names only](../../cli/src/Graph/Import/NodeFiles/Source.hs#L339)
+- [names each file to download, or has the shell find them if they are many](../../cli/src/Graph/Import/NodeFiles/Source.hs#L379)
+- [counts all else but what macOS puts there, and the copies that fix kept apart](../../cli/src/Graph/Import/NodeFiles/Source.hs#L400)
 
 </details>
 
-<details><summary>cli/src/Graph/Import/NodeFilesSpec.hs: 14 of 43</summary>
+<details><summary>cli/src/Graph/Import/NodeFilesSpec.hs: 14 of 50</summary>
 
 
 **import node files**
 
-- [takes a node file that is no file for damage](../../cli/src/Graph/Import/NodeFilesSpec.hs#L424)
-- [asks nothing about a graph that it can import as it is](../../cli/src/Graph/Import/NodeFilesSpec.hs#L436)
-- [refuses an edge from system-nodes that has the name of another system node](../../cli/src/Graph/Import/NodeFilesSpec.hs#L625)
-- [takes a URL with a domain of any length](../../cli/src/Graph/Import/NodeFilesSpec.hs#L639)
-- [refuses data whose name differs from its node's only in capitals](../../cli/src/Graph/Import/NodeFilesSpec.hs#L656)
-- [gives a node no other data while its own isn't downloaded, and names what it doesn't import](../../cli/src/Graph/Import/NodeFilesSpec.hs#L665)
-- [calls a new node by what it stands for while it asks](../../cli/src/Graph/Import/NodeFilesSpec.hs#L684)
-- [refuses times that are later than the change since the clock was set back](../../cli/src/Graph/Import/NodeFilesSpec.hs#L728)
-- [says that the new graph failed, not the data, when that can't be written](../../cli/src/Graph/Import/NodeFilesSpec.hs#L845)
-- [names what a killed import left, and leaves it alone](../../cli/src/Graph/Import/NodeFilesSpec.hs#L859)
-- [uses the types given by hand, under any of several nodes](../../cli/src/Graph/Import/NodeFilesSpec.hs#L866)
-- [finds the extension of a name after NFC](../../cli/src/Graph/Import/NodeFilesSpec.hs#L897)
+- [takes a node file that is no file for damage](../../cli/src/Graph/Import/NodeFilesSpec.hs#L530)
+- [asks nothing about a graph that it can import as it is](../../cli/src/Graph/Import/NodeFilesSpec.hs#L542)
+- [refuses an edge from system-nodes that has the name of another system node](../../cli/src/Graph/Import/NodeFilesSpec.hs#L731)
+- [takes a URL with a domain of any length](../../cli/src/Graph/Import/NodeFilesSpec.hs#L745)
+- [refuses data whose name differs from its node's only in capitals](../../cli/src/Graph/Import/NodeFilesSpec.hs#L762)
+- [gives a node no other data while its own isn't downloaded, and names what it doesn't import](../../cli/src/Graph/Import/NodeFilesSpec.hs#L771)
+- [calls a new node by what it stands for while it asks](../../cli/src/Graph/Import/NodeFilesSpec.hs#L790)
+- [refuses times that are later than the change since the clock was set back](../../cli/src/Graph/Import/NodeFilesSpec.hs#L834)
+- [says that the new graph failed, not the data, when that can't be written](../../cli/src/Graph/Import/NodeFilesSpec.hs#L951)
+- [names what a killed import left, and leaves it alone](../../cli/src/Graph/Import/NodeFilesSpec.hs#L965)
+- [uses the types given by hand, under any of several nodes](../../cli/src/Graph/Import/NodeFilesSpec.hs#L972)
+- [finds the extension of a name after NFC](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1003)
 
 **imported tags**
 
-- [keep what the type that the import gives a file keeps](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1047)
-- [are tested in all of these cases](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1052)
+- [keep what the type that the import gives a file keeps](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1153)
+- [are tested in all of these cases](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1158)
 
 </details>
 
@@ -2664,12 +2664,12 @@
 <details><summary>Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift: 7 of 28</summary>
 
 - [complete cycles](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L107)
-- [stops with a wrong key](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L579)
-- [order](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L703)
-- [stops in the middle](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L724)
-- [kinds of failures](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L751)
-- [forgets what arrived](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L781)
-- [forgets waits](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L797)
+- [stops with a wrong key](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L567)
+- [order](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L691)
+- [stops in the middle](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L712)
+- [kinds of failures](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L739)
+- [forgets what arrived](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L769)
+- [forgets waits](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L785)
 
 </details>
 
@@ -3134,13 +3134,12 @@
 
 </details>
 
-<details><summary>Nodal/NodalTests/EmbeddedServiceTests.swift: 5 of 8</summary>
+<details><summary>Nodal/NodalTests/EmbeddedServiceTests.swift: 4 of 7</summary>
 
-- [syncs two devices through a folder](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L47)
-- [a download that was asked for stays](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L297)
-- [what no background refresh means](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L313)
-- [local graph has nothing to download](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L323)
-- [a failed download names what the app has](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L336)
+- [a download that was asked for stays](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L250)
+- [what no background refresh means](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L266)
+- [local graph has nothing to download](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L276)
+- [a failed download names what the app has](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L289)
 
 </details>
 
@@ -3165,10 +3164,10 @@
 
 <details><summary>Nodal/NodalTests/GraphSyncStatusTests.swift: 4 of 7</summary>
 
-- [follows the database and the configuration](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L44)
-- [asks for details only if they may have changed](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L69)
-- [lists the files on their way](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L177)
-- [keeps the last state if it cant be read](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L197)
+- [follows the database and the configuration](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L36)
+- [asks for details only if they may have changed](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L61)
+- [lists the files on their way](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L169)
+- [keeps the last state if it cant be read](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L189)
 
 </details>
 
@@ -3222,29 +3221,29 @@
 
 <details><summary>Nodal/NodalTests/SyncSettingsTests.swift: 23 of 36</summary>
 
-- [looks](../../Nodal/NodalTests/SyncSettingsTests.swift#L128)
-- [stops waiting for a look](../../Nodal/NodalTests/SyncSettingsTests.swift#L164)
-- [notices its own window](../../Nodal/NodalTests/SyncSettingsTests.swift#L185)
-- [asks before it goes on](../../Nodal/NodalTests/SyncSettingsTests.swift#L260)
-- [can stop waiting](../../Nodal/NodalTests/SyncSettingsTests.swift#L309)
-- [ends with its screen](../../Nodal/NodalTests/SyncSettingsTests.swift#L359)
-- [begins one action at a time](../../Nodal/NodalTests/SyncSettingsTests.swift#L454)
-- [says that it waits for the configuration](../../Nodal/NodalTests/SyncSettingsTests.swift#L473)
-- [opens a graph again](../../Nodal/NodalTests/SyncSettingsTests.swift#L496)
-- [rebuilds a graph that damage keeps from opening](../../Nodal/NodalTests/SyncSettingsTests.swift#L542)
-- [says what is left of a graph whose database cannot be opened](../../Nodal/NodalTests/SyncSettingsTests.swift#L565)
-- [keeps no secret](../../Nodal/NodalTests/SyncSettingsTests.swift#L579)
-- [begins only with accepted credentials](../../Nodal/NodalTests/SyncSettingsTests.swift#L611)
-- [hidden screen stores no credentials](../../Nodal/NodalTests/SyncSettingsTests.swift#L651)
-- [finds the region without an entry](../../Nodal/NodalTests/SyncSettingsTests.swift#L681)
-- [asks azure only for ASAS](../../Nodal/NodalTests/SyncSettingsTests.swift#L691)
-- [leaves out credentials that no field shows](../../Nodal/NodalTests/SyncSettingsTests.swift#L698)
-- [says why stored credentials cannot be read](../../Nodal/NodalTests/SyncSettingsTests.swift#L709)
-- [marks a copied key code as secret](../../Nodal/NodalTests/SyncSettingsTests.swift#L757)
-- [a secret field takes a pasted code](../../Nodal/NodalTests/SyncSettingsTests.swift#L826)
-- [secrets go with their fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L961)
-- [shows no key code that was hidden](../../Nodal/NodalTests/SyncSettingsTests.swift#L988)
-- [cleans what is entered](../../Nodal/NodalTests/SyncSettingsTests.swift#L1012)
+- [looks](../../Nodal/NodalTests/SyncSettingsTests.swift#L119)
+- [stops waiting for a look](../../Nodal/NodalTests/SyncSettingsTests.swift#L155)
+- [notices its own window](../../Nodal/NodalTests/SyncSettingsTests.swift#L176)
+- [asks before it goes on](../../Nodal/NodalTests/SyncSettingsTests.swift#L251)
+- [can stop waiting](../../Nodal/NodalTests/SyncSettingsTests.swift#L300)
+- [ends with its screen](../../Nodal/NodalTests/SyncSettingsTests.swift#L350)
+- [begins one action at a time](../../Nodal/NodalTests/SyncSettingsTests.swift#L445)
+- [says that it waits for the configuration](../../Nodal/NodalTests/SyncSettingsTests.swift#L464)
+- [opens a graph again](../../Nodal/NodalTests/SyncSettingsTests.swift#L487)
+- [rebuilds a graph that damage keeps from opening](../../Nodal/NodalTests/SyncSettingsTests.swift#L533)
+- [says what is left of a graph whose database cannot be opened](../../Nodal/NodalTests/SyncSettingsTests.swift#L556)
+- [keeps no secret](../../Nodal/NodalTests/SyncSettingsTests.swift#L570)
+- [begins only with accepted credentials](../../Nodal/NodalTests/SyncSettingsTests.swift#L602)
+- [hidden screen stores no credentials](../../Nodal/NodalTests/SyncSettingsTests.swift#L642)
+- [finds the region without an entry](../../Nodal/NodalTests/SyncSettingsTests.swift#L672)
+- [asks azure only for ASAS](../../Nodal/NodalTests/SyncSettingsTests.swift#L682)
+- [leaves out credentials that no field shows](../../Nodal/NodalTests/SyncSettingsTests.swift#L689)
+- [says why stored credentials cannot be read](../../Nodal/NodalTests/SyncSettingsTests.swift#L700)
+- [marks a copied key code as secret](../../Nodal/NodalTests/SyncSettingsTests.swift#L748)
+- [a secret field takes a pasted code](../../Nodal/NodalTests/SyncSettingsTests.swift#L817)
+- [secrets go with their fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L952)
+- [shows no key code that was hidden](../../Nodal/NodalTests/SyncSettingsTests.swift#L979)
+- [cleans what is entered](../../Nodal/NodalTests/SyncSettingsTests.swift#L1003)
 
 </details>
 

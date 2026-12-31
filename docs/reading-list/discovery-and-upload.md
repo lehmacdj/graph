@@ -309,7 +309,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>when the app comes to the foreground, or the service starts;</b>
 
-- app: [looks on return](../../Nodal/NodalTests/SyncSettingsTests.swift#L145) – Only the lock is held here, since an engine could look by itself meanwhile.
+- app: [looks on return](../../Nodal/NodalTests/SyncSettingsTests.swift#L136) – Only the lock is held here, since an engine could look by itself meanwhile.
 - app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L163) – The app goes to the background and comes back. What it sent at last is announced.
 
 <b>when somebody asks for it: `ge sync now`, "Look now", or a person who comes back to the app, but then at most every 30 seconds</b>.

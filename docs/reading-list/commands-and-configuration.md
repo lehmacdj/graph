@@ -119,7 +119,7 @@ To say why nothing syncs, <b>`ge` reads the service's configuration file, only w
 <b>Lists show a node's modification time.</b>
 
 - ge: [lists when nodes were last changed, and with --created when they were created](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1089)
-- other check: [check reading, in formalization/import/check.py](../../formalization/import/check.py#L350) – What ge lists at every node, in both graphs. A node has the tags that it had, and maybe more, and stays in the lists that it was in.
+- other check: [check reading, in formalization/import/check.py](../../formalization/import/check.py#L352) – What ge lists at every node, in both graphs. A node has the tags that it had, and maybe more, and stays in the lists that it was in.
 
 They are `--created` and `--modified`, and each names a column: <b>`ls --created` shows only the creation time, `ls --created --modified` shows both, the creation time first, and `ls --modified` is the default.</b>
 
@@ -129,7 +129,7 @@ They are `--created` and `--modified`, and each names a column: <b>`ls --created
 
 - ge: **no test**
 - app: **no test**
-- other check: [check reading, in formalization/import/check.py](../../formalization/import/check.py#L350)
+- other check: [check reading, in formalization/import/check.py](../../formalization/import/check.py#L352)
 
 Plain labels with the same text <b>are one group in the app, also while the text isn't on this device</b>, since twins are matched by hash.
 
@@ -411,19 +411,19 @@ A program that changes the file <b>holds a lock on it from reading to saving, so
 
 Before "Enable sync" or joining a graph <b>turns the sync service on, the app says so</b>.
 
-- app: [turns on the service too](../../Nodal/NodalTests/SyncSettingsTests.swift#L239) – Only when the graph begins to sync, and only if it does.
+- app: [turns on the service too](../../Nodal/NodalTests/SyncSettingsTests.swift#L230) – Only when the graph begins to sync, and only if it does.
 - app: [joins by the key code](../../Nodal/NodalTests/GraphJoiningTests.swift#L55)
 - Not checked: What the app says before is not looked at.
 
 <b>"Rejoin as a new device" is offered on a retired device too.</b>
 
-- app: [offers to rejoin where an error names it](../../Nodal/NodalTests/SyncSettingsTests.swift#L228)
+- app: [offers to rejoin where an error names it](../../Nodal/NodalTests/SyncSettingsTests.swift#L219)
 - Not checked: The retired device is not tried.
 
 Rebuilding, merging and repairing <b>each ask for confirmation and say what they do</b>.
 
-- app: [explains first](../../Nodal/NodalTests/SyncSettingsTests.swift#L282)
-- app: [merges and opens again](../../Nodal/NodalTests/SyncSettingsTests.swift#L397)
+- app: [explains first](../../Nodal/NodalTests/SyncSettingsTests.swift#L273)
+- app: [merges and opens again](../../Nodal/NodalTests/SyncSettingsTests.swift#L388)
 - Not checked: Only the repair and the merge are tried.
 
 On a device that has the credentials of a bucket, <b>the app offers that bucket and the graphs in it, so that nothing has to be typed</b>.
@@ -493,7 +493,7 @@ On a device that has the credentials of a bucket, <b>the app offers that bucket 
 
 <b>Each state has a symbol of its own, since color alone doesn't reach everyone</b>.
 
-- app: [has a symbol for each state](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L138)
+- app: [has a symbol for each state](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L130)
 
 Red <b>is for what someone has to do something about, and grey for what passes by itself or was chosen</b>, such as a lost connection, a pause or a running repair.
 
@@ -507,7 +507,7 @@ If there are several problems, <b>a red one comes first</b>.
 If no engine runs for more than a few seconds, <b>or syncing isn't set up here, it is red</b>, since the edits then reach no other device.
 
 - app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L53)
-- app: [notices that the engine stops](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L88) – An engine that stops writes nothing.
+- app: [notices that the engine stops](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L80) – An engine that stops writes nothing.
 - Not checked: The colour itself and the few seconds are not checked.
 
 After a day of failures <b>it is red for whatever reason, since a mistyped address looks like a lost connection too</b>.
@@ -525,7 +525,7 @@ Files that alone get no answer, <b>while discovery works, stay grey</b>.
 
 <b>The line and the symbol follow the same state, so the symbol never shows a graph as up to date when the line doesn't.</b>
 
-- app: [has a symbol for each state](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L138)
+- app: [has a symbol for each state](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L130)
 
 "Up to date, 1 minute ago" speaks of what this device knows: <b>nothing waits to be sent, and the time is that of the last complete look</b>.
 

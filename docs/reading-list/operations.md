@@ -519,7 +519,7 @@ The import flag says that <b>the change's clock counts for no node's times</b>.
 <b>Only the import of node files sets it.</b>
 
 - ge: [read, in formalization/import/result.py](../../formalization/import/result.py#L34)
-- ge: [carries over nodes, edges, data, times, types and URLs](../../cli/src/Graph/Import/NodeFilesSpec.hs#L77)
+- ge: [carries over nodes, edges, data, times, types and URLs](../../cli/src/Graph/Import/NodeFilesSpec.hs#L81)
 - Not checked: Node times expose missing import treatment, but other commands could set the flag.
 
 <b>`mg` does not.</b>

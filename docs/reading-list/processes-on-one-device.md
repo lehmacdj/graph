@@ -88,7 +88,7 @@
 
 <b>An engine posts `io.github.lehmacdj.graph.engine-started` when it begins, so that a program which shows that syncing isn't running looks again.</b>
 
-- app: [notices that the engine starts](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L110) – An engine that starts writes nothing if it gets no further than the one before.
+- app: [notices that the engine starts](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L102) – An engine that starts writes nothing if it gets no further than the one before.
 - Not checked: The test checks detection, not the Darwin notification name.
 
 <b>On receiving it, a process compares `PRAGMA data_version`, which changes only when another connection commits, and reads again whatever it watches.</b>
@@ -219,16 +219,16 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>It sets the credentials and the service's configuration, and reports if the service isn't running.</b>
 
-- app: [notices that the engine stops](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L88) – An engine that stops writes nothing.
+- app: [notices that the engine stops](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L80) – An engine that stops writes nothing.
 - Not checked: Only the stopped service indication is checked.
 
 <b>It makes the graph's key when it enables sync</b>, and may show a key after the device owner authenticates
 
-- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L208)
+- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L199)
 
 … <b>may show a key after the device owner authenticates</b>
 
-- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L725)
+- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L716)
 
 <a name="no-test-6"></a>client only; <b>never reads credentials or graph keys</b>.
 
@@ -314,7 +314,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>The app registers the agent with `SMAppService.agent(plistName:)` when the user turns the sync service on, enables sync or joins a graph, and not before.</b>
 
-- app: [turns on the service too](../../Nodal/NodalTests/SyncSettingsTests.swift#L239) – Only when the graph begins to sync, and only if it does.
+- app: [turns on the service too](../../Nodal/NodalTests/SyncSettingsTests.swift#L230) – Only when the graph begins to sync, and only if it does.
 - Not checked: Only the enable-sync callback is checked.
 
 <a name="no-test-11"></a><b>The iOS build doesn't include the agent.</b>

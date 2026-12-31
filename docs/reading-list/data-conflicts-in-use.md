@@ -102,7 +102,7 @@ A version that restates another, when a conflict is resolved by choosing a versi
 <b>Listing never downloads anything.</b>
 
 - ge: **no test**
-- app: [downloads what the user looks at](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L86) – Data that is only on another device shows when it comes, and until then why it doesn't.
+- app: [downloads what the user looks at](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L39) – Data that is only on another device shows when it comes, and until then why it doesn't.
 - Not checked: The app's list is checked, not ge's.
 
 <a name="no-test-1"></a><b>A version from the import shows the time of the import's operation, like any other version, although node times leave that time out.</b>
@@ -243,7 +243,7 @@ Resolving <b>writes a version with the chosen content, or a deletion, that repla
 
 <b>A tap shows the whole version, and downloads it if needed.</b>
 
-- app: [downloads what the user looks at](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L86)
+- app: [downloads what the user looks at](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L39)
 
 Keep both, or Keep all if there are more than two, <b>when at least two contents are not deletions</b>.
 

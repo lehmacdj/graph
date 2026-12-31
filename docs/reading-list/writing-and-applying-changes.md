@@ -352,7 +352,7 @@ After an upgrade, the engine <b>classifies the changes in state 2 again and appl
 
 An import of node files writes its graph <b>in a directory that no other process opens until the graph is complete</b>, so it blocks nobody.
 
-- ge: [leaves alone what appears at the target during the import](../../cli/src/Graph/Import/NodeFilesSpec.hs#L801)
+- ge: [leaves alone what appears at the target during the import](../../cli/src/Graph/Import/NodeFilesSpec.hs#L907)
 
 <b>Before the engine applies a large change, it checks that the volume has about that much free space.</b>
 
