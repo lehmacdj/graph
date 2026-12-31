@@ -1,7 +1,7 @@
 import Foundation
-import GraphEncryption
 import GraphStore
 import Testing
+@testable import GraphEncryption
 @testable import GraphLog
 
 /// Every vector in operations.json.
@@ -97,6 +97,11 @@ import Testing
             #expect(LogSegment.encode(
                 graph: keys.graph, device: device, positions: positions,
                 operations: operations) == content)
+            let envelope = try #require(vector.envelope)
+            let sealed = try keys.seal(
+                content, as: name, salt: #require(Data(hex: envelope.salt)))
+            #expect(sealed.count == envelope.length)
+            #expect(ContentHash(of: sealed).hex == envelope.sha256)
         case ("invalid", .invalid), ("newer-version", .newerVersion):
             break
         default:

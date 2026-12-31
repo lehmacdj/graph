@@ -245,6 +245,8 @@ gap = "Two blob writes check freshness without establishing the source for every
 section = "envelope"
 text = "a 53-byte header followed by the sealed body"
 formal = ["encryption.json#blob-empty"]
+ge = ["cli/src/DAL/Log/EncryptionSpec.hs#envelopes of the segments"]
+app = ["Nodal/GraphKit/Tests/GraphLogTests/OperationVectorTests.swift#segment"]
 
 [[rule]]
 section = "envelope"

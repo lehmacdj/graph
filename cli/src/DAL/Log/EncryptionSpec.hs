@@ -337,6 +337,32 @@ isWhiteSpace c =
 
 -- * The vectors
 
+-- | The segments of docs/storage-sync-vectors/operations.json, sealed
+test_segmentEnvelopes :: IO TestTree
+test_segmentEnvelopes = do
+  let vectorsFile = "../docs/storage-sync-vectors/operations.json"
+  json <- readFile vectorsFile
+  either (fail . ((vectorsFile <> ": ") <>)) pure do
+    vectors <- eitherDecodeStrict json >>= object
+    graphObject <- at "graph" vectors >>= object
+    keys <- derivedFrom <$> (at "id" graphObject >>= hex) <*> (at "key" graphObject >>= hex)
+    segments <- at "segments" vectors >>= list >>= traverse object
+    valid <- filterM (fmap (== "valid") . (at "outcome" >=> text)) segments
+    sealed <- for valid \o -> do
+      name <- at "name" o >>= text
+      (content, checkContent) <- vectorBytes o
+      envelope <- at "envelope" o >>= object
+      salt <- at "salt" envelope >>= hex
+      expected <- (,) <$> (at "length" envelope >>= integer) <*> (at "sha256" envelope >>= hex)
+      pure $ testCase (unpack name) do
+        checkContent
+        let bytes = seal keys SegmentKind salt (toStrict content)
+        (toInteger (length bytes), contentHash bytes) @?= expected
+    pure $
+      testGroup
+        "envelopes of the segments"
+        (testCase "of each valid one" (length sealed @?= 14) : sealed)
+
 test_encryptionVectors :: IO TestTree
 test_encryptionVectors = do
   let vectorsFile = "../docs/storage-sync-vectors/encryption.json"
