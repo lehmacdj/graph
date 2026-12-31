@@ -120,6 +120,10 @@ import Testing
         ])
         try await store.write { try $0.addNode(node(9)) }
         #expect(Set(try await store.states()) == [0, 2, 3, 4])
+        return try await original(of: store, large: large)
+    }
+
+    private static func original(of store: LogStore, large: Int64) async throws -> Original {
         let state = try await store.state()
         let rows = try await store.rows("SELECT n, id FROM change WHERE state <> 0")
         _ = try await store.rows("PRAGMA wal_checkpoint(TRUNCATE)")
@@ -547,6 +551,49 @@ import Testing
         original.pages.bytes[original.idInIndex(of: 200) + 16] ^= 0x40
         let found = try read(original.pages)
         #expect(found.ids == original.ids && found.losses.isEmpty)
+    }
+
+    /// An index with a damaged id is out of order, so a search in it can miss any other id, or end
+    /// at the damaged one. The ids are the same at each run, and some of these searches do.
+    @Test func damagedOrderOfTheIndex() async throws {
+        let store = try scratch.store("g", itemCap: Self.itemCap)
+        let named = ChangeID(uncheckedBytes: Data(repeating: 0x80, count: 16))
+        try await store.receive(try (1...40).map { n in
+            // Those after a large one are read after what is before it was stored.
+            let actions: [LogAction] = n == 20
+                ? (0..<1_100).map {
+                    .setData(node($0), .inline(Data(repeating: 65, count: 1_000)), replaces: [])
+                }
+                : [.addNode(node(n), created: nil)]
+            return try LogOperation(
+                device: otherDevice, previous: n == 30 ? named : nil,
+                timestamp: HLC(wall: 1_760_000_000_000, counter: 0),
+                random: ChangeRandom(uncheckedBytes: Data(repeating: UInt8(n), count: 8)),
+                program: "test 2", zone: 0, actions: actions
+            ).encoded()
+        })
+        var original = try await Self.original(of: store, large: 20)
+        let newest = original.idOf.keys.max()!
+        let placeholder = try await store.column("SELECT n FROM change WHERE state = 0")[0].int64!
+        original.idOf[placeholder] = named.bytes
+
+        for number in original.idOf.keys.sorted() {
+            for byte in [0x00, 0xFF] as [UInt8] {
+                var pages = original.pages
+                let place = original.idInIndex(of: number)
+                pages.set([UInt8](repeating: byte, count: 16), at: place)
+                var found = try read(pages)
+                #expect(found.ids == original.ids && found.losses.isEmpty, "\(number), \(byte)")
+                if number == newest { continue }
+                // Only the index still says which change these bytes are.
+                pages.set(Self.otherID, at: original.id(of: newest))
+                found = try read(pages)
+                #expect(found.ids == original.ids && found.losses.isEmpty, "\(number), \(byte)")
+            }
+        }
+        // One that is only named was never there.
+        original.pages.bytes[original.idInIndex(of: placeholder) + 16] ^= 0x01
+        #expect(try read(original.pages).losses.isEmpty)
     }
 
     /// Such a number can itself be the damage, so it makes no list.

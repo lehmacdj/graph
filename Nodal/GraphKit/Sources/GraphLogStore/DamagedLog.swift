@@ -96,6 +96,9 @@ final class DamagedLog: @unchecked Sendable {
     private let possible: Range<Int64>
     /// The numbers in the index of the ids, and whether all of it could be read.
     private let indexed: (numbers: RangeSet<Int64>, isAll: Bool)
+    /// The number that it has for each id. A search by SQLite can't be trusted here: a damaged id is
+    /// out of order, so the search can miss other ids, or give the number of the damaged one.
+    private let numberInIndex: [ChangeID: Int64]
     /// Those that the index of what isn't uploaded names.
     private let unsent: RangeSet<Int64>
     /// Whether the marks in the table may say that something is uploaded which isn't.
@@ -115,6 +118,7 @@ final class DamagedLog: @unchecked Sendable {
     private var given = RangeSet<Int64>()
     /// Those that this device knows from other changes only.
     private var onlyNamed = RangeSet<Int64>()
+    private var onlyNamedIDs: Set<ChangeID> = []
     /// The changes that were given out for which the index of the ids has another number.
     private var twoNumbers: [ChangeID: (row: Int64, index: Int64)] = [:]
     /// The bytes that are a change, though neither their row nor the index has its id.
@@ -158,19 +162,28 @@ final class DamagedLog: @unchecked Sendable {
 
         /// - Returns: the numbers, and whether they are all. What is before and after a damaged
         ///   page is found from both ends.
-        func all(_ scans: [String]) throws -> (RangeSet<Int64>, Bool) {
+        func all(
+            _ columns: String, _ scans: [String], _ use: (SQLRow) -> Void = { _ in }
+        ) throws -> (RangeSet<Int64>, Bool) {
             var (found, isAll): ([Int64], Bool) = ([], false)
             for scan in scans where !isAll {
                 isAll = try Self.unlessDamaged {
-                    try db.forEach("SELECT n FROM change \(scan)") { found.append($0.int(0)) }
+                    try db.forEach("SELECT \(columns) FROM change \(scan)") {
+                        found.append($0.int(0))
+                        use($0)
+                    }
                 } != nil
             }
             var numbers = RangeSet<Int64>()
             for n in found.sorted() { numbers.insert(number: n) }
             return (numbers, isAll)
         }
-        unsent = try all(Self.unsentScans).0
-        indexed = try all(Self.idScans)
+        unsent = try all("n", Self.unsentScans).0
+        var numberInIndex: [ChangeID: Int64] = [:]
+        indexed = try all("n, id", Self.idScans) {
+            if let id = $0[1].blob.flatMap(ChangeID.init(bytes:)) { numberInIndex[id] = $0.int(0) }
+        }
+        self.numberInIndex = numberInIndex
         keepsNumbers = try value { try tables.keepsNumbers() } ?? true
         func number(_ sql: String) throws -> Int64? { try value { try db.row(sql)?[0].int64 } }
         givenUp = try max(0, number("SELECT value FROM meta WHERE key = 'given_up'") ?? 0)
@@ -325,7 +338,7 @@ final class DamagedLog: @unchecked Sendable {
     private func change(of row: Row) throws -> Change? {
         let number = row.number
         if given.contains(number) { return nil }
-        let numberOfID = try row.id.flatMap(numberInIndex)
+        let numberOfID = row.id.flatMap { numberInIndex[$0] }
         var unnamed: Change?
         var sources = [nil, number]
         if let numberOfID, numberOfID != number { sources.append(numberOfID) }
@@ -334,7 +347,7 @@ final class DamagedLog: @unchecked Sendable {
                 try Self.unlessDamaged { try tables.parts(of: source, named: "\(source)") } ?? nil
             } ?? row.bytes.map { ByteSource($0) }
             guard let bytes, bytes.count > 0, var change = try read(bytes, row) else { continue }
-            let indexed = try numberInIndex(change.id)
+            let indexed = numberInIndex[change.id]
             if indexed == number || indexed == nil && row.id == change.id {
                 if twoNumbers.removeValue(forKey: change.id) == nil { return change }
                 given.insert(number: number)
@@ -350,8 +363,9 @@ final class DamagedLog: @unchecked Sendable {
             unnamed = unnamed ?? change
         }
         if let unnamed { self.unnamed.append(unnamed) }
-        if row.isOnlyNamed, numberOfID == nil || numberOfID == number {
+        if row.isOnlyNamed {
             onlyNamed.insert(number: number)
+            if let id = row.id { onlyNamedIDs.insert(id) }
         }
         if row.id != nil || row.mark != nil { unread[number] = (row.id, row.mark) }
         return nil
@@ -399,7 +413,8 @@ final class DamagedLog: @unchecked Sendable {
                 try db.forEach("SELECT n, id FROM change \(scan)") {
                     let number = $0.int(0)
                     if possible.contains(number), !explained.contains(number),
-                        let id = ChangeID(bytes: $0.blob(1)), try !isFound(id)
+                        let id = ChangeID(bytes: $0.blob(1)), !onlyNamedIDs.contains(id),
+                        try !isFound(id)
                     {
                         lost[number] = id
                     }
@@ -534,14 +549,6 @@ final class DamagedLog: @unchecked Sendable {
         return Change(
             row: row.number, bytes: bytes, verdict: verdict, id: id, files: files,
             isOnlyHere: !isUploaded(row.number, mark: row.mark))
-    }
-
-    private func numberInIndex(_ id: ChangeID) throws -> Int64? {
-        try Self.unlessDamaged {
-            try db.row(
-                "SELECT n FROM change INDEXED BY \(Self.idIndex) WHERE id = ?", [id])?
-                .int(0)
-        } ?? nil
     }
 
     /// Nil if damage keeps this from being read. SQLite says so in these ways, also of an index
