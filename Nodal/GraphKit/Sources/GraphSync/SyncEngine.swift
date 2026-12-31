@@ -728,7 +728,9 @@ public actor SyncEngine {
         }
         changeAtDiscovery = newest
         nextDiscovery = options.now() + interval
-        // An upload can follow, and whoever asked doesn't wait for that.
+        // An upload can follow, and whoever asked doesn't wait for that. What is shown is to say the
+        // same as the answer by then. The end of the cycle records it again, with the rest.
+        if problems[.discovery]?.isEmpty == false { try? await recordProblems(&cycle) }
         await endLook(began: began, problem: problem ?? problems[.discovery]?.map(describe).asOneText)
     }
 

@@ -597,6 +597,26 @@ extension LogStore {
         #expect(try await device.store.lookAnswer(to: asked) == LookAnswer(request: asked))
     }
 
+    /// What is shown of the graph doesn't wait for an upload that follows the look.
+    @Test func showsARefusedLookWithItsAnswer() async throws {
+        let device = try await TestDevice(front, clock)
+        _ = try await device.engine.completeCycle()
+        try await device.addNode()
+        let request = try await device.store.requestLook(), shown = Shared<[String]?>(nil)
+        front.before { [store = device.store] _, _ in
+            if try await store.lookAnswer(to: request) != nil {
+                let errors = try await store.syncState().lastErrors
+                shown.change { $0 = $0 ?? errors }
+            } else {
+                throw ObjectStoreError.http(
+                    status: 403, code: "AccessDenied", message: nil, request: "GET")
+            }
+        }
+        #expect(await device.engine.cycle(.now).sent == 1)
+        let errors = try #require(shown.value)
+        #expect(errors.count == 1 && errors[0].contains("(HTTP 403, AccessDenied)"), "\(errors)")
+    }
+
     /// The time of the last look, which can be later then, answers nothing.
     @Test func answersAlsoAfterTheClockWasSetBack() async throws {
         let device = try await TestDevice(front, clock)

@@ -137,12 +137,9 @@ private final class GuardedBucket: Sendable {
             try await store.write { _ = try $0.createNode() }
             let refused = try await mac.run(["now", "g"])
             #expect(refused.status == 1 && refused.text.contains("InvalidAccessKeyId"), "\(refused.text)")
-            // The rest of that pass comes after the answer.
-            try await eventually {
-                let (problem, line) = try await problemAndLine()
-                return problem?.kind == .repair && line.hasPrefix("Syncing failed")
-                    && line.contains("1 unsynced change")
-            }
+            let (problem, line) = try await problemAndLine()
+            #expect(problem?.kind == .repair && line.hasPrefix("Syncing failed"), "\(line)")
+            #expect(line.contains("1 unsynced change"), "\(line)")
 
             deliver(two, to: keychain)
             let accepted = try await mac.run(["now", "g"])
