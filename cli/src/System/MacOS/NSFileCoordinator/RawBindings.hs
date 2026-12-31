@@ -28,6 +28,12 @@ C.verbatim "extern id objc_initWeak(id *location, id value);"
 C.verbatim "extern id objc_loadWeakRetained(id *location);"
 C.verbatim "extern void objc_destroyWeak(id *location);"
 
+-- what these answer about a link is about the link itself
+C.verbatim "static NSURL *resolvedFileURL(const char *path) {"
+C.verbatim "  return [[NSURL fileURLWithFileSystemRepresentation: path isDirectory: NO relativeToURL: nil]"
+C.verbatim "    URLByResolvingSymlinksInPath];"
+C.verbatim "}"
+
 m_release :: (Objc a) => Ptr a -> IO ()
 m_release (castToId -> obj) = [C.exp| void { [$(id obj) release] } |]
 
@@ -233,13 +239,27 @@ isUbiquitousItem :: CString -> IO CBool
 isUbiquitousItem path =
   [C.block| bool {
     @autoreleasepool {
-      NSURL *url =
-        [NSURL fileURLWithFileSystemRepresentation: $(char *path)
-          isDirectory: NO
-          relativeToURL: nil];
       id answer = nil;
-      [url getResourceValue: &answer forKey: NSURLIsUbiquitousItemKey error: NULL];
+      [resolvedFileURL($(char *path)) getResourceValue: &answer forKey: NSURLIsUbiquitousItemKey error: NULL];
       return [answer boolValue];
+    }
+  } |]
+
+-- | Whether iCloud has another version of the file than the one here, or a
+-- negative number if the system doesn't say
+-- (@NSURLUbiquitousItemDownloadingStatusKey@, which has no value for a file
+-- outside of iCloud)
+isNotCurrent :: CString -> IO CInt
+isNotCurrent path =
+  [C.block| int {
+    @autoreleasepool {
+      id status = nil;
+      if (![resolvedFileURL($(char *path))
+            getResourceValue: &status
+            forKey: NSURLUbiquitousItemDownloadingStatusKey
+            error: NULL])
+        return -1;
+      return status && ![status isEqualToString: NSURLUbiquitousItemDownloadingStatusCurrent];
     }
   } |]
 

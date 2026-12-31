@@ -75,6 +75,8 @@ data System = System
     isInICloud :: FilePath -> IO Bool,
     -- | whether iCloud has taken the content of the file off this device
     isEvicted :: FilePath -> IO Bool,
+    -- | whether iCloud has a newer version of the file
+    isOutdated :: FilePath -> IO Bool,
     -- | how many other versions of the file iCloud keeps after a conflict
     conflictVersions :: FilePath -> IO Int,
     say :: Text -> IO ()
@@ -86,6 +88,7 @@ theSystem =
     { clock = getPOSIXTime,
       isInICloud = ICloud.isInICloud,
       isEvicted = ICloud.isEvicted,
+      isOutdated = ICloud.isOutdated,
       conflictVersions = ICloud.conflictVersions,
       say = sayErr
     }
@@ -158,10 +161,16 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
         noted <- filesNow
         reached SourceNoted
         unless (any isNodeFile (keys noted)) $ noGraphAt source
-        if any (\(name, f) -> isNodeFile name && f.kind == Evicted) (mapToList noted)
+        if any (\(name, f) -> isNodeFile name && isAway f.kind) (mapToList noted)
           then askToDownload ask source (casesNotDownloaded noted) *> lookAgain
           else importNoted noted
-      filesNow = sourceFiles system.isEvicted source
+      filesNow = sourceFiles lacking source
+      -- (which takes longer to ask than all else about a file)
+      lacking path =
+        system.isEvicted path >>= \case
+          True -> pure (Just Evicted)
+          False | isSynced -> (`justIfTrue` Outdated) <$> system.isOutdated path
+          False -> pure Nothing
       importNoted noted = do
         let checkUnchanged = do
               changes <- changesBetween noted <$> filesNow

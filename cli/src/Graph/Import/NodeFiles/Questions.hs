@@ -272,7 +272,7 @@ withCode t text = text <> " (" <> code t <> ")"
 -- | What the cases are
 things :: Topic -> Int -> Text
 things t n = case t of
-  FilesNotDownloaded -> counted n "file" <> " not downloaded from iCloud or another service"
+  FilesNotDownloaded -> counted n "file" <> " whose newest version isn't downloaded from iCloud or another service"
   FilesForbidden -> counted n "data file" <> " without permission to read"
   NoFiles -> counted n "data file" <> (if n == 1 then " that is no file" else "s that are no files")
   FileProgramMissing -> "the program file, which finds the types of data, isn't there"

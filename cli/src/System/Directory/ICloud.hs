@@ -4,9 +4,11 @@
 module System.Directory.ICloud
   ( isInICloud,
     isEvicted,
+    isOutdated,
     conflictVersions,
     spec_isInICloud,
     spec_isEvicted,
+    spec_isOutdated,
     spec_conflictVersions,
   )
 where
@@ -24,8 +26,8 @@ import Foreign.Marshal.Alloc (allocaBytes)
 import Foreign.Marshal.Utils (toBool)
 import Foreign.Ptr (Ptr)
 import Foreign.Storable (peekByteOff)
-import System.Directory (canonicalizePath)
-import System.MacOS.NSFileCoordinator.RawBindings (countUnresolvedConflictVersions, isUbiquitousItem)
+import GHC.IO.Exception (IOErrorType (SystemError), IOException (IOError))
+import System.MacOS.NSFileCoordinator.RawBindings (countUnresolvedConflictVersions, isNotCurrent, isUbiquitousItem)
 import System.Process.Typed (proc, runProcess_)
 #endif
 
@@ -34,10 +36,7 @@ import System.Process.Typed (proc, runProcess_)
 -- systems than macOS.
 isInICloud :: FilePath -> IO Bool
 #ifdef darwin_HOST_OS
-isInICloud path = do
-  -- (it says of a link whether that is synced)
-  target <- canonicalizePath path
-  toBool <$> useAsCString (encodeUtf8 (pack target)) isUbiquitousItem
+isInICloud path = toBool <$> useAsCString (encodeUtf8 (pack path)) isUbiquitousItem
 #else
 isInICloud _ = pure False
 #endif
@@ -66,6 +65,20 @@ foreign import capi unsafe "sys/stat.h stat"
 foreign import capi unsafe "sys/stat.h value SF_DATALESS" c_SF_DATALESS :: CUInt
 #else
 isEvicted _ = pure False
+#endif
+
+-- | Whether iCloud has a newer version of the file than the content here, as far
+-- as this device knows. Also for a file that 'isEvicted'. This downloads
+-- nothing. Always False outside of iCloud, and on other systems than macOS.
+isOutdated :: FilePath -> IO Bool
+#ifdef darwin_HOST_OS
+isOutdated path =
+  useAsCString (encodeUtf8 (pack path)) isNotCurrent >>= \case
+    answer
+      | answer < 0 -> throwIO (IOError Nothing SystemError "isOutdated" "it doesn't say whether iCloud has a newer version" Nothing (Just path))
+      | otherwise -> pure (toBool answer)
+#else
+isOutdated _ = pure False
 #endif
 
 -- | How many other versions of the file iCloud keeps since it was changed on
@@ -104,6 +117,14 @@ spec_isEvicted =
 
 foreign import capi unsafe "sys/stat.h value UF_HIDDEN" c_UF_HIDDEN :: CUInt
 #endif
+
+-- | Only iCloud can have a newer one
+spec_isOutdated :: Spec
+spec_isOutdated =
+  it "says that there is no newer version of a file outside of iCloud" $
+    withSystemTempDirectory "outdated" \dir -> do
+      writeFile (dir </> "é") ("x" :: ByteString)
+      isOutdated (dir </> "é") `shouldReturn` False
 
 -- | Only iCloud can make such a version
 spec_conflictVersions :: Spec

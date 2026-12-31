@@ -13,6 +13,7 @@ module Graph.Import.NodeFiles.Source
     changesBetween,
     isNodeFile,
     isDataFile,
+    isAway,
     besideMissingNodeFiles,
     notDownloaded,
     notFiles,
@@ -45,7 +46,6 @@ import System.Directory
     removePathForcibly,
   )
 import System.Directory.ExtendedAttributes (extendedAttributes)
-import System.Directory.ICloud (isEvicted)
 import System.FilePath (splitExtension, takeFileName)
 import System.Posix.Files
   ( FileStatus,
@@ -76,6 +76,8 @@ data Kind
   = File
   | -- | a file whose content iCloud has taken off this device
     Evicted
+  | -- | a file of which iCloud has a newer version than the one on this device
+    Outdated
   | -- | a pipe, a socket or a device, which reading would wait for
     Waiting
   | Directory
@@ -87,9 +89,9 @@ type SourceFiles = Map FilePath SourceFile
 
 -- | The node files and data files that are in the directory now, by name, with
 -- iCloud's placeholders and conflict copies of them. None if it is gone. The
--- first argument says whether iCloud has taken the content of a file away.
-sourceFiles :: (FilePath -> IO Bool) -> FilePath -> IO SourceFiles
-sourceFiles evictedAt dir = do
+-- first argument says of a file whether it is 'Evicted' or 'Outdated'.
+sourceFiles :: (FilePath -> IO (Maybe Kind)) -> FilePath -> IO SourceFiles
+sourceFiles lacking dir = do
   names <- fromMaybe [] <$> unlessMissing (listDirectory dir)
   mapFromList . catMaybes <$> for (filter isOfNode names) \name ->
     fmap (name,) <$> look (dir </> name)
@@ -97,10 +99,10 @@ sourceFiles evictedAt dir = do
     -- a link counts as the file that it leads to, if it does
     look path =
       (Just <$> (look' path =<< getFileStatus path)) `catch` \(_ :: IOError) ->
-        unlessMissing (fileOf False <$> getSymbolicLinkStatus path)
+        unlessMissing (fileOf Nothing <$> getSymbolicLinkStatus path)
     look' path status = do
-      evicted <- if isRegularFile status then evictedAt path else pure False
-      pure (fileOf evicted status)
+      lacks <- if isRegularFile status then lacking path else pure Nothing
+      pure (fileOf lacks status)
     unlessMissing action =
       (Just <$> action) `catch` \e ->
         if isDoesNotExistError e then pure Nothing else throwIO e
@@ -117,19 +119,19 @@ otherFiles dir = do
   pure . bimap (map shown) (map shown) . partition (isKept . fst) $
     sort [(file, file /= name) | name <- names, let file = fromMaybe name (stoodFor name), not (isOfMacOS file)]
   where
-    shown (file, isAway) = shownName file <> (if isAway then ", not downloaded from iCloud" else "")
+    shown (file, isPlaceholder) = shownName file <> (if isPlaceholder then ", not downloaded from iCloud" else "")
     isKept file = any ((`isKeptFileOf` file) . fst) (classifyFileName file)
     isOfMacOS file =
       "._" `isPrefixOf` file
         || file `elem` [".DS_Store", ".localized", "Icon\r", ".Spotlight-V100", ".Trashes", ".fseventsd", ".TemporaryItems", ".DocumentRevisions-V100"]
 
--- | Given whether iCloud has taken its content away
-fileOf :: Bool -> FileStatus -> SourceFile
-fileOf evicted s =
+-- | Given the kind, if its status doesn't show that
+fileOf :: Maybe Kind -> FileStatus -> SourceFile
+fileOf known s =
   SourceFile
     { kind =
         if
-          | evicted -> Evicted
+          | Just kind <- known -> kind
           | isRegularFile s -> File
           | isDirectory s -> Directory
           | isSymbolicLink s -> BrokenLink
@@ -145,7 +147,8 @@ shownTime t =
   pack . formatTime defaultTimeLocale "%Y-%m-%d %H:%M" <$> utcToLocalZonedTime (posixSecondsToUTCTime t)
 
 -- | The files that differ, each with how. The system can take the content of a
--- file away or bring it back at any time, which is no change.
+-- file away or bring it back at any time, which is no change. To hear of a newer
+-- version is one.
 changesBetween :: SourceFiles -> SourceFiles -> [Text]
 changesBetween old new =
   [ quoteLabel (pack name) <> how
@@ -191,6 +194,10 @@ originalOf name = do
   guard (not (null number) && all isDigit number)
   pure (first' <> extension)
 
+-- | Whether the newest content that this device knows of isn't on it
+isAway :: Kind -> Bool
+isAway kind = kind `elem` [Evicted, Outdated]
+
 -- | The nodes whose files iCloud hasn't downloaded, whether that is the node
 -- file, and the name of the file or of what stands for it, as in versions of
 -- macOS before 14
@@ -198,7 +205,7 @@ notDownloaded :: SourceFiles -> [(NID, Bool, FilePath)]
 notDownloaded files =
   [ (n, isNodeFile file, name)
   | (name, f) <- mapToList files,
-    file <- [name | f.kind == Evicted] <> toList (stoodFor name),
+    file <- [name | isAway f.kind] <> toList (stoodFor name),
     Just n <- [nodeOfFile file]
   ]
 
@@ -263,6 +270,7 @@ insteadOfFile :: Kind -> Maybe Text
 insteadOfFile = \case
   File -> Nothing
   Evicted -> Nothing
+  Outdated -> Nothing
   Waiting -> Just "a pipe, a socket or a device"
   Directory -> Just "a directory"
   BrokenLink -> Just "a link that leads to no file"
@@ -287,7 +295,7 @@ describeConflictCopies dir files =
           | Just what <- insteadOfFile o.kind ->
               pure (False, " is the only one, since " <> pack original <> " is " <> what)
         Just o
-          | Evicted `elem` [f.kind, o.kind] ->
+          | any isAway [f.kind, o.kind] ->
               pure (False, " can't be compared with " <> pack original <> ", since not both are downloaded")
         Just o ->
           try (if o.size == f.size then sameBytes (dir </> name) (dir </> original) else pure False) <&> \case
@@ -338,7 +346,7 @@ spec_sourceFiles = do
     withSystemTempDirectory "conflict-copies" \dir -> do
       let original = dir </> id' <> ".data"
           copy = id' <> " 2.data"
-          said = map snd <$> (describeConflictCopies dir =<< sourceFiles isEvicted dir)
+          said = map snd <$> (describeConflictCopies dir =<< sourceFiles (\_ -> pure Nothing) dir)
           onlyOne why = [shownName copy <> " is the only one, since " <> why]
       writeFile (dir </> copy) "x"
       said `shouldReturn` onlyOne ("there is no " <> pack id' <> ".data")
@@ -362,8 +370,8 @@ spec_sourceFiles = do
     withSystemTempDirectory "conflict-copies" \dir -> do
       let (original, copy) = (id' <> ".data", id' <> " 2.data")
       for_ [original, copy] \name -> writeFile (dir </> name) "x"
-      for_ [original, copy] \evicted -> do
-        files <- sourceFiles (pure . (== dir </> evicted)) dir
+      for_ [(name, kind) | name <- [original, copy], kind <- [Evicted, Outdated]] \(name, kind) -> do
+        files <- sourceFiles (\file -> pure (justIfTrue (file == dir </> name) kind)) dir
         describeConflictCopies dir files
           `shouldReturn` [(False, shownName copy <> " can't be compared with " <> pack original <> ", since not both are downloaded")]
   it "counts all else but what macOS puts there, and the copies that fix kept apart" $

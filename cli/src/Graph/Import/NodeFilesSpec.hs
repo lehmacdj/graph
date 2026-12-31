@@ -182,7 +182,7 @@ spec_importNodeFiles = do
     message <- (importing' *> fail "imported") `catch` \(e :: UserError) -> pure (tshow e)
     lines message
       `shouldBe` [ pack source <> " wasn't imported. In a terminal, the import asks what to do about:",
-                   "- 2 files not downloaded from iCloud or another service (unreadable-files), such as the data of " <> tshow (n 2),
+                   "- 2 files whose newest version isn't downloaded from iCloud or another service (unreadable-files), such as the data of " <> tshow (n 2),
                    "- 1 data file without permission to read (data-not-imported), such as the data of " <> tshow (n 1),
                    "- 1 data file that is no file (unreadable-files), such as the data of " <> tshow (n 3) <> " is a directory",
                    "- 1 field that ge doesn't know (unknown-fields), such as " <> tshow (n 3) <> " has the field \"title\"",
@@ -208,7 +208,7 @@ spec_importNodeFiles = do
         whenRead stage = when (stage == NodeFilesRead) (fail "read node files")
     evict [nodeFile, dataFile]
     importing' whenRead Nothing
-      `shouldThrow` says ["- 2 files not downloaded from iCloud or another service (unreadable-files), such as the data of " <> show (n 1)]
+      `shouldThrow` says ["- 2 files whose newest version isn't downloaded from iCloud or another service (unreadable-files), such as the data of " <> show (n 1)]
     listDirectory dir `shouldReturn` ["source.g"]
     asked <- newIORef []
     let answer replies = Just \text -> do
@@ -220,16 +220,42 @@ spec_importNodeFiles = do
     -- node files can't be left out
     importing' noStage (answer [pure "w", download $> ""])
     [question, _] <- questions
-    lines question `shouldSatisfy` \ls -> all (`elem` ls) ["2 files not downloaded from iCloud or another service (unreadable-files)", "  Enter  look again"]
+    lines question `shouldSatisfy` \ls -> all (`elem` ls) ["2 files whose newest version isn't downloaded from iCloud or another service (unreadable-files)", "  Enter  look again"]
     question `shouldSatisfy` isInfixOf (command [dataFile, nodeFile])
     removePathForcibly target
     evict [dataFile]
     importing' noStage (answer [pure "", download $> ""])
     said <- questions
     length said `shouldBe` 2
-    for_ said (`shouldSatisfy` \q -> all (`isInfixOf` q) ["Question 1 of 1: 1 file not downloaded from iCloud or another service (unreadable-files)", command [dataFile]])
+    for_ said (`shouldSatisfy` \q -> all (`isInfixOf` q) ["Question 1 of 1: 1 file whose newest version isn't downloaded from iCloud or another service (unreadable-files)", command [dataFile]])
     contents <- sqliteContents target
     lookup (n 1) contents.nodeData `shouldBe` Just "text"
+  it "asks for the newest version of a file that iCloud has a newer one of" $ inDirectory \dir -> do
+    let source = dir </> "source.g"
+        (nodeFile, dataFile) = (metadataFile source (n 1), legacyNodeDataFile source (n 1))
+        question = "1 file whose newest version isn't downloaded from iCloud or another service (unreadable-files)"
+    simple source
+    outdated <- newIORef []
+    let importing' isSynced stage name =
+          void $
+            importNodeFilesWith
+              theSystem {isInICloud = \_ -> pure isSynced, isOutdated = \file -> elem file <$> readIORef outdated, say = \_ -> pure ()}
+              stage
+              Nothing
+              "ge test"
+              False
+              source
+              (dir </> name)
+    for_ [nodeFile, dataFile] \file -> do
+      writeIORef outdated [file]
+      importing' True (\_ -> pure ()) "new.g" `shouldThrow` says [question]
+      -- one that arrives, or is announced, while the import reads
+      writeIORef outdated []
+      importing' True (\stage -> when (stage == GraphBuilt) (writeIORef outdated [file])) "new.g"
+        `shouldThrow` says ["(source-changed)"]
+    listDirectory dir `shouldReturn` ["source.g"]
+    -- it isn't asked elsewhere, where the answer is always the same
+    importing' False (\_ -> pure ()) "new.g"
   it "takes it for no change if iCloud takes the content of a file away or brings it" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
     simple source
@@ -576,7 +602,7 @@ spec_importNodeFiles = do
       [ ["- 1 data file of no node, not imported (data-without-node)", "  AbCdEfGhIjKl.data"],
         ["- 1 file that fix kept, since it couldn't read it, not imported: edges may be only there", "  \"aBcDeFgHiJkL.json.unparsable\""],
         ["- 4 files that ge doesn't know, not imported", "  \".gitignore\"", "  \"b\"", "  \"c\"", "  \"photo.jpg\", not downloaded from iCloud"],
-        ["- 1 file not downloaded from iCloud or another service: left out", "  the data of @aBcDeFgHiJkL"]
+        ["- 1 file whose newest version isn't downloaded from iCloud or another service: left out", "  the data of @aBcDeFgHiJkL"]
       ]
       \part -> written `shouldSatisfy` isInfixOf (unlines part :: Text)
   it "calls a new node by what it stands for while it asks" $ inDirectory \dir -> do
