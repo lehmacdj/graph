@@ -28,7 +28,7 @@ import Data.Text.Encoding.Error (lenientDecode)
 import Error.UserError
 import Graph.Import.NodeFiles.Fixes
 import Graph.Import.NodeFiles.Plan
-import Graph.Import.NodeFiles.Source (counted, shownTime, upToThree)
+import Graph.Import.NodeFiles.Source (counted, downloadCommand, shownTime, upToThree)
 import Graph.SystemNodes
 import Models.Edge
 import Models.NID
@@ -216,7 +216,10 @@ choicesOf = \case
 -- | What helps, with commands for a shell
 advice :: FilePath -> Text -> Topic -> [Case] -> [Text]
 advice source clock topic cases = case topic of
-  FilesNotDownloaded -> ["To download them: " <> shellCommand ("brctl download " <> word source) <> ", or Download Now in Finder's menu of the folder"]
+  FilesNotDownloaded ->
+    [ "To download them: select them in Finder and choose Download Now in their menu, or with iCloud: "
+        <> downloadCommand source [name | NotDownloaded _ _ name <- cases]
+    ]
   FilesForbidden -> ["To allow it: " <> shellCommand allowing]
   FileProgramMissing
     | os == "darwin" -> ["It is in /usr/bin, which isn't in your PATH."]

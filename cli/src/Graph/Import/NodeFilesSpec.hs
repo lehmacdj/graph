@@ -216,18 +216,18 @@ spec_importNodeFiles = do
           modifyIORef' asked (<> [text])
           sequence (replies `index` i)
         questions = readIORef asked <* writeIORef asked []
-        command = "`brctl download " <> shellWord (pack source) <> "`"
+        command files = "`" <> intercalate "; " ["brctl download " <> shellWord (pack file) | file <- files] <> "`"
     -- node files can't be left out
     importing' noStage (answer [pure "w", download $> ""])
     [question, _] <- questions
     lines question `shouldSatisfy` \ls -> all (`elem` ls) ["2 files not downloaded from iCloud or another service (unreadable-files)", "  Enter  look again"]
-    question `shouldSatisfy` isInfixOf command
+    question `shouldSatisfy` isInfixOf (command [dataFile, nodeFile])
     removePathForcibly target
     evict [dataFile]
     importing' noStage (answer [pure "", download $> ""])
     said <- questions
     length said `shouldBe` 2
-    for_ said (`shouldSatisfy` \q -> all (`isInfixOf` q) ["Question 1 of 1: 1 file not downloaded from iCloud or another service (unreadable-files)", command])
+    for_ said (`shouldSatisfy` \q -> all (`isInfixOf` q) ["Question 1 of 1: 1 file not downloaded from iCloud or another service (unreadable-files)", command [dataFile]])
     contents <- sqliteContents target
     lookup (n 1) contents.nodeData `shouldBe` Just "text"
   it "takes it for no change if iCloud takes the content of a file away or brings it" $ inDirectory \dir -> do
@@ -277,7 +277,7 @@ spec_importNodeFiles = do
     removeFile (metadataFile source (n 1))
     importing'
       `shouldThrow` says
-        ["1 problem (damaged-graph)", "1 node file not downloaded from iCloud. To download: `brctl download " <> source <> "`"]
+        ["1 problem (damaged-graph)", "1 node file not downloaded from iCloud. To download: `brctl download " <> source </> placeholder <> "`"]
     importing' `shouldThrow` (not . says ["notes.txt"])
     importing' `shouldThrow` (not . says [".data.icloud"])
     listDirectory dir `shouldReturn` ["source.g"]

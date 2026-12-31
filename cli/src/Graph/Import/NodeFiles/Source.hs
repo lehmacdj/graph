@@ -17,6 +17,7 @@ module Graph.Import.NodeFiles.Source
     notDownloaded,
     notFiles,
     describeConflictCopies,
+    downloadCommand,
     shownTime,
     userAttributes,
     shownName,
@@ -208,11 +209,11 @@ notDownloaded files =
 besideMissingNodeFiles :: FilePath -> SourceFiles -> (Maybe Text, [Text])
 besideMissingNodeFiles dir files =
   ( justIfTrue (not (null missing)) $
-      counted (length missing) "node file" <> " not downloaded from iCloud. To download: " <> command ["brctl download", dir],
+      counted (length missing) "node file" <> " not downloaded from iCloud. To download: " <> downloadCommand dir missing,
     map (uncurry copied) (mapToList copies)
   )
   where
-    missing = [n | (n, True, _) <- notDownloaded files]
+    missing = [name | (_, True, name) <- notDownloaded files]
     copies =
       Map.fromListWith
         (flip (<>))
@@ -235,6 +236,17 @@ besideMissingNodeFiles dir files =
     command = \case
       program : paths -> shellCommand (unwords (pack program : map (shellWord . pack) paths))
       [] -> ""
+
+-- | A command for a shell that has iCloud download these files of the directory.
+-- It names each file, since brctl(1) promises nothing for a directory.
+downloadCommand :: FilePath -> [FilePath] -> Text
+downloadCommand dir names =
+  shellCommand
+    if length names > 5
+      then "find -H " <> word dir <> " -maxdepth 1 \\( -flags +dataless -o -name '.*.icloud' \\) -exec brctl download {} \\;"
+      else intercalate "; " ["brctl download " <> word (dir </> name) | name <- names]
+  where
+    word = shellWord . pack
 
 -- | The nodes of which something else has the name of the data file, and what
 notFiles :: SourceFiles -> [(NID, Text)]
@@ -342,6 +354,10 @@ spec_sourceFiles = do
       removeFile original
       createFileLink copy original
       said `shouldReturn` [shownName copy <> " has the same content as " <> pack id' <> ".data"]
+  it "names each file to download, or has the shell find them if they are many" do
+    downloadCommand "/g" ["a", "b"] `shouldBe` "`brctl download /g/a; brctl download /g/b`"
+    downloadCommand "/a b" (replicate 6 "a")
+      `shouldBe` "`find -H '/a b' -maxdepth 1 \\( -flags +dataless -o -name '.*.icloud' \\) -exec brctl download {} \\;`"
   it "reads no conflict copy to compare it if iCloud has its content or that of the original" $
     withSystemTempDirectory "conflict-copies" \dir -> do
       let (original, copy) = (id' <> ".data", id' <> " 2.data")
