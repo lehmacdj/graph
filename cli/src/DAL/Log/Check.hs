@@ -215,6 +215,8 @@ data Outcome = Outcome
     changes :: Int,
     files :: Int,
     mode :: Maybe Mode,
+    -- | whether the device is set to keep all files
+    keepsAll :: Bool,
     -- | whether a rebuild can read all that it has to, and isn't refused
     canRebuild :: Bool,
     -- | whether a newer program wrote what a rebuild has to read
@@ -232,7 +234,7 @@ data Outcome = Outcome
   }
 
 noOutcome :: Outcome
-noOutcome = Outcome {changes = 0, files = 0, mode = Nothing, canRebuild = False, needsNewer = False, maintenance = Nothing, isCured = False, canRepair = False, beforeRepair = [], unreachable = Nothing}
+noOutcome = Outcome {changes = 0, files = 0, mode = Nothing, keepsAll = False, canRebuild = False, needsNewer = False, maintenance = Nothing, isCured = False, canRepair = False, beforeRepair = [], unreachable = Nothing}
 
 -- | What helps against these problems, for the graph in this directory. A command is
 -- named only if it isn't refused. The files come first: ge backup, which is named
@@ -240,7 +242,8 @@ noOutcome = Outcome {changes = 0, files = 0, mode = Nothing, canRebuild = False,
 advice :: Text -> Outcome -> [(Cure, Text)] -> [Text]
 advice dir outcome problems =
   [ shellCommand ("mkdir " <> shellWord (dir <> "/blobs"))
-      <> " makes the directory of files again. The files that were in it have to come from a backup"
+      <> " makes the directory of files again. "
+      <> itsFiles
   | helps MakeDirectory
   ]
     <> [ "What is in the place of a file, or of a directory of them, has to be moved away first. Copy"
@@ -252,7 +255,8 @@ advice dir outcome problems =
            <> dir
            <> "/blobs, has to be moved away first. Only then "
            <> shellCommand ("mkdir " <> shellWord (dir <> "/blobs"))
-           <> " makes the directory again. After that, the files that were in it have to come from a backup"
+           <> " makes the directory again. "
+           <> itsFiles
        | helps ReplaceDirectory
        ]
     <> [ "What no graph has was made by another program. Whoever made it has to remove it there. Then run"
@@ -297,6 +301,17 @@ advice dir outcome problems =
        ]
   where
     helps cure = cure `elem` map fst problems
+    -- (of the directory of files)
+    itsFiles
+      | outcome.mode == Just Synced && outcome.keepsAll =
+          "After that, the sync service downloads again the files that were in it, as far as the bucket"
+            <> " has them, when it starts or after "
+            <> shellCommand ("ge sync all-files " <> shellWord dir <> " on")
+            <> ". Only the others have to come from a backup"
+      | outcome.mode == Just Synced =
+          "After that, the files that were in it can be copied from a backup. If the bucket has one of"
+            <> " them, the sync service also downloads it when something reads that data"
+      | otherwise = "After that, the files that were in it have to come from a backup"
     refusal
       | helps Replace = "more than those tables is damaged. What helps against that is said below"
       | otherwise = "a rebuild refuses now, since " <> reason
@@ -365,7 +380,7 @@ checkCopy report source scratch copy = do
     Left (e :: UserError) -> noOutcome <$ notChecked report "check-incomplete" ("what the database holds: " <> tshow e)
     Right () -> withReplay scratch \replay -> do
       hasTables <- fromMaybe False <$> part report "the schema of the database" (checkSchema report copy)
-      (mode, maintenance, isRetired, graph) <- fromMaybe (Nothing, Nothing, False, Nothing) <$> part report "the table meta" (stateOf copy)
+      (mode, maintenance, isRetired, keepsAll, graph) <- fromMaybe (Nothing, Nothing, False, False, Nothing) <$> part report "the table meta" (stateOf copy)
       let isRebuilding = maintenance == Just "rebuilding"
       _ <- part report "the tables beside the log" (checkRows report copy)
       when isRebuilding . void $ part report "what is still to be applied" (checkPending report copy)
@@ -408,12 +423,13 @@ checkCopy report source scratch copy = do
                   <> (if l.needlesslyWaiting == 1 then "it" else "them")
                   <> " by now, a rebuild is enough"
       unless readsAll $ notChecked report "check-incomplete" "files that only the changes name which can't be read"
-      files <- fromMaybe 0 <$> part report "the names of files" (checkFiles report source mode replay)
+      files <- fromMaybe 0 <$> part report "the names of files" (checkFiles report source mode keepsAll replay)
       pure
         Outcome
           { changes = maybe 0 (.count) logged,
             files,
             mode,
+            keepsAll,
             canRebuild,
             needsNewer = maybe False ((> 0) . (.newer)) logged,
             maintenance,
@@ -431,9 +447,10 @@ checkCopy report source scratch copy = do
             unreachable
           }
 
--- | The graph's mode, its maintenance, whether its device is retired, and its id, if
--- that of its device is valid too. What isn't valid of them is found by 'checkRows'.
-stateOf :: Connection -> IO (Maybe Mode, Maybe Text, Bool, Maybe Text)
+-- | The graph's mode, its maintenance, whether its device is retired, whether it is set
+-- to keep all files, and the graph's id, if that of its device is valid too. What isn't
+-- valid of them is found by 'checkRows'.
+stateOf :: Connection -> IO (Maybe Mode, Maybe Text, Bool, Bool, Maybe Text)
 stateOf copy = do
   mode <- one "SELECT value FROM meta WHERE key = 'mode' AND value IN ('local', 'synced')"
   maintenance <-
@@ -445,11 +462,12 @@ stateOf copy = do
     one
       "SELECT 'retired' FROM device WHERE retired_ms IS NOT NULL\
       \ AND device = (SELECT value FROM meta WHERE key = 'device_id')"
+  all' <- one "SELECT 'all' FROM meta WHERE key = 'pin_all' AND value = 1"
   graph <-
     one
       "SELECT lower(hex(value)) FROM meta WHERE key = 'graph_id' AND (SELECT count(*) FROM meta\
       \ WHERE key IN ('graph_id', 'device_id') AND typeof(value) = 'blob' AND octet_length(value) = 16) = 2"
-  pure (mode <&> \m -> if m == "local" then Local else Synced, maintenance, isJust retired, graph)
+  pure (mode <&> \m -> if m == "local" then Local else Synced, maintenance, isJust retired, isJust all', graph)
   where
     one statement = (\rows -> headMay [t | [SQLText t] <- rows]) <$> query copy statement []
 
@@ -1138,8 +1156,8 @@ behindLink = "it is behind a link, which fsck doesn't follow"
 
 -- | Read the files that are noted, and check that each holds what its name says.
 -- How many do.
-checkFiles :: Report -> FilePath -> Maybe Mode -> Connection -> IO Int
-checkFiles report source mode replay = do
+checkFiles :: Report -> FilePath -> Maybe Mode -> Bool -> Connection -> IO Int
+checkFiles report source mode keepsAll replay = do
   let directory = pack (blobsDirectory source)
       noneRead what = 0 <$ what
   statusOf (blobsDirectory source) >>= \case
@@ -1207,7 +1225,6 @@ checkFiles report source mode replay = do
                 traverse_ (\(digest, _, _) -> go digest) (lastMay files)
       go ""
       absent' <- readIORef absent
-      keepsAll <- fromMaybe False <$> asked (query replay "SELECT value = 1 FROM graph.meta WHERE key = 'pin_all'" [])
       let notHere =
             counted absent' "file" <> " that " <> (if absent' == 1 then "isn't" else "aren't") <> " on this device"
       when (absent' > 0) case mode of
@@ -1225,12 +1242,11 @@ checkFiles report source mode replay = do
               <> shellCommand ("ge sync status " <> shellWord (pack source))
               <> " shows those that are known to be missing in the bucket"
       readIORef intact
-    hadArrived digest =
-      isJust <$> asked (query replay "SELECT 1 FROM graph.blob_want WHERE hash = ? AND present_at IS NOT NULL" [SQLBlob digest])
-    -- (Damage of these tables is found elsewhere, and doesn't keep the files from being
+    -- (Damage of this table is found elsewhere, and doesn't keep the files from being
     -- checked.)
-    asked :: IO [[SQLData]] -> IO (Maybe Bool)
-    asked = fmap (either (\(_ :: SQLError) -> Nothing) (\rows -> headMay [n == 1 | [SQLInteger n] <- rows])) . try
+    hadArrived digest =
+      either (\(_ :: SQLError) -> False) (not . null)
+        <$> try (query replay "SELECT 1 FROM graph.blob_want WHERE hash = ? AND present_at IS NOT NULL" [SQLBlob digest])
     -- ('foundOne' adds the code)
     without = fst . T.breakOn " (blob-" . tshow
     fileState digest = do

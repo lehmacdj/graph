@@ -478,6 +478,17 @@ spec_fsckSQLite = do
       let (before, after) = T.breakOn "ge backup first" out
       before `shouldSatisfy` ("`mkdir " `isInfixOf`)
       after `shouldSatisfy` ("`ge sync rebuild " `isInfixOf`)
+    it "how the files of a missing directory come back in a synced graph" $ inGraph \dir -> do
+      sql dir (synced <> "UPDATE change SET not_sent = 0")
+      removeDirectoryRecursive (dir </> "blobs")
+      let everywhere texts = do
+            isDamaged NoRebuild ("(blobs-directory-missing)" : texts) dir
+            writeFile (dir </> "blobs") ("x" :: ByteString)
+            isDamaged NoRebuild ("(blobs-not-a-directory)" : texts) dir
+            removeFile (dir </> "blobs")
+      everywhere ["can be copied from a backup", "downloads it when something reads that data"]
+      sql dir "UPDATE meta SET value = 1 WHERE key = 'pin_all'"
+      everywhere ["downloads again the files that were in it", "`ge sync all-files ", "Only the others have to come from a backup"]
     it "damaged pages of a WAL that another program uses" $ inGraph \dir -> do
       -- (closing it would write them into the database)
       opened dir \g -> do
