@@ -38,7 +38,8 @@ extension World {
             d, "SELECT hex(id), hex(bytes) FROM change NOT INDEXED WHERE n > \(before ?? 0)")
         guard changes.count == 1, before != nil || d.damage.isEmpty else {
             count("edits whose change can't be found")
-            mayBeLost.formUnion(new)
+            // Its device may have written it all the same, and sent it.
+            mayBeLost.formUnion(new.union(lastRemoved))
             return
         }
         made[changes[0][0]] = Edit(
