@@ -604,6 +604,13 @@ app = [
 
 [[rule]]
 section = "membership-tags-descriptions-and-lists"
+text = "Its screen says that the node was deleted, whichever device deleted it, and offers no edits."
+ge = "-"
+app = ["Nodal/NodalTests/LogGraphRepositoryTests.swift#theScreenOfADeletedNodeSaysSo"]
+gap = "The test sees that the screen knows of the deletion, not what it shows."
+
+[[rule]]
+section = "membership-tags-descriptions-and-lists"
 text = 'The member label is shown as a symbol and the word "member", not as `.`.'
 ge = "-"
 app = [

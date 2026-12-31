@@ -229,21 +229,25 @@ struct NodeScreen: View {
 
     @ViewBuilder
     func content(for state: NodeState) -> some View {
-        loadedContent(state)
-            .toolbar { toolbarContent(for: state) }
-            .alert(
-                "Really force delete node?",
-                isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
-                presenting: deletion,
-                actions: { _ in
-                    Button("Delete", role: .destructive) {
-                        // TODO: make state a state machine that transitions to a deleted state
-                        perform(vm.forceRemove, as: "Can't delete the node")
-                    }
-                },
-                message: { Text($0.warning) }
-            )
-            .addTagAlert(isPresented: $addingTag, addTag: vm.addTag)
+        if state.isDeleted {
+            // without the menus: adding a tag would make the node again, without its data
+            ContentUnavailableView("This node was deleted", systemImage: "trash")
+        } else {
+            loadedContent(state)
+                .toolbar { toolbarContent(for: state) }
+                .alert(
+                    "Really force delete node?",
+                    isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
+                    presenting: deletion,
+                    actions: { _ in
+                        Button("Delete", role: .destructive) {
+                            perform(vm.forceRemove, as: "Can't delete the node")
+                        }
+                    },
+                    message: { Text($0.warning) }
+                )
+                .addTagAlert(isPresented: $addingTag, addTag: vm.addTag)
+        }
     }
 
     var body: some View {

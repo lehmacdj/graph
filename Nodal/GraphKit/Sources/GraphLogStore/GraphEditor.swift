@@ -379,6 +379,8 @@ public struct NodeView: Hashable, Sendable {
     public let neighborsModified: [NodeID: HLC]
     /// Whether the node was merged into another, and has something new.
     public let isReappearedStub: Bool
+    /// Not if it was deleted, say.
+    public let exists: Bool
 
     public var data: NodeData { NodeData(versions) }
 }
@@ -450,7 +452,8 @@ extension LogStore {
                     .filter { $0 != node }.compactMap(conflict),
                 times: try tables.times(node) ?? NodeTimes(),
                 neighborsModified: try tables.neighborsModified(node),
-                isReappearedStub: try reader.isReappearedStub(node))
+                isReappearedStub: try reader.isReappearedStub(node),
+                exists: try tables.nodeExists(node))
         }
     }
 

@@ -122,6 +122,8 @@ struct NodeFacts: Equatable, Sendable {
     let nameConflicts: [DataConflict]
     /// Whether it was merged into another node, and something new was added to it since.
     let isReappearedStub: Bool
+    /// Whether another device or program, or the user, deleted it.
+    let isDeleted: Bool
 }
 
 /// What a link shows of the node that it leads to, besides that node's data.

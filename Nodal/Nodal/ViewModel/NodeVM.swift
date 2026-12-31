@@ -24,6 +24,8 @@ struct NodeState {
     var nameConflicts: [DataConflict] = []
     /// See ``NodeFacts/isReappearedStub``.
     var isReappearedStub = false
+    /// See ``NodeFacts/isDeleted``.
+    var isDeleted = false
 
     /// Of the list of rows.
     struct ListSection: Identifiable {

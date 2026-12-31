@@ -74,7 +74,8 @@ final class GraphRepositoryNodeVM: NodeVM {
                     },
                     conflict: value.facts?.conflict,
                     nameConflicts: value.facts?.nameConflicts ?? [],
-                    isReappearedStub: value.facts?.isReappearedStub ?? false
+                    isReappearedStub: value.facts?.isReappearedStub ?? false,
+                    isDeleted: value.facts?.isDeleted ?? false
                 ))
                 endTransitionVMsGeneration()
             }
@@ -103,7 +104,8 @@ final class GraphRepositoryNodeVM: NodeVM {
                 tags: currentState.tags,
                 conflict: currentState.conflict,
                 nameConflicts: currentState.nameConflicts,
-                isReappearedStub: currentState.isReappearedStub
+                isReappearedStub: currentState.isReappearedStub,
+                isDeleted: currentState.isDeleted
             ))
         }
     }

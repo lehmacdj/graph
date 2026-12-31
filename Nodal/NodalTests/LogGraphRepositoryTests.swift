@@ -845,6 +845,23 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         #expect(!DeletedEdges(ofNode: 2, labelled: 0).warning.contains("label"))
     }
 
+    /// It looks like an empty node otherwise.
+    @MainActor @Test func theScreenOfADeletedNodeSaysSo() async throws {
+        try await insertEdge(from: a, to: b, via: "link")
+        let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)
+        let subscription = Task { await vm.subscribe() }
+        defer { subscription.cancel() }
+        try await eventually("the link") { vm.state.loaded?.links.count == 1 }
+        #expect(vm.state.loaded?.isDeleted == false)
+        try await vm.forceRemove()
+        try await eventually("the deletion") { vm.state.loaded?.isDeleted == true }
+        vm.sortOrder = vm.sortOrder.next
+        #expect(vm.state.loaded?.isDeleted == true)
+        // another device had added something, say
+        try await insertEdge(from: a, to: b, via: "link")
+        try await eventually("the node") { vm.state.loaded?.isDeleted == false }
+    }
+
     @MainActor @Test func aRefusedDeletionIsReported() async throws {
         let node = try await store.edit { try $0.createNode() }
         let created = try #require(NID(representation: node.text))

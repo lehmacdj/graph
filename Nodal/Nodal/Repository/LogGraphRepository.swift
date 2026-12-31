@@ -585,7 +585,8 @@ private extension Node<NoAugmentation> {
                     uniqueKeysWithValues: view.neighborsModified.map { ($0.key.nid, Date($0.value)) }),
                 conflict: view.conflict.map { DataConflict($0) },
                 nameConflicts: view.nameConflicts.map { DataConflict($0) },
-                isReappearedStub: view.isReappearedStub
+                isReappearedStub: view.isReappearedStub,
+                isDeleted: !view.exists
             )
         )
     }
