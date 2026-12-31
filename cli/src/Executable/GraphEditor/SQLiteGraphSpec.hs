@@ -8,7 +8,7 @@ import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Labels
 import DAL.Log.Operation
-import DAL.Log.ReplaySpec (applyStored, logGivesTables)
+import DAL.Log.ReplaySpec (applyStored, logGivesTables, operationBy, storeReceived)
 import DAL.Log.Store qualified as Store
 import DAL.Log.Wants (asEngine)
 import DAL.SQLite.ChangeNotification (listeningForChanges, postChange)
@@ -3835,25 +3835,7 @@ spec_factsOfOtherDevices = do
         logGivesTables dir
       -- a change of another device, applied as the sync engine does
       receive dir actions = withLogGraph "ge test" (pure ()) dir \g -> do
-        let device = replicate 16 8
-            (name, bytes) =
-              either (error . show) id . encodeOperation $
-                Operation
-                  { device,
-                    previous = Nothing,
-                    hlc = Hlc 5 0,
-                    isImport = False,
-                    actions,
-                    random = replicate 8 0,
-                    program = "test",
-                    zone = 0
-                  }
-        execute
-          g.database
-          "INSERT INTO change (id, state, not_sent, device, hlc_wall, hlc_counter, length, bytes)\
-          \ VALUES (?, 1, 0, ?, 5, 0, ?, ?)"
-          [SQLBlob name, SQLBlob device, SQLInteger (fromIntegral (length bytes)), SQLBlob (toStrict bytes)]
-        [[SQLInteger n]] <- query g.database "SELECT max(n) FROM change" []
+        (_, n) <- storeReceived g.database (operationBy (replicate 16 8) (Hlc 5 0) actions)
         applyStored g.database n
       ls dir line = do
         (code, out, err) <- geWith [] dir ["-e", line]

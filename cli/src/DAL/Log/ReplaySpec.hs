@@ -5,6 +5,9 @@
 module DAL.Log.ReplaySpec
   ( logGivesTables,
     applyStored,
+    operationBy,
+    encoded,
+    storeReceived,
     test_graphToCheck,
   )
 where
@@ -23,6 +26,7 @@ import DAL.SQLite.Database
     openDatabaseReadOnly,
     query,
   )
+import Data.ByteString.Lazy qualified as L
 import Error.UserError
 import MyPrelude
 import System.Environment (lookupEnv)
@@ -132,6 +136,46 @@ rowFitsBytes conn n = do
     (Just (Invalid name _), [stored : state : _]) ->
       (n, stored, state) `shouldBe` (n, SQLBlob name, SQLInteger 4)
     other -> fail ("change " <> show n <> " has no id, or no bytes: " <> show other)
+
+-- | An operation of the given device, at the given time
+operationBy :: ByteString -> Hlc -> [Action LogTag] -> Operation
+operationBy device hlc actions =
+  Operation
+    { device,
+      previous = Nothing,
+      hlc,
+      isImport = False,
+      actions,
+      random = replicate 8 0,
+      program = "test",
+      zone = 0
+    }
+
+-- | The id and the bytes of an operation
+encoded :: Operation -> (ByteString, LByteString)
+encoded = either (error . show) id . encodeOperation
+
+-- | Store an operation of another device, which is still to be applied; its id
+-- and its number
+storeReceived :: Connection -> Operation -> IO (ByteString, Int64)
+storeReceived conn op =
+  query
+    conn
+    "INSERT INTO change (id, state, not_sent, device, hlc_wall, hlc_counter, length, bytes)\
+    \ VALUES (?, 1, 0, ?, ?, ?, ?, ?) RETURNING n"
+    [ SQLBlob name,
+      SQLBlob op.device,
+      SQLInteger wall,
+      SQLInteger counter,
+      SQLInteger (L.length bytes),
+      SQLBlob (toStrict bytes)
+    ]
+    >>= \case
+      [[SQLInteger n]] -> pure (name, n)
+      rows -> fail (show rows)
+  where
+    (name, bytes) = encoded op
+    Hlc wall counter = op.hlc
 
 -- | Apply a valid change of the log to the tables, as the sync engine does
 applyStored :: Connection -> Int64 -> IO ()

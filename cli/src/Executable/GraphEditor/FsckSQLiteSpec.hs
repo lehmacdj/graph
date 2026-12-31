@@ -7,7 +7,7 @@ import DAL.Log.Check (Trial (..), checkSQLiteGraphWith)
 import DAL.Log.Database
 import DAL.Log.Labels (ensureSystemNodes)
 import DAL.Log.Operation
-import DAL.Log.ReplaySpec (applyStored)
+import DAL.Log.ReplaySpec (applyStored, encoded, operationBy, storeReceived)
 import DAL.Log.Store qualified as Store
 import DAL.SQLite.Database
 import Data.Bits (xor)
@@ -204,7 +204,7 @@ spec_fsckSQLite = do
         execute g.database "INSERT INTO change (id, state, not_sent) VALUES (?, 0, 0)" [SQLBlob named]
         -- a removal of what only that one adds
         execute g.database "INSERT INTO tombstone SELECT max(n), 3 FROM change" []
-        n <- arrived g 1 [RemoveNode n1 [TagOf named 3]]
+        n <- arrived g [RemoveNode n1 [TagOf named 3]]
         applyStored g.database n
         n `shouldBe` 11
       (code, out, err) <- fsck dir
@@ -387,7 +387,7 @@ spec_fsckSQLite = do
     it "a change that another one names, and that the log doesn't know, which was never there" $ inGraph \dir -> do
       let (ghost, _) = received 17 [AddNode n1 Nothing Nothing]
       opened dir \g -> do
-        n <- arrived g 1 [RemoveNode n1 [TagOf ghost 3]]
+        n <- arrived g [RemoveNode n1 [TagOf ghost 3]]
         execute g.database "INSERT INTO change (id, state, not_sent) VALUES (?, 0, 0)" [SQLBlob ghost]
         applyStored g.database n
       (code, _, err) <- fsck dir
@@ -399,7 +399,7 @@ spec_fsckSQLite = do
       let other = big "another text"
       opened dir \g -> do
         storeBlobsFor g [other]
-        void $ arrived g 1 [SetData n1 (Content (contentHash other) (fromIntegral (length other)) Nothing) []]
+        void $ arrived g [SetData n1 (Content (contentHash other) (fromIntegral (length other)) Nothing) []]
       (0, out, "") <- fsck dir
       saysAll ["1 change is still to be applied", "in 6 changes and 2 files"] out
       writeFile (blobPath dir (contentHash other)) ("damaged" :: ByteString)
@@ -445,7 +445,7 @@ spec_fsckSQLite = do
       (code, _, _) <- fsck dir
       code `shouldBe` 0
     it "a pending change whose row says nothing of it" $ inGraph \dir -> do
-      void . opened dir $ \g -> arrived g 1 [AddNode n1 Nothing Nothing]
+      void . opened dir $ \g -> arrived g [AddNode n1 Nothing Nothing]
       sql dir "UPDATE change SET device = NULL, hlc_wall = NULL, hlc_counter = NULL WHERE n = 6; INSERT INTO meta VALUES ('maintenance', 'rebuilding')"
       (_, out, err) <- fsck dir
       out `shouldNotSatisfy` ("(invalid-row)" `isInfixOf`)
@@ -910,18 +910,7 @@ spec_fsckSQLite = do
     incomplete "a file that can't be read" (\dir -> setFileMode (file dir) 0) ["could not check ", "(blob-not-readable)"]
   where
     received device actions = encoded (operationOf device actions)
-    encoded op = either (error . show) id (encodeOperation op)
-    operationOf device actions =
-      Operation
-        { device = replicate device 8,
-          previous = Nothing,
-          hlc = Hlc 5 0,
-          isImport = False,
-          actions,
-          random = replicate 8 0,
-          program = "test",
-          zone = 0
-        }
+    operationOf device = operationBy (replicate device 8) (Hlc 5 0)
     -- of format version 2
     waiting = "\xa3\x00\x02\x05\x80\x07\x48\&12345678" :: LByteString
     otherWaiting = "\xa3\x00\x02\x05\x80\x07\x48\&87654321" :: LByteString
@@ -939,13 +928,4 @@ spec_fsckSQLite = do
           SQLBlob (toStrict bytes)
         ]
     -- store a change of another device, which is still to be applied; its number
-    arrived g state actions = do
-      let (name, bytes) = received 16 actions
-      store g state bytes
-      execute
-        g.database
-        "UPDATE change SET device = ?, hlc_wall = 5, hlc_counter = 0 WHERE id = ?"
-        [SQLBlob (replicate 16 8), SQLBlob name]
-      query g.database "SELECT n FROM change WHERE id = ?" [SQLBlob name] >>= \case
-        [[SQLInteger n]] -> pure n
-        rows -> fail (show rows)
+    arrived g = fmap snd . storeReceived g.database . operationOf 16

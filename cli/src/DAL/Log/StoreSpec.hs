@@ -6,7 +6,7 @@ import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Items (itemCap)
 import DAL.Log.Operation hiding (changeId)
-import DAL.Log.ReplaySpec (applyStored, logGivesTables)
+import DAL.Log.ReplaySpec (applyStored, encoded, logGivesTables, operationBy, storeReceived)
 import DAL.Log.Store
 import DAL.Log.Versions
 import DAL.SQLite.ChangeNotification (listeningForChanges)
@@ -484,7 +484,6 @@ spec_logStore = do
   it "uses a graph that has changes in every state" $ inGraph \g -> do
     withChange g False \c -> setData c n1 (inlineContent "own")
     let later = operationBy (replicate 16 7) (Hlc maxBound 0) [AddNode n2 Nothing Nothing, SetData n1 (inlineContent "later") []]
-        (laterId, laterBytes) = encoded later
         -- of format version 2, and with a device that is one byte short
         newer = "\xa3\x00\x02\x05\x80\x07\x48\&12345678"
         invalid = snd (encoded (operationBy (replicate 15 7) (Hlc maxBound 0) []))
@@ -496,11 +495,7 @@ spec_logStore = do
             [SQLBlob name, SQLInteger state, SQLInteger (fromIntegral (length bytes)), SQLBlob bytes]
         idOf = fromMaybe "" . verdictId . checkOperation
     execute g.database "INSERT INTO change (id, state, not_sent) VALUES (?, 0, 0)" [SQLBlob named]
-    store 1 laterId (toStrict laterBytes)
-    execute
-      g.database
-      "UPDATE change SET device = ?, hlc_wall = ?, hlc_counter = 0 WHERE id = ?"
-      [SQLBlob (replicate 16 7), SQLInteger maxBound, SQLBlob laterId]
+    (laterId, _) <- storeReceived g.database later
     store 2 (idOf newer) (toStrict newer)
     store 4 (idOf invalid) (toStrict invalid)
     reading g allNodes `shouldReturn` setFromList [nilNID, n1]
@@ -509,15 +504,9 @@ spec_logStore = do
     -- another device kills tags of the one that is only named and of the later
     -- one, which only a received change can
     (own, _) <- operationOf g 1
-    let receiving wall content tags = do
-          let (name, bytes) =
-                encoded (operationBy (replicate 16 8) (Hlc wall 0) [SetData n1 (inlineContent content) tags])
-          store 1 name (toStrict bytes)
-          execute
-            g.database
-            "UPDATE change SET device = ?, hlc_wall = ?, hlc_counter = 0 WHERE id = ?"
-            [SQLBlob (replicate 16 8), SQLInteger wall, SQLBlob name]
-          pure name
+    let receiving wall content tags =
+          fmap fst . storeReceived g.database $
+            operationBy (replicate 16 8) (Hlc wall 0) [SetData n1 (inlineContent content) tags]
     new <- receiving 5 "new" [TagOf own 1, TagOf named 0, TagOf laterId 1]
     applyStored g.database 6
     rows g "SELECT * FROM tombstone"
@@ -539,49 +528,29 @@ spec_logStore = do
 
   it "orders versions by time, then by id, then by index" $ inGraph \g -> do
     let version wall contents =
-          encoded $ operationBy (replicate 16 7) (Hlc wall 0) [SetData n1 (inlineContent c) [] | c <- contents]
-        sameTime = sortOn fst [version 5 ["a", "b"], version 5 ["c", "d"]]
-        contentsOf (_, bytes) = [c | SetData _ (Content _ _ (Just c)) _ <- operationActions bytes]
+          operationBy (replicate 16 7) (Hlc wall 0) [SetData n1 (inlineContent c) [] | c <- contents]
+        sameTime = sortOn (fst . encoded) [version 5 ["a", "b"], version 5 ["c", "d"]]
+        contentsOf op = [content | SetData _ content _ <- op.actions]
         early = version 4 ["e"]
     -- stored in another order than theirs
-    for_ (reverse sameTime <> [early]) \(name, bytes) -> do
-      [[SQLInteger n]] <-
-        query
-          g.database
-          "INSERT INTO change (id, state, not_sent, device, hlc_wall, hlc_counter, length, bytes)\
-          \ VALUES (?, 1, 0, ?, ?, 0, ?, ?) RETURNING n"
-          [ SQLBlob name,
-            SQLBlob (replicate 16 7),
-            SQLInteger (if name == fst early then 4 else 5),
-            SQLInteger (L.length bytes),
-            SQLBlob (toStrict bytes)
-          ]
-      applyStored g.database n
+    for_ (reverse sameTime <> [early]) $
+      storeReceived g.database >=> applyStored g.database . snd
     versions <- reading g (`dataVersions` n1)
     map (.content) versions
-      `shouldBe` map inlineContent (concatMap contentsOf (early : sameTime))
+      `shouldBe` concatMap contentsOf (early : sameTime)
     ordNub (map (.device) versions) `shouldBe` [replicate 16 7]
 
   it "tells devices apart whose names look the same" $ inGraph \g -> do
     for_ [(1, "Caf\233"), (2, " Cafe\769\n"), (3, "Cafe")] \(i, name) -> do
       let device = replicate 16 i
-          (changeId, bytes) =
-            encoded $ operationBy device (Hlc (fromIntegral i) 0) [SetData n1 (inlineContent (singleton i)) []]
       execute
         g.database
         "INSERT INTO device (device, name, count, read_to) VALUES (?, ?, 0, 0)"
         [SQLBlob device, SQLText name]
-      execute
-        g.database
-        "INSERT INTO change (id, state, not_sent, device, hlc_wall, hlc_counter, length, bytes)\
-        \ VALUES (?, 1, 0, ?, ?, 0, ?, ?)"
-        [ SQLBlob changeId,
-          SQLBlob device,
-          SQLInteger (fromIntegral i),
-          SQLInteger (L.length bytes),
-          SQLBlob (toStrict bytes)
-        ]
-      applyStored g.database (fromIntegral i)
+      (_, n) <-
+        storeReceived g.database $
+          operationBy device (Hlc (fromIntegral i) 0) [SetData n1 (inlineContent (singleton i)) []]
+      applyStored g.database n
     contents <- withTransaction g Reading id (`dataContents` n1)
     map (.device) contents
       `shouldBe` ["Caf\233 (010101)", "Cafe\769 (020202)", "Cafe"]
@@ -783,19 +752,7 @@ spec_logStore = do
     withChange g isImport = withTransaction g (if isImport then Importing else Writing) id
     reading g action = withTransaction g Reading id (action . connection)
     rows g sql = query g.database sql []
-    operationBy device hlc actions =
-      Operation
-        { device,
-          previous = Nothing,
-          hlc,
-          isImport = False,
-          actions,
-          random = replicate 8 0,
-          program = "test",
-          zone = 0
-        }
     milliseconds = floor . (* 1000) <$> getPOSIXTime :: IO Int64
-    encoded = either (error . show) id . encodeOperation
     -- the change with this number, and its id
     operationOf g n = reading g \conn ->
       storedOperation conn n >>= \case
