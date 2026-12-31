@@ -128,7 +128,7 @@ structures path = ordNub . mapMaybe normal . toList $ go 0 path
       Backwards _ -> error "structures: pushBackwards leaves ~ only on steps"
       Absolute nid -> one (SJoin pos (Exactly nid) True)
       ExcludingNIDs ns -> one (SJoin pos (Except ns) False)
-      p :++ q -> go pos p <> go (pos + leaves p) q
+      p@(_ :++ _) -> foldMap (uncurry go) (placed pos (unionSides Shared p))
       p@(_ :|| _) ->
         -- every side that is written is a side of its own, also when
         -- another is written the same; one that has no chain (@%never@,

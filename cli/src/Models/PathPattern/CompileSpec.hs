@@ -430,6 +430,10 @@ spec_compileLargeExpansions = do
     growsWith 100 \n ->
       foldl' (P.:||) P.Zero [P.Absolute (smallNID i) | i <- [1 .. n]]
         P.:/ [path| due/@ |]
+  describe "a shared union of many targets" $
+    growsWith 400 \n ->
+      foldl' (P.:++) P.Zero [P.Absolute (smallNID i) | i <- [1 .. n]]
+        P.:/ [path| due/@ |]
   where
     growsWith :: Int -> (Int -> P.Path) -> Spec
     growsWith small paths = do
