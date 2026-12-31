@@ -696,7 +696,7 @@ extension LogStore {
             remote: remote, store: device.store, files: files, mostFiles: 1_000)
         for _ in 0..<2 { try await repair.findFiles() }
         #expect(await files.countOfRepair == 1_000)
-        #expect(await files.startDue())
+        #expect(await files.startDue().isBusy)
         await files.finishStarted()
         try await repair.findFiles()
         #expect(await files.countOfRepair == 1_000)

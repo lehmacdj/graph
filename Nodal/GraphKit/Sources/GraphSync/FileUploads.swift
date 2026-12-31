@@ -41,23 +41,19 @@ actor FileUploads {
     /// all of them again and again.
     private struct Brake {
         /// In a row, without those that are about one file.
-        var failures = 0
+        private var failures = 0
         /// How many pauses there were, and when the last one ends. After it, one file is tried.
-        var pauses = 0
+        private var pauses = 0
         var end: ContinuousClock.Instant?
 
         var isOn: Bool { failures >= Uploader.failuresInARow }
 
-        /// How many files may be under way.
-        func limit(_ most: Int, at now: ContinuousClock.Instant) -> Int {
-            if !isOn { return most }
-            return end.map { $0 > now } == true ? 0 : 1
-        }
+        func isPause(at now: ContinuousClock.Instant) -> Bool { end.map { $0 > now } ?? false }
 
         /// Other files that were under way can fail during the pause. They don't make it longer.
         mutating func addFailure(at now: ContinuousClock.Instant) {
             failures += 1
-            guard limit(1, at: now) == 1, isOn else { return }
+            if !isOn || isPause(at: now) { return }
             end = now + FileUploads.backoff(pauses)
             pauses += 1
         }
@@ -236,8 +232,9 @@ actor FileUploads {
 
     /// When the next file that failed is to be tried again. One that is due
     /// already only waits for others to end.
-    var nextRetry: ContinuousClock.Instant? {
-        let now = options.now()
+    var nextRetry: ContinuousClock.Instant? { nextRetry(after: options.now()) }
+
+    private func nextRetry(after now: ContinuousClock.Instant) -> ContinuousClock.Instant? {
         let retry = files.nextRetry(after: now)
         guard let end = brake.end, end > now else { return retry }
         return files.next(at: now) == nil ? retry.map { max($0, end) } : end
@@ -279,19 +276,24 @@ actor FileUploads {
 
     /// Begins with as many files as may be in flight. To be called again after
     /// each progress.
-    /// - Returns: false if none are in flight, so that there is nothing to do.
+    /// - Returns: whether any are in flight, and when to call this again although none has ended.
+    ///   That is as of the same moment, since a file that becomes due right after it would
+    ///   otherwise be forgotten.
     @discardableResult
-    func startDue() -> Bool {
-        guard !isStopped else { return !files.inFlight.isEmpty }
+    func startDue() -> (isBusy: Bool, next: ContinuousClock.Instant?) {
+        guard !isStopped else { return (!files.inFlight.isEmpty, nil) }
         // Between two large files, none is in flight. A file that can't be read may stay for ever.
         if files.inFlight.isEmpty, files.left.files == blocked.count { files.done = .init() }
         let now = options.now()
-        while files.inFlight.count < brake.limit(options.filesInFlight, at: now),
-            let next = files.next(at: now)
-        {
-            start(next)
-        }
-        return !files.inFlight.isEmpty
+        while mayStart(at: now), let next = files.next(at: now) { start(next) }
+        return (!files.inFlight.isEmpty, nextRetry(after: now))
+    }
+
+    private func mayStart(at now: ContinuousClock.Instant) -> Bool {
+        if files.inFlight.count >= options.filesInFlight { return false }
+        if !brake.isOn { return true }
+        // A large one can take hours, so a small one is tried beside it.
+        return !brake.isPause(at: now) && files.inFlight.allSatisfy { files[$0]!.isLarge }
     }
 
     /// Waits for all in flight.

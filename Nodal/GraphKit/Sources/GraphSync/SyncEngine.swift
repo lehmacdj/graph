@@ -818,8 +818,8 @@ public actor SyncEngine {
     /// cycle has to follow to send the changes. It can run beside `cycle`.
     /// - Returns: when to call this again because of files that failed.
     public func serveFiles() async throws -> ContinuousClock.Instant? {
-        while !Task.isCancelled, let (files, isBusy) = try await startFiles() {
-            if !isBusy { return await files.nextRetry }
+        while !Task.isCancelled, let (files, isBusy, next) = try await startFiles() {
+            if !isBusy { return next }
             await files.finishStarted()
         }
         return nil
@@ -827,11 +827,13 @@ public actor SyncEngine {
 
     /// Begins with the files that are due. Nil if nothing may be uploaded.
     /// - Returns: also whether any were in flight then.
-    private func startFiles() async throws -> (files: FileUploads, isBusy: Bool)? {
+    private func startFiles() async throws
+        -> (files: FileUploads, isBusy: Bool, next: ContinuousClock.Instant?)?
+    {
         guard let files = try await filesToServe() else { return nil }
-        let isBusy = await files.startDue()
+        let (isBusy, next) = await files.startDue()
         // A cycle can have found that meanwhile, and ended what ran before.
-        if try await filesToServe() != nil { return (files, isBusy) }
+        if try await filesToServe() != nil { return (files, isBusy, next) }
         await files.cancelAll()
         return nil
     }
@@ -1051,8 +1053,7 @@ public actor SyncEngine {
             // Only the database can fail here. Each cycle gives a signal too.
             let started = try? await startFiles()
             activity.filesChanged()
-            guard let (files, _) = started else { continue }
-            timer = alarm(await files.nextRetry, fileSignals.continuation)
+            timer = alarm(started?.next, fileSignals.continuation)
         }
     }
 

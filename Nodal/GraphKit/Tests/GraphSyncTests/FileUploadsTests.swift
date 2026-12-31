@@ -266,6 +266,60 @@ import Testing
         #expect(await uploads.snapshot().settled == Set(hashes[5...]))
     }
 
+    /// A large file can take hours, and the small ones don't wait for its end.
+    @Test(.timeLimit(.minutes(1))) func smallFilesPassALargeOneAfterAPause() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 4)
+        let sizes = [Int(FileUploads.largeSize) + 1] + Array(repeating: 2_000, count: 5)
+        let hashes = try sizes.enumerated().map { number, size in
+            try #require(try device.store.content(Data(repeating: UInt8(number), count: size)).hash)
+        }
+        let large = blobKey(hashes[0]), fails = Shared(true), mayEnd = Shared(false)
+        front.before { request, key in
+            guard request == .put else { return }
+            while key == large, !mayEnd.value { try await Task.sleep(for: .milliseconds(2)) }
+            if key != large, fails.value { throw InMemoryObjectStore.Fault(.put).error }
+        }
+        for (number, hash) in hashes.enumerated() {
+            try await uploads.add(Int64(number), waitingFor: [hash])
+        }
+        await uploads.startDue()
+        while await uploads.errors.count < 3 { try await Task.sleep(for: .milliseconds(2)) }
+        fails.change { $0 = false }
+        clock.advance(by: .seconds(30))
+        for _ in 1...1_000 where await uploads.progress < 3 + 5 {
+            await uploads.startDue()
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(await uploads.snapshot().settled == Set(hashes[1...]))
+        mayEnd.change { $0 = true }
+        await uploads.serve()
+        #expect(await uploads.snapshot().settled == Set(hashes))
+    }
+
+    /// The pause can end while its end is asked for, and whoever calls again then is told so.
+    @Test func pauseEndsMeanwhile() async throws {
+        let calls = Shared(Int?.none)
+        let device = try await TestDevice(front, clock, change: { [clock] options in
+            options.now = {
+                if calls.change({ $0 = $0.map { $0 + 1 }; return $0 == 2 }) {
+                    clock.advance(by: .seconds(30))
+                }
+                return clock.now
+            }
+        })
+        for byte in 1...4 as ClosedRange<UInt8> { try await addFile(device, byte) }
+        _ = await device.engine.cycle(.now)
+        front.before { request, key in
+            guard request == .put, key.contains("/blobs/") else { return }
+            throw InMemoryObjectStore.Fault(.put).error
+        }
+        let end = clock.now + .seconds(30)
+        #expect(try await device.engine.serveFiles() == end)
+        calls.change { $0 = 0 }
+        #expect(try await device.engine.serveFiles() == end)
+    }
+
     /// Without a connection, no try seals a large file, which would write it to the disk.
     @Test(.timeLimit(.minutes(1))) func largeFileOffline() async throws {
         let device = try await TestDevice(front, clock)
