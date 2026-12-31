@@ -481,28 +481,36 @@ ge = "-"
 [[rule]]
 section = "blobs-the-remote-lacks"
 text = "Each blob has its own backoff, doubling from 30 seconds to an hour."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#failures"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#failures",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#aFileThatIsTooLargeDuringAPause",
+]
 ge = "-"
-gap = "The ceiling is unchecked."
 
 [[rule]]
 section = "blobs-the-remote-lacks"
 text = "The engine uploads up to four blobs at a time, of which at most one is over 16 MiB."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#bounds"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#bounds",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#oneLargeFileAtATimeDuringAPause",
+]
 ge = "-"
 gap = "The test configures three transfers and uses the implementation's large-file threshold."
 
 [[rule]]
 section = "blobs-the-remote-lacks"
 text = "When it flushes before it stops, it still sends small blobs, those of up to 1 MiB, at most 200 of them and 8 MiB together, and doesn't wait for larger ones."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#flushSendsSmallFiles"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#flushSendsSmallFiles",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#flushHasLimits",
+]
 ge = "-"
-gap = "The three numeric limits are unchecked."
 
 [[rule]]
 section = "blobs-the-remote-lacks"
 text = "Once three blobs have failed since the last one got there, for reasons that aren't about one blob, no further blob begins until a pause is over, or a segment was sent."
 app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#failuresBetweenFilesThatGetThere",
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#pausesWhileTheBucketTakesNoFiles",
 ]
 ge = "-"
@@ -521,6 +529,8 @@ text = "The pause is 30 seconds, and doubles up to an hour. Then one blob is tri
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#filesThatAreThereEndNoPause",
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#triesASmallFileFirst",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#triesASmallFileBesideALargeOne",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#triesOneAtATime",
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#oneHangsDuringAPause",
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#pausesWhileTheBucketTakesNoFiles",
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#pauseEndsMeanwhile",
@@ -532,6 +542,16 @@ section = "blobs-the-remote-lacks"
 text = "If a change that was made during the pause names a new blob, that is tried at once, one at a time, since the pause can come from three that always fail. Once one of them fails, only those of later changes are"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#aFileThatComesDuringAPause",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#triesOneAtATime",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "A discovery that succeeds after one that failed ends the pause too. Any other one doesn't"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#aDiscoveryAfterAFailureEndsThePause",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#aPersonAsks",
 ]
 ge = "-"
 
@@ -540,6 +560,7 @@ section = "blobs-the-remote-lacks"
 text = "When a person asks for a look, who may just have corrected the bucket, one blob is tried at once, although a pause or its own backoff isn't over. If that fails, both go on as they were. Otherwise all may go. The app's own look at a return does none of this"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#aPersonAsks",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#triesOneAtATime",
 ]
 ge = "-"
 

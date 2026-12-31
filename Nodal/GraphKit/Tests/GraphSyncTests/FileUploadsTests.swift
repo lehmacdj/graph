@@ -158,7 +158,7 @@ import Testing
 
         // The first try after the cycle was made by it.
         var waits: [Duration] = []
-        for _ in 0..<4 {
+        for _ in 0..<9 {
             let before = tries.value
             let next = try #require(try await device.engine.serveFiles())
             #expect(tries.value == before)
@@ -170,7 +170,7 @@ import Testing
             _ = try await device.engine.serveFiles()
             #expect(tries.value > before)
         }
-        #expect(waits == [30, 60, 120, 240].map { .seconds($0) })
+        #expect(waits == [30, 60, 120, 240, 480, 960, 1_920, 3_600, 3_600].map { .seconds($0) })
         front.before(nil)
         let last = try await device.engine.completeCycle()
         #expect(last.sent == 1)
@@ -221,6 +221,8 @@ import Testing
             #expect(tried.value.count == 3 + round)
             waits.append(next - clock.now)
             clock.advance(by: next - clock.now - .seconds(1))
+            // It looks for changes to send, and all of them wait for a file.
+            #expect(await device.engine.cycle().sent == 0)
             #expect(try await device.engine.serveFiles() == next)
             #expect(tried.value.count == 3 + round)
             clock.advance(by: .seconds(1))
@@ -271,12 +273,27 @@ import Testing
             throw ObjectStoreError.http(
                 status: 400, code: "InvalidRequest", message: nil, request: "PUT")
         }
+        // The other isn't tried for coming during a pause.
+        await uploads.willSend(through: 2)
         await uploads.serve()
         for _ in 1...5 {
             clock.advance(by: try #require(await uploads.nextRetry) - clock.now)
             await uploads.serve()
         }
         let good = try await add([2_000], from: 1, to: uploads, of: device)
+        await uploads.serve()
+        #expect(await uploads.snapshot().settled == Set(good))
+    }
+
+    /// Only failures since the last file that got there count.
+    @Test(.timeLimit(.minutes(1))) func failuresBetweenFilesThatGetThere() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 1)
+        let hashes = try await add(Array(repeating: 2_000, count: 5), to: uploads, of: device)
+        let good = [hashes[2], hashes[4]], keys = Set(good.map(blobKey))
+        front.before { request, key in
+            if request == .put, !keys.contains(key) { throw Self.refusal }
+        }
         await uploads.serve()
         #expect(await uploads.snapshot().settled == Set(good))
     }
@@ -309,7 +326,16 @@ import Testing
             #expect(tries.value == before + 1)
             _ = await device.engine.cycle()
         }
+        // The next look can be a program's again.
+        clock.advance(by: .seconds(1))
+        #expect(try await store.requestLookInPassing(unlessWithin: .zero))
+        #expect(await device.engine.cycle().hasDiscovered)
+        #expect(try await device.engine.serveFiles() == next)
+        #expect(tries.value == before + 1)
         clock.advance(by: next - clock.now)
+        // One that is due now isn't tried twice.
+        try await store.requestLook()
+        #expect(await device.engine.cycle().hasDiscovered)
         #expect(try await device.engine.serveFiles() == clock.now + .seconds(60))
         #expect(tries.value == before + 2)
 
@@ -318,6 +344,26 @@ import Testing
         #expect(await device.engine.cycle().hasDiscovered)
         #expect(try await device.engine.serveFiles() == nil)
         #expect(await bucket.keys.filter(isBlob).count == count)
+    }
+
+    /// The bucket couldn't be reached and can be again, so all may go.
+    @Test(.timeLimit(.minutes(1))) func aDiscoveryAfterAFailureEndsThePause() async throws {
+        let device = try await TestDevice(front, clock), store = device.store
+        for byte in 1...5 as ClosedRange<UInt8> { try await addFile(device, byte) }
+        _ = await device.engine.cycle(.now)
+        let isOffline = Shared(true)
+        front.before { request, _ in
+            if isOffline.value { throw InMemoryObjectStore.Fault(request).error }
+        }
+        #expect(try await device.engine.serveFiles() == clock.now + .seconds(30))
+        for isLost in [true, false] {
+            isOffline.change { $0 = isLost }
+            clock.advance(by: .seconds(1))
+            #expect(try await store.requestLookInPassing(unlessWithin: .zero))
+            #expect(await device.engine.cycle().hasDiscovered == !isLost)
+        }
+        #expect(try await device.engine.serveFiles() == nil)
+        #expect(await bucket.keys.filter(isBlob).count == 5)
     }
 
     /// Files of these sizes, each named by a change of its own.
@@ -361,6 +407,10 @@ import Testing
         await uploads.serve()
         #expect(tried.value.dropFirst(3) == [blobKey(new[0])])
         #expect(await uploads.nextRetry == end)
+        // Nor those of an import, which came before that failure.
+        _ = try await add([2_000], from: 7, to: uploads, of: device)
+        await uploads.serve()
+        #expect(tried.value.count == 4)
         isRefusing.change { $0 = false }
         let last = try await add([2_000], from: 8, to: uploads, of: device)
         await uploads.serve()
@@ -368,6 +418,98 @@ import Testing
         #expect(await uploads.snapshot().settled.count == 5)
     }
 
+    /// With room for four, one goes up at a time: after a pause, of those that come during one, and
+    /// when a person asks twice.
+    @Test(.timeLimit(.minutes(1))) func triesOneAtATime() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 4)
+        let tries = Shared(0), mayEnd = Shared(true)
+        front.before { request, _ in
+            guard request == .put else { return }
+            tries.change { $0 += 1 }
+            while !mayEnd.value { try await Task.sleep(for: .milliseconds(2)) }
+            throw Self.refusal
+        }
+        _ = try await add(Array(repeating: 2_000, count: 12), to: uploads, of: device)
+        await uploads.serve()
+        #expect(tries.value == 4)
+        clock.advance(by: .seconds(30))
+        await uploads.serve()
+        #expect(tries.value == 5)
+        _ = try await add([2_000, 2_000, 2_000], from: 12, to: uploads, of: device)
+        await uploads.serve()
+        #expect(tries.value == 6)
+        mayEnd.change { $0 = false }
+        for _ in 1...2 { await uploads.tryOne() }
+        mayEnd.change { $0 = true }
+        await uploads.serve()
+        #expect(tries.value == 7)
+    }
+
+    /// A large file goes up when the pause begins, and another comes during it.
+    @Test(.timeLimit(.minutes(1))) func oneLargeFileAtATimeDuringAPause() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 4)
+        let size = Int(FileUploads.largeSize) + 1
+        let hashes = try await add([size, 2_000, 2_000, 2_000], to: uploads, of: device)
+        let large = blobKey(hashes[0]), mayEnd = Shared(false)
+        front.before { request, key in
+            guard request == .put else { return }
+            while key == large, !mayEnd.value { try await Task.sleep(for: .milliseconds(2)) }
+            if key != large { throw Self.refusal }
+        }
+        await uploads.startDue()
+        while await uploads.errors.count < 3 { try await Task.sleep(for: .milliseconds(2)) }
+        _ = try await add([size], from: 4, to: uploads, of: device)
+        await uploads.startDue()
+        #expect(await uploads.activity?.large.count == 1)
+        mayEnd.change { $0 = true }
+        await uploads.finishStarted()
+    }
+
+    /// If a large file is what is tried after a pause, a smaller one is tried beside it.
+    @Test(.timeLimit(.minutes(1))) func triesASmallFileBesideALargeOne() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 4)
+        let small = try await add([2_000, 2_000, 2_000], to: uploads, of: device)
+        await uploads.willSend(through: 3)
+        let fails = Shared(true), mayEnd = Shared(false), large = Shared("")
+        front.before { request, key in
+            guard request == .put else { return }
+            while key == large.value, !mayEnd.value { try await Task.sleep(for: .milliseconds(2)) }
+            if fails.value { throw Self.refusal }
+        }
+        await uploads.serve()
+        let last = try await add([Int(FileUploads.largeSize) + 1], from: 3, to: uploads, of: device)
+        large.change { $0 = blobKey(last[0]) }
+        fails.change { $0 = false }
+        clock.advance(by: .seconds(30))
+        for _ in 1...1_000 where await uploads.snapshot().settled.count < 3 {
+            await uploads.startDue()
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(await uploads.snapshot().settled == Set(small))
+        mayEnd.change { $0 = true }
+        await uploads.serve()
+        #expect(await uploads.snapshot().settled == Set(small + last))
+    }
+
+    /// A file that comes during a pause has a wait of its own, also if it is refused for its size.
+    @Test(.timeLimit(.minutes(1))) func aFileThatIsTooLargeDuringAPause() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 1)
+        _ = try await add([2_000, 2_000, 2_000], to: uploads, of: device)
+        let tries = Shared(0)
+        front.before { request, _ in
+            guard request == .put else { return }
+            throw tries.change({ $0 += 1; return $0 }) > 3 ? UploaderTests.tooLarge : Self.refusal
+        }
+        await uploads.serve()
+        #expect(tries.value == 3)
+        _ = try await add([2_000], from: 3, to: uploads, of: device)
+        await uploads.serve()
+        #expect(tries.value == 4)
+    }
 
     /// What began before the pause can take any time, a large file hours, and says nothing of the
     /// others.
@@ -415,8 +557,10 @@ import Testing
         #expect(tried.value == [0, 1, 2, 4, 3].map { blobKey(hashes[$0]) })
     }
 
-    /// A credential that only reads finds files there too.
-    @Test(.timeLimit(.minutes(1))) func filesThatAreThereEndNoPause() async throws {
+    /// A credential that only reads finds files there too: by a HEAD, by a listing, or by a HEAD
+    /// after one if they are no longer here.
+    @Test(.timeLimit(.minutes(1)), arguments: [nil, true, false])
+    func filesThatAreThereEndNoPause(isListed: Bool?) async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 1)
         let hashes = try await add(Array(repeating: 2_000, count: 12), to: uploads, of: device)
@@ -430,6 +574,18 @@ import Testing
             throw Self.refusal
         }
         await uploads.serve()
+        if let isListed {
+            let there = hashes[3...5] + [hashes[7]]
+            try await device.store.beginBlobListing()
+            if isListed {
+                try await device.store.addListedBlobs(there.map { testKeys().blobTag($0) })
+            } else {
+                for hash in there {
+                    try FileManager.default.removeItem(at: device.store.blobs.url(for: hash))
+                }
+            }
+            await device.store.finishBlobListing()
+        }
         clock.advance(by: .seconds(30))
         await uploads.serve()
         #expect(tries.value == 4)
@@ -464,6 +620,18 @@ import Testing
         refused.change { $0 = Set(keys[..<4]) }
         #expect(await device.engine.cycle(.flush).sent == 8)
         #expect(await bucket.keys.filter(isBlob).count == 8)
+    }
+
+    /// So many small files, and of so many bytes, are all that a flush sends.
+    @Test(.timeLimit(.minutes(1)), arguments: [
+        (sizes: Array(repeating: 2_000, count: 201), sent: Array(0..<200)),
+        (sizes: [1_048_577] + Array(repeating: 1_048_576, count: 9), sent: Array(1...8)),
+    ]) func flushHasLimits(sizes: [Int], sent: [Int]) async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 4)
+        let hashes = try await add(sizes, to: uploads, of: device)
+        await uploads.finishSmall()
+        #expect(await uploads.snapshot().settled == Set(sent.map { hashes[$0] }))
     }
 
     /// The pause can end while its end is asked for, and whoever calls again then is told so.

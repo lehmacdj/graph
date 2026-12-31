@@ -553,6 +553,30 @@ extension LogStore {
         #expect(all.value == requests)
     }
 
+    /// Also if the changes got there and the status, which announces them, didn't.
+    @Test func aLookDoesntEndTheWaitOfAnUpload() async throws {
+        let device = try await TestDevice(front, clock)
+        _ = try await device.engine.completeCycle()
+        try await device.addNode()
+        let puts = Shared(0)
+        front.before { request, key in
+            guard request == .put else { return }
+            puts.change { $0 += 1 }
+            if key.contains("/devices/") { throw InMemoryObjectStore.Fault(.put).error }
+        }
+        #expect(await device.engine.cycle(.now).error != nil)
+        let before = puts.value
+        #expect(before > 0)
+        // A new change would be sent by now.
+        clock.advance(by: .seconds(4))
+        try await device.store.requestLook()
+        #expect(await device.engine.cycle().hasDiscovered)
+        #expect(puts.value == before)
+        clock.advance(by: .seconds(26))
+        _ = await device.engine.cycle()
+        #expect(puts.value > before)
+    }
+
     /// Each look answers what was asked before it began, also the first of an engine, and the one
     /// after an upload.
     @Test(arguments: [false, true]) func answersWhatWasAskedDuringTheCycle(isUpload: Bool) async throws {

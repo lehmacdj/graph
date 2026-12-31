@@ -531,6 +531,7 @@ section = "drift"
 text = "Only a time before or after the whole request counts as an offset"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#clockOffsetOfASlowRequest",
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#clockThatWasCorrected",
 ]
 ge = "-"
 

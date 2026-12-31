@@ -392,6 +392,12 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         #expect(abs(try #require(await s3.clockOffset())) < 1_000)
     }
 
+    /// Also if the first request after that is slow.
+    @Test(arguments: [600.0, -600]) func clockThatWasCorrected(last: Double) {
+        let start = Date(timeIntervalSince1970: 1_760_000_000)
+        #expect(HTTPTransport.offset(of: start + 40, from: start, to: start + 100, last: last) == 0)
+    }
+
     @Test func aSilentRequestEnds() {
         #expect(HTTPTransport.session.configuration.timeoutIntervalForRequest == 60)
     }
