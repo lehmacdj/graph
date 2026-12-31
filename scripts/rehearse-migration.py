@@ -39,6 +39,7 @@ import pathlib
 import plistlib
 import random
 import re
+import shlex
 import shutil
 import signal
 import sqlite3
@@ -464,6 +465,9 @@ def generate(options):
 
 
 # --- rehearse ----------------------------------------------------------------
+
+# in st_flags: the content of the file isn't on this device (sys/stat.h of macOS)
+SF_DATALESS = 0x40000000
 
 # What may be printed of what the programs say: their codes, which are fixed words
 CODES = set('''
@@ -924,6 +928,16 @@ class Rehearsal:
         if not os.path.isfile(os.path.join(source, ORIGIN + '.json')) or os.path.exists(
                 os.path.join(source, 'graph.sqlite3')):
             sys.exit('the source is no graph of node files')
+        # reading them would download them, without a question and all at once
+        evicted = sum(
+            os.stat(entry.path).st_flags & SF_DATALESS != 0 for entry in os.scandir(source)
+            if entry.is_file()) if sys.platform == 'darwin' else 0
+        if evicted:
+            sys.exit(
+                f'files whose content is only in iCloud or with another service: {evicted:,}\n'
+                'Select them in Finder and choose Download Now in their menu, or for iCloud:\n'
+                f'find -H {shlex.quote(source)} -maxdepth 1 -flags +dataless'
+                " -exec brctl download {} \\;")
         work = os.path.realpath(options.work or tempfile.mkdtemp(prefix='migration-rehearsal-'))
         if os.path.commonpath([work, source]) in (work, source):
             sys.exit('the source and the new directory have to be outside of each other')

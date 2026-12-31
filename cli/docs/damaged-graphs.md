@@ -312,7 +312,8 @@ Nothing is written, and the command goes through when it is run again.
 ## `fsck`
 
 `fsck` reads every node file once, as it is, and lists all the damage of
-the kinds above; nothing is written. It needs no open graph: it runs when
+the kinds above; nothing is written. If the content of a file is only in
+iCloud, the system downloads it, without a question. It needs no open graph: it runs when
 the origin or a system node is missing or unreadable. `ge -e fsck` exits
 with 1 if it found damage and with 0 if not. Files named like copies that a
 sync left (`<id> 2.json`) are ignored.
