@@ -84,6 +84,15 @@ import Testing
 
     // MARK: Limits
 
+    /// The head of a list grows from its 24th tag on, so a run can fit without it and not with it.
+    @Test func dividedRemovalsFitWithTheHeadOfTheirList() {
+        let removal = LogAction.removeNode(node, removed: tags(100))
+        for itemCap in 500...600 {
+            let sizes = removal.divided(itemCap: itemCap).map { $0.cbor.encoded().count }
+            #expect(sizes.max()! <= itemCap)
+        }
+    }
+
     @Test func longRemovalsAreDivided() throws {
         let edge = LogEdge(source: .origin, label: node, sink: node)
         for removal in [

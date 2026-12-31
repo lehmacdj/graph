@@ -1114,7 +1114,10 @@ ge = "-"
 [[rule]]
 section = "limits"
 text = "several removals of the same fact in the same change, each listing a disjoint run of the tags"
-app = ["Nodal/GraphKit/Tests/GraphLogTests/OperationTests.swift#longRemovalsAreDivided"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogTests/OperationTests.swift#longRemovalsAreDivided",
+  "Nodal/GraphKit/Tests/GraphLogTests/OperationTests.swift#dividedRemovalsFitWithTheHeadOfTheirList",
+]
 ge = ["cli/src/DAL/Log/Operation.hs#divides a removal whose list is too long"]
 gap = "The split is checked outside a transaction."
 

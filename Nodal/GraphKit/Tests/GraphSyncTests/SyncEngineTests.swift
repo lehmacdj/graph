@@ -242,6 +242,25 @@ extension LogStore {
         #expect(try await device.store.syncState().key == testKeys().id)
     }
 
+    /// Anybody who can write to the bucket can name a key in a header, so only an object that
+    /// opens says which key is the right one.
+    @Test func keyThatADamagedObjectNames() async throws {
+        let first = try await TestDevice(front, clock)
+        try await first.addNode()
+        #expect(try await first.engine.completeCycle().error == nil)
+        let other = GraphKeys(graph: testGraph, key: try .random())
+        // It is the first one that is tried.
+        let name = ObjectName.status(testDevice(0))
+        var damaged = try other.seal(testStatus(0).encoded(), as: name)
+        damaged[damaged.count - 1] ^= 1
+        try await bucket.put("\(testGraph.hex)/\(name.path)", .data(damaged))
+        try await bucket.put(directory, .data(Data("nonsense".utf8)))
+        let device = try await TestDevice(
+            front, clock, keys: InMemoryGraphKeyStore(testKeys(), other))
+        _ = await device.engine.cycle(.now)
+        #expect(try await device.store.syncState().key == testKeys().id)
+    }
+
     /// Many damaged objects come before the good ones.
     @Test func keyBehindDamagedObjects() async throws {
         let first = try await TestDevice(front, clock)

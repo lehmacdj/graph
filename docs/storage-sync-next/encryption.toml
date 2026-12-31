@@ -877,9 +877,9 @@ text = "opens that object to authenticate it before recording `sync_state.key_id
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#keyOfAnEmptyPlace",
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#neverUsesAWrongKey",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#keyThatADamagedObjectNames",
 ]
 ge = "-"
-gap = "No valid header with an unauthenticated body is isolated in the lookup."
 
 [[rule]]
 section = "finding-the-key"
