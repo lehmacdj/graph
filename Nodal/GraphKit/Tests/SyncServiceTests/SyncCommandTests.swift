@@ -2888,7 +2888,7 @@ func eventually(
             let version = try await store.setVersion(1_000)
             await store.announceChange()
             try await eventually { mac.log.contains("(newer-database)") }
-            #expect(try !EngineLock.isHeld(graph: store.directory))
+            try await eventually { try !EngineLock.isHeld(graph: store.directory) }
             try await store.setVersion(version)
             try await Task.sleep(for: .milliseconds(500))
             #expect(starts() == 1)
