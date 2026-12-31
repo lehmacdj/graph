@@ -106,6 +106,9 @@ public actor SyncEngine {
     static let shortestInterval = Duration.seconds(30)
     static let longestInterval = Duration.seconds(300)
     static let longestBackoff = Duration.seconds(3_600)
+    /// Between two calls of `LogStore.noteTry`. Twice what a cycle takes in which nothing answers
+    /// and that also uploads: each request then fails five times after 60 seconds.
+    static let longestGap = Duration.seconds(1_800)
     /// launchd ends a service 20 seconds after it asked it to stop.
     static let longestLastUpload = Duration.seconds(15)
 
@@ -178,6 +181,7 @@ public actor SyncEngine {
     public func cycle(_ occasion: Occasion = .due) async -> Cycle {
         var cycle = Cycle()
         askedLook = nil
+        await noteTry()
         await lookAtTheDisk()
         do {
             try await cycleOnce(occasion, &cycle)
@@ -202,7 +206,12 @@ public actor SyncEngine {
             }
             if cycle.errors.isEmpty { cycle.errors = [reason] }
         }
+        await noteTry()
         return cycle
+    }
+
+    private func noteTry() async {
+        if options.leavesOutGaps { try? await store.noteTry(longestGap: Self.longestGap) }
     }
 
     /// The database can't tell others that the disk has become full, nor always that it has room

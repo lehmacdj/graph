@@ -62,6 +62,8 @@ public struct ServiceContext: Sendable {
     var program = ServiceContext.serviceProgram
     /// How the service and the commands open graphs.
     var storeOptions = LogStore.Options.service
+    /// See `EngineOptions`.
+    var leavesOutGaps = true
     /// Changes the options of the service's engines.
     var adjustEngine: @Sendable (inout EngineOptions) -> Void = { _ in }
     /// The service's pause before it tries again what failed.

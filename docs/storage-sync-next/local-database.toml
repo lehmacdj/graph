@@ -634,6 +634,14 @@ app = [
 
 [[rule]]
 section = "sync-state"
+text = "Whatever moves `failing_since_ms` on sets it to that moment, so that no time is left out twice."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#failuresOfAStoppedService",
+]
+
+[[rule]]
+section = "sync-state"
 text = "when the engine last got a part of an upload or a page of a complete listing through, written at most every 30 seconds"
 ge = "-"
 app = [

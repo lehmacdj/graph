@@ -259,12 +259,26 @@ extension LogStore {
         let stop = Int64(stop.timeIntervalSince1970 * 1_000)
         guard try read({ try tables.syncState(SyncStateKey.failingSince) }) != nil else { return }
         try await transaction(by: .request) {
-            guard let since = try tables.syncState(SyncStateKey.failingSince)?.int64 else { return }
-            let now = options.now()
-            try tables.setSyncState(
-                SyncStateKey.failingSince, min(now, since + max(0, now - max(stop, since))))
+            try tables.leaveOutOfFailing(since: stop, until: options.now())
         }
         announceChange()
+    }
+
+    /// To be called when a try begins and when it ends. While syncing fails, it takes the time since
+    /// the last call out of the one for which it has failed, if that is longer than an engine that
+    /// runs leaves between two calls: the Mac slept, or no engine ran. All of it, since a sleeping Mac
+    /// can wake now and then for a try. Nobody waits for it, so it throws if the database isn't free,
+    /// and the next call does the same.
+    public func noteTry(longestGap: Duration) async throws {
+        let now = options.now()
+        guard try read({ try tables.syncState(SyncStateKey.failingSince) }) != nil else { return }
+        let last = try read { try tables.syncState(SyncStateKey.failingUntil)?.int64 }
+        if let last, (0..<60_000).contains(now - last) { return }
+        let gap = last.flatMap { now - $0 > Int64(longestGap / .milliseconds(1)) ? $0 : nil }
+        try await transaction(by: .passing) {
+            try tables.leaveOutOfFailing(since: gap ?? now, until: now)
+        }
+        if gap != nil { announceChange() }
     }
 
     /// Makes these the notices of their kind.
@@ -297,10 +311,21 @@ extension LogTables {
     /// - Parameter now: since when it goes wrong, unless something else did before it.
     func setLastError(_ text: String, kinds: String? = nil, at now: Int64) throws {
         let since = try failingSince(with: text, kinds: kinds, at: now)
+        let until = try syncState(SyncStateKey.failingUntil)?.int64
         try dropLastError()
         try setSyncState(SyncStateKey.lastError, text)
         if let kinds { try setSyncState(SyncStateKey.lastErrorKinds, kinds) }
-        if let since { try setSyncState(SyncStateKey.failingSince, since) }
+        guard let since else { return }
+        try setSyncState(SyncStateKey.failingSince, since)
+        if let until { try setSyncState(SyncStateKey.failingUntil, until) }
+    }
+
+    fileprivate func leaveOutOfFailing(since stop: Int64, until now: Int64) throws {
+        guard let since = try syncState(SyncStateKey.failingSince)?.int64 else { return }
+        try setSyncState(
+            SyncStateKey.failingSince, min(now, since + max(0, now - max(stop, since))))
+        // So that none of it is left out twice.
+        try setSyncState(SyncStateKey.failingUntil, now)
     }
 
     /// Since when syncing has failed if this is what goes wrong now. Nil if it only says that this
@@ -316,9 +341,10 @@ extension LogTables {
     }
 
     func dropLastError() throws {
-        for key in [SyncStateKey.lastError, SyncStateKey.lastErrorKinds, SyncStateKey.failingSince] {
-            try dropSyncState(key)
-        }
+        for key in [
+            SyncStateKey.lastError, SyncStateKey.lastErrorKinds, SyncStateKey.failingSince,
+            SyncStateKey.failingUntil,
+        ] { try dropSyncState(key) }
     }
 
     func dropSyncState(_ key: String) throws {

@@ -138,6 +138,7 @@ extension LogStore {
         let ofProgress = [
             SyncStateKey.lastLook, SyncStateKey.lookRequested, SyncStateKey.lookOfPerson,
             SyncStateKey.lookAnswer, SyncStateKey.activity, SyncStateKey.uploadProgress,
+            SyncStateKey.failingUntil,
         ]
         let devices = try devices()
         return try read {

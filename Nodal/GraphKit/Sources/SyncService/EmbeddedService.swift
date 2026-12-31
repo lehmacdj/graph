@@ -9,7 +9,7 @@ import os
 /// happens in the order of the calls, each once the one before has ended.
 @MainActor
 public final class EmbeddedService {
-    private let context: ServiceContext
+    private var context: ServiceContext
     private let logger = Logger(subsystem: LaunchAgent.label, category: "embedded")
     private var last: Task<Void, Never>?
     /// Calls of `refresh` that haven't ended, and of those and `stop` together.
@@ -32,7 +32,10 @@ public final class EmbeddedService {
         self.init(context: context)
     }
 
-    init(context: ServiceContext) { self.context = context }
+    init(context: ServiceContext) {
+        self.context = context
+        self.context.leavesOutGaps = false
+    }
 
     private func enqueue(_ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
         let task = Task { [last] in

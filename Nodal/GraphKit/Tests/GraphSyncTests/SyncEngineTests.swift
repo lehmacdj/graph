@@ -850,6 +850,57 @@ extension LogStore {
         #expect(try await since() == nil)
     }
 
+    /// Time in which nothing was tried doesn't count for a failure: a Mac slept, also if it woke for a
+    /// try now and then, or no service ran.
+    @Test func failuresOfASleepingMac() async throws {
+        func begin(at directory: URL? = nil) async throws -> TestDevice {
+            try await TestDevice(front, clock, at: directory) { $0.leavesOutGaps = true }
+        }
+        var device = try await begin()
+        func since() async throws -> Int64? { try await device.store.syncState().failingSince }
+        let isAsleep = Shared(false)
+        front.before { [clock] _, _ in
+            // During a request.
+            if isAsleep.value { clock.advance(by: .seconds(200_000)) }
+            isAsleep.change { $0 = false }
+            throw InMemoryObjectStore.Fault(.list).error
+        }
+        #expect(await device.engine.cycle(.now).error != nil)
+        var start = try #require(try await since())
+        // Awake for five hours.
+        for _ in 0..<60 {
+            clock.advance(by: .seconds(300))
+            _ = await device.engine.cycle()
+            #expect(try await since() == start)
+        }
+        // The longest gap that counts, and one that doesn't.
+        clock.advance(by: .seconds(1_800))
+        _ = await device.engine.cycle()
+        #expect(try await since() == start)
+        clock.advance(by: .seconds(1_801))
+        _ = await device.engine.cycle()
+        start += 1_801_000
+        #expect(try await since() == start)
+        // A weekend.
+        for hour in 1...60 {
+            clock.advance(by: .seconds(3_600))
+            _ = await device.engine.cycle()
+            #expect(try await since() == start + Int64(hour) * 3_600_000)
+        }
+        isAsleep.change { $0 = true }
+        clock.advance(by: .seconds(300))
+        #expect(await device.engine.cycle(.now).error != nil)
+        #expect(try await since() == start + 416_000_000)
+        // Without a service.
+        clock.advance(by: .seconds(200_000))
+        device = try await begin(at: device.copy())
+        _ = await device.engine.cycle()
+        #expect(try await since() == start + 616_000_000)
+        front.before(nil)
+        #expect(await device.engine.cycle(.now).error == nil)
+        #expect(try await since() == nil)
+    }
+
     /// What an engine records of each kind of work goes when a later one succeeds with that kind.
     @Test func recordedErrorsEndWithTheirWork() async throws {
         var device = try await TestDevice(front, clock)

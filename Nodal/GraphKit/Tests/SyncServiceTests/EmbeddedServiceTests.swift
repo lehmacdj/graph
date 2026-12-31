@@ -31,6 +31,9 @@ private struct App {
     /// As when the app starts.
     @MainActor var service: EmbeddedService { service { _ in } }
     @MainActor func service(log: @escaping @Sendable (String) -> Void) -> EmbeddedService {
+        EmbeddedService(context: context(log: log))
+    }
+    func context(log: @escaping @Sendable (String) -> Void = { _ in }) -> ServiceContext {
         var context = ServiceContext(
             configuration: configuration, workingDirectory: support, keys: keys,
             credentials: {
@@ -43,7 +46,7 @@ private struct App {
         context.storeOptions.now = { [clock] in clock.now }
         context.deviceName = { "phone" }
         context.errorOutput = log
-        return EmbeddedService(context: context)
+        return context
     }
 
     func create(_ name: String, isSynced: Bool = true) async throws -> LogStore {
@@ -292,6 +295,34 @@ private final class HangingBucket: PassingObjectStore {
             #expect(app.clock.now - since == Int64(day) * 6 * Self.hour)
         }
         await service.stop().value
+    }
+
+    /// The service of a Mac leaves out all of the time in which it didn't run, and that of a pause
+    /// once.
+    @Test func failuresOfAStoppedService() async throws {
+        let app = App(), store = try await app.create("g")
+        let entry = app.configuration.entry(directory: app.path("g"))
+        app.bucket.isOffline.withLock { $0 = true }
+        func since() async throws -> Int64? { try await store.syncState().failingSince }
+        func run() async throws {
+            let (ends, end) = AsyncStream.makeStream(of: Void.self)
+            var context = app.context()
+            context.adjustEngine = { $0.didCycle = { _ in end.yield() } }
+            let service = Task { [context] in await ServiceRunner(context: context).serve(until: ends) }
+            await service.value
+        }
+        try await run()
+        let start = try #require(try await since())
+        app.clock.advance(hours: 63)
+        try await run()
+        #expect(try await since() == start + 63 * Self.hour)
+        try await entry.change {
+            $0?.pausedSince = Date(timeIntervalSince1970: Double(app.clock.now) / 1_000)
+        }
+        app.clock.advance(hours: 72)
+        try await GraphRecovery(store, entry: entry).resume()
+        try await run()
+        #expect(try await since() == start + 135 * Self.hour)
     }
 
     /// The end of the pause leaves out all of its time, and nothing is left out twice.

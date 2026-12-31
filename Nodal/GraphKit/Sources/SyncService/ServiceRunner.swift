@@ -360,6 +360,7 @@ private actor EntryRunner {
         options.isStopped = { [configuration = context.configuration, entry] in
             (try? configuration.load().graph(directory: entry.directory)?.graph.isStopped) ?? true
         }
+        options.leavesOutGaps = context.leavesOutGaps
         options.didCycle = { [weak self] in
             await self?.logUnrecorded($0)
             await self?.removeRequest(of: store)

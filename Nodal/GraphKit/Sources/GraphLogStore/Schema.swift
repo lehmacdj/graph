@@ -106,11 +106,13 @@ enum SyncStateKey {
     /// One-off diagnostics, kept until a user dismisses them (see
     /// `NoticeKind`).
     static let notices = "notices"
-    /// `LogTables.setLastError` and `dropLastError` keep these three together.
+    /// `LogTables.setLastError` and `dropLastError` keep these four together.
     static let lastError = "last_error"
     /// A word for each line of it.
     static let lastErrorKinds = "last_error_kinds"
     static let failingSince = "failing_since_ms"
+    /// Until when the time since then is known to have been one of tries (see `LogStore.noteTry`).
+    static let failingUntil = "failing_until_ms"
     /// 1 until the engine knows what the bucket lacks, and then 2.
     static let repair = "repair"
     /// What the last repair found (see `RepairNumbers`). Absent from a request
