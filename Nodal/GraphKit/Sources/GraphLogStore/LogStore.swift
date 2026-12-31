@@ -131,6 +131,8 @@ public actor LogStore {
     var unsentMarkChecks = 0
     /// How often `pinArrivals` flushed existing files (counted work, for tests).
     var pinFlushes = 0
+    /// How often `want` was called here.
+    var wantsAsked: Int64 = 0
 
     // MARK: Creating and opening
 

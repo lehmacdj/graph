@@ -253,6 +253,7 @@ public actor BlobTransfers {
             var begun: Set<ContentHash> = []
             var arrived: [Download] = []
             var (isStoring, isListening, hasChanged) = (false, false, true)
+            var version: [Int64] = []
             // Until the next call, which each cycle of the engine brings.
             var isFull = false
             // For `activity`.
@@ -319,6 +320,7 @@ public actor BlobTransfers {
                 }
                 if hasChanged || nextAsked.map({ $0 <= now() }) == true {
                     hasChanged = false
+                    version = try await store.versionOfClientWants()
                     let wants = try await store.wants(ofClients: true)
                         .filter { !ofClients.contains($0.hash) }
                     asked = wants.filter(isDue).reversed()
@@ -383,7 +385,10 @@ public actor BlobTransfers {
                     })
                 if isFirst { filesBegan() }
                 switch try await group.next()! {
-                case .changed: (isListening, hasChanged) = (false, true)
+                case .changed:
+                    isListening = false
+                    // Each file that is stored changes the database too.
+                    if try await store.versionOfClientWants() != version { hasChanged = true }
                 case .due(let time): if alarm == time { alarm = nil }
                 case .answered(let download, let error?):
                     requested.remove(download.hash)

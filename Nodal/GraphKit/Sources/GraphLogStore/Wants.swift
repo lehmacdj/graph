@@ -45,7 +45,14 @@ extension LogStore {
                     """, [hash, options.now(), BlobWant.Reasons.client.rawValue])
             }
         }
+        wantsAsked += 1
         announceChange()
+    }
+
+    /// Differs from before if a client may have asked for a blob meanwhile, in any program. To find
+    /// out what clients ask for takes reading the wants of all pinned files too.
+    package func versionOfClientWants() throws -> [Int64] {
+        [wantsAsked, try db.row("PRAGMA data_version")!.int(0)]
     }
 
     /// The blobs to download, in the order in which to do that: what clients

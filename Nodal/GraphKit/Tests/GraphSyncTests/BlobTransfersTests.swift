@@ -871,14 +871,15 @@ import Testing
 
     /// While a client's file is under way, no request for a pinned one begins, though there
     /// may be more requests.
-    @Test func pinnedOnesPauseForAClient() async throws {
+    @Test(arguments: [false, true]) func pinnedOnesPauseForAClient(ofAnotherProgram: Bool) async throws {
         let store = try makeStore()
+        let client = ofAnotherProgram ? try LogStore(at: store.directory, options: .test()) : store
         _ = try await pin(Self.small(40), in: store)
         let hash = try await upload(Data("wanted".utf8))
         let front = HookedStore(bucket), begun = Shared(0), isAsked = Shared(false)
         front.before { _, key in
             guard key == self.key(hash) else {
-                if begun.change({ $0 += 1; return $0 }) == 1 { try await store.want(hash) }
+                if begun.change({ $0 += 1; return $0 }) == 1 { try await client.want(hash) }
                 while !isAsked.value { try await Task.sleep(for: .milliseconds(1)) }
                 return
             }
@@ -936,6 +937,19 @@ import Testing
         }
         #expect(came == (1...all).filter { $0 != 3 })
         #expect(comparisons.value < 10 * all, "\(comparisons.value)")
+    }
+
+    /// Each file that is stored could be one that a client asked for meanwhile.
+    @Test func readsAllWantsOnlyIfAClientMayHaveAsked() async throws {
+        func steps(for files: Int) async throws -> Int {
+            let store = try makeStore()
+            _ = try await pin(Self.small(files), in: store)
+            let before = await store.stepsRun()
+            #expect(try await transfers(store, bucket, requestsInFlight: 1).serveWants() == nil)
+            return await store.stepsRun() - before
+        }
+        let (few, many) = (try await steps(for: 100), try await steps(for: 400))
+        #expect(many < 5 * few, "\(few), \(many)")
     }
 
     /// Only the memory of the engine holds the times of the next tries.

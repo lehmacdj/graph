@@ -1111,6 +1111,8 @@ extension LogStore {
 
     func syncText(_ key: String) throws -> String? { try tables.syncState(key)?.text }
 
+    func stepsRun() -> Int { db.stepsRun }
+
     fileprivate func pragma(_ name: String) throws -> SQLValue {
         try db.row("PRAGMA \(name)")!.values[0]
     }
