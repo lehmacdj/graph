@@ -2202,6 +2202,29 @@ ge = "-"
 
 [[rule]]
 section = "rebuilding"
+text = "Before it reads the log, `--into` refuses a target where something is, even an empty directory, or that lies inside the graph."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#refusesATarget"]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
+text = "a run that fails or is interrupted leaves no graph that looks complete, and can be run again"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#leavesNothingBehind",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#cancelledAfterTheLog",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#somethingComesToTheTargetMeanwhile",
+]
+ge = "-"
+gap = "The tests cancel the task. That a signal does so is tried with other commands."
+
+[[rule]]
+section = "rebuilding"
+text = "The next one with the same target names it (`unfinished-rebuild`) and doesn't delete it"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#killed"]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
 text = "It never writes to the old database and its files, since they may be the last trace of what is lost."
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#takesAllThatIsThere",
