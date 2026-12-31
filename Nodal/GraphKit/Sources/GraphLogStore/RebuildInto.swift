@@ -326,20 +326,24 @@ extension ContentStore {
         return stat(url(for: hash).path, &status) == 0 ? Int64(status.st_size) : 0
     }
 
-    /// Takes all files of another store that are whole. Nobody else uses this one yet.
+    /// Takes all files of another store that are whole. Nobody else uses this one yet. The next
+    /// full flush makes them and their names durable, but for the folders' names in this store.
     /// - Returns: how many, and the others with the reasons.
     fileprivate func takeFiles(
         of other: ContentStore
     ) throws -> (count: Int, lost: [RebuiltGraph.LostFile]) {
         var (count, (files, lost)) = (0, other.listing())
+        var folders: Set<URL> = []
         for file in files {
             try Task.checkCancellation()
             if let reason = try take(file, of: other) {
                 lost.append(.init(path: other.url(for: file).path, reason: reason))
             } else {
                 count += 1
+                folders.insert(url(for: file).deletingLastPathComponent())
             }
         }
+        for folder in folders { try LocalFile(folder.path, O_RDONLY).sync() }
         return (count, lost)
     }
 

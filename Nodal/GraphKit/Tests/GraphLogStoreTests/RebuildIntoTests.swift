@@ -338,6 +338,32 @@ import Testing
         #expect(try await LogStore(at: target, options: scratch.options).state() == old.state())
     }
 
+    /// Else a loss of power could take files of a graph that was called whole, after the user has
+    /// deleted the old one. Here the folder of a file can't be opened for a flush, while files can
+    /// be made and found in it.
+    @Test func flushesTheNamesOfTheFiles() async throws {
+        _ = try await graph()
+        let folder = String(hash("a").hex.prefix(2))
+        let made = Mutex<URL?>(nil)
+        defer { if let made = made.withLock({ $0 }) { chmod(made.path, 0o700) } }
+        var options = scratch.options
+        options.didCommit = { [root] in
+            try made.withLock {
+                if $0 != nil { return }
+                let hidden = try FileManager.default.contentsOfDirectory(atPath: root.path)
+                    .first { $0.hasPrefix(".new.rebuilding") }
+                let new = root.appending(path: "\(try #require(hidden))/blobs/\(folder)")
+                #expect(mkdir(new.path, 0o300) == 0)
+                $0 = new
+            }
+        }
+        let given = options
+        let error = await #expect(throws: GraphStoreError.self) { try await rebuild(options: given) }
+        let path = try #require(made.withLock { $0 }).path
+        #expect(error == .fileSystem(path: path, errno: EACCES))
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+    }
+
     @Test func somethingComesToTheTargetMeanwhile() async throws {
         _ = try await graph()
         var options = scratch.options

@@ -102,7 +102,7 @@ app = [
 section = "the-local-store"
 text = "they build a hidden directory that nothing else opens, and may flush all of it at the end, before it gets its own name"
 formal = ["flushes/check.py#test_import_and_backup"]
-app = "-"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#flushesTheNamesOfTheFiles"]
 
 [[rule]]
 section = "the-local-store"
