@@ -73,7 +73,7 @@ Discovery reads the directory and the statuses, and <b>lists a log only when its
 
 <b>It tells segments apart by their whole names, never by their positions.</b>
 
-- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L625) – What a refused upload left, and a log without a status.
+- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L608) – What a refused upload left, and a log without a status.
 
 <b>When all of them are read, it sets `read_to` to the count.</b>
 
@@ -129,12 +129,12 @@ Discovery reads the directory and the statuses, and <b>lists a log only when its
 
 A listed segment that answers 404 is gone, for example because the user deleted a damaged one: <b>the engine lists that log again, at once the first time and then with a second between tries</b>, and gives up on the log for this discovery after 30 seconds.
 
-- app: [segments that are gone](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L533) – A listed segment is gone when it is fetched, since it was merged.
+- app: [segments merged during a slow listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L745) – A new device has listed everything. While it lists one log, a later program replaces two segments by one that ends above what is announced. They stay queued, so the device finds the new one, and doesn't end its join without those changes.
 - Not checked: Retry spacing is unchecked.
 
 … <b>gives up on the log for this discovery after 30 seconds</b>.
 
-- app: [segments that stay gone](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L550) – The listing goes on showing what is gone, so the log is given up for now.
+- app: [segments that stay gone](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L533) – The listing goes on showing what is gone, so the log is given up for now.
 
 <b>Listings are paginated with the provider's continuation tokens.</b>
 
@@ -154,8 +154,8 @@ A listed segment that answers 404 is gone, for example because the user deleted 
 
 A listing may take any time, for example if the device sleeps meanwhile: version 1 deletes nothing, so <b>the listing only lacks what came since it began, and a later one finds that</b>.
 
-- app: [listing that takes days](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L676) – The device can sleep during a listing. Then it lacks only what came meanwhile, which the next discovery reads.
-- app: [rejoin during a slow listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L703) – While the listing is past the log of a device, that uploads its last change and rejoins under a new id. The listing still shows the new log, which names that change. It is looked for once more, and doesn't count as missing.
+- app: [listing that takes days](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L659) – The device can sleep during a listing. Then it lacks only what came meanwhile, which the next discovery reads.
+- app: [rejoin during a slow listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L686) – While the listing is past the log of a device, that uploads its last change and rejoins under a new id. The listing still shows the new log, which names that change. It is looked for once more, and doesn't count as missing.
 - proof: [joined holds](../../formalization/lean/Join.lean#L107) – A device that has joined holds every change that the bucket had when the listing began, whatever was uploaded meanwhile and however often the device stopped before.
 - proof: [listed holds](../../formalization/lean/Join.lean#L95) – A listing finds every change that was in a segment which it doesn't leave out when it began.
 
@@ -163,18 +163,18 @@ A listing may take any time, for example if the device sleeps meanwhile: version
 
 <b>Once a day while it runs, and at its start if the last one is more than a day old, the engine lists every name under `ops/v1/`, including logs that have no status and segments beyond the announced positions.</b>
 
-- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L625)
+- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L608)
 - model: [go, in formalization/test\_change\_sets.py](../../formalization/test_change_sets.py#L718) – With a bucket that keeps everything
 - Not checked: Restart timing is unchecked.
 
 <b>It fetches and applies every segment that it hasn't read, in any order.</b>
 
-- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L625)
+- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L608)
 - proof: [joined holds](../../formalization/lean/Join.lean#L107)
 
 <b>The listing is complete once it has read them all, and the engine then records `sync_state.listed_ms`.</b>
 
-- app: [unfinished listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L793) – A listing that can't read everything goes on at the next discovery, without listing everything each time.
+- app: [unfinished listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L776) – A listing that can't read everything goes on at the next discovery, without listing everything each time.
 - proof: [joined holds](../../formalization/lean/Join.lean#L107)
 
 <b>A segment that it can't use, because it is invalid or of an unknown version, doesn't hold this up.</b>
@@ -204,7 +204,7 @@ A listing may take any time, for example if the device sleeps meanwhile: version
 
 <b>a change that this device holds, isn't marked as not sent, and is in no listed segment</b>;
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L918) – A change that this device read and the bucket lost, and one that only a status names.
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L901) – A change that this device read and the bucket lost, and one that only a status names.
 
 a change that something names and that this device lacks: <b>as the previous one of a change it holds</b>, or among the last ids of a status.
 
@@ -212,42 +212,42 @@ a change that something names and that this device lacks: <b>as the previous one
 
 … <b>among the last ids of a status</b>.
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L918)
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L901)
 
 <b>It lists once more before it reports, so that an upload in progress doesn't count.</b>
 
-- app: [upload in progress](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1019) – The change is uploaded between the listing and the comparison.
-- app: [newer segment in the second listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L848) – A newer program's segment comes between the two listings. Then it can't be told what is missing.
+- app: [upload in progress](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1002) – The change is uploaded between the listing and the comparison.
+- app: [newer segment in the second listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L831) – A newer program's segment comes between the two listings. Then it can't be told what is missing.
 - proof: [no false report](../../formalization/lean/Sync.lean#L196) – No false report. If no bucket has lost anything, a listing that begins now has every change that the database now takes for sent. So what is reported is what one listing lacked, and one that began after it lacks, too.
 - proof: [one listing fails](../../formalization/lean/Sync.lean#L207) – One listing isn't enough: a change can be written, sent and accepted after the listing passed its log.
 
 Then it adds <b>a `changes missing` notice that says how many changes of which devices are missing</b> (for a change that this device lacks, the device that wrote the change naming …
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L918)
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L901)
 - Not checked: Attribution to an unknown writer is unchecked.
 
 … <b>how many of them this device holds, and what to do</b> …
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L918)
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L901)
 - Not checked: The remedy is unchecked.
 
 <b>For changes that this device lacks, it says that they are "missing or not sent yet"</b>, and that a device which holds one back shows why.
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L918)
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L901)
 - Not checked: The pointer to the device holding back an upload is unchecked.
 
 <b>A complete listing that lacks nothing drops the notice.</b>
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L918)
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L901)
 
 <b>A missing change that arrives in a segment from the bucket isn't missing any more: the transaction that stores it takes it out of `missing_changes`, and drops the notice when none is left.</b>
 
-- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L990) – Changes that were reported as missing were only late.
+- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L973) – Changes that were reported as missing were only late.
 - Not checked: The transaction boundary is unchecked.
 
 <b>Every transaction that changes `missing_changes` also writes the notice anew from it, so that the two never contradict each other.</b>
 
-- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L990)
+- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L973)
 - Not checked: Only arrivals with and without dismissal are checked.
 
 <b>A device never deletes anything of its own because the bucket lacks it</b>, and never repairs the bucket unasked.
@@ -261,21 +261,21 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>The engine records the missing changes in `sync_state.missing_changes`.</b>
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L918)
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L901)
 
 <b>The user can dismiss the notice.</b>
 
 - ge: **no test**
-- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L990)
+- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L973)
 
 <b>It then comes back only when a change is missing that isn't in `missing_dismissed`</b>, and `ge sync status` goes on showing the number (see Local database: Sync state).
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L918)
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L901)
 
 … <b>`ge sync status` goes on showing the number</b> …
 
 - ge: **no test**
-- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L990)
+- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L973)
 - Not checked: The test reads the number itself, not the line of the command.
 
 <b>The notice then stays on the other devices, also after repairs, until that change is sent.</b>
@@ -297,13 +297,13 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>The engine then reports no change as missing, and the `upgrade needed` notice says that the program must be updated before it can tell whether something is missing.</b>
 
-- app: [newer segment in the second listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L848)
-- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L898)
+- app: [newer segment in the second listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L831)
+- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L881)
 - Not checked: The explanation in the upgrade notice is unchecked.
 
 <b>During a repair, nothing is reported until the repair has marked what the bucket lacks</b> (see Rebuilding and recovery: The repair).
 
-- app: [nothing is reported during a repair](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1033)
+- app: [nothing is reported during a repair](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1016)
 
 ### [When discovery runs](../../docs/storage-sync-next/discovery-and-upload.md#when-discovery-runs)
 
@@ -356,26 +356,26 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>With each complete listing, the engine also lists the graph root `<prefix>/<graph id hex>/`, `ops/`, `blobs/` and `devices/`, each with delimiter `/`, and `devices/v1/`</b> (see Devices and the directory: The directory).
 
-- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L898)
-- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L873)
+- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L881)
+- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L856)
 - Not checked: The full set of prefixes and delimiters is unchecked.
 
 <b>If it finds an unknown top-level directory (such as a future `keys/`) or a format directory newer than the engine knows, other devices run a newer version, and the engine reports that an upgrade is needed.</b>
 
-- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L898)
+- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L881)
 - Not checked: A newer `blobs/` isn't tried.
 
 <b>Only a newer format directory under `ops/` stops the reports of losses, since only that can hold changes.</b>
 
-- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L898)
+- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L881)
 
 <b>It ignores `snapshots/` and `merged/`, since what a later program puts there holds nothing that isn't in the log.</b>
 
-- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L898)
+- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L881)
 
 <b>An upgrade notice is dropped when a later format check finds no newer format, the engine has skipped no segment of an unknown format version, no status and no directory has an unknown version, and no change waits for an upgrade</b> (see Local database: Sync state).
 
-- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L898)
+- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L881)
 - Not checked: Simultaneous upgrade causes are unchecked.
 
 ## [Upload](../../docs/storage-sync-next/discovery-and-upload.md#upload)

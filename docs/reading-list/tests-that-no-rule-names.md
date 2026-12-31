@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-1892 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+1889 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -2613,16 +2613,15 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift: 8 of 43</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift: 7 of 42</summary>
 
 - [goes on after failures](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L143)
 - [count that fell and rose](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L304)
 - [segment that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L348)
 - [joining device is not listed](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L428)
-- [memory is bounded](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L600)
-- [listing that fails halfway](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L731)
-- [segments merged during a slow listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L762)
-- [directory of another key in a listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L830)
+- [memory is bounded](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L583)
+- [listing that fails halfway](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L714)
+- [directory of another key in a listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L813)
 
 </details>
 
@@ -2954,7 +2953,7 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift: 12 of 15</summary>
+<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift: 12 of 14</summary>
 
 - [configures and moves](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L48)
 - [add comes too late](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L76)
@@ -2967,18 +2966,17 @@
 - [cancellation is no failure](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L290)
 - [status for the app](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L329)
 - [stores entered credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L347)
-- [names the settings instead of commands](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L393)
+- [names the settings instead of commands](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L380)
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift: 6 of 13</summary>
+<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift: 5 of 12</summary>
 
 - [finds the graphs under the prefix](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L44)
-- [joins with the key that is here](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L136)
-- [takes the key code](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L154)
-- [leaves what is there](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L178)
-- [given up](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L300)
-- [goes on after a crash](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L329)
+- [takes the key code](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L139)
+- [leaves what is there](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L163)
+- [given up](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L285)
+- [goes on after a crash](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L314)
 
 </details>
 
@@ -2989,17 +2987,16 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift: 9 of 11</summary>
+<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift: 8 of 10</summary>
 
-- [parses](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L48)
-- [whole local graph](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L55)
-- [edited meanwhile](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L170)
-- [database that says little](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L186)
-- [database that names another graph](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L213)
-- [before the first sync](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L248)
-- [way of the documentation](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L288)
-- [documentation without the last changes](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L372)
-- [broken configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L427)
+- [whole local graph](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L48)
+- [edited meanwhile](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L163)
+- [database that says little](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L179)
+- [database that names another graph](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L206)
+- [before the first sync](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L241)
+- [way of the documentation](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L281)
+- [documentation without the last changes](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L365)
+- [broken configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L420)
 
 </details>
 
@@ -3009,7 +3006,7 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift: 4 of 9</summary>
+<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift: 4 of 8</summary>
 
 - [a look takes what arrives](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L142)
 - [joins nothing if a bucket cannot be asked](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L287)
@@ -3055,30 +3052,30 @@
 **argument tests**
 
 - [errors](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L121)
-- [program names](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L163)
+- [program names](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L164)
 
 **configuration tests**
 
-- [changes are read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L180)
-- [entries at once](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L220)
-- [directory is made meanwhile](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L248)
-- [broken file](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L298)
-- [origins](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L336)
-- [lost region](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L390)
-- [times](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L408)
-- [paths](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L459)
-- [object stores](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L475)
+- [changes are read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L181)
+- [entries at once](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L221)
+- [directory is made meanwhile](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L249)
+- [broken file](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L299)
+- [origins](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L337)
+- [lost region](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L391)
+- [times](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L409)
+- [paths](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L460)
+- [object stores](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L476)
 
 **keychain error tests**
 
-- [readable statuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L516)
-- [file store](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L534)
-- [file of keys](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L550)
+- [readable statuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L517)
+- [file store](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L535)
+- [file of keys](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L551)
 
 **launch agent tests**
 
-- [loaded](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L599)
-- [only the installed app owns the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L628)
+- [loaded](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L600)
+- [only the installed app owns the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L629)
 
 </details>
 

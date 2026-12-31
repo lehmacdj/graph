@@ -236,7 +236,7 @@ While a move or a merge waits, <b>`add` removes the entry's origin only as the u
 
 … <b>how many changes the bucket lacks</b>.
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L918) – A change that this device read and the bucket lost, and one that only a status names.
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L901) – A change that this device read and the bucket lost, and one that only a status names.
 - app: [status while the bucket lacks a change](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2377) – Also after the user has dismissed the notice of it.
 
 <b>With a `<dir>`, it shows only that graph.</b>
@@ -268,7 +268,7 @@ While a move or a merge waits, <b>`add` removes the entry's origin only as the u
 
 A row says "behind" only if this device can prove it: <b>it holds every change that the other device's last ids name</b>, and following the previous ids from them doesn't reach every last id that …
 
-- app: [behind only if all its last IDs are held](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L962) – A device that names a change which isn't here can be ahead.
+- app: [behind only if all its last IDs are held](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L945) – A device that names a change which isn't here can be ahead.
 
 For this device, <b>it says how many changes aren't sent, and how many of them wait for a file</b>, also if that file belongs to a version that isn't current any more.
 
@@ -293,7 +293,6 @@ Devices that have been silent for 30 days <b>are shown as inactive</b>.
 On Azure, the secret is the SAS, and the id is the name of its stored access policy, <b>which the program reads from the SAS (`si`)</b>.
 
 - app: [credentials of azure](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L467) – On Azure, only the SAS is asked for, in any of its forms, also without a terminal.
-- app: [takes only ASAS for azure](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L363)
 
 A SAS is part of a request's URL, so <b>no error, log or status ever shows the query of a URL</b>.
 
@@ -329,7 +328,7 @@ A SAS is part of a request's URL, so <b>no error, log or status ever shows the q
 <b>It is required</b>;
 
 - ge: [reads the shared entry: …](../../cli/src/DAL/Log/ServiceConfigurationSpec.hs#L29)
-- app: [shared entries](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L315) – `ge` reads the same cases (DAL/Log/ServiceConfigurationSpec.hs).
+- app: [shared entries](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L316) – `ge` reads the same cases (DAL/Log/ServiceConfigurationSpec.hs).
 
 <b>`origin`, only while a move or a merge waits</b>: the place that the database comes from, the place that it goes to, the …
 
@@ -337,12 +336,12 @@ A SAS is part of a request's URL, so <b>no error, log or status ever shows the q
 
 <b>The list is absent if it is empty.</b>
 
-- app: [marks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L273) – A newer version can have other kinds of recoveries, and more to say of them.
+- app: [marks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L274) – A newer version can have other kinds of recoveries, and more to say of them.
 
 <b>A mark of a kind that a program doesn't know counts like any other.</b>
 
 - ge: [reads the shared entry: …](../../cli/src/DAL/Log/ServiceConfigurationSpec.hs#L29)
-- app: [marks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L273)
+- app: [marks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L274)
 - app: [service follows marks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1359) – No engine runs for an entry with a mark, also of a kind that only a newer version knows, and one does once the mark is gone.
 - Not checked: What ge says of such a mark isn't tried.
 
@@ -354,23 +353,23 @@ A SAS is part of a request's URL, so <b>no error, log or status ever shows the q
 An entry that can't be read <b>doesn't affect the others</b>.
 
 - ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2765)
-- app: [unreadable entries](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L423) – One that can't be read doesn't affect the others, and stays as it is.
+- app: [unreadable entries](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L424) – One that can't be read doesn't affect the others, and stays as it is.
 - app: [entry that cant be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L541) – The other graphs go on, and `add` replaces it.
 
 <b>No engine runs for its directory, also if a readable entry stands beside it.</b>
 
-- app: [entry beside an unreadable one](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L366) – Nobody knows what the one that can't be read meant.
+- app: [entry beside an unreadable one](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L367) – Nobody knows what the one that can't be read meant.
 - app: [entry that cant be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L541)
 
 <b>A program that rewrites the file keeps it as it is, until a command replaces it.</b>
 
-- app: [unreadable entries](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L423)
+- app: [unreadable entries](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L424)
 - app: [replaces an entry that cant be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L618) – Its successor doesn't stop the graph, and the command says so.
 - app: [add leaves one entry](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L664) – Of an entry that can be read and one that can't, `add` leaves one. It treats another bucket as it does without the second entry.
 
 <b>A pause or a mark in it is lost then, and only fields that the program doesn't know are kept</b>, since nobody can tell what a broken entry meant.
 
-- app: [unreadable entries](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L423)
+- app: [unreadable entries](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L424)
 - app: [replaces an entry that cant be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L618)
 
 <b>Fields that a program doesn't know stay, in an entry and outside of them</b>, so an older program doesn't undo what a newer one wrote.
@@ -396,7 +395,7 @@ So a mark that is there when the app starts belongs to a recovery that was inter
 A program that changes the file <b>holds a lock on it from reading to saving, so that no change is lost between two programs</b>.
 
 - app: [configuration changed at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L895) – Programs that change the configuration at once lose nothing.
-- app: [changes at once](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L203) – Several programs that change it at once lose nothing.
+- app: [changes at once](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L204) – Several programs that change it at once lose nothing.
 
 <b>A command asks its questions, those for credentials included, before it takes the lock</b>, and looks again under it at what they rest on.
 
@@ -433,7 +432,6 @@ On a device that has the credentials of a bucket, <b>the app offers that bucket 
 
 <b>The app stores the credentials only after the bucket has accepted them</b>, since another graph may already use that bucket with good ones.
 
-- app: [command stores only accepted credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L359) – A mistyped one would reach every device.
 - app: [stores only accepted credentials](../../Nodal/NodalTests/GraphJoiningTests.swift#L181)
 - app: [keeps stored credentials until the bucket accepts others](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L81) – A mistyped secret, and a cancellation while the bucket is asked and when it has just answered.
 

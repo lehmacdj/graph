@@ -266,7 +266,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 … <b>the last complete listing is less than a day old</b>.
 
-- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L625) – What a refused upload left, and a log without a status.
+- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L608) – What a refused upload left, and a log without a status.
 
 <b>Unfinished work goes on: maintenance, the repair, and requests to retire a device or to rejoin.</b>
 
@@ -289,7 +289,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>`graph-syncd` is an app-like bundle, `graph-syncd.app`.</b>
 
-- app: [plist](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L583)
+- app: [plist](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L584)
 - app: [embedded launch agent plist matches the service](../../Nodal/NodalTests/LaunchAgentPlistTests.swift#L20) – The Mac Catalyst build embeds `Nodal/LaunchAgents/io.github.lehmacdj.graph-syncd.plist` for `SMAppService`; it must be what `graph-syncd print-plist` prints: `BundleProgram` is the executable of `graph-syncd.app`, which the app embeds at `Contents/Helpers/graph-syncd.app`. The test bundle has a copy of that file, made by the build: Xcode Cloud runs tests without the source code.
 
 <a name="no-test-9"></a><b>It has its own App ID, `io.github.lehmacdj.graph-syncd`, and its own provisioning profile.</b>
@@ -309,7 +309,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>It also embeds `Contents/Library/LaunchAgents/io.github.lehmacdj.graph-syncd.plist`, whose label is `io.github.lehmacdj.graph-syncd` and whose `BundleProgram` is `Contents/Helpers/graph-syncd.app/Contents/MacOS/graph-syncd`.</b>
 
-- app: [plist](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L583)
+- app: [plist](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L584)
 - app: [embedded launch agent plist matches the service](../../Nodal/NodalTests/LaunchAgentPlistTests.swift#L20)
 
 <b>The app registers the agent with `SMAppService.agent(plistName:)` when the user turns the sync service on, enables sync or joins a graph, and not before.</b>
@@ -324,13 +324,13 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>The app makes the symbolic link `~/Library/Application Support/graph-syncd/program` point to the executable inside its embedded bundle.</b>
 
-- app: [program link](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L632)
+- app: [program link](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L633)
 - app: [general options](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L110) – The general options for tests may come anywhere, also after the command.
 - Not checked: Link mechanics and default path are checked separately.
 
 <b>Turning the service off removes the link if it points into the app.</b>
 
-- app: [program link](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L632)
+- app: [program link](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L633)
 - Not checked: The app's switch is unchecked.
 
 <b>`ge sync` runs that executable, so `ge` can sync only while the app's service is installed</b>.

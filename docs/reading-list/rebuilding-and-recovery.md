@@ -141,7 +141,7 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 
 … <b>adds no notice about missing changes</b>.
 
-- app: [nothing is reported during a repair](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1033)
+- app: [nothing is reported during a repair](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1016)
 
 <b>If `sync_state.repair_report` is gone, a client has asked again meanwhile, and the engine starts again from step 1</b> instead of marking.
 
@@ -319,11 +319,11 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 
 <b>It holds the file's lock until the database is there, so that two joins into one directory can't mix.</b>
 
-- app: [two graphs into one directory](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L257) – Two graphs are joined into one directory at the same moment. The second join begins once the first one has written its entry, and would go as far as it can before the first one goes on.
+- app: [two graphs into one directory](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L242) – Two graphs are joined into one directory at the same moment. The second join begins once the first one has written its entry, and would go as far as it can before the first one goes on.
 
 <b>An entry that is left from a graph that was there before is replaced, with its pause and marks.</b>
 
-- app: [replaces an old entry](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L200) – An entry is left from a graph that was moved away. With its pause or mark, the new device would never sync, and with its bucket, it would look for the graph elsewhere.
+- app: [replaces an old entry](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L185) – An entry is left from a graph that was moved away. With its pause or mark, the new device would never sync, and with its bucket, it would look for the graph elsewhere.
 
 If it has an origin, <b>the join is refused, since the move or the merge would be forgotten.</b>
 
@@ -336,7 +336,7 @@ If it has an origin, <b>the join is refused, since the move or the merge would b
 
 <b>`ge sync status` and the app then say to run the join again, and name the entry's graph and bucket.</b>
 
-- app: [entry comes first](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L225) – Stopped after the entry was written. An older entry can't stay beside the new graph.
+- app: [entry comes first](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L210) – Stopped after the entry was written. An older entry can't stay beside the new graph.
 - Not checked: The app's words are not checked.
 
 <b>The new database is an empty synced graph with the graph's id, a new device id and `maintenance = 'joining'`.</b>
@@ -347,7 +347,7 @@ If it has an origin, <b>the join is refused, since the move or the merge would b
 <b>Its first complete listing reads the whole log, several segments at once.</b>
 
 - app: [reads the history](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L62)
-- app: [fetches concurrently](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L587) – Many are fetched at once, but never more than the limits allow.
+- app: [fetches concurrently](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L570) – Many are fetched at once, but never more than the limits allow.
 - proof: [joined holds](../../formalization/lean/Join.lean#L107) – A device that has joined holds every change that the bucket had when the listing began, whatever was uploaded meanwhile and however often the device stopped before.
 - Not checked: Concurrency is checked on discovery separately from joining.
 
@@ -1517,7 +1517,7 @@ The program never drops a change silently: it goes by the highest number that a 
 
 <b>The exit code says so too.</b>
 
-- app: [damaged local graph](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L75)
+- app: [damaged local graph](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L68)
 - app: [into a new directory](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L209)
 
 <b>If that number can't be read, the program says that more may be lost.</b>
@@ -1544,7 +1544,7 @@ The program never drops a change silently: it goes by the highest number that a 
 
 <b>If the graph was synced, a merge then brings both together.</b>
 
-- app: [damaged synced graph](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L108) – The bucket gives back what it has, it gets what only this device had, and the other devices end with the same graph.
+- app: [damaged synced graph](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L101) – The bucket gives back what it has, it gets what only this device had, and the other devices end with the same graph.
 - app: [into a new directory](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L209)
 
 <b>In a synced graph whose database the engine can still use, a repair run on the directory is shorter: it sends what only this device has, as far as it can be read.</b>

@@ -213,7 +213,7 @@ Apart from that, <b>only the program that creates or migrates a database changes
 
 In the other direction, <b>it flushes a changed configuration file before it commits anything that relies on it</b>, such as that step, or a new graph that `ge sync join` creates.
 
-- app: [entry is flushed first](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L286) – The database would outlast an entry that a power failure takes.
+- app: [entry is flushed first](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L271) – The database would outlast an entry that a power failure takes.
 - app: [file that can not be flushed](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L202) – Without a request on stable storage, a power failure could take the database to a place that no entry names. So no engine starts, and nothing has happened.
 
 ## [Schema](../../docs/storage-sync-next/local-database.md#schema)
@@ -337,7 +337,7 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 
 <b>When a complete listing no longer holds a segment, its row goes, with its `segment_change` rows.</b>
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L918) – A change that this device read and the bucket lost, and one that only a status names.
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L901) – A change that this device read and the bucket lost, and one that only a status names.
 - Not checked: The test sees only that the lost changes count as missing then.
 
 <b>A client writes `retire_requested_ms`, in the device's own row to retire this device, renews it while it waits, and clears it when it stops waiting</b> (see Retiring, pausing and rejoining: Requests end with their command).
@@ -348,7 +348,7 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 <b>Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later</b> (see Devices and the directory).
 
 - app: [is final](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L393) – The database remembers it, also if the bucket has lost the status.
-- app: [own retirement](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1066) – Nothing is read any more, and the retirement stays.
+- app: [own retirement](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1049) – Nothing is read any more, and the retirement stays.
 
 <b>`ge` can't read the bucket, so it takes every device's name from this table.</b>
 
@@ -358,7 +358,7 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 
 INTEGER: <b>when the engine last finished a complete listing and had read every segment in it</b>.
 
-- app: [listing that fails](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L809) – Any step of a listing fails, and nothing is recorded or reported wrongly.
+- app: [listing that fails](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L792) – Any step of a listing fails, and nothing is recorded or reported wrongly.
 - app: [segment that cannot be fetched](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1160) – A segment that can't be fetched at all: nothing is reported as missing, and the error stays until it can.
 
 INTEGER: <b>when the last complete look into the bucket began, by this device's clock. The beginning, since what came into the bucket after it can be missing here. A device that finds itself retired doesn't write it.</b>
@@ -420,8 +420,8 @@ INTEGER 1: <b>a repair met changes that wait for an update, so the user is asked
 
 TEXT: <b>the changes that the last complete listing showed as missing, without those that a segment from the bucket has brought since</b>, as a JSON array of ranges `[first, last]` of `change.n`, ascending and not adjacent.
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L918)
-- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L990) – Changes that were reported as missing were only late.
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L901)
+- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L973) – Changes that were reported as missing were only late.
 
 <b>The engine adds one when it sends a change whose file neither it nor the bucket has, or when a wanted file turns out to be missing in the bucket. It removes one once the bucket has it</b>, which it checks at each complete listing.
 
@@ -434,7 +434,7 @@ At each discovery, and before this device retires, <b>it looks whether it holds 
 
 After each complete listing, <b>the engine takes out those that are no longer missing, and deletes the key when none is left</b>
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L918)
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L901)
 - Not checked: No test has some of the dismissed changes come back and others stay away.
 
 <b>It stays while any error lasts, and is deleted when `last_error` is</b>.
@@ -484,7 +484,7 @@ INTEGER 1: <b>set by `ge sync add` until the engine creates `devices/v1/director
 
 <b>It drops `upgrade needed` notices when its format check finds no newer format, it skipped no segment of an unknown format version, and no change waits for an upgrade.</b>
 
-- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L898)
+- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L881)
 - Not checked: Only the format check is tried.
 
 ## [The log](../../docs/storage-sync-next/local-database.md#the-log)
