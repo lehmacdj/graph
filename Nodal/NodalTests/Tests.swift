@@ -129,6 +129,14 @@ private func firstValue<T: Sendable>(
     }
 }
 
+/// Whoever deletes a node must not believe that it is gone.
+@MainActor @Test func deletingANodeOfNodeFilesIsRefused() async throws {
+    let (repository, parent, _, directory) = try await nodeFileGraphWithAMissingChild()
+    let vm = GraphRepositoryNodeVM(nid: parent, graphRepository: repository)
+    await #expect(throws: FilesystemGraphRepository.ReadOnly.self) { try await vm.forceRemove() }
+    #expect(FileManager.default.fileExists(atPath: directory.appending(metaPathFor: parent).path))
+}
+
 /// Any label of an edge from a tag node counts as membership, and one with a text stays a backlink.
 @MainActor @Test func aTagOfNodeFiles() async throws {
     let (repository, _, _, directory) = try await nodeFileGraphWithAMissingChild()

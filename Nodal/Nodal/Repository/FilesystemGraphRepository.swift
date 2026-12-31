@@ -70,8 +70,8 @@ actor FilesystemGraphRepository: GraphRepository, NodeUpdatesSource {
         DependencyTrackingUpdates<T>(source: self, computeValue: computeValue)
     }
 
-    func deleteNode(withId id: NID) async {
-        logError("unimplemented")
+    func deleteNode(withId id: NID) async throws {
+        throw ReadOnly()
     }
 
     nonisolated var isEditable: Bool { false }
