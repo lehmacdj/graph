@@ -6,8 +6,6 @@ module Utils.Testing
     edge,
     edge',
     node,
-    disconnectedGraph,
-    stronglyConnectedGraph,
     graphWithEdges,
     parseForTest,
     testParserParses,
@@ -23,7 +21,7 @@ import Data.Aeson
 import GHC.Stack (CallStack, SrcLoc (..), callStack, getCallStack)
 import Models.Connect
 import Models.Edge
-import Models.Graph (Graph, emptyGraph, insertEdges, insertNodes)
+import Models.Graph (Graph, emptyGraph, insertEdges)
 import Models.NID
 import Models.NID as X (smallNID)
 import Models.Node (Node, emptyNode)
@@ -62,13 +60,6 @@ edge' i t o = Edge (smallNID i) t (smallNID o)
 
 node :: (ValidTransition t) => Int -> Node t ()
 node i = emptyNode (smallNID i)
-
-disconnectedGraph :: (ValidTransition t) => [Int] -> Graph t ()
-disconnectedGraph nids = insertNodes (node <$> nids) emptyGraph
-
-stronglyConnectedGraph :: [Int] -> Graph () ()
-stronglyConnectedGraph nids =
-  disconnectedGraph nids & insertEdges (uncurry edge <$> allAnyOrderPairs nids)
 
 parseForTest ::
   (HasCallStack) => String -> Parser a -> Text -> IO a

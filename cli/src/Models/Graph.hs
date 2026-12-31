@@ -210,13 +210,6 @@ insertNode n (checkedGraphInvariant -> g) =
       Nothing -> Just (emptyNode n.nid)
       Just original -> Just original
 
-insertNodes ::
-  (ValidNode' n t a, MonoidAugmentation a) =>
-  [Node' n t t a] ->
-  Graph' n t a ->
-  Graph' n t a
-insertNodes = listify insertNode
-
 -- | Update a node in the graph so that it is consistent with the graph.
 -- This adds any edges that are missing and removes any edges that were in the
 -- graph before but are no longer in the node.
