@@ -890,6 +890,14 @@ ge = "-"
 
 [[rule]]
 section = "upload"
+text = "It first sends the small blobs that a flush sends too, and the changes that then wait for no other"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#sendsWhatIsSmallBeforeALargeFile",
+]
+ge = "-"
+
+[[rule]]
+section = "upload"
 text = "but only for a limited number of rounds"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#endsAfterTheBound",

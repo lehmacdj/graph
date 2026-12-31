@@ -473,6 +473,22 @@ import Testing
 
     // MARK: What it sends
 
+    /// The time of an app in the background can end during a large file.
+    @Test func sendsWhatIsSmallBeforeALargeFile() async throws {
+        let device = try await TestDevice(front, files.clock), store = device.store
+        _ = try await device.engine.completeCycle()
+        let large = files.blobKey(try await files.addFile(device, 1, size: FileUploadsTests.large))
+        try await files.addFile(device, 2)
+        let left = Shared<Int?>(nil)
+        front.before { request, key in
+            guard request == .put, key == large else { return }
+            let count = try await store.unsentChanges().count
+            left.change { $0 = count }
+        }
+        #expect(try await device.engine.completeCycle().sent == 2)
+        #expect(left.value == 1)
+    }
+
     /// Somebody else writes the status right before this device does. The engine writes it again.
     @Test(arguments: [1, 2, 3], [false, true])
     func sendsAfterAnotherWroteTheStatus(times: Int, isAnswerLost: Bool) async throws {

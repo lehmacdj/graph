@@ -866,6 +866,14 @@ public actor SyncEngine {
         return nil
     }
 
+    /// - Returns: whether that got anywhere, so that a cycle can follow.
+    private func serveSmallFiles() async throws -> Bool {
+        guard let files = try await filesToServe() else { return false }
+        let progress = await files.progress
+        await files.finishSmall()
+        return await files.progress != progress
+    }
+
     private func filesToServe() async throws -> FileUploads? {
         guard let parts, wrongKey == nil else { return nil }
         let state = try await store.syncState()
@@ -895,13 +903,18 @@ public actor SyncEngine {
         var last = parts?.files
         var progress = await last?.progress ?? 0
         var cycle = await cycle(occasion)
+        // The time can end during a large file, and until then a note is to be sent. A flush has done
+        // that already.
+        var isSmallFirst = occasion == .now
         while let files = parts?.files {
             if rounds == 0 { isCutOff = true; break }
             rounds -= 1
             // The device has rejoined, or reached the bucket for the first time.
             if files !== last { (last, progress) = (files, 0) }
             let doneOfRepair = await files.doneOfRepair
-            _ = try await serveFiles()
+            var isServed = false
+            if isSmallFirst { (isServed, isSmallFirst) = (try await serveSmallFiles(), false) }
+            if !isServed { _ = try await serveFiles() }
             let now = await files.progress
             if now == progress { break }
             progress = now
