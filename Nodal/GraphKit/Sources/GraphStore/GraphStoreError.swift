@@ -41,7 +41,8 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
         case SQLITE_IOERR:
             "reading or writing the graph's database failed, as it does when the disk is full, "
                 + "failing or gone"
-        case SQLITE_CORRUPT: "the graph's database is damaged; keep it"
+        // No program stores a value that SQLite finds too long to read.
+        case SQLITE_CORRUPT, SQLITE_TOOBIG: "the graph's database is damaged; keep it"
         case SQLITE_NOTADB: "the graph's graph.sqlite3 is not a database; keep it"
         case SQLITE_FULL:
             "the disk with the graph's database is full, so this wasn't saved; free some space "
@@ -62,7 +63,7 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
     public var description: String {
         switch self {
         case .sqlite(let code, let message, _):
-            let isDamage = [SQLITE_CORRUPT, SQLITE_NOTADB].contains(code & 0xff)
+            let isDamage = [SQLITE_CORRUPT, SQLITE_TOOBIG, SQLITE_NOTADB].contains(code & 0xff)
             // The statement is in the system's log (SQLiteConnection).
             return "\(Self.meaning(ofSQLiteCode: code))\(isDamage ? ". \(Self.adviceOnDamage)" : "") "
                 + "(\(code & 0xff == SQLITE_FULL ? "disk-full, " : "")sqlite-error \(code): \(message))"

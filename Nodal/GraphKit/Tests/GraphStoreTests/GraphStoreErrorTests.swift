@@ -20,6 +20,9 @@ import Testing
             + "was edited since the last backup"
         #expect(GraphStoreError.sqlite(code: 267, message: "x", context: "").description
             == "the graph's database is damaged; keep it. \(advice) (sqlite-error 267: x)")
+        // Only damage makes a value too long.
+        #expect(GraphStoreError.sqlite(code: 18, message: "x", context: "").description
+            == "the graph's database is damaged; keep it. \(advice) (sqlite-error 18: x)")
         #expect(GraphStoreError.sqlite(code: 26, message: "x", context: "").description
             == "the graph's graph.sqlite3 is not a database; keep it. \(advice) (sqlite-error 26: x)")
         // one without words of its own

@@ -87,7 +87,7 @@ spec_exceptionAsUserError = do
       `shouldBe` "the graph's database was in use by another program for too long;\
                  \ try again (sqlite-error 5: database is locked)"
     -- (GraphKit says the same)
-    for_ [(Direct.ErrorCorrupt, "the graph's database is damaged", "11"), (Direct.ErrorNotADatabase, "the graph's graph.sqlite3 is not a database", "26")] \(code, what, number) ->
+    for_ [(Direct.ErrorCorrupt, "the graph's database is damaged", "11"), (Direct.ErrorTooBig, "the graph's database is damaged", "18"), (Direct.ErrorNotADatabase, "the graph's graph.sqlite3 is not a database", "26")] \(code, what, number) ->
       words' (sqlite code "x")
         `shouldBe` ( what
                        <> "; keep it. ge <dir> -e fsck says what helps, such as ge sync rebuild <dir>,\

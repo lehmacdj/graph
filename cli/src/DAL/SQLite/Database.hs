@@ -385,8 +385,9 @@ databaseFailure e = OtherError $ meaning <> " (" <> databaseCode e <> ": " <> e.
       Direct.ErrorIO ->
         "reading or writing the graph's database failed, as it does when the disk"
           <> " is full, failing or gone"
-      Direct.ErrorCorrupt ->
-        "the graph's database is damaged; keep it. " <> adviceOnDamage
+      Direct.ErrorCorrupt -> damaged
+      -- No program stores a value that SQLite finds too long to read.
+      Direct.ErrorTooBig -> damaged
       Direct.ErrorNotADatabase ->
         "the graph's "
           <> pack databaseFileName
@@ -396,6 +397,7 @@ databaseFailure e = OtherError $ meaning <> " (" <> databaseCode e <> ": " <> e.
         "the disk with the graph's database is full, so this wasn't saved; free"
           <> " some space and try again"
       _ -> "the graph's database failed"
+    damaged = "the graph's database is damaged; keep it. " <> adviceOnDamage
     adviceOnDamage =
       "ge <dir> -e fsck says what helps, such as ge sync rebuild <dir>, which keeps what was"
         <> " edited since the last backup"
