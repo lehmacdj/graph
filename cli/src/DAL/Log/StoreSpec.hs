@@ -718,20 +718,6 @@ spec_logStore = do
     counter `shouldBe` 0
     wall `shouldSatisfy` \w -> before <= w && w <= after
 
-  it "reads the time only once no other program can write" $ inGraph \g -> do
-    other <- openDatabase g.directory
-    executeScript other "BEGIN IMMEDIATE"
-    done <- newEmptyMVar
-    _ <- forkIO $ E.try (withChange g False \c -> addNode c n1 Nothing) >>= putMVar done
-    threadDelay 500000
-    released <- milliseconds
-    executeScript other "COMMIT"
-    takeMVar done >>= either (E.throwIO @SomeException) pure
-    (_, op) <- operationOf g 1
-    let Hlc wall _ = op.hlc
-    wall `shouldSatisfy` (>= released)
-    closeDatabase other
-
   it "names the program in every change, imports included" $ inGraph \g -> do
     withChange g False \c -> addNode c n1 Nothing
     withChange g True \c -> addNode c n2 Nothing

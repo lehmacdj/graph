@@ -319,7 +319,6 @@ gap = "Failed writes check rollback of state, not crash timing."
 section = "the-hybrid-logical-clock"
 text = "The device's time is read once the transaction holds the write lock"
 ge = [
-  "cli/src/DAL/Log/StoreSpec.hs#reads the time only once no other program can write",
   "cli/src/DAL/Log/StoreSpec.hs#reads the time only when it holds the write lock",
 ]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#timeIsReadUnderTheWriteLock"]
