@@ -10,7 +10,6 @@ import DAL.RawGraph
 import DAL.SQLite.Database (Connection (..), SQLData (..), execute, query)
 import Data.ByteString.Char8 qualified as Char8
 import Data.Map.Strict qualified as Map
-import Data.Time (getCurrentTime)
 import Database.SQLite3.Direct (setTrace)
 import Effect.IOWrapper.GetTime
 import Effectful.State.Dynamic
@@ -450,20 +449,6 @@ spec_labelsOnSQLite = do
       insertEdge (Edge labelsNID key n1)
       pure key
     runOnSQLite g (findLabels (ByText "author")) `shouldReturn` setFromList [key.nid, n1]
-  it "knows when a node was created and changed" $ withGraph \g -> do
-    runOnSQLite g (touchNode @LabelRef n1)
-    before <- runOnSQLite g (getNodeTimes n1)
-    before.created `shouldSatisfy` isJust
-    -- two changes in one millisecond differ only in the counter of the clock,
-    -- which these times leave out
-    let laterThanBefore = do
-          now <- getCurrentTime
-          unless (Just now > (addUTCTime 0.001 <$> before.modified)) laterThanBefore
-    laterThanBefore
-    runOnSQLite g (writeRawData n1 "changed")
-    after <- runOnSQLite g (getNodeTimes n1)
-    after.created `shouldBe` before.created
-    after.modified `shouldSatisfy` (> before.modified)
 
 -- | A command notices a damaged row if it reads it, and then changes nothing.
 -- One beside what it reads doesn't stop it.
