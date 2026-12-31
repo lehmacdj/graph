@@ -528,6 +528,14 @@ gap = "Measurement and storage are tested separately."
 
 [[rule]]
 section = "drift"
+text = "Only a time before or after the whole request counts as an offset"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#clockOffsetOfASlowRequest",
+]
+ge = "-"
+
+[[rule]]
+section = "drift"
 text = "warn when the offset exceeds half of `maxDrift`"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#warns of what the sync service recorded, on a synced graph",

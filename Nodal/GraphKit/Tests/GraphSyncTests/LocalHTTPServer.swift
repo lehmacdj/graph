@@ -165,7 +165,7 @@ final class LocalHTTPServer: Sendable {
 
 /// Checks what a store found from the one answer of a server whose clock is ahead so far.
 /// - Parameter start: before the request. The time in the answer has whole seconds, and the
-///   store reads it at most as late as the request took, which can be long beside other tests.
+///   store doesn't know when during the request it was, which can take long beside other tests.
 func expectClockOffset(
     of store: some ObjectStore, serverAhead: TimeInterval, since start: Date,
     sourceLocation: SourceLocation = #_sourceLocation
@@ -174,7 +174,7 @@ func expectClockOffset(
     let latest = Date().timeIntervalSince(start) + 1
     let late = Double(offset) / 1_000 + serverAhead
     // The offset is rounded to a millisecond.
-    #expect(-0.001...latest + 0.001 ~= late, sourceLocation: sourceLocation)
+    #expect(abs(late) <= latest + 0.001, sourceLocation: sourceLocation)
 }
 
 /// A service that stores objects, in front of an `InMemoryObjectStore`.

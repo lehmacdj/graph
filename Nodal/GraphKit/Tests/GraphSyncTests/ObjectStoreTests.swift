@@ -270,7 +270,10 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
     static let headers = ["ETag": "\"e1\"", "Last-Modified": "Wed, 21 Oct 2026 07:00:00 GMT"]
     static let modified = Date(timeIntervalSince1970: 1_792_566_000)
 
-    func store(_ handler: @escaping StubURLProtocol.Handler) -> S3ObjectStore {
+    func store(
+        now: @escaping @Sendable () -> Date = { Date(timeIntervalSince1970: 1_760_000_000) },
+        _ handler: @escaping StubURLProtocol.Handler
+    ) -> S3ObjectStore {
         let configuration = URLSessionConfiguration.ephemeral
         configuration.protocolClasses = [StubURLProtocol.self]
         StubURLProtocol.handler.withLock { $0 = handler }
@@ -280,8 +283,7 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
                 endpoint: URL(string: "https://acct.r2.cloudflarestorage.com")!,
                 bucket: "graphs", region: "auto"),
             credentials: S3Credentials(accessKeyID: "AKID", secretAccessKey: "secret"),
-            session: URLSession(configuration: configuration),
-            now: { Date(timeIntervalSince1970: 1_760_000_000) })
+            session: URLSession(configuration: configuration), now: now)
     }
 
     var requests: [URLRequest] { StubURLProtocol.requests.withLock { $0 } }
@@ -347,6 +349,22 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         let page = try await s3.firstPage(prefix: "p/", maxKeys: 1)
         #expect(page.objects.map(\.key) == ["p/k"])
         #expect(requests.count == 4)
+    }
+
+    /// The time that a request takes, before the service says its time or after it, doesn't count.
+    @Test(arguments: [
+        (after: 0, ahead: 0), (after: 40, ahead: 0), (after: 100, ahead: 0),
+        (after: 40, ahead: 600), (after: 40, ahead: -600),
+    ]) func clockOffsetOfASlowRequest(after: Int, ahead: Int) async throws {
+        let start = 1_760_000_000, time = Shared(start)
+        let s3 = store(now: { Date(timeIntervalSince1970: Double(time.value)) }) { _ in
+            time.change { $0 += 100 }
+            let date = Date(timeIntervalSince1970: Double(start + after - ahead))
+            return .init(200, Self.headers.merging(["Date": LocalHTTPServer.httpDate(date)]) { $1 })
+        }
+        _ = try await s3.get("k")
+        let expected = ahead > 0 ? ahead - after : ahead < 0 ? ahead + 100 - after : 0
+        #expect(await s3.clockOffset() == Int64(expected * 1_000))
     }
 
     @Test func aSilentRequestEnds() {

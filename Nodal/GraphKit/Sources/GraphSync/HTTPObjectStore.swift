@@ -79,8 +79,7 @@ extension HTTPObjectStore {
         request(method: method, key: key, query: query, headers: headers, body: Data())
     }
 
-    /// From the `Date` header of the latest response; the header has
-    /// one-second resolution.
+    /// From the latest response.
     package func clockOffset() async -> Int64? { transport.offset.value.withLock { $0 } }
 
     package func put(
@@ -256,6 +255,7 @@ package struct HTTPTransport: Sendable {
         describedAs description: String, onProgress: @escaping @Sendable (Int64) -> Void = { _ in }
     ) async throws -> (HTTPAnswer, isWhole: Bool) {
         let delegate = RequestDelegate(onProgress: onProgress)
+        let start = now()
         var data: Data?
         let response: URLResponse
         do {
@@ -293,8 +293,8 @@ package struct HTTPTransport: Sendable {
             throw ObjectStoreError.invalidResponse("not an HTTP response to \(description)")
         }
         if let header = http.value(forHTTPHeaderField: "Date"), let date = Self.date(header) {
-            let ms = (now().timeIntervalSince1970 - date.timeIntervalSince1970) * 1000
-            offset.value.withLock { $0 = Int64(ms.rounded()) }
+            let seconds = Self.offset(of: date, from: start, to: now())
+            offset.value.withLock { $0 = Int64((seconds * 1000).rounded()) }
         }
         // Otherwise the missing bytes would look like a damaged object.
         if let data, request.httpMethod == "GET", 200..<300 ~= http.statusCode,
@@ -316,6 +316,14 @@ package struct HTTPTransport: Sendable {
         try await send(
             request, content: content, limit: .max, describedAs: description,
             onProgress: onProgress).0
+    }
+
+    /// How far this device's clock is ahead of that of a service, which named this time during a
+    /// request. When that was isn't known: a body can take minutes to come afterwards, and the
+    /// content of a PUT to go up before. So it is the least that explains the time.
+    static func offset(of date: Date, from start: Date, to end: Date) -> TimeInterval {
+        if date > end { return end.timeIntervalSince(date) }
+        return max(0, start.timeIntervalSince(date))
     }
 
     /// Parses an HTTP date (`Tue, 21 Oct 2026 07:00:00 GMT`).
