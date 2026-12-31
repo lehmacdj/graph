@@ -36,7 +36,7 @@
 
 <b>Every device applies a change whole, in one transaction, or not at all.</b>
 
-- ge: [writes nothing when nothing changes, or when the change fails](../../cli/src/DAL/Log/StoreSpec.hs#L120)
+- ge: [writes nothing when nothing changes, or when the change fails](../../cli/src/DAL/Log/StoreSpec.hs#L124)
 - app: [undoes only the change that fails](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1210) – A change that fails half-way leaves nothing of itself.
 - Not checked: Rollback is exercised on local failure and upgrade, without concurrent observers.
 
@@ -48,7 +48,7 @@
 
 <b>A change's actions apply in array order</b>, so an action may remove a tag that an earlier action of the same change added.
 
-- ge: [names what the same change created by its index, and leaves no tombstone](../../cli/src/DAL/Log/StoreSpec.hs#L101)
+- ge: [names what the same change created by its index, and leaves no tombstone](../../cli/src/DAL/Log/StoreSpec.hs#L105)
 - shared case: [own tag removed](../../docs/storage-sync-vectors/merge.json#L312) – A change removes what it added itself, and adds it again.
 - Not checked: The final facts alone do not establish the order of every action.
 
@@ -298,7 +298,7 @@ In a version-1 change, every known field must have the type and meet the conditi
 
 <b>random bytes, drawn anew for each change</b>
 
-- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L452)
+- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L456)
 - app: [equal edits are two changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L500) – Two edits that are the same but for their random bytes.
 - model: [the same edit again after a restored disk](../../formalization/test_change_sets.py#L962) – The device's clock state is ahead, so the time of its next edit doesn't depend on when it is made.
 - Not checked: Different ids do not prove random generation.
@@ -323,7 +323,7 @@ In every format version, a change is a map in which <b>key 0 is the format versi
 
 <b>It orders nothing and names nothing, and two databases may write under one device id.</b>
 
-- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L452)
+- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L456)
 - app: [equal edits are two changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L500)
 - Not checked: Copies are checked, but ordering by device is not isolated.
 
@@ -398,7 +398,7 @@ It must be <b>above −1,440 and below 1,440</b>, or the change is invalid.
 
 <b>Every change has both, those of an import included.</b>
 
-- ge: [names the program in every change, imports included](../../cli/src/DAL/Log/StoreSpec.hs#L715)
+- ge: [names the program in every change, imports included](../../cli/src/DAL/Log/StoreSpec.hs#L719)
 - app: [zone of a change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1043)
 - shared case: [import without program](../../docs/storage-sync-vectors/operations.json#L2372) – An import has a program too.
 - shared case: [import without zone](../../docs/storage-sync-vectors/operations.json#L2379) – An import has a zone too.
@@ -420,7 +420,7 @@ So <b>it goes on when the database takes a new device id</b>, and a copy goes on
 
 … <b>a copy goes on from the same change as the original</b>.
 
-- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L452)
+- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L456)
 - app: **no test**
 
 <b>The import flag is `true` on a change of an import and absent otherwise.</b>
@@ -442,7 +442,7 @@ So <b>it goes on when the database takes a new device id</b>, and a copy goes on
 
 <b>Writers don't write one.</b>
 
-- ge: [writes nothing when nothing changes, or when the change fails](../../cli/src/DAL/Log/StoreSpec.hs#L120)
+- ge: [writes nothing when nothing changes, or when the change fails](../../cli/src/DAL/Log/StoreSpec.hs#L124)
 - app: [nothing changed or failed writes nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L522)
 
 <b>No field names a graph</b> (see Identifiers and clocks: Identifiers).
@@ -458,7 +458,7 @@ So <b>it goes on when the database takes a new device id</b>, and a copy goes on
 
 … <b>a renamed device shows its new name on every version it ever wrote</b>.
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L554)
 - app: **no test**
 - Not checked: No test renames a device.
 
@@ -587,7 +587,7 @@ The import flag says that <b>the change's clock counts for no node's times</b>.
 
 A tag names what one action created: the id of its change, and <b>the action's index in it, counted from 0</b>. In a list of tags it is encoded as `[change id (bytes(16)), index (uint)]`.
 
-- ge: [names what the same change created by its index, and leaves no tombstone](../../cli/src/DAL/Log/StoreSpec.hs#L101)
+- ge: [names what the same change created by its index, and leaves no tombstone](../../cli/src/DAL/Log/StoreSpec.hs#L105)
 - shared case: [two tags of one edge](../../docs/storage-sync-vectors/merge.json#L259) – One change adds an edge twice.
 
 In a list of tags it is <b>encoded as `[change id (bytes(16)), index (uint)]`</b>.
@@ -781,7 +781,7 @@ It also holds for <b>copies by hash: `mg`, `sd p`, `swd p` and `split` take the 
 
 <b>A writer refers to a hash only when it holds the blob, or when the hash is current.</b>
 
-- ge: [has the blobs stored before the change that refers to them](../../cli/src/DAL/Log/StoreSpec.hs#L430)
+- ge: [has the blobs stored before the change that refers to them](../../cli/src/DAL/Log/StoreSpec.hs#L434)
 - app: **no test**
 - Not checked: New content is checked, but copies by hash and the current-hash exception are not.
 
@@ -825,17 +825,17 @@ The item cap (permanent for `ops/v1/`) is <b>4 MiB minus 64 KiB (4,128,768 bytes
 
 <b>Writers refuse a change that is larger than 512 MiB</b> (536,870,912 bytes).
 
-- ge: [refuses a change over 512 MiB, and writes nothing of it](../../cli/src/DAL/Log/StoreSpec.hs#L265)
+- ge: [refuses a change over 512 MiB, and writes nothing of it](../../cli/src/DAL/Log/StoreSpec.hs#L269)
 - app: [refuses too large changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1605) – By the actions, as soon as they are too large, and by the whole size at the end.
 
 <b>They refuse it with a readable error that keeps the code `change-too-large`.</b>
 
-- ge: [refuses a change over 512 MiB, and writes nothing of it](../../cli/src/DAL/Log/StoreSpec.hs#L265)
+- ge: [refuses a change over 512 MiB, and writes nothing of it](../../cli/src/DAL/Log/StoreSpec.hs#L269)
 - app: [refuses too large changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1605)
 
 <b>They warn above 64 MiB</b> (see Writing and applying changes: Long transactions).
 
-- ge: [says that a change is over 64 MiB once its transaction has ended](../../cli/src/DAL/Log/StoreSpec.hs#L747)
+- ge: [says that a change is over 64 MiB once its transaction has ended](../../cli/src/DAL/Log/StoreSpec.hs#L751)
 - app: [warns of the whole size](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1585) – What the change has besides its actions counts too.
 - Not checked: The tests use configured thresholds.
 
@@ -851,13 +851,13 @@ A removal whose list of tags would not fit within the item cap is written as <b>
 
 <b>The one action that can't be divided is a set-data</b>, whose replaces list names every version of the node that its writer saw (see …
 
-- ge: [keeps a large change in rows, which hold the operation's bytes](../../cli/src/DAL/Log/StoreSpec.hs#L252)
+- ge: [keeps a large change in rows, which hold the operation's bytes](../../cli/src/DAL/Log/StoreSpec.hs#L256)
 - app: [too large actions](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1403)
 - Not checked: The oversized value case does not exercise a long replaces list.
 
 <b>Writers refuse an action that can't fit, with a readable error that keeps the code `action-too-large`.</b>
 
-- ge: [keeps a large change in rows, which hold the operation's bytes](../../cli/src/DAL/Log/StoreSpec.hs#L252)
+- ge: [keeps a large change in rows, which hold the operation's bytes](../../cli/src/DAL/Log/StoreSpec.hs#L256)
 - app: [an action that is too large leaves nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L273) – A program that shows the error may go on, and then there is no change.
 - Not checked: Only ge checks the code and neither checks the explanation.
 

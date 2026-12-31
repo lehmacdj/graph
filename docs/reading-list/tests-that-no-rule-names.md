@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-1889 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+1899 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -244,16 +244,16 @@
 
 <details><summary>cli/src/DAL/Log/StoreSpec.hs: 10 of 44</summary>
 
-- [doesn't take a damaged edge as proof that a node is there](../../cli/src/DAL/Log/StoreSpec.hs#L151)
-- [knows when nodes were created and changed](../../cli/src/DAL/Log/StoreSpec.hs#L232)
-- [makes a transaction inside another one a part of it](../../cli/src/DAL/Log/StoreSpec.hs#L376)
-- [begins the change again after an inner transaction that began it failed](../../cli/src/DAL/Log/StoreSpec.hs#L390)
-- [undoes the rows of a large change that an inner transaction wrote](../../cli/src/DAL/Log/StoreSpec.hs#L400)
-- [changes nothing in a transaction that only reads](../../cli/src/DAL/Log/StoreSpec.hs#L412)
-- [says what a dry run would change, and changes nothing](../../cli/src/DAL/Log/StoreSpec.hs#L417)
-- [stores blobs in batches limited by their number and size](../../cli/src/DAL/Log/StoreSpec.hs#L443)
-- [leaves the database first when creating a graph is cut short](../../cli/src/DAL/Log/StoreSpec.hs#L598)
-- [keeps one prepared statement for a text, also if it failed or the tables changed](../../cli/src/DAL/Log/StoreSpec.hs#L636)
+- [doesn't take a damaged edge as proof that a node is there](../../cli/src/DAL/Log/StoreSpec.hs#L155)
+- [knows when nodes were created and changed](../../cli/src/DAL/Log/StoreSpec.hs#L236)
+- [makes a transaction inside another one a part of it](../../cli/src/DAL/Log/StoreSpec.hs#L380)
+- [begins the change again after an inner transaction that began it failed](../../cli/src/DAL/Log/StoreSpec.hs#L394)
+- [undoes the rows of a large change that an inner transaction wrote](../../cli/src/DAL/Log/StoreSpec.hs#L404)
+- [changes nothing in a transaction that only reads](../../cli/src/DAL/Log/StoreSpec.hs#L416)
+- [says what a dry run would change, and changes nothing](../../cli/src/DAL/Log/StoreSpec.hs#L421)
+- [stores blobs in batches limited by their number and size](../../cli/src/DAL/Log/StoreSpec.hs#L447)
+- [leaves the database first when creating a graph is cut short](../../cli/src/DAL/Log/StoreSpec.hs#L602)
+- [keeps one prepared statement for a text, also if it failed or the tables changed](../../cli/src/DAL/Log/StoreSpec.hs#L640)
 
 </details>
 
@@ -1364,7 +1364,7 @@
 
 </details>
 
-<details><summary>cli/src/Models/PathPattern/CompileSpec.hs: 92 of 178</summary>
+<details><summary>cli/src/Models/PathPattern/CompileSpec.hs: 94 of 180</summary>
 
 
 **compile alternatives**
@@ -1423,125 +1423,130 @@
 - [@/((@ \| c)/(@1 & d))](../../cli/src/Models/PathPattern/CompileSpec.hs#L397)
 - [sides that differ in a leading @ before a fork are two sides, and neither jumps](../../cli/src/Models/PathPattern/CompileSpec.hs#L402)
 - [a leading @ before a side that does not fork changes nothing](../../cli/src/Models/PathPattern/CompileSpec.hs#L415)
-- [compile many joined sides](../../cli/src/Models/PathPattern/CompileSpec.hs#L421)
+
+**compile many conjuncts**
+
+- [checks for copied joins with roughly linear allocation](../../cli/src/Models/PathPattern/CompileSpec.hs#L432)
+- [compiles with roughly linear allocation](../../cli/src/Models/PathPattern/CompileSpec.hs#L434)
+- [compile many joined sides](../../cli/src/Models/PathPattern/CompileSpec.hs#L439)
 
 **compile independent unions**
 
-- [a union chooses once for each copy it has in the end](../../cli/src/Models/PathPattern/CompileSpec.hs#L470)
+- [a union chooses once for each copy it has in the end](../../cli/src/Models/PathPattern/CompileSpec.hs#L488)
 
 **compile sub unions**
 
-- [a side that absorbs a prefix left out](../../cli/src/Models/PathPattern/CompileSpec.hs#L528)
-- [a side with several outputs left out](../../cli/src/Models/PathPattern/CompileSpec.hs#L531)
-- [random unions of three to six sides](../../cli/src/Models/PathPattern/CompileSpec.hs#L534)
+- [a side that absorbs a prefix left out](../../cli/src/Models/PathPattern/CompileSpec.hs#L546)
+- [a side with several outputs left out](../../cli/src/Models/PathPattern/CompileSpec.hs#L549)
+- [random unions of three to six sides](../../cli/src/Models/PathPattern/CompileSpec.hs#L552)
 
 **compile choices written out**
 
-- [an @ conjunct that chooses an @N side tests the current node](../../cli/src/Models/PathPattern/CompileSpec.hs#L770)
-- [where every copy chose it, a side is as it is written alone](../../cli/src/Models/PathPattern/CompileSpec.hs#L782)
-- [a leading @ in a side at the root is no side of its own](../../cli/src/Models/PathPattern/CompileSpec.hs#L788)
+- [an @ conjunct that chooses an @N side tests the current node](../../cli/src/Models/PathPattern/CompileSpec.hs#L788)
+- [where every copy chose it, a side is as it is written alone](../../cli/src/Models/PathPattern/CompileSpec.hs#L800)
+- [a leading @ in a side at the root is no side of its own](../../cli/src/Models/PathPattern/CompileSpec.hs#L806)
 
 **compile root joins**
 
-- [a leading @ in a root conjunct, alone or as a side of a union](../../cli/src/Models/PathPattern/CompileSpec.hs#L843)
-- [@N and !{…} at the root, and a conjunction nested in another](../../cli/src/Models/PathPattern/CompileSpec.hs#L854)
+- [a leading @ in a root conjunct, alone or as a side of a union](../../cli/src/Models/PathPattern/CompileSpec.hs#L861)
+- [@N and !{…} at the root, and a conjunction nested in another](../../cli/src/Models/PathPattern/CompileSpec.hs#L872)
 
 **compile interchangeable prefixes**
 
-- [random prefixes rewritten at one place](../../cli/src/Models/PathPattern/CompileSpec.hs#L910)
-- [a lone @ conjunct is no exception any more](../../cli/src/Models/PathPattern/CompileSpec.hs#L927)
+- [random prefixes rewritten at one place](../../cli/src/Models/PathPattern/CompileSpec.hs#L928)
+- [a lone @ conjunct is no exception any more](../../cli/src/Models/PathPattern/CompileSpec.hs#L945)
 
 **compile contradictions**
 
-- [one alternative of many choices that contradict a join](../../cli/src/Models/PathPattern/CompileSpec.hs#L1172)
-- [a conjunct that cannot be satisfied leaves nothing, wherever it is written](../../cli/src/Models/PathPattern/CompileSpec.hs#L1178)
-- [a route that can only choose one side settles it for the others](../../cli/src/Models/PathPattern/CompileSpec.hs#L1187)
-- [a union of targets after a join has its targets for alternatives](../../cli/src/Models/PathPattern/CompileSpec.hs#L1196)
+- [one alternative of many choices that contradict a join](../../cli/src/Models/PathPattern/CompileSpec.hs#L1190)
+- [a conjunct that cannot be satisfied leaves nothing, wherever it is written](../../cli/src/Models/PathPattern/CompileSpec.hs#L1196)
+- [a route that can only choose one side settles it for the others](../../cli/src/Models/PathPattern/CompileSpec.hs#L1205)
+- [a union of targets after a join has its targets for alternatives](../../cli/src/Models/PathPattern/CompileSpec.hs#L1214)
 
 **compile wild is union**
 
-- [… \~ …](../../cli/src/Models/PathPattern/CompileSpec.hs#L1434)
+- [… \~ …](../../cli/src/Models/PathPattern/CompileSpec.hs#L1452)
 
 **compile examples**
 
-- [(a & b)/@ & c](../../cli/src/Models/PathPattern/CompileSpec.hs#L1515)
-- [appending /@ to (a & b)/@ & c joins every output](../../cli/src/Models/PathPattern/CompileSpec.hs#L1523)
-- [x/@/(@ & a)/@ shares x, so a is a loop](../../cli/src/Models/PathPattern/CompileSpec.hs#L1545)
-- [(@ & a)/@ is a loop on current](../../cli/src/Models/PathPattern/CompileSpec.hs#L1552)
-- [\*/@/(b & c) shares the wildcard edge](../../cli/src/Models/PathPattern/CompileSpec.hs#L1558)
-- [an @ alternative joins, so (@ + a)/@N tests current](../../cli/src/Models/PathPattern/CompileSpec.hs#L1580)
-- [an @ alternative on the right joins the prefix](../../cli/src/Models/PathPattern/CompileSpec.hs#L1585)
-- [Show prints the helper syntax (a node spec joins, sharing a)](../../cli/src/Models/PathPattern/CompileSpec.hs#L1619)
+- [(a & b)/@ & c](../../cli/src/Models/PathPattern/CompileSpec.hs#L1533)
+- [appending /@ to (a & b)/@ & c joins every output](../../cli/src/Models/PathPattern/CompileSpec.hs#L1541)
+- [x/@/(@ & a)/@ shares x, so a is a loop](../../cli/src/Models/PathPattern/CompileSpec.hs#L1563)
+- [(@ & a)/@ is a loop on current](../../cli/src/Models/PathPattern/CompileSpec.hs#L1570)
+- [\*/@/(b & c) shares the wildcard edge](../../cli/src/Models/PathPattern/CompileSpec.hs#L1576)
+- [an @ alternative joins, so (@ + a)/@N tests current](../../cli/src/Models/PathPattern/CompileSpec.hs#L1598)
+- [an @ alternative on the right joins the prefix](../../cli/src/Models/PathPattern/CompileSpec.hs#L1603)
+- [Show prints the helper syntax (a node spec joins, sharing a)](../../cli/src/Models/PathPattern/CompileSpec.hs#L1637)
 
 **compile oracle**
 
-- [named only while it runs](../../cli/src/Models/PathPattern/CompileSpec.hs#L1958)
-- [an alternative in which the routes chose different sides](../../cli/src/Models/PathPattern/CompileSpec.hs#L1968)
-- [an alternative that is no path without unions](../../cli/src/Models/PathPattern/CompileSpec.hs#L1972)
+- [named only while it runs](../../cli/src/Models/PathPattern/CompileSpec.hs#L1976)
+- [an alternative in which the routes chose different sides](../../cli/src/Models/PathPattern/CompileSpec.hs#L1986)
+- [an alternative that is no path without unions](../../cli/src/Models/PathPattern/CompileSpec.hs#L1990)
 
 **compile union free**
 
-- [outside the two classes exactly as before](../../cli/src/Models/PathPattern/CompileSpec.hs#L2047)
-- [route 0 has the steps it had](../../cli/src/Models/PathPattern/CompileSpec.hs#L2055)
-- [the class is met, and changes what a path compiles to](../../cli/src/Models/PathPattern/CompileSpec.hs#L2063)
+- [outside the two classes exactly as before](../../cli/src/Models/PathPattern/CompileSpec.hs#L2065)
+- [route 0 has the steps it had](../../cli/src/Models/PathPattern/CompileSpec.hs#L2073)
+- [the class is met, and changes what a path compiles to](../../cli/src/Models/PathPattern/CompileSpec.hs#L2081)
 
 **compile product**
 
-- [random conjunctions with joins, unions and conjuncts without a step](../../cli/src/Models/PathPattern/CompileSpec.hs#L2246)
-- [with the routes in the same order when no conjunct forks or chooses](../../cli/src/Models/PathPattern/CompileSpec.hs#L2252)
-- [a shared union is chosen before](../../cli/src/Models/PathPattern/CompileSpec.hs#L2287)
+- [random conjunctions with joins, unions and conjuncts without a step](../../cli/src/Models/PathPattern/CompileSpec.hs#L2264)
+- [with the routes in the same order when no conjunct forks or chooses](../../cli/src/Models/PathPattern/CompileSpec.hs#L2270)
+- [a shared union is chosen before](../../cli/src/Models/PathPattern/CompileSpec.hs#L2305)
 
 **compile reversal**
 
-- [between two groups such a conjunct is refused, as is its reverse](../../cli/src/Models/PathPattern/CompileSpec.hs#L2419)
+- [between two groups such a conjunct is refused, as is its reverse](../../cli/src/Models/PathPattern/CompileSpec.hs#L2437)
 
 **compile union is its choices**
 
-- [the routes that all chose p are C\[p\]](../../cli/src/Models/PathPattern/CompileSpec.hs#L2539)
-- [the routes are in the order of C\[p\] also where a conjunct has a join](../../cli/src/Models/PathPattern/CompileSpec.hs#L2547)
-- [a side written alone is no further alternative](../../cli/src/Models/PathPattern/CompileSpec.hs#L2560)
+- [the routes that all chose p are C\[p\]](../../cli/src/Models/PathPattern/CompileSpec.hs#L2557)
+- [the routes are in the order of C\[p\] also where a conjunct has a join](../../cli/src/Models/PathPattern/CompileSpec.hs#L2565)
+- [a side written alone is no further alternative](../../cli/src/Models/PathPattern/CompileSpec.hs#L2578)
 
 **compile repeated conjunct**
 
-- [(b & @)/@1 and (b & @)/(@1 & @1)](../../cli/src/Models/PathPattern/CompileSpec.hs#L2682)
+- [(b & @)/@1 and (b & @)/(@1 & @1)](../../cli/src/Models/PathPattern/CompileSpec.hs#L2700)
 
 **compile chain scoped**
 
-- [a leading @ is a join: the forks of its conjunct meet at the next](../../cli/src/Models/PathPattern/CompileSpec.hs#L2751)
-- [conjuncts in another order are another side](../../cli/src/Models/PathPattern/CompileSpec.hs#L2780)
-- [one walk for a route inside a joined conjunct and one outside it](../../cli/src/Models/PathPattern/CompileSpec.hs#L2791)
-- [the routes of an alternative are listed as its spelling lists them](../../cli/src/Models/PathPattern/CompileSpec.hs#L2807)
-- [an alternative that starts with a side that is only @ is spelled without it](../../cli/src/Models/PathPattern/CompileSpec.hs#L2818)
-- [routes that cross over at a shared join end where a route ends](../../cli/src/Models/PathPattern/CompileSpec.hs#L2825)
-- [nesting a joined conjunction after a union changes nothing](../../cli/src/Models/PathPattern/CompileSpec.hs#L2843)
-- [a side's conjunction keeps its own joins, copy by copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L2897)
+- [a leading @ is a join: the forks of its conjunct meet at the next](../../cli/src/Models/PathPattern/CompileSpec.hs#L2769)
+- [conjuncts in another order are another side](../../cli/src/Models/PathPattern/CompileSpec.hs#L2798)
+- [one walk for a route inside a joined conjunct and one outside it](../../cli/src/Models/PathPattern/CompileSpec.hs#L2809)
+- [the routes of an alternative are listed as its spelling lists them](../../cli/src/Models/PathPattern/CompileSpec.hs#L2825)
+- [an alternative that starts with a side that is only @ is spelled without it](../../cli/src/Models/PathPattern/CompileSpec.hs#L2836)
+- [routes that cross over at a shared join end where a route ends](../../cli/src/Models/PathPattern/CompileSpec.hs#L2843)
+- [nesting a joined conjunction after a union changes nothing](../../cli/src/Models/PathPattern/CompileSpec.hs#L2861)
+- [a side's conjunction keeps its own joins, copy by copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L2915)
 
 **compile copies**
 
-- [a copy is chosen once only when no other union can tell its routes apart](../../cli/src/Models/PathPattern/CompileSpec.hs#L2970)
-- [the routes of a joined conjunct in a joined conjunct are listed as written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L2978)
-- [two unions with conjunctions copy each other](../../cli/src/Models/PathPattern/CompileSpec.hs#L2995)
-- [three unions with conjunctions, each route choosing in any order](../../cli/src/Models/PathPattern/CompileSpec.hs#L3000)
-- [each copy in its own order](../../cli/src/Models/PathPattern/CompileSpec.hs#L3036)
-- [a copy of a conjunct is apart from the other whatever follows](../../cli/src/Models/PathPattern/CompileSpec.hs#L3062)
-- [routes that chose different sides do not meet at a later conjunct's join](../../cli/src/Models/PathPattern/CompileSpec.hs#L3081)
-- [two unions are not each other's only reason for two copies](../../cli/src/Models/PathPattern/CompileSpec.hs#L3096)
+- [a copy is chosen once only when no other union can tell its routes apart](../../cli/src/Models/PathPattern/CompileSpec.hs#L2988)
+- [the routes of a joined conjunct in a joined conjunct are listed as written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L2996)
+- [two unions with conjunctions copy each other](../../cli/src/Models/PathPattern/CompileSpec.hs#L3013)
+- [three unions with conjunctions, each route choosing in any order](../../cli/src/Models/PathPattern/CompileSpec.hs#L3018)
+- [each copy in its own order](../../cli/src/Models/PathPattern/CompileSpec.hs#L3054)
+- [a copy of a conjunct is apart from the other whatever follows](../../cli/src/Models/PathPattern/CompileSpec.hs#L3080)
+- [routes that chose different sides do not meet at a later conjunct's join](../../cli/src/Models/PathPattern/CompileSpec.hs#L3099)
+- [two unions are not each other's only reason for two copies](../../cli/src/Models/PathPattern/CompileSpec.hs#L3114)
 
 **compile grid oracle**
 
-- [on random sides with joins, node tests and shared unions](../../cli/src/Models/PathPattern/CompileSpec.hs#L3146)
-- [the routes that chose a joined side share its walk](../../cli/src/Models/PathPattern/CompileSpec.hs#L3159)
+- [on random sides with joins, node tests and shared unions](../../cli/src/Models/PathPattern/CompileSpec.hs#L3164)
+- [the routes that chose a joined side share its walk](../../cli/src/Models/PathPattern/CompileSpec.hs#L3177)
 
 **compile copied meeting points**
 
-- [gives each union it reads with its place in the path](../../cli/src/Models/PathPattern/CompileSpec.hs#L3408)
-- [refuses a \| of two joined sides before walks that an @N holds, though nothing is copied](../../cli/src/Models/PathPattern/CompileSpec.hs#L3698)
-- [the results that made the rule: an @ on one walk that is no no-op](../../cli/src/Models/PathPattern/CompileSpec.hs#L3723)
-- [does bounded work, however much the path would compile to](../../cli/src/Models/PathPattern/CompileSpec.hs#L3852)
+- [gives each union it reads with its place in the path](../../cli/src/Models/PathPattern/CompileSpec.hs#L3426)
+- [refuses a \| of two joined sides before walks that an @N holds, though nothing is copied](../../cli/src/Models/PathPattern/CompileSpec.hs#L3716)
+- [the results that made the rule: an @ on one walk that is no no-op](../../cli/src/Models/PathPattern/CompileSpec.hs#L3741)
+- [does bounded work, however much the path would compile to](../../cli/src/Models/PathPattern/CompileSpec.hs#L3870)
 
 **compile every side**
 
-- [the review's examples give one result in every order and grouping of their sides](../../cli/src/Models/PathPattern/CompileSpec.hs#L4561)
+- [the review's examples give one result in every order and grouping of their sides](../../cli/src/Models/PathPattern/CompileSpec.hs#L4579)
 
 </details>
 
@@ -2411,10 +2416,11 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift: 2 of 9</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift: 3 of 10</summary>
 
 - [of a removed node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L37)
 - [of a removal](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L50)
+- [given up before the numbers](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L98)
 
 </details>
 
@@ -2613,15 +2619,17 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift: 7 of 42</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift: 9 of 44</summary>
 
 - [goes on after failures](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L143)
 - [count that fell and rose](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L304)
 - [segment that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L348)
 - [joining device is not listed](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L428)
-- [memory is bounded](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L583)
-- [listing that fails halfway](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L714)
-- [directory of another key in a listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L813)
+- [lists at once what is gone](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L534)
+- [answers between failures](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L557)
+- [memory is bounded](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L621)
+- [listing that fails halfway](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L752)
+- [directory of another key in a listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L851)
 
 </details>
 
@@ -2749,8 +2757,8 @@
 <details><summary>Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift: 3 of 21</summary>
 
 - [database that is locked](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L218)
-- [two entries](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L551)
-- [engine from before](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L589)
+- [two entries](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L552)
+- [engine from before](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L590)
 
 </details>
 
@@ -2781,28 +2789,30 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift: 6 of 18</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift: 7 of 19</summary>
 
 - [retired device with a damaged log](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L125)
 - [counts after a failed listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L243)
 - [counts only what was lacking](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L263)
 - [missing file that was uploaded](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L293)
 - [ends soon despite an old failure](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L316)
-- [failure after the end](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L455)
+- [listing of files that fails](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L338)
+- [failure after the end](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L489)
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift: 9 of 39</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift: 10 of 40</summary>
 
 - [file that was there](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L544)
 - [file that comes back](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L555)
 - [many files](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L646)
 - [knows few files at a time](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L666)
-- [ends while edits go on](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L804)
-- [forgets failures](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L818)
-- [second engine of one store](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L899)
-- [want while the bucket is another](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L949)
-- [damaged report](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1158)
+- [waiting changes in the report](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L779)
+- [ends while edits go on](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L819)
+- [forgets failures](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L833)
+- [second engine of one store](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L914)
+- [want while the bucket is another](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L964)
+- [damaged report](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1173)
 
 </details>
 
@@ -2953,20 +2963,23 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift: 12 of 14</summary>
+<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift: 15 of 17</summary>
 
-- [configures and moves](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L48)
-- [add comes too late](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L76)
-- [configures another graph than the entry](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L105)
-- [names what the app has for another bucket](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L122)
-- [does nothing without a yes](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L149)
-- [shows the key code](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L162)
-- [leaves a graph without its key](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L261)
-- [can be cancelled](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L272)
-- [cancellation is no failure](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L290)
-- [status for the app](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L329)
-- [stores entered credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L347)
-- [names the settings instead of commands](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L380)
+- [configures and moves](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L57)
+- [add comes too late](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L85)
+- [configures another graph than the entry](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L114)
+- [names what the app has for another bucket](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L131)
+- [does nothing without a yes](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L158)
+- [shows the key code](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L171)
+- [retires only while the graph syncs](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L278)
+- [repair looks again at the place](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L322)
+- [merge names an entry that leads elsewhere](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L369)
+- [leaves a graph without its key](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L398)
+- [can be cancelled](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L409)
+- [cancellation is no failure](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L427)
+- [status for the app](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L466)
+- [stores entered credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L484)
+- [names the settings instead of commands](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L523)
 
 </details>
 

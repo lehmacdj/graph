@@ -373,12 +373,12 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 - app: [retires another](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L196)
 - app: [retired meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L289) – Another device's retirement of this one isn't undone.
-- app: [own retirement](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1049) – Nothing is read any more, and the retirement stays.
+- app: [own retirement](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1087) – Nothing is read any more, and the retirement stays.
 
 <b>It is final for this id. Once the `device` row of its own id says that it is retired, that is never cleared, even if the bucket later shows the id as live.</b>
 
 - app: [is final](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L393) – The database remembers it, also if the bucket has lost the status.
-- app: [own retirement](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1049)
+- app: [own retirement](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1087)
 - model: [controls](../../formalization/test_retiring.py#L448)
 
 <b>It stops syncing. The engine neither uploads nor downloads, and runs only to watch for a request to rejoin.</b>
@@ -389,7 +389,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 <b>It records `device-retired` in `sync_state.last_error`, and the notice `retired: this device was retired from the graph on <date> from <device label>; its <n> changes that weren't sent are kept here until it rejoins`.</b>
 
-- app: [own retirement](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1049)
+- app: [own retirement](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1087)
 - app: [retired device](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1238)
 - Not checked: The persisted error, date and retiring device label are unchecked.
 

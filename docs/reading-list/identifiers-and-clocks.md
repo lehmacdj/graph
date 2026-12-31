@@ -77,7 +77,7 @@ Change id: <b>16 bytes, computed from the change's bytes</b> (see Operations: Th
 
 Tag: `(change id, index)`, where `index` is <b>the position of an action in its change's action array, counted from 0</b>. A tag identifies the fact that an add action or a set-data action creates: an …
 
-- ge: [names what the same change created by its index, and leaves no tombstone](../../cli/src/DAL/Log/StoreSpec.hs#L101)
+- ge: [names what the same change created by its index, and leaves no tombstone](../../cli/src/DAL/Log/StoreSpec.hs#L105)
 - shared case: [two tags of one edge](../../docs/storage-sync-vectors/merge.json#L259) – One change adds an edge twice.
 - shared case: [order by index](../../docs/storage-sync-vectors/merge.json#L2369) – The index decides within a change, as a number.
 
@@ -107,7 +107,7 @@ Device id: <b>16 random bytes, generated for each new database and stored in it<
 
 A device id names a log in the bucket and a row in the device list, and <b>nothing depends on only one database using it</b> (see Copies and device identity).
 
-- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L452)
+- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L456)
 - app: [equal edits are two changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L500) – Two edits that are the same but for their random bytes.
 - Not checked: Only the distinct edits are checked here.
 
@@ -196,7 +196,7 @@ The format version of a segment, a status or the directory is the exception: <b>
 
 A wall time is <b>milliseconds since the Unix epoch</b>, at least −2^63 and below 2^63, and compares as a signed number.
 
-- ge: [reads the time only when it holds the write lock](../../cli/src/DAL/Log/StoreSpec.hs#L88)
+- ge: [reads the time only when it holds the write lock](../../cli/src/DAL/Log/StoreSpec.hs#L92)
 - app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L436)
 - Not checked: The unit of the real clock isn't looked at.
 
@@ -226,14 +226,14 @@ A wall time is <b>milliseconds since the Unix epoch</b>, at least −2^63 and be
 
 <b>Changes are ordered by `(wall, counter, change id)`, with the ids compared bytewise, so the order is total</b>.
 
-- ge: [orders versions by time, then by id, then by index](../../cli/src/DAL/Log/StoreSpec.hs#L525)
+- ge: [orders versions by time, then by id, then by index](../../cli/src/DAL/Log/StoreSpec.hs#L529)
 - shared case: [order by time](../../docs/storage-sync-vectors/merge.json#L2145) – Versions are listed by the time of their change, not by the order of arrival.
 - shared case: [order by counter](../../docs/storage-sync-vectors/merge.json#L2209) – The counter decides between equal times, as a number.
 - shared case: [order by id](../../docs/storage-sync-vectors/merge.json#L2289) – The ids of the changes decide between equal clocks, bytewise.
 
 <b>No order uses a change's local number</b>, which differs between devices.
 
-- ge: [orders versions by time, then by id, then by index](../../cli/src/DAL/Log/StoreSpec.hs#L525)
+- ge: [orders versions by time, then by id, then by index](../../cli/src/DAL/Log/StoreSpec.hs#L529)
 - shared case: [order by id](../../docs/storage-sync-vectors/merge.json#L2289)
 
 <b>The clock's state `(wall, counter)` is stored in the database.</b>
@@ -253,8 +253,8 @@ A wall time is <b>milliseconds since the Unix epoch</b>, at least −2^63 and be
 
 <b>The device's time is read once the transaction holds the write lock</b>, since a writer may have waited long for it.
 
-- ge: [reads the time only once no other program can write](../../cli/src/DAL/Log/StoreSpec.hs#L701)
-- ge: [reads the time only when it holds the write lock](../../cli/src/DAL/Log/StoreSpec.hs#L88)
+- ge: [reads the time only once no other program can write](../../cli/src/DAL/Log/StoreSpec.hs#L705)
+- ge: [reads the time only when it holds the write lock](../../cli/src/DAL/Log/StoreSpec.hs#L92)
 - app: [time is read under the write lock](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1025) – The time before a wait for the lock could be before that of a change that another program wrote meanwhile.
 
 <b>Two steps advance the clock: one for each edit's change, and one for each received change that is applied.</b>
@@ -324,7 +324,7 @@ A command may read it, though: where data is in conflict, <b>`split` leaves the 
 
 The Mac's next edit has the right time again, since <b>a state that is far ahead doesn't count</b>.
 
-- ge: [leaves a time that is far ahead, even the last one](../../cli/src/DAL/Log/StoreSpec.hs#L690)
+- ge: [leaves a time that is far ahead, even the last one](../../cli/src/DAL/Log/StoreSpec.hs#L694)
 - app: [check time, in formalization/engine/swift/main.swift](../../formalization/engine/swift/main.swift#L446) – The newest change must have a time that its device's clock allows.
 - app: [own clock far ahead](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L947) – A clock that was set back takes the graph's clock with it.
 - shared case: [local ten years ahead](../../docs/storage-sync-vectors/cbor-and-clocks.json#L550)
@@ -406,7 +406,7 @@ It says that this device's <b>edits will show a time that is wrong by about that
 
 <b>`` if now > state.wall ∨ FarAhead now state then some ⟨now, 0⟩ ``</b>
 
-- ge: [leaves a time that is far ahead, even the last one](../../cli/src/DAL/Log/StoreSpec.hs#L690)
+- ge: [leaves a time that is far ahead, even the last one](../../cli/src/DAL/Log/StoreSpec.hs#L694)
 - shared case: [local 1 ms too far](../../docs/storage-sync-vectors/cbor-and-clocks.json#L524)
 - shared case: [local clock ahead](../../docs/storage-sync-vectors/cbor-and-clocks.json#L355)
 - proof: [local event](../../formalization/lean/Clock.lean#L118)
@@ -432,5 +432,5 @@ It says that this device's <b>edits will show a time that is wrong by about that
 
 <b>`` (a.id < b.id ∨ a.id = b.id ∧ a.index < b.index) ``</b>
 
-- ge: [orders versions by time, then by id, then by index](../../cli/src/DAL/Log/StoreSpec.hs#L525)
+- ge: [orders versions by time, then by id, then by index](../../cli/src/DAL/Log/StoreSpec.hs#L529)
 - shared case: [order by index](../../docs/storage-sync-vectors/merge.json#L2369)

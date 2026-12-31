@@ -38,7 +38,7 @@
 
 If two programs create a graph in one place at once, <b>the first one's graph is never changed</b>.
 
-- ge: [creates a graph once, when several programs do it at once](../../cli/src/DAL/Log/StoreSpec.hs#L574)
+- ge: [creates a graph once, when several programs do it at once](../../cli/src/DAL/Log/StoreSpec.hs#L578)
 - app: [simultaneous creations](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L161) – One of several programs creates the graph, and the others say so.
 - Not checked: The content isn't compared, and in ge the id isn't either.
 
@@ -236,7 +236,7 @@ While a move or a merge waits, <b>`add` removes the entry's origin only as the u
 
 … <b>how many changes the bucket lacks</b>.
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L901) – A change that this device read and the bucket lost, and one that only a status names.
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L939) – A change that this device read and the bucket lost, and one that only a status names.
 - app: [status while the bucket lacks a change](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2377) – Also after the user has dismissed the notice of it.
 
 <b>With a `<dir>`, it shows only that graph.</b>
@@ -268,7 +268,7 @@ While a move or a merge waits, <b>`add` removes the entry's origin only as the u
 
 A row says "behind" only if this device can prove it: <b>it holds every change that the other device's last ids name</b>, and following the previous ids from them doesn't reach every last id that …
 
-- app: [behind only if all its last IDs are held](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L945) – A device that names a change which isn't here can be ahead.
+- app: [behind only if all its last IDs are held](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L983) – A device that names a change which isn't here can be ahead.
 
 For this device, <b>it says how many changes aren't sent, and how many of them wait for a file</b>, also if that file belongs to a version that isn't current any more.
 

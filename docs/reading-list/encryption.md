@@ -1162,11 +1162,11 @@ A device given a code and a graph id computes the key id from `(K, G)` and <b>ch
 
 For a graph that is here already, <b>the key id must equal the recorded `sync_state.key_id`, and the bucket isn't asked</b>.
 
-- app: [takes the key code of a graph that is here](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L198) – Without the bucket, since the database says which key it is.
+- app: [takes the key code of a graph that is here](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L207) – Without the bucket, since the database says which key it is.
 
 <b>Only if no key id is recorded, the check with the directory applies.</b>
 
-- app: [takes the key code without a recorded key](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L233) – Then only the bucket says which one it is.
+- app: [takes the key code without a recorded key](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L242) – Then only the bucket says which one it is.
 
 When the app enables sync for a graph, <b>it offers once to show the key code</b> so that the owner can save it outside iCloud.
 
@@ -1288,7 +1288,7 @@ From then on, <b>merge a backup or a copy of the old graph into `G_new`</b>.
 
 <b>One that is put back in its old place doesn't sync</b>, since the entry there names `G_new`, and the message names the merge.
 
-- app: [older backup afterwards](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L534) – Once the graph has gone, a backup from before that doesn't follow by itself. Its edits wait, and come along if the user asks for the same again.
+- app: [older backup afterwards](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L535) – Once the graph has gone, a backup from before that doesn't follow by itself. Its edits wait, and come along if the user asks for the same again.
 
 <a name="no-test-18"></a>So <b>don't run the `ge sync add` that `ge backup` printed for it</b>: that would make the old prefix again, under the old key.
 

@@ -16,7 +16,7 @@
 
 <b>Two databases that write different changes give them different ids.</b>
 
-- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L452)
+- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L456)
 - app: [copies](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L262)
 
 <a name="no-test-1"></a><b>A removal names what its writer saw, so it can't hit a change of the other database.</b>
@@ -64,7 +64,7 @@
 
 <b>No database takes a new id because it is a copy.</b>
 
-- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L452)
+- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L456)
 - app: [copies](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L262)
 - Not checked: The older model renumbers copies.
 
@@ -90,7 +90,7 @@
 
 <b>The previous id, the clock and 8 random bytes make that sure for copies, for restored disks and for clocks that were set back.</b>
 
-- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L452)
+- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L456)
 - model: [the same edit again after a restored disk](../../formalization/test_change_sets.py#L962)
 - shared case: [change ids](../../docs/storage-sync-vectors/change-ids.json#L2)
 - Not checked: The vectors check hashing, not the source or freshness of the eight bytes.

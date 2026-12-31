@@ -66,7 +66,7 @@
 
 <b>A client changes the state, commits it and posts the notification.</b>
 
-- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L734) – (any other program that changes a graph posts it too, so this tells nothing while one does) (needs change notifications)
+- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L738) – (any other program that changes a graph posts it too, so this tells nothing while one does) (needs change notifications)
 - app: **no test**
 - Not checked: The notification is observed after an interrupted commit without isolating its order.
 
@@ -82,7 +82,7 @@
 
 <b>A process posts it after it commits something that another process may care about.</b>
 
-- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L734)
+- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L738)
 - app: **no test**
 - Not checked: Only change writes interrupted at commit are checked here.
 
@@ -266,12 +266,12 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 … <b>the last complete listing is less than a day old</b>.
 
-- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L608) – What a refused upload left, and a log without a status.
+- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L646) – What a refused upload left, and a log without a status.
 
 <b>Unfinished work goes on: maintenance, the repair, and requests to retire a device or to rejoin.</b>
 
 - app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1724) – The machine loses its power after a request, a transaction or in between, and all that it has is what was on its disk then. The user finds out what became of the request, and asks again if need be.
-- app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L968) – Stops after every single request and transaction of a repair. Then the engine goes on by itself, or the user asks again. With a move, a device that is in the new bucket already hears of no loss that isn't one.
+- app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L983) – Stops after every single request and transaction of a repair. Then the engine goes on by itself, or the user asks again. With a move, a device that is in the new bucket already hears of no loss that isn't one.
 - Not checked: Resumption of maintenance is unchecked here.
 
 <b>Changes wait while the device is paused, retired or lacks the graph's key.</b>

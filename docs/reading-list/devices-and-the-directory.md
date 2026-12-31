@@ -32,7 +32,7 @@
 
 Neither is needed to have the graph: every change is in a segment, and <b>a complete listing finds every segment</b>.
 
-- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L608) – What a refused upload left, and a log without a status.
+- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L646) – What a refused upload left, and a log without a status.
 
 ## [The status object](../../docs/storage-sync-next/devices-and-the-directory.md#the-status-object)
 
@@ -141,11 +141,11 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 
 So <b>readers take the list only as a hint about losses, never as proof that a device holds a change or that nothing is missing</b>.
 
-- app: [behind only if all its last IDs are held](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L945) – A device that names a change which isn't here can be ahead.
+- app: [behind only if all its last IDs are held](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L983) – A device that names a change which isn't here can be ahead.
 
 <b>Other devices then report it as missing or not sent yet.</b>
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L901) – A change that this device read and the bucket lost, and one that only a status names.
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L939) – A change that this device read and the bucket lost, and one that only a status names.
 
 <b>It is the status object's `LastModified`.</b>
 
@@ -227,7 +227,7 @@ So <b>readers take the list only as a hint about losses, never as proof that a d
 
 <b>The complete listing still finds its log.</b>
 
-- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L608)
+- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L646)
 
 ## [Who writes a status](../../docs/storage-sync-next/devices-and-the-directory.md#who-writes-a-status)
 
@@ -247,11 +247,11 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>Readers believe the bucket about other devices. They keep no record that overrides a status they can read.</b>
 
-- app: [retirement that is lost](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1025) – An old copy of the bucket was copied back, and a device that was stolen can sync again.
+- app: [retirement that is lost](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1063) – An old copy of the bucket was copied back, and a device that was stolen can sync again.
 
 <b>It then adds a `retirement lost` notice, which says that the user can retire it again.</b>
 
-- app: [retirement that is lost](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1025)
+- app: [retirement that is lost](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1063)
 
 <b>If a device's own retired status disappears before it has read it, the device goes on as a live one.</b>
 
@@ -387,7 +387,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>The complete listing lists `devices/v1/` and adds every id it finds that is missing.</b>
 
-- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L856)
+- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L894)
 
 <b>So does an engine that finds the directory missing or junk, except while `sync_state.first_sync_pending` is set (then it makes the first-sync check instead, see Encryption).</b>
 
@@ -396,11 +396,11 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>The directory's own name in the listing is not a device id.</b>
 
-- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L856)
+- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L894)
 
 <b>Any other name that isn't 32 lowercase hex digits is skipped, never fetched, and reported once.</b>
 
-- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L856)
+- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L894)
 - Not checked: That it is never fetched is checked only under `ops/v1/`.
 
 <b>A device without the graph's key writes neither the directory nor a status.</b>
@@ -470,12 +470,12 @@ Before a program writes a name into a status, <b>it removes every U+0000</b> and
 
 The short id of a device is <b>the first six hex digits of its device id</b>.
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L554)
 - app: [rejoins alive](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1166) – A device that isn't retired, such as a copy that is to be told from its original.
 
 <b>Names are shown trimmed</b>, and an empty name shows as the short id.
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L554)
 - app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L348) – Two that look the same get the first digits of their ids, and one without a name is shown by them alone.
 
 … <b>an empty name shows as the short id</b>.
@@ -485,18 +485,18 @@ The short id of a device is <b>the first six hex digits of its device id</b>.
 
 <b>A device is labelled `<name>` when no other device in the local `device` table has the same name, retired devices included.</b>
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L554)
 - app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L348)
 - Not checked: Retired names are unchecked.
 
 <b>Names are compared trimmed and in NFC, so two that look the same count as the same.</b>
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L554)
 - app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L348)
 
 <b>Otherwise it is labelled `<name> (<short id>)`.</b>
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L554)
 - app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L348)
 
 <b>A device with no `device` row, because no status has been read, is labelled by its short id alone.</b>
@@ -507,7 +507,7 @@ The short id of a device is <b>the first six hex digits of its device id</b>.
 <b>A row stays when the status is gone, so the name stays known there.</b>
 
 - ge: **no test**
-- app: [name of a lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1039)
+- app: [name of a lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1077)
 
 <b>`ge` labels its own device with its name followed by `(this device)`.</b>
 
@@ -526,7 +526,7 @@ The short id of a device is <b>the first six hex digits of its device id</b>.
 
 <b>Clients read names, counts and retirements there.</b>
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L554)
 - app: **no test**
 - Not checked: The Haskell assertion checks only names.
 
@@ -537,4 +537,4 @@ The short id of a device is <b>the first six hex digits of its device id</b>.
 
 <b>`ge` never works out other devices' names itself.</b>
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L554)

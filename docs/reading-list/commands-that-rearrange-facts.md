@@ -45,7 +45,7 @@
 
 For each edge it takes away, <b>a remove-edge action that lists every live tag of that edge</b>.
 
-- ge: [removes an edge with every tag that it has](../../cli/src/DAL/Log/StoreSpec.hs#L136)
+- ge: [removes an edge with every tag that it has](../../cli/src/DAL/Log/StoreSpec.hs#L140)
 - app: [removes every tag of an edge](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L640) – Two devices add an edge at once. A tag that the removal didn't list would bring the edge back on every device.
 
 <b>This includes each edge that reads as the same edge because its label is a twin</b> (see Labels and system nodes: Plain labels).
@@ -558,8 +558,8 @@ After `sd`, `swd` or `vi`, <b>`ge` corrects the node's types if the content leav
 
 `rmnf` <b>removes every edge of each target node, its node tags, and every edge it labels, and deletes its data</b> (see Merge semantics).
 
-- ge: [deletes a node with every edge that it is part of](../../cli/src/DAL/Log/StoreSpec.hs#L165)
-- ge: [deletes a node's data with it, if it has any](../../cli/src/DAL/Log/StoreSpec.hs#L176)
+- ge: [deletes a node with every edge that it is part of](../../cli/src/DAL/Log/StoreSpec.hs#L169)
+- ge: [deletes a node's data with it, if it has any](../../cli/src/DAL/Log/StoreSpec.hs#L180)
 - app: [deleting a node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L628)
 
 <b>If any target is a system node, `rmnf` deletes nothing.</b>

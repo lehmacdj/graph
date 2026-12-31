@@ -115,7 +115,7 @@ The prefix is chosen in the sync configuration, <b>has no leading or trailing `/
 
 … <b>readers of version 1 never read it</b>.
 
-- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L881)
+- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L919)
 
 ## [Content-named objects and bookkeeping objects](../../docs/storage-sync-next/object-storage.md#content-named-objects-and-bookkeeping-objects)
 
@@ -611,7 +611,7 @@ Neither is a name under `ops/v1/` of <b>any other shape than Layout gives</b>, s
 
 The engine <b>skips it, never fetches it, and reports it once</b> with an `invalid segment` notice.
 
-- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L856)
+- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L894)
 
 It reports <b>at most five such names for each listing</b>, so that a bucket full of them doesn't flood the notices.
 

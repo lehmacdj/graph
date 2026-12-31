@@ -25,7 +25,7 @@
 
 <b>A node's data is in conflict when its current versions have two or more different contents.</b>
 
-- ge: [has versions that saw nothing of each other in conflict](../../cli/src/DAL/Log/StoreSpec.hs#L215)
+- ge: [has versions that saw nothing of each other in conflict](../../cli/src/DAL/Log/StoreSpec.hs#L219)
 - app: [concurrent data is a conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L668)
 - shared case: [conflict](../../docs/storage-sync-vectors/merge.json#L1297) – Two devices set the data concurrently.
 - shared case: [conflict with a deletion](../../docs/storage-sync-vectors/merge.json#L1366) – An edit and a deletion conflict.
@@ -97,7 +97,7 @@ A version that restates another, when a conflict is resolved by choosing a versi
 
 <b>`ge` reads names from its local table</b> (see Local database), since it has neither credentials nor keys.
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L554)
 
 <b>Listing never downloads anything.</b>
 
@@ -112,7 +112,7 @@ A version that restates another, when a conflict is resolved by choosing a versi
 
 <b>Contents are listed by the earliest current version of each content</b>, whose device and time are the ones shown: by its change's \`(wall, counter, …
 
-- ge: [orders versions by time, then by id, then by index](../../cli/src/DAL/Log/StoreSpec.hs#L525)
+- ge: [orders versions by time, then by id, then by index](../../cli/src/DAL/Log/StoreSpec.hs#L529)
 - app: [order of versions](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L728) – By time, id and index, on every device.
 - shared case: [conflicts](../../docs/storage-sync-vectors/merge.json#L1358)
 

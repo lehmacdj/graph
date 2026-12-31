@@ -26,12 +26,12 @@
 
 <b>Version 1 ignores the directory and reads every segment under `ops/v1/` itself.</b>
 
-- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L881)
+- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L919)
 - Not checked: The test checks the upgrade notice, not a join with a competing merged copy.
 
 <b>Version-1 programs ignore this directory too.</b>
 
-- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L881)
+- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L919)
 
 Version-1 readers read a segment under `ops/v1/` that holds the changes of other segments <b>like any other, skip the changes that they have</b>, and list again when a listed segment is gone.
 
@@ -39,4 +39,4 @@ Version-1 readers read a segment under `ops/v1/` that holds the changes of other
 
 … <b>list again when a listed segment is gone</b>.
 
-- app: [segments merged during a slow listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L745) – A new device has listed everything. While it lists one log, a later program replaces two segments by one that ends above what is announced. They stay queued, so the device finds the new one, and doesn't end its join without those changes.
+- app: [segments merged during a slow listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L783) – A new device has listed everything. While it lists one log, a later program replaces two segments by one that ends above what is announced. They stay queued, so the device finds the new one, and doesn't end its join without those changes.

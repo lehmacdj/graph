@@ -74,7 +74,7 @@
 
 <b>A remove-edge lists the tags of the edge that its writer saw, and kills exactly those.</b>
 
-- ge: [removes an edge with every tag that it has](../../cli/src/DAL/Log/StoreSpec.hs#L136)
+- ge: [removes an edge with every tag that it has](../../cli/src/DAL/Log/StoreSpec.hs#L140)
 - app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L436)
 - app: [removes every tag of an edge](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L640) – Two devices add an edge at once. A tag that the removal didn't list would bring the edge back on every device.
 - shared case: [concurrent add survives](../../docs/storage-sync-vectors/merge.json#L156)
@@ -88,8 +88,8 @@
 
 An add that the user asks for, such as inserting an edge or adding a node, <b>writes a fresh tag even when the fact already exists</b>.
 
-- ge: [writes nothing when nothing changes, or when the change fails](../../cli/src/DAL/Log/StoreSpec.hs#L120)
-- ge: [removes an edge with every tag that it has](../../cli/src/DAL/Log/StoreSpec.hs#L136)
+- ge: [writes nothing when nothing changes, or when the change fails](../../cli/src/DAL/Log/StoreSpec.hs#L124)
+- ge: [removes an edge with every tag that it has](../../cli/src/DAL/Log/StoreSpec.hs#L140)
 - app: [explicit adds survive removals](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L617) – Only an add that the user asks for is written again.
 
 <b>A write that only makes sure a fact exists writes nothing when it already exists.</b>
@@ -120,17 +120,17 @@ A command that rearranges facts (merging, renaming, moving or deduplicating) <b>
 
 <b>a remove-edge for every live incident edge, in both directions;</b>
 
-- ge: [deletes a node with every edge that it is part of](../../cli/src/DAL/Log/StoreSpec.hs#L165)
+- ge: [deletes a node with every edge that it is part of](../../cli/src/DAL/Log/StoreSpec.hs#L169)
 - app: [deleting a node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L628)
 
 <b>a remove-edge for every live edge that the node labels;</b>
 
-- ge: [deletes a node with every edge that it is part of](../../cli/src/DAL/Log/StoreSpec.hs#L165)
+- ge: [deletes a node with every edge that it is part of](../../cli/src/DAL/Log/StoreSpec.hs#L169)
 - app: [deleting a node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L628)
 
 <b>A node without data, or with only deletions, gets none.</b>
 
-- ge: [deletes a node's data with it, if it has any](../../cli/src/DAL/Log/StoreSpec.hs#L176)
+- ge: [deletes a node's data with it, if it has any](../../cli/src/DAL/Log/StoreSpec.hs#L180)
 - app: [deleting a node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L628)
 
 <b>If it had data before, both the edit and the deletion are current versions, and the node is in conflict.</b>
@@ -165,13 +165,13 @@ If the user deletes the node then, <b>it comes back when the missing change arri
 
 <b>A set-data replaces exactly the versions of its node that its writer saw.</b>
 
-- ge: [has versions that saw nothing of each other in conflict](../../cli/src/DAL/Log/StoreSpec.hs#L215)
+- ge: [has versions that saw nothing of each other in conflict](../../cli/src/DAL/Log/StoreSpec.hs#L219)
 - ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3217)
 - app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L708) – An edit replaces the versions that the user saw, not one that arrived while they edited.
 
 <b>A write that would not change the value writes nothing, provided the node is not in conflict.</b>
 
-- ge: [writes nothing when nothing changes, or when the change fails](../../cli/src/DAL/Log/StoreSpec.hs#L120)
+- ge: [writes nothing when nothing changes, or when the change fails](../../cli/src/DAL/Log/StoreSpec.hs#L124)
 - ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2051)
 - app: [nothing changed or failed writes nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L522)
 - app: [concurrent data is a conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L668)
