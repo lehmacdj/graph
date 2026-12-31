@@ -164,7 +164,7 @@ app = [
 [[rule]]
 section = "discovery"
 text = "the engine lists that log again, at once the first time and then with a second between tries"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatAreGone"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsMergedDuringASlowListing"]
 ge = "-"
 gap = "Retry spacing is unchecked."
 

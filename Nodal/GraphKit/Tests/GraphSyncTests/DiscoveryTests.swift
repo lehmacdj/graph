@@ -529,23 +529,6 @@ import Testing
         }
     }
 
-    /// A listed segment is gone when it is fetched, since it was merged.
-    @Test func segmentsThatAreGone() async throws {
-        _ = try await discovery.run()
-        let all = try changes(1, 1...2)
-        let first = try await remote.putSegment(1, from: 1, [all[0]])
-        try await announce(testStatus(1, count: 1))
-        front.before { [self] request, key in
-            guard request == .get, key == remote.key(first) else { return }
-            front.before(nil)
-            try await bucket.delete(key)
-            try await remote.putSegment(1, from: 1, all)
-        }
-        #expect(try await discovery.run() == .init())
-        #expect(try await holds(all[0]))
-        #expect(try await readTo(1) == 1)
-    }
-
     /// The listing goes on showing what is gone, so the log is given up for now.
     @Test func segmentsThatStayGone() async throws {
         _ = try await discovery.run()

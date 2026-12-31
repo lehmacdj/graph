@@ -41,6 +41,6 @@ section = "what-the-format-keeps-open"
 text = "list again when a listed segment is gone"
 ge = "-"
 app = [
-  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatAreGone",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsMergedDuringASlowListing",
 ]
 
