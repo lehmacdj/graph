@@ -7,36 +7,29 @@
 
 import SwiftUI
 
-struct Suspense<T, Content: View, Placeholder: View, ErrorDisplay: View>: View {
+struct Suspense<T, Content: View, Placeholder: View>: View {
     let result: Loading<T>
     let content: (T) -> Content
     let placeholder: () -> Placeholder
-    let errorDisplay: (Error) -> ErrorDisplay
 
     init(
         _ result: Loading<T>,
         @ViewBuilder content: @escaping (T) -> Content,
-        @ViewBuilder placeholder: @escaping () -> Placeholder = { ProgressView() },
-        @ViewBuilder errorDisplay: @escaping (Error) -> ErrorDisplay = {
-            ErrorIndicator(for: $0)
-        }
+        @ViewBuilder placeholder: @escaping () -> Placeholder = { ProgressView() }
     ) {
         self.result = result
         self.content = content
         self.placeholder = placeholder
-        self.errorDisplay = errorDisplay
     }
 
     var body: some View {
         switch result {
-        case .idle:
-            placeholder()
-        case .loading:
+        case .idle, .loading:
             placeholder()
         case .loaded(let t):
             content(t)
         case .failed(let error):
-            errorDisplay(error)
+            ErrorIndicator(for: error)
         }
     }
 }

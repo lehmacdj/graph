@@ -45,18 +45,6 @@ extension CGPoint {
 }
 
 extension CGVector {
-    static func *(lhs: CGVector, rhs: CGFloat) -> CGVector {
-        CGVector(dx: lhs.dx * rhs, dy: lhs.dy * rhs)
-    }
-
-    static func +(lhs: CGVector, rhs: CGVector) -> CGVector {
-        CGVector(dx: lhs.dx + rhs.dx, dy: lhs.dy + rhs.dy)
-    }
-
-    static func -(lhs: CGVector, rhs: CGVector) -> CGVector {
-        CGVector(dx: lhs.dx - rhs.dx, dy: lhs.dy - rhs.dy)
-    }
-
     static func /(lhs: CGVector, rhs: CGFloat) -> CGVector {
         CGVector(dx: lhs.dx / rhs, dy: lhs.dy / rhs)
     }
@@ -75,20 +63,12 @@ extension CGRect {
         CGPoint(x: midX, y: midY)
     }
 
-    static func -(lhs: CGRect, rhs: CGVector) -> CGRect {
-        CGRect(origin: lhs.origin - rhs, size: lhs.size)
-    }
-
     init(center: CGPoint, size: CGSize) {
         self.init(origin: center - (size.vector / 2), size: size)
     }
 }
 
 extension UnitPoint {
-    func `in`(frame: CGRect) -> CGPoint {
-        CGPoint(x: x * frame.width, y: y * frame.height) + frame.origin.vector
-    }
-
     /// The position of `point` expressed as a fraction of `rect`.
     ///
     /// A degenerate `rect` has no meaningful unit space, so rather than

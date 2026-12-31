@@ -80,7 +80,6 @@ import Testing
         /// What each change made.
         var nodes: [Int64: String] = [:]
         var id = ""
-        var path: String { mac.path("g") }
     }
 
     func damaged(_ damage: Damage, _ state: State) async throws -> Graph {

@@ -176,7 +176,7 @@ extension LogStore {
     }
 
     /// A device without the key of a synced graph: a copy of one that another device syncs.
-    private func copyWithoutKey(in root: URL? = nil) async throws -> (
+    private func copyWithoutKey() async throws -> (
         Mac, LogStore, InMemoryGraphKeyStore, code: String
     ) {
         let mac = Mac(), keys = InMemoryGraphKeyStore(), other = Mac(bucketOf: mac, keys: keys)

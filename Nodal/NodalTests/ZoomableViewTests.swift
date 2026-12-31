@@ -8,18 +8,14 @@ import SwiftUI
 import Testing
 import UIKit
 
-/// An image that is mostly `edge` colored with a `center` colored square in the
+/// An image that is mostly blue with a green square in the
 /// middle, so that a snapshot can tell whether the whole image is visible.
 @MainActor
-private func markedImage(
-    size: CGSize,
-    edge: UIColor = .systemBlue,
-    center: UIColor = .systemGreen
-) -> UIImage {
+private func markedImage(size: CGSize) -> UIImage {
     UIGraphicsImageRenderer(size: size).image { context in
-        edge.setFill()
+        UIColor.systemBlue.setFill()
         context.fill(CGRect(origin: .zero, size: size))
-        center.setFill()
+        UIColor.systemGreen.setFill()
         let marker = CGSize(width: size.width / 4, height: size.height / 4)
         context.fill(CGRect(
             x: (size.width - marker.width) / 2,

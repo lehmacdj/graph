@@ -781,8 +781,8 @@ func eventually(
         }
     }
 
-    private func words(_ endpoint: String, _ bucket: String, prefix: String = "p") -> [String] {
-        ["--endpoint", endpoint, "--bucket", bucket, "--prefix", prefix]
+    private func words(_ endpoint: String, _ bucket: String) -> [String] {
+        ["--endpoint", endpoint, "--bucket", bucket, "--prefix", "p"]
     }
 
     /// Two buckets at one endpoint, and one of the same name at another.

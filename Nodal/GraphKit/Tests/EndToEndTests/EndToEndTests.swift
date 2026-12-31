@@ -63,7 +63,6 @@ private final class Device {
     var remote: [String] {
         ["--endpoint", bucket.absoluteString, "--bucket", "b", "--prefix", "p"]
     }
-    var graph: String { root.appending(path: "g").path }
     /// Where `ge` looks for it, with `root` as the home directory.
     var configuration: URL {
         root.appending(path: "Library/Application Support/graph-syncd/config.json")

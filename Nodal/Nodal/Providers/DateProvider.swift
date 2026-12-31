@@ -20,10 +20,10 @@ final class LiveDateProvider: DateProvider, @unchecked Sendable {
 
     @ObservationIgnored private var refreshTask: Task<Void, Never>?
 
-    init(refreshInterval: Duration = .seconds(60)) {
-        refreshTask = Task { @MainActor [refreshInterval, weak self] in
+    init() {
+        refreshTask = Task { @MainActor [weak self] in
             while !Task.isCancelled {
-                try? await Task.sleep(for: refreshInterval)
+                try? await Task.sleep(for: .seconds(60))
                 self?.now = Date.now
             }
         }

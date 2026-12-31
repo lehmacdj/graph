@@ -8,7 +8,7 @@
 import SwiftUI
 
 struct PreventSleeping: ViewModifier {
-    var isActive = true
+    let isActive: Bool
 
     func body(content: Content) -> some View {
         // Not `onChange(of: isActive)`: SwiftUI skips its action when the
@@ -25,10 +25,6 @@ struct PreventSleeping: ViewModifier {
 }
 
 extension View {
-    func preventSleeping() -> some View {
-        modifier(PreventSleeping())
-    }
-
     /// Prevents sleeping while `shouldPreventSleeping` is true.
     ///
     /// Toggling this must not add or remove the modifier conditionally: that

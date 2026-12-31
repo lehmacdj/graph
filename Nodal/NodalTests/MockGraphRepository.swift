@@ -10,16 +10,15 @@ import Foundation
 
 /// A ``GraphRepository`` that serves a single node with test-controlled data.
 ///
-/// Every subscription created by ``updates(computeValue:)`` recomputes its value
-/// whenever ``emit()`` is called, and records the ``DataNeed`` that the compute
-/// closure asked for so tests can tell `.wantDataIfLocal` subscriptions apart
-/// from `.needDataEvenIfRemote` ones.
+/// Every subscription created by ``updates(computeValue:)`` gets one value, and
+/// records the ``DataNeed`` that the compute closure asked for so tests can tell
+/// `.wantDataIfLocal` subscriptions apart from `.needDataEvenIfRemote` ones.
 actor MockGraphRepository: GraphRepository {
     /// What a `.wantDataIfLocal` fetch sees.
-    private var localData: LocalDataValue
+    private let localData: LocalDataValue
 
     /// What a `.needDataEvenIfRemote` fetch sees, i.e. what downloading yields.
-    private var downloadedData: DataWithURL?
+    private let downloadedData: DataWithURL?
 
     init(
         localData: LocalDataValue = .noData,
@@ -32,40 +31,16 @@ actor MockGraphRepository: GraphRepository {
     /// Data needs requested by compute closures, oldest first.
     private(set) var requestedDataNeeds: [DataNeed] = []
 
-    var lastRequestedDataNeed: DataNeed? { requestedDataNeeds.last }
-
-    func setLocalData(_ localData: LocalDataValue) {
-        self.localData = localData
-    }
-
-    func setDownloadedData(_ downloadedData: DataWithURL?) {
-        self.downloadedData = downloadedData
-    }
-
-    private var subscribers: [(DependencyManager) -> Void] = []
-
     func updates<T: Sendable>(
         computeValue: @escaping ComputeValueClosure<T>
     ) -> sending any AsyncSequence<T, Error> {
         let (stream, continuation) = AsyncThrowingStream<T, Error>.makeStream()
-        let recompute: (DependencyManager) -> Void = { dependencyManager in
-            // a compute closure that can't satisfy its dependencies just doesn't
-            // produce a value yet, which is what the real repository does too
-            if let value = try? computeValue(dependencyManager) {
-                continuation.yield(value)
-            }
+        // a compute closure that can't satisfy its dependencies just doesn't
+        // produce a value yet, which is what the real repository does too
+        if let value = try? computeValue(makeDependencyManager()) {
+            continuation.yield(value)
         }
-        subscribers.append(recompute)
-        recompute(makeDependencyManager())
         return stream
-    }
-
-    /// Push the current data value to every live subscription.
-    func emit() {
-        let dependencyManager = makeDependencyManager()
-        for recompute in subscribers {
-            recompute(dependencyManager)
-        }
     }
 
     private func makeDependencyManager() -> DependencyManager {

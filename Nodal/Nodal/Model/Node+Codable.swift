@@ -6,12 +6,6 @@
 //
 
 extension Node<NoAugmentation>: Decodable, Encodable {
-    enum NodeKeys: String, CodingKey {
-        case id
-        case incoming
-        case outgoing
-    }
-
     public init(from decoder: Decoder) throws {
         let dto = try NodeDTO(from: decoder)
         id = dto.id
