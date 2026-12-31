@@ -22,6 +22,7 @@ module Graph.PathPattern.Execution
     completionTransitions,
     renderChoiceError,
     labelFromTyped,
+    atLocation,
   )
 where
 

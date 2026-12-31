@@ -35,8 +35,10 @@ $ ge -e 'cd notes; vi'
 the data of @1 is in conflict between 2 versions (data-conflict):
   ^3fa2c1  1.2 KB  Devins-MacBook-Pro (this device)  Oct 28 14:03  "Shopping: milk, eggs, …"
   ^9b07e2  1.3 KB  iPhone                            Oct 28 14:05  "Shopping: milk, bread, …"
-open one with `vi ^3fa2c1`, keep one with `sd ^3fa2c1`, or give each its own node with `split`
+open one with `at @1 vi ^3fa2c1`, keep one with `at @1 sd ^3fa2c1`, or give each its own node with `at @1 split`
 ```
+
+Each of the commands names the node, since the prompt where the user pastes it is often at another one. There `split` would copy that node, and `sd ^deleted` could delete its data.
 
 The quoted text is the start of the first line, if the content is UTF-8 text on this device. A deletion is listed as `^deleted  no data`. No command lists every node whose data is in conflict.
 

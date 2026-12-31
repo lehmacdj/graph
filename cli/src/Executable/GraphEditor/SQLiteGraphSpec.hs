@@ -3203,7 +3203,7 @@ spec_versionsInCommands = do
       result <- geWith (editor "echo edited > $0") dir ["-e", "at a {" <> command <> "}"]
       (command, result) `shouldSatisfy` \(_, r) -> refusedWithCode "data-conflict" r || "(data-conflict)" `isInfixOf` (decodeUtf8 (r ^. _3) :: Text)
     (_, _, err) <- printed <$> ge dir ["-e", "at a cat"]
-    for_ [v1, v2, "3 bytes", "this device", "\"one\"", "`split`"] \part ->
+    for_ [v1, v2, "3 bytes", "this device", "\"one\""] \part ->
       err `shouldSatisfy` isInfixOf part
     length <$> versionsIn dir `shouldReturn` 2
     -- what needs no data goes on, and says so
@@ -3211,6 +3211,36 @@ spec_versionsInCommands = do
     out `shouldSatisfy` isInfixOf "(data in conflict)"
     (_, _, note) <- printed <$> ge dir ["-e", "cd a"]
     note `shouldBe` "the data of " <> tshow n1 <> " is in conflict between 2 versions; vi lists them\n"
+  -- which is often at another node than the command that failed
+  it "suggests commands that do what they say at any prompt" $ do
+    let suggestedBy dir line = do
+          (code, _, err) <- printed <$> ge dir ["-e", line]
+          (line, code) `shouldBe` (line, 1)
+          pure [unpack command | (i, command) <- zip [0 :: Int ..] (T.splitOn "`" err), odd i]
+        elsewhere = Store.setDataReplacing `flip` smallNID 2
+        others dir = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx ->
+          for [nilNID, smallNID 2] (Store.dataVersions (connection tx))
+        settles versions line number' = for_ [0 .. number' - 1] \i -> withVersions versions \dir -> do
+          changing dir \tx -> elsewhere tx [] (inlineContent "other")
+          before <- others dir
+          suggested <- suggestedBy dir line
+          (line, length suggested) `shouldBe` (line, number')
+          command <- maybe (fail "no command") pure (headMay (drop i suggested))
+          (code, _, err) <- printed <$> geWith (editor "echo edited > $0") dir ["-e", command]
+          (command, code, err) `shouldBe` (command, 0, "")
+          length <$> versionsIn dir `shouldReturn` 1
+          others dir `shouldReturn` before
+    settles [one, two] "at a cat" 3
+    settles [one, two] "sd a" 3
+    settles [one, Deleted] "at a split" 2
+    settles [one, two] "at a {split ^deleted}" 0
+    settles [one, Deleted] "at a {split ^deleted}" 1
+    settles [one] ("at a {sd " <> show nilNID <> "}") 1
+    withVersions [one] \dir -> do
+      changing dir \tx -> elsewhere tx [] (inlineContent "other")
+      suggested <- suggestedBy dir "at a {mg @ x}"
+      for_ suggested \command -> ge dir ["-e", command] >>= (`shouldSatisfy` \(code, _, _) -> code == 0)
+      (length suggested, []) `shouldBe` (1, [] :: [Text])
   it "shows when each version was written by the offset of that time" $
     withSystemTempDirectory "ge-versions" \scratch -> do
       let dir = scratch </> "g"
@@ -3345,7 +3375,7 @@ spec_versionsInCommands = do
       (code, err) `shouldSatisfy` \(c, e) -> c == 1 && "(inline-data-damaged " `isInfixOf` e
     versionsIn dir `shouldReturn` before
     (_, _, err) <- printed <$> ge dir ["-e", "at a cat"]
-    for_ ["can't be read", "keep one with `sd " <> v2 <> "`"] \part ->
+    for_ ["can't be read", "keep one with `at " <> tshow n1 <> " sd " <> v2 <> "`"] \part ->
       err `shouldSatisfy` isInfixOf part
     (code, _, _) <- ge dir ["-e", "at a {sd " <> unpack v2 <> "}"]
     code `shouldBe` 0

@@ -7,7 +7,7 @@ cd b; sd @000000000001
 ==========stdout==========
 ==========stderr==========
 set-data: @000000000001 has no data to copy
-to remove the current node's data, write `set-data ^deleted`
+to remove the data of @000000000002, write `at @000000000002 set-data ^deleted`
 Note: the command before this one in the line had already run; what it did stays.
 ==========exit-code==========
 1

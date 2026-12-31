@@ -1681,6 +1681,8 @@ mergeTargets ::
   [(MergeArgument, Set NID)] ->
   Eff effs NID
 mergeTargets targets = do
+  prompt <- gets @History (view #now)
+  nid <- currentLocation
   let pairs = [(a, n) | (a, ns) <- targets, n <- toList ns]
       nids = ordNub (map snd pairs)
       describeNode n =
@@ -1757,7 +1759,7 @@ mergeTargets targets = do
               ++ "nodes with data: "
               ++ intercalate ", " (map describeNode withData)
               ++ "\nmark the node to keep (with its data) with --keep, e.g. "
-              ++ geCommand suggestion
+              ++ geCommand (Paths.atLocation prompt nid suggestion)
               ++ "\n(the others' data is discarded)"
       pure (s, [])
   subsumeUserError @Missing $
@@ -1828,6 +1830,7 @@ mergeIntoStubs large args = do
         ++ " MB to sync)"
     withCommas = pack . reverse . intercalate "," . chunksOf 3 . reverse . show :: Int -> Text
     plannedAt nid = do
+      prompt <- gets @History (view #now)
       targets <- mergeArguments nid (toList args)
       let nodes = foldMap snd targets
           reaching n =
@@ -1847,7 +1850,7 @@ mergeIntoStubs large args = do
               let isOnly ns = ns == singletonSet n
                   marked = [isOnly ns | (_, ns) <- targets]
                   one = length (filter id marked) == 1
-               in unwords $
+               in Paths.atLocation prompt nid . unwords $
                     "mg"
                       : ["--keep " ++ tshow n | not one]
                       ++ [ (if one && isOnly ns then "--keep " else "") ++ tshow (mergeArgumentPath a)
@@ -2339,7 +2342,7 @@ warnOfNoLabelText n bytes =
         <> why
         <> ", so no typed text finds the label by it, and lists may show the label's id"
         <> " instead; "
-        <> geCommand ("at " <> tshow n <> " vi")
+        <> commandAt n "vi"
         <> " edits it again (label-not-text)"
 
 -- | The current node's data, or a version of it, to show it. A deletion can't
@@ -2497,16 +2500,16 @@ splitNode n version = do
       kept = fromMaybe (listToMaybe written >>= (.hash)) named
   when (named == Just Nothing) . throwText $
     "a node can't keep the version that has no data; to delete the data, write "
-      <> geCommand "sd ^deleted"
+      <> commandAt n "sd ^deleted"
       <> " (deleted-version)"
   if length contents > 1
     then do
       when (length written == 1) . throwText $
         "only one of the versions has data, so there is nothing to split"
           <> " (nothing-to-split); keep it with "
-          <> geCommand ("sd " <> foldMap (versionName contents) (take 1 written))
+          <> commandAt n ("sd " <> foldMap (versionName contents) (take 1 written))
           <> ", or delete it with "
-          <> geCommand "sd ^deleted"
+          <> commandAt n "sd ^deleted"
       others <- for (filter ((/= kept) . (.hash)) written) \c -> do
         new <- copyOfNode
         copyContent n c.hash new
@@ -2982,8 +2985,10 @@ runCommand' open = \case
                 -- the path too, unless it is that id
                 ++ (if tshow p0 == tshow other then "" else " (" ++ tshow p0 ++ ")")
                 ++ " has no data to copy\n"
-                ++ "to remove the current node's data, write "
-                ++ geCommand "set-data ^deleted"
+                ++ "to remove the data of "
+                ++ tshow nid
+                ++ ", write "
+                ++ commandAt nid "set-data ^deleted"
             when (other /= nid) $
               correctingTypes known [(nid, Just other)] (tellingReplaced nid (copyRawData other nid))
   SwapData p0 -> do

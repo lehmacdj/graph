@@ -13,6 +13,7 @@ module Graph.Versions
     describeContent,
     conflictError,
     nameConflictNote,
+    commandAt,
     renderSize,
     spec_versions,
   )
@@ -178,11 +179,11 @@ conflictError now n contents =
     ]
       <> listContents now contents
       <> [ "open one with "
-             <> geCommand ("vi " <> example)
+             <> commandAt n ("vi " <> example)
              <> ", keep one with "
-             <> geCommand ("sd " <> example)
+             <> commandAt n ("sd " <> example)
              <> ", or give each its own node with "
-             <> geCommand "split"
+             <> commandAt n "split"
          ]
   where
     example = anExample contents
@@ -199,7 +200,13 @@ nameConflictNote now label n contents =
         <> " versions (label-name-conflict):"
     ]
       <> listContents now contents
-      <> ["keep one with " <> geCommand ("at " <> tshow n <> " {sd " <> anExample contents <> "}")]
+      <> ["keep one with " <> commandAt n ("sd " <> anExample contents)]
+
+-- | A command of @ge@ for the node, as a message gives it to the user. The
+-- prompt is often elsewhere: the message can be of a command inside of @at@, of
+-- one that reads several nodes, or of @ge -e@.
+commandAt :: NID -> Text -> Text
+commandAt n command = geCommand ("at " <> tshow n <> " " <> command)
 
 -- | How to name one of the contents that has data, and that can be kept if there
 -- is one
@@ -239,12 +246,12 @@ spec_versions = do
                    "  ^deleted  no data  Mac (this device)  Oct 28 14:03:59",
                    "  ^9b07e2   1.2 KB   iPhone             Oct 28 14:05       \"text\"",
                    "  ^78       1.2 KB   iPhone             Oct 28 2025 14:03  \"text\"",
-                   "open one with `vi ^3fa2c1`, keep one with `sd ^3fa2c1`, or give each its own node with `split`"
+                   "open one with `at @000000000001 vi ^3fa2c1`, keep one with `at @000000000001 sd ^3fa2c1`, or give each its own node with `at @000000000001 split`"
                  ]
   it "says which contents can't be read, and doesn't suggest them" do
     let shown = lines (tshow (conflictError now (smallNID 1) [QuotedContent a Nothing False, quoted b]))
     take 1 (drop 1 shown) `shouldBe` ["  ^3fa2c1  1.2 KB  iPhone  Oct 28 14:03  can't be read"]
-    drop 3 shown `shouldBe` ["open one with `vi ^9b07e2`, keep one with `sd ^9b07e2`, or give each its own node with `split`"]
+    drop 3 shown `shouldBe` ["open one with `at @000000000001 vi ^9b07e2`, keep one with `at @000000000001 sd ^9b07e2`, or give each its own node with `at @000000000001 split`"]
   it "writes sizes with a unit" $
     map renderSize [0, 1, 999, 1000, 999950, 5000000]
       `shouldBe` ["0 bytes", "1 byte", "999 bytes", "1.0 KB", "1.0 MB", "5.0 MB"]
