@@ -10,6 +10,7 @@ echo "in $top"
 REAL_JJ=$(command -v jj)
 export REAL_JJ PATH=$top/bin:$PATH JJ_CONFIG=$top/jj.toml TLA2TOOLS=/dev/null
 export RUNS=$top/runs IN_LINE='' IN_SUITE='' WHEN_LISTED='' WHEN_PREPARING='' WHEN_LANDING='' repo=''
+export WHEN_FORGETTING='' IN_LSOF=''
 printf '[user]\nname = "Test"\nemail = "test@example.com"\n' > jj.toml
 mkdir bin
 for tool in lean java timeout; do ln -s /usr/bin/true "bin/$tool"; done
@@ -18,7 +19,13 @@ cat > bin/jj << 'EOF'
 [[ "$*" != *"commit -m"* ]] || eval "$WHEN_LISTED"
 [[ "$*" != *"bookmark move"* ]] || eval "$WHEN_PREPARING"
 [[ "$*" != *"op integrate"* || "$*" == *--help* ]] || eval "$WHEN_LANDING"
+[[ "$*" != *"workspace forget"* ]] || eval "$WHEN_FORGETTING"
 exec "$REAL_JJ" "$@"
+EOF
+cat > bin/lsof << 'EOF'
+#!/usr/bin/env bash
+eval "$IN_LSOF"
+exec /usr/sbin/lsof "$@"
 EOF
 cat > check.sh << 'EOF'
 echo run >> "$RUNS"
@@ -45,7 +52,7 @@ cd "$repo"
 jj rebase -s 'roots(main..@)' -d "$arrived"
 jj bookmark move main --to "$arrived"
 EOF
-chmod +x bin/jj
+chmod +x bin/jj bin/lsof
 
 fail() { echo "FAILED: $*"; cat "$top/out"; exit 1; }
 is() { [[ $1 == "$2" ]] || fail "$3: '$1', not '$2'"; }
@@ -117,6 +124,105 @@ new in-the-default-workspace
 merge 0
 main_is base,feature, ,
 is "$(titles 'description(substring:"feature")')" feature, "copies"
+! grep -q "the workspace default" "$top/out" || fail "looked at default"
+
+# Makes the workspace tmp/<name> on the commit.
+workspace() { # <name> [<folder>]
+  mkdir -p tmp
+  jj workspace add --name "$1" -r "$commit" "tmp/${2:-$1}" &> "$top/out"
+}
+stays() { # <name> <why>
+  [[ -e tmp/$1/.jj ]] || fail "$1 was removed"
+  grep -q "^kept the workspace $1: .*$2" "$top/out" || fail "$1: another reason"
+}
+gone() { # <name>
+  [[ ! -e tmp/$1 ]] || fail "$1 is still there"
+  is "$(jj workspace list | grep "^$1:" || true)" "" "the workspace $1"
+  grep -q "^removed the finished workspace $1," "$top/out" || fail "no line on $1"
+}
+
+new finished-workspaces private
+as=(-c user.name=Test -c user.email=test@example.com)
+# (jj ignores a submodule too.)
+printf '%s\n' cli/haskeline .stack-work .build __pycache__ >> .git/info/exclude
+git init -q cli/haskeline
+touch cli/haskeline/file
+git -C cli/haskeline add file
+git -C cli/haskeline "${as[@]}" commit -q -m base
+for each in finished edited above described stale ignored used opened copied \
+  linked missing swapped module-same module-commit module-edited; do workspace "$each"; done
+workspace odd "odd name"
+jj workspace add --name elsewhere -r main tmp/elsewhere &> "$top/out"
+mkdir -p tmp/finished/a/{.stack-work,.build,__pycache__} tmp/ignored/tmp
+touch tmp/finished/a/{.stack-work,.build,__pycache__}/x tmp/ignored/tmp/notes
+echo edit > tmp/edited/formalization/feature
+(cd tmp/above && touch above && jj ci -m above) &> "$top/out"
+(cd tmp/described && jj describe -m "a plan") &> "$top/out"
+jj restore --from @- --into stale@ private &> "$top/out"
+mv tmp/copied/.jj/repo tmp/missing tmp/swapped tmp/finished/a/.build/
+cp -R .jj/repo tmp/copied/.jj/repo
+mv tmp/linked tmp/moved
+ln -s moved tmp/linked
+jj workspace add --name other -r main tmp/other &> "$top/out"
+mv tmp/other tmp/swapped
+for each in same commit edited; do
+  git clone -q cli/haskeline "tmp/module-$each/cli/haskeline"
+done
+git -C tmp/module-commit/cli/haskeline "${as[@]}" commit -q --allow-empty -m new
+echo edit > tmp/module-edited/cli/haskeline/file
+(cd tmp/used && exec sleep 600) & users=$!
+sleep 600 < tmp/opened/formalization/öld & users+=" $!"
+merge 0
+kill $users
+main_is base,feature, "priv: mine,,"
+gone finished
+gone module-same
+stays edited "not on main"
+stays above "not on main: .* above"
+stays described "not on main: .* a plan"
+stays stale "jj status failed"
+stays ignored "such as tmp/notes"
+stays used "process ${users% *} uses it"
+stays opened "process ${users#* } uses it"
+stays copied "isn't that workspace"
+stays linked "isn't that workspace"
+stays swapped "isn't that workspace"
+stays module-commit "commits of its own in cli/haskeline"
+stays module-edited "changes in cli/haskeline"
+[[ -e "tmp/odd name/.jj" ]] || fail "removed odd"
+grep -q "^kept the workspace odd: unusual" "$top/out" || fail "odd: another reason"
+grep -q "^kept the workspace missing: there is no" "$top/out" || fail "missing: another reason"
+grep -q "^kept the workspace w: it isn't below" "$top/out" || fail "w: another reason"
+[[ -e ../w/.jj && -e tmp/elsewhere/.jj ]] || fail "removed another"
+! grep -qE "workspace (elsewhere|other|default|landing)" "$top/out" || fail "looked at others"
+
+new finished-in-parts private
+workspace parts
+(cd tmp/parts && touch docs/more && jj ci -m more) &> "$top/out"
+workspace kept
+merge 0 --keep-workspaces
+[[ -e tmp/kept/.jj ]] || fail "removed in spite of the option"
+! grep -q "the workspace" "$top/out" || fail "looked in spite of the option"
+commit=$(log -T commit_id -r parts@-)
+merge 0
+gone parts
+
+new started-in-a-workspace private
+workspace caller
+workspace script
+(cd tmp/caller && ../script/scripts/merge.sh "$commit") &> "$top/out" || fail "exit code"
+stays caller "started there"
+stays script "started there"
+
+new failures-after-landing private
+workspace finished
+IN_LSOF='exit 1' merge 0
+stays finished "lsof failed"
+(cd tmp/finished && touch docs/more && jj ci -m more) &> "$top/out"
+commit=$(log -T commit_id -r finished@-)
+WHEN_FORGETTING='exit 1' merge 0
+stays finished "jj can't forget it"
+main_is base,feature,more, "priv: mine,,"
 
 new dry-run private
 merge 3 --dry-run

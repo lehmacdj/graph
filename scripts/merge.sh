@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Tests commits on top of the local main, and lands them there if all passes:
 #
-#   scripts/merge.sh [--dry-run] [--first] <revset>...
+#   scripts/merge.sh [--dry-run] [--first] [--keep-workspaces] <revset>...
 #
 #   --dry-run         test, but don't land
 #   --first           run the suites in slot.py's place "first" (only for what
 #                     the coordinator named as most urgent)
+#   --keep-workspaces don't remove finished workspaces
 #
 # Run it outside the sandbox. The end of the output is the result, and the exit
 # code 0 if they landed, 3 if a dry run passed, 2 for wrong usage; after any
@@ -18,7 +19,9 @@
 # default workspace has above main, such as a private commit, moves on top of
 # them. A suite that has passed for a tree doesn't run for it again on that day,
 # so after a failure by chance, start it again. If main moves meanwhile, it starts over
-# with what that calls for. tmp/landing can be deleted when nothing runs, after
+# with what that calls for. After landing, it removes the workspaces below tmp/
+# that were on the commits, if all in them is on main or build output, and
+# nothing uses them. tmp/landing can be deleted when nothing runs, after
 # "jj workspace forget landing"; it has the logs, which nothing else deletes.
 set -euo pipefail
 
@@ -443,12 +446,95 @@ land() {
   exec 8>&-
 }
 
+# ---- finished workspaces
+
+# Prints "finished", or why the workspace has to stay. -e doesn't hold in here,
+# so each failure has to be a reason too.
+check_workspace() ( # <name> <directory>
+  name=$1 dir=$2 folder=${2#"$repo"/} module=$2/cli/haskeline
+  keep() { echo "$*"; exit; }
+  x() (cd "$dir" && exec jj --no-pager --color never "$@" 9>&-)
+
+  [[ $dir == "$repo"/tmp/* ]] || keep "it isn't below tmp"
+  [[ $name$dir != *[!A-Za-z0-9/._-]* ]] || keep "unusual characters in $folder"
+  [[ -d $dir ]] || keep "there is no $folder"
+  # (In a repository of its own, .jj/repo is no file.)
+  [[ $(x --ignore-working-copy root) == "$dir"
+    && $dir/.jj/$(cat "$dir/.jj/repo") -ef $repo/.jj/repo
+    && $(x log --ignore-working-copy --no-graph -T commit_id -r @) \
+      == "$(ids "$name@")" ]] || keep "$folder isn't that workspace"
+  [[ $here/ != "$dir"/* && $(pwd -P)/ != "$dir"/* ]] \
+    || keep "this script was started there"
+
+  known=$(x file list --ignore-working-copy) || keep "jj file list failed"
+  if [[ -e $module/.git ]]; then
+    m() { git --no-optional-locks -c core.quotePath=false -C "$module" "$@"; }
+    out=$(m status --porcelain) || keep "git status failed in cli/haskeline"
+    [[ -z $out ]] || keep "changes in cli/haskeline"
+    out=$(m rev-list --all --reflog HEAD \
+      | git -C "$repo/cli/haskeline" cat-file --batch-check \
+      | sed -n '/missing$/p') || keep "can't compare the commits of cli/haskeline"
+    [[ -z $out ]] || keep "commits of its own in cli/haskeline"
+    out=$(m ls-files | sed 's|^|cli/haskeline/|') || keep "git ls-files failed"
+    known+=$'\n'$out
+  fi
+  # Everything but build output.
+  out=$(cd "$dir" && find . \( -path ./.jj -o -path ./.git -type f \
+    -o -path ./cli/haskeline/.git -o -type d \( -name .stack-work \
+    -o -name .build -o -name .swiftpm -o -name dist-newstyle -o -name dd \
+    -o -name DerivedData -o -name node_modules -o -name __pycache__ \) \) \
+    -prune -o ! -type d -print | sed 's|^\./||') || keep "find failed"
+  # (Not with comm, since a failure in a <( ) would look like "none".)
+  out=$(printf '%s\n' "$known" // "$out" | LC_ALL=C awk '
+    $0 == "//" { found = 1; next }
+    !found { known[$0]; next }
+    !($0 in known)') || keep "awk failed"
+  [[ -z $out ]] || keep "files that aren't committed, such as ${out%%$'\n'*}"
+
+  # These come last, so that there is little time for an edit after them.
+  out=$(LC_ALL=C lsof -nPw -Fn) || keep "lsof failed"
+  out=$(awk -v dir="n$dir" '/^p/ { pid = substr($0, 2) }
+    $0 == dir || index($0, dir "/") == 1 { print pid; exit }' <<< "$out") \
+    || keep "awk failed"
+  [[ -z $out ]] || keep "process $out uses it"
+  x status > /dev/null || keep "jj status failed there"
+  out=$(titles "main..$name@ ~ ($on_main) ~ (empty() & description(exact:''))" \
+    | sed 's/ $/ (no description)/') || keep "jj log failed"
+  [[ -z $out ]] || keep "not on main: ${out//$'\n'/, }"
+  echo finished
+)
+
+remove_finished_workspaces() {
+  local name names dir why held held_here on_main
+  names=$(j workspace list --ignore-working-copy -T 'name ++ "\n"')
+  held=$(any_of <<< "$commits")
+  # Those whose copies are on main, also from landings before.
+  on_main=$(cut -d ' ' -f 1 <<< "$originals" | any_of)
+  for name in $names; do
+    [[ $name != default && $name != landing ]] || continue
+    held_here=$(ids "($held) & ::\"$name\"@") || continue
+    [[ $held_here ]] || continue
+    dir=$(j workspace root --ignore-working-copy --name "$name") || dir=''
+    why=$(check_workspace "$name" "$dir") || true
+    if [[ $why != finished ]]; then
+      results+="kept the workspace $name: ${why:-a check failed}"$'\n'
+    elif ! j workspace forget "$name"; then
+      results+="kept the workspace $name: jj can't forget it"$'\n'
+    elif ! rm -rf -- "$dir"; then
+      results+="forgot the workspace $name, but can't delete all of $dir"$'\n'
+    else
+      results+="removed the finished workspace $name, ${dir#"$repo"/}"$'\n'
+    fi
+  done
+}
+
 main() {
-  local set='' dry='' place=suite each last=''
+  local set='' dry='' place=suite each last='' keep_workspaces=''
   while (( $# )); do
     case $1 in
       --dry-run) dry=1 ;;
       --first) place=first ;;
+      --keep-workspaces) keep_workspaces=1 ;;
       -*) usage ;;
       *) set+="${set:+ | }($1)" ;;
     esac
@@ -499,6 +585,8 @@ main() {
     write_reading_list
     land
   done
+  # (Whatever fails in this, the landing is a success: see finish.)
+  if [[ $landed && -z $keep_workspaces ]]; then remove_finished_workspaces; fi
 }
 
 all_suites='formalization catalyst examples ge graphkit nodal'
