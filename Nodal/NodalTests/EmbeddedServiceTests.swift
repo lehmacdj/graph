@@ -55,7 +55,11 @@ import Testing
         try firstFile.change {
             $0.set(GraphConfiguration(directory: firstGraph.path, ConfiguredGraph(graph, remote: remote)))
         }
-        let status = GraphSyncStatus(store: one, configuration: firstFile)
+        let status = GraphSyncStatus(
+            store: one,
+            context: ServiceContext(
+                configuration: firstFile, workingDirectory: directory, keys: keys,
+                credentials: InMemoryCredentialStore()))
         first.start()
         try await eventually("the first device has sent all") {
             status.state?.unsent == 0 && status.state?.lastSynced != nil

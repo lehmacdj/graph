@@ -51,6 +51,11 @@ public struct GraphSyncState: Sendable, Equatable {
     public var origin: GraphOrigin?
     /// The configuration names another place than the database, and nothing is to change that.
     public var remoteHasChanged: RemoteHasChanged?
+    /// Why no engine can start, if whoever read the state has found that out. The database can't
+    /// say it, since only an engine records there what goes wrong.
+    public var obstacle: String?
+    /// Why the sync service may not reach the graph.
+    public var placeWarning: String?
     public var isRetired = false
     /// How far this device's clock is ahead of the object storage's, in milliseconds.
     public var clockOffset: Int64?

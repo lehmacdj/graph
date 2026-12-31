@@ -4,14 +4,26 @@ import GraphStore
 import GraphSync
 
 extension GraphSyncState {
-    /// With what the configuration says of the graph.
-    public init(of store: LogStore, _ configuration: ServiceConfiguration) async throws {
+    /// With what the configuration says of the graph, and what keeps the service from syncing it.
+    public init(
+        of store: LogStore, _ configuration: ServiceConfiguration, _ context: ServiceContext
+    ) async throws {
         let path = store.directory.path
         try await self.init(
             of: store, configuration.graph(directory: path)?.graph,
             unreadableEntry: configuration.unreadable(directory: path)?.reason)
         // No engine runs without an entry, so a recovery holds the lock.
         if !isConfigured, unreadableEntry == nil { (isRunning, activity) = (false, EngineActivity()) }
+        guard let entry = configuration.graph(directory: path), isSynced, !isRetired,
+            !entry.graph.isStopped
+        else { return }
+        let refusal = LogStore.writeRefusal(in: store.directory).map { describe($0) }
+        if isRunning {
+            if let refusal { lastErrors.append(refusal) }
+        } else {
+            obstacle = refusal ?? context.obstacle(to: entry)
+            placeWarning = context.places.warning(for: store.directory)
+        }
     }
 }
 
@@ -23,8 +35,8 @@ public enum GraphStatus {
     ///   what those say.
     /// - Parameter status: if somebody has just read it, since that reads the whole log.
     public static func lines(
-        of path: String, _ configuration: ServiceConfiguration, advice: SyncAdvice,
-        status: SyncStatus? = nil
+        of path: String, _ configuration: ServiceConfiguration, _ context: ServiceContext,
+        advice: SyncAdvice, status: SyncStatus? = nil
     ) async throws -> [String] {
         let entry = configuration.graph(directory: path)
         let unreadable = configuration.unreadable(directory: path)
@@ -43,7 +55,7 @@ public enum GraphStatus {
         if let entry { try checkGraph(of: entry) } else { try checkGraph(at: path) }
         let store = try LogStore(at: directory, options: .service, readOnly: true)
         let state = try await store.syncState()
-        var short = try await GraphSyncState(of: store, configuration)
+        var short = try await GraphSyncState(of: store, configuration, context)
         let status = if let status { status } else { try await store.syncStatus() }
         // The app's own count can miss changes that wait.
         short.unsent = status.unsent
@@ -63,7 +75,8 @@ public enum GraphStatus {
             say("local, not synced" + (entry != nil || !isWhole
                 ? "" : " (\(shellCommand("ge sync add", shellQuoted(path))) syncs it)"))
         } else if isWhole {
-            say("engine: " + (!short.isRunning ? "not running" + (isServiceMissing ? advice.serviceStart : "")
+            say("engine: " + (!short.isRunning ? "not running"
+                + (isServiceMissing ? short.startAdvice(of: store.directory, for: advice) : "")
                 : state.maintenance == .rebuilding ? "not syncing until the rebuild ends"
                 : "running"))
         }

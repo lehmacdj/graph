@@ -13,6 +13,8 @@ Every program on a device opens the same copy of a graph. On a Mac these are `ge
 - The engine changes the database whenever it changes something that a client may be waiting for, such as an applied change, a stored blob or a recorded error. This changes `data_version`, which a blob file on its own wouldn't.
 - A client that waits registers for the notification and then checks the state once, so it can't miss a notification in between.
 
+**Why no engine starts, the reader finds out itself.** The database can't say it if the service can't open the graph, may not write it, has no credentials for the bucket or can't make its cache directory. So `ge sync status` and the app check the same things and show the reason. A file in which the service writes its reasons would be another channel, and would go on naming a reason that is over. What macOS denies only the service, they can't see. They warn of a protected folder by its path, and the service's log has the rest. [AGENT CHOICE: reader-finds-the-reason]
+
 `sync.lock`, `long-write.lock` and `waiting-edit.lock` aren't channels either. They are lock files because the kernel releases them if their holder crashes. A row in the database couldn't do that. `sync.lock` keeps engines and recoveries apart, and shows clients whether one of them is running. The other two are described in Writing and applying changes: Waiting writers. [AGENT CHOICE: long-write-lock]
 
 ## One engine per database

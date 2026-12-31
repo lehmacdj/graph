@@ -268,6 +268,17 @@ public actor LogStore {
             && db.row("PRAGMA user_version")?.int(0) == 0
     }
 
+    /// Why this process may not write the files of a graph, which an engine can't record in them.
+    /// Nil if it may, as far as the file system says without writing.
+    public static func writeRefusal(in directory: URL) -> GraphStoreError? {
+        let files = ["", "-wal", "-shm"].map { databaseFileName + $0 } + ["blobs"]
+        for path in [directory.path] + files.map({ directory.appending(path: $0).path })
+        where access(path, W_OK) != 0 && errno != ENOENT {
+            return .fileSystem(path: path, errno: errno)
+        }
+        return nil
+    }
+
     static func databaseFile(in directory: URL) -> FileID? {
         FileID(directory.appending(path: databaseFileName).path)
     }

@@ -146,7 +146,7 @@ private final class GuardedBucket: Sendable {
         let store = try await mac.create("g")
         #expect(try await mac.run(["add", "g"] + words(prefix: "p")).status == 0)
         func problemAndLine() async throws -> (problem: SyncProblem?, line: String) {
-            let state = try await GraphSyncState(of: store, mac.configuration.load())
+            let state = try await GraphSyncState(of: store, mac.configuration.load(), mac.context)
             let problems = state.problems(of: store.directory, advice: .ge)
             return (GraphSyncState.first(of: problems), state.line(problems))
         }

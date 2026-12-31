@@ -27,6 +27,12 @@ import UIKit
         configuration = ConfigurationFile(url: directory.appending(path: "service/config.json"))
     }
 
+    private var context: ServiceContext {
+        ServiceContext(
+            configuration: configuration, workingDirectory: directory, keys: InMemoryGraphKeyStore(),
+            credentials: InMemoryCredentialStore())
+    }
+
     private func eventually(
         _ status: GraphSyncStatus, _ comment: Comment, _ holds: (GraphSyncStatus) -> Bool
     ) async throws {
@@ -36,7 +42,7 @@ import UIKit
     }
 
     @Test func followsTheDatabaseAndTheConfiguration() async throws {
-        let status = GraphSyncStatus(store: store, configuration: configuration)
+        let status = GraphSyncStatus(store: store, context: context)
         try await eventually(status, "a local graph") { $0.state?.isSynced == false }
         #expect(status.problem == nil)
 
@@ -61,7 +67,7 @@ import UIKit
 
     /// Whoever shows more reads the whole log for it, so the engine's progress is no reason.
     @Test func asksForDetailsOnlyIfTheyMayHaveChanged() async throws {
-        let status = GraphSyncStatus(store: store, configuration: configuration)
+        let status = GraphSyncStatus(store: store, context: context)
         try await eventually(status, "the first state") { $0.revision == 1 }
         let other = try LogStore(at: store.directory, options: .app)
         for look in 1...3 {
@@ -90,7 +96,7 @@ import UIKit
         }
         var engine: EngineLock? = try await .acquire(graph: store.directory)
         let status = GraphSyncStatus(
-            store: store, configuration: configuration, patience: .milliseconds(50))
+            store: store, context: context, patience: .milliseconds(50))
         try await eventually(status, "it runs") { $0.state?.isRunning == true }
         #expect(status.state?.problems(of: store.directory, advice: .app) == [])
         withExtendedLifetime(engine) {}
@@ -117,7 +123,7 @@ import UIKit
             configuration: configuration, keys: keys, credentials: InMemoryCredentialStore(),
             options: .app, deviceName: { "test" }, program: "test")
         let status = GraphSyncStatus(
-            store: store, configuration: configuration, patience: .milliseconds(50))
+            store: store, context: context, patience: .milliseconds(50))
         await service.start().value
         try await eventually(status, "the problem") {
             $0.state?.lastError?.contains("(remote-changed)") == true
@@ -189,7 +195,7 @@ import UIKit
     }
 
     @Test func keepsTheLastStateIfItCantBeRead() async throws {
-        let status = GraphSyncStatus(store: store, configuration: configuration)
+        let status = GraphSyncStatus(store: store, context: context)
         try await eventually(status, "the state") { $0.state != nil }
         try FileManager.default.createDirectory(
             at: configuration.url.deletingLastPathComponent(), withIntermediateDirectories: true)

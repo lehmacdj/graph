@@ -240,7 +240,8 @@ struct SyncCommands {
         for path in graphs {
             say("\n\(path)")
             do {
-                for line in try await GraphStatus.lines(of: path, configuration, advice: .ge) { say("  \(line)") }
+                let lines = try await GraphStatus.lines(of: path, configuration, context, advice: .ge)
+                for line in lines { say("  \(line)") }
             } catch {
                 hasFailed = true
                 say("  error: \(describe(error))")

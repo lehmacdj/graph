@@ -42,7 +42,7 @@ final class GraphSyncStatus {
     ///   - patience: how long an engine may take to start before the state says that none runs.
     ///   - onNewGraph: called when the graph has become another one, by a merge of whichever program.
     init(
-        store: LogStore, configuration: ConfigurationFile, patience: Duration = .seconds(3),
+        store: LogStore, context: ServiceContext, patience: Duration = .seconds(3),
         onNewGraph: @escaping @MainActor () -> Void = {}
     ) {
         self.onNewGraph = onNewGraph
@@ -62,9 +62,9 @@ final class GraphSyncStatus {
             Task { for await _ in engineStarts { new.yield() } },
             Task { [weak self] in
                 func read() async throws -> Contents {
-                    let configuration = try configuration.load()
+                    let configuration = try context.configuration.load()
                     return Contents(
-                        state: try await GraphSyncState(of: store, configuration),
+                        state: try await GraphSyncState(of: store, configuration, context),
                         entry: configuration.graph(directory: store.directory.path),
                         version: try await store.statusVersion())
                 }

@@ -1774,6 +1774,109 @@ func eventually(
         #expect(broken.text.contains("  error: There is no graph at "))
     }
 
+    /// The database can't have the reason, so the reader finds it: `ge sync status`, and the app by
+    /// the same state.
+    private func expectReason(
+        _ reason: String, _ mac: Mac, isError: Bool = false,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws {
+        let (status, text) = try await mac.run(["status", "g"])
+        #expect(text.contains(reason), "\(text)", sourceLocation: sourceLocation)
+        #expect(!text.contains("Turn on"), "\(text)", sourceLocation: sourceLocation)
+        #expect(status == (isError ? 1 : 0), sourceLocation: sourceLocation)
+        if isError { return }
+        let state = try await GraphSyncState(of: mac.store("g"), mac.configuration.load(), mac.context)
+        let problems = state.problems(
+            of: URL(filePath: mac.path("g"), directoryHint: .isDirectory), advice: .app)
+        #expect(problems.count == 1 && problems[0].kind == .repair, "\(problems)",
+            sourceLocation: sourceLocation)
+        #expect(!problems[0].text.contains("ge sync"), sourceLocation: sourceLocation)
+    }
+
+    @Test(arguments: ["damaged", "newer", "empty"]) func saysWhyAGraphCantBeOpened(what: String) async throws {
+        let mac = Mac()
+        let database = URL(filePath: mac.path("g/graph.sqlite3"))
+        do {
+            let store = try await mac.create("g")
+            _ = try await mac.run(["add", "g"] + mac.remote)
+            if what == "newer" { try await store.setVersion(1_000) }
+        }
+        let reason = switch what {
+        case "damaged": "graph.sqlite3 is not a database; keep it"
+        case "newer": "(newer-database)"
+        default: "graph.sqlite3 is missing or empty"
+        }
+        if what != "newer" {
+            for name in ["-wal", "-shm"] { try? FileManager.default.removeItem(atPath: database.path + name) }
+            try Data(what == "empty" ? [] : Array(repeating: 7, count: 8_192)).write(to: database)
+        }
+        try await mac.whileServing {
+            try await eventually { mac.log.contains("Can't sync \(mac.path("g"))") && mac.log.contains(reason) }
+        }
+        try await expectReason(reason, mac, isError: true)
+    }
+
+    /// The engine runs then, but can't record why it gets nowhere.
+    @Test func saysThatTheDatabaseCantBeWritten() async throws {
+        let mac = Mac()
+        _ = try await mac.create("g")
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        let database = mac.path("g/graph.sqlite3")
+        chmod(database, 0o400)
+        defer { chmod(database, 0o600) }
+        let reason = "an't use \(database): there is no permission for it (errno 13)"
+        try await expectReason("  engine: not running. C\(reason)\n", mac)
+        let lock = try await EngineLock.acquire(graph: URL(filePath: mac.path("g")))
+        try await expectReason("  problem: syncing the graph failed: c\(reason) (sync-error)\n", mac)
+        withExtendedLifetime(lock) {}
+    }
+
+    @Test func saysWhatTheServiceLacks() async throws {
+        let mac = Mac()
+        _ = try await mac.create("g")
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        let cache = mac.root.appending(path: "support/cache").path
+        try FileManager.default.createDirectory(atPath: cache, withIntermediateDirectories: true)
+        chmod(cache, 0o500)
+        defer { chmod(cache, 0o700) }
+        try await mac.whileServing {
+            try await eventually { mac.log.contains("Can't sync \(mac.path("g"))") }
+        }
+        try await expectReason("  engine: not running. Can't use \(cache): ", mac)
+    }
+
+    @Test func saysThatTheServiceHasNoCredentials() async throws {
+        let bucket = InMemoryObjectStore()
+        let mac = Mac {
+            $0.bucket = { _, stored in
+                _ = try stored()
+                return bucket
+            }
+        }
+        _ = try await mac.create("g")
+        _ = try await mac.run(
+            ["add", "g", "--endpoint", "https://e.example", "--bucket", "b", "--prefix", "p"])
+        try await mac.whileServing {
+            try await eventually { mac.log.contains("Can't sync \(mac.path("g"))") }
+        }
+        try await expectReason(
+            "  engine: not running. No credentials for bucket b are stored on this Mac.", mac)
+    }
+
+    /// The service may be off all the same, so both are said.
+    @Test func warnsOfAProtectedFolder() async throws {
+        let home = temporaryDirectory()
+        let mac = Mac { $0.places = GraphPlaces(home: home) }
+        let graph = home.appending(path: "Documents/g", directoryHint: .isDirectory).path
+        try FileManager.default.createDirectory(
+            at: home.appending(path: "Documents"), withIntermediateDirectories: true)
+        _ = try await mac.create("g")
+        try FileManager.default.moveItem(atPath: mac.path("g"), toPath: graph)
+        _ = try await mac.run(["add", graph] + mac.remote)
+        let text = try await mac.run(["status", graph]).text
+        #expect(text.contains(/engine: not running\. Turn on .*is on\. .*\(protected-folder\)\n/), "\(text)")
+    }
+
     /// By their reasons: an update, or what the error says.
     @Test func changesThatWait() async throws {
         let mac = Mac()
@@ -2201,7 +2304,7 @@ func eventually(
     @Test func aRecoveryIsNoEngine() async throws {
         try await withBusyEngine { mac, store, _ in
             func state() async throws -> GraphSyncState {
-                try await GraphSyncState(of: store, mac.configuration.load())
+                try await GraphSyncState(of: store, mac.configuration.load(), mac.context)
             }
             func line() async throws -> String {
                 let state = try await state()

@@ -186,7 +186,7 @@ extension GraphSyncState {
                     + todo("add", "configures it"))
             } else {
                 add("sync-service-not-running", .repair, "Sync isn't running",
-                    "sync isn't running\(waiting)\(advice.serviceStart)"
+                    "sync isn't running\(waiting)\(startAdvice(of: directory, for: advice))"
                     // the sync settings are what shows this
                     + (advice == .ge ? ". " + todo("status", "says more") : ""))
             }
@@ -236,6 +236,15 @@ extension GraphSyncState {
                 + todo("dismiss", "dismisses the notices"))
         }
         return problems
+    }
+
+    /// What has to be done so that an engine runs, to follow "sync isn't running".
+    package func startAdvice(of directory: URL, for advice: SyncAdvice) -> String {
+        func sentence(_ text: String) -> String {
+            ". " + advice.adapted(text.capitalizedFirst, of: directory)
+        }
+        if let obstacle { return sentence(obstacle) }
+        return advice.serviceStart + (placeWarning.map(sentence) ?? "")
     }
 
     /// The command that begins an entry of a graph, with the options that it needs then.

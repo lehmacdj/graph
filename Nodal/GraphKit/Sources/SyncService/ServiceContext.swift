@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 import GraphLogStore
@@ -141,6 +142,34 @@ public struct ServiceContext: Sendable {
         return EngineBucket(
             opened, first, stored: { [credentials] in try credentials.load(for: remote.bucketID) },
             open: { [bucket] credentials in try bucket(remote) { credentials } })
+    }
+
+    /// Where the engine of a graph puts what it doesn't keep.
+    func cache(of entry: GraphConfiguration) -> URL {
+        let name = SHA256.hash(data: Data(configuration.stored(entry.directory).utf8)).prefix(16)
+            .map { String(format: "%02x", $0) }.joined()
+        return configuration.url.deletingLastPathComponent()
+            .appending(path: "cache/\(name)", directoryHint: .isDirectory)
+    }
+
+    /// Why the service can't start an engine for a graph that can be opened, found without the
+    /// secret and without writing. Otherwise only the service's log would say it.
+    func obstacle(to entry: GraphConfiguration) -> String? {
+        do {
+            try entry.remote.checkEndpoint()
+            if entry.remote.needsCredentials, try accessKeyID(for: entry.remote) == nil {
+                throw ServiceError.noCredentials(entry.remote.bucketID)
+            }
+            let cache = cache(of: entry), all = cache.deletingLastPathComponent()
+            for path in [cache, all, all.deletingLastPathComponent()].map(\.path)
+            where access(path, F_OK) == 0 {
+                if access(path, W_OK) == 0 { break }
+                throw GraphStoreError.fileSystem(path: path, errno: errno)
+            }
+            return nil
+        } catch {
+            return describe(error)
+        }
     }
 
     private func storedCredentials(_ remote: RemoteOptions) throws -> S3Credentials {

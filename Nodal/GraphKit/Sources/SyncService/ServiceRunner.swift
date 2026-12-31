@@ -1,4 +1,3 @@
-import CryptoKit
 import Darwin
 import Dispatch
 import Foundation
@@ -427,10 +426,7 @@ private actor EntryRunner {
     /// A directory of this graph's own. The engine puts parts of the graph there that aren't
     /// encrypted, and deletes them.
     private func cache() throws -> URL {
-        let name = SHA256.hash(data: Data(context.configuration.stored(entry.directory).utf8)).prefix(16)
-            .map { String(format: "%02x", $0) }.joined()
-        let url = context.configuration.url.deletingLastPathComponent()
-            .appending(path: "cache/\(name)", directoryHint: .isDirectory)
+        let url = context.cache(of: entry)
         try FileManager.default.createDirectory(
             at: url, withIntermediateDirectories: true,
             attributes: [.posixPermissions: 0o700])

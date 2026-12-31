@@ -78,7 +78,7 @@ final class SyncSettings: Identifiable {
     private static func status(
         of store: LogStore, _ context: ServiceContext, _ onNewGraph: @escaping @MainActor (URL) -> Void
     ) -> GraphSyncStatus {
-        GraphSyncStatus(store: store, configuration: context.configuration) { onNewGraph(store.directory) }
+        GraphSyncStatus(store: store, context: context) { onNewGraph(store.directory) }
     }
 
     /// Goes on with the graph as it was opened again.
@@ -145,7 +145,7 @@ final class SyncSettings: Identifiable {
         var details = Details(
             state: state, status: status, entry: entry,
             remote: entry?.remote ?? state.remote.map { configuration.remote($0) },
-            lines: try await GraphStatus.lines(of: path, configuration, advice: .app, status: status),
+            lines: try await GraphStatus.lines(of: path, configuration, context, advice: .app, status: status),
             keepsAllFiles: try await store.keepsAllFiles())
         details.isKeyNeeded = try await store.notices()
             .contains { $0.hasPrefix(NoticeKind.keyNeeded.rawValue) }
