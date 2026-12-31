@@ -180,14 +180,15 @@ gap = "The test has a shorter time."
 
 [[rule]]
 section = "ge-sync"
-text = "Parts of a file that go up or arrive, and pages of a complete listing, count as progress."
+text = "Every change in the database, every part of a file that goes up or arrives, and every page of a complete listing count as progress."
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#slowListing",
   "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#listingsThatFailAtOnePage",
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#notesProgress",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#largeDownload",
 ]
-gap = "Parts of a file that arrive aren't tried."
+gap = "A temporary file timestamp stands for download progress. Changes in the database aren't tried."
 
 [[rule]]
 section = "ge-sync"

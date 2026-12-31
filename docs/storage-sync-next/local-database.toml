@@ -679,13 +679,6 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#latestNotice
 ge = "-"
 
 [[rule]]
-section = "sync-state"
-text = "It drops `upgrade needed` notices when its format check finds no newer format, it skipped no segment of an unknown format version, and no change waits for an upgrade."
-ge = "-"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerFormats"]
-gap = "Only the format check is tried."
-
-[[rule]]
 section = "the-log"
 text = "It keeps every change it writes and every change it receives, from every device, and deletes none. It keeps invalid changes and those that wait too, with their bytes."
 ge = "-"

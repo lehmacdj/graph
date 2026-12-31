@@ -679,7 +679,7 @@ ge = "-"
 
 [[rule]]
 section = "conditional-writes"
-text = "it creates one with `If-None-Match: *` at once"
+text = "it reads its own log and then creates one with `If-None-Match: *`"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#lostStatus",
   "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#statuses",

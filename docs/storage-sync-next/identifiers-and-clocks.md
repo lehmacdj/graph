@@ -7,7 +7,7 @@
 **System nodes** have fixed ids that programs know, in a table in each implementation. They include:
 
 - the nodes of the system hierarchy, and the index nodes `plain-labels` and `labels`;
-- the system labels: member (the tag label), `name`, `description`, `favorites`, `worse` and `merged-into`;
+- the system labels: member (the tag label), `name`, `description`, `favorites`, `worse`, `merged-into` and `kind-of`;
 - the plain labels that spell the hierarchy's own texts;
 - one scheme node of `import-urls` (such as `https`) for each scheme the program knows.
 

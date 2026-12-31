@@ -72,18 +72,6 @@ app = [
 ]
 
 [[rule]]
-section = "rules-for-every-command"
-text = "Creating a plain label, system nodes and the endpoints of an edge are ensure writes."
-ge = [
-  "cli/src/DAL/Log/LabelsSpec.hs#creates a plain label once for a text, compared in NFC",
-  "cli/src/DAL/Log/LabelsSpec.hs#adds the system nodes once",
-]
-app = [
-  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#createsAPlainLabelOnce",
-  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#systemNodes",
-]
-
-[[rule]]
 section = "rn-cl-mv-cp-and-dd"
 text = "removes the selected edge and adds the destination edge, or one for each parent with `--all-parents`"
 ge = [

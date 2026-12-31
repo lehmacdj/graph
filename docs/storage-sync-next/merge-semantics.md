@@ -34,7 +34,7 @@ Renaming or moving an edge removes the tags seen and adds a new edge. Concurrent
 
 **Explicit adds always add.** An add that the user asks for, such as inserting an edge or adding a node, writes a fresh tag even when the fact already exists. So it survives a concurrent removal that did not see it.
 
-**Ensure writes stay quiet.** A write that only makes sure a fact exists writes nothing when it already exists. These are the system nodes and their edges, and the add-node actions for the endpoints of an inserted edge or for a node whose data is set.
+**Ensure writes stay quiet.** A write that only makes sure a fact exists writes nothing when it already exists. These are the system nodes and their edges, a plain label for a text, and the add-node actions for the endpoints of an inserted edge or for a node whose data is set.
 
 **Commands change only what changes.** A command that rearranges facts (merging, renaming, moving or deduplicating) never removes and re-adds a fact that stays, and never sets a node's data to the value it already has, except in the two cases that `mg` needs. Such a write would undo concurrent edits on other devices: a concurrent removal of the edge, or a concurrent change of the data. A conflicted node has no single value, so a write that resolves its conflict is always written. Commands that rearrange facts says which edges each command writes as explicit adds, even when they already exist.
 
@@ -108,6 +108,6 @@ After that, texts are compared exactly, as their bytes. Labels that are not NFC 
 
 **Matching by hash.** A typed text is converted to NFC and matched by its SHA-256 hash, through the index on the hashes of current versions (see Labels and system nodes: Typing labels). Showing the text, or testing it against a pattern, needs the content.
 
-**Twins.** Two plain labels with the same text are **twins**. They arise when two devices create the same plain label concurrently, or when two graphs are put together. The merge knows nothing of twins: they are separate nodes with separate ids, data and edges, and `(s, P1, o)` and `(s, P2, o)` are two edges with their own tags. Nothing merges twins automatically.
+**Twins.** Two plain labels with the same text are **twins**. How they arise is in Labels and system nodes: Plain labels. The merge knows nothing of twins: they are separate nodes with separate ids, data and edges, and `(s, P1, o)` and `(s, P2, o)` are two edges with their own tags. Nothing merges twins automatically.
 
 Readers compare plain labels by hash, count twins as one label and read them together. A writer uses one of them, the one whose id comes first in code point order. Because this is a rule for reading, it can't affect whether devices converge. Labels and system nodes says how commands treat them.

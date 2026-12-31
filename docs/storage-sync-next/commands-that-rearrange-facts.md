@@ -11,7 +11,7 @@ Each command is one transaction and one change (see Changes). It reads the state
 - **For data,** set-data actions that replace exactly the versions that the writer saw.
 - **For a fact that ends where it started,** nothing. A rearranging command never removes and adds again a fact that stays, and never sets data to the value a node already has when its data is not in conflict. There are two exceptions, both in `mg`: `--keep` (see Data in `mg`), and the redirect of a stub, which is written again. Adding it again under a new tag would undo concurrent edits on other devices.
 
-Merge semantics (Explicit adds and ensure writes) says what an **explicit add** and an **ensure write** are. Creating a plain label, system nodes and the endpoints of an edge are ensure writes.
+Merge semantics (Explicit adds and ensure writes) says what an **explicit add** and an **ensure write** are, and which writes are ensure writes.
 
 An edge is only its three node ids, and edges have no times of their own. Two devices that rearrange the same edge concurrently can therefore leave two edges. No removal kills tags that its writer did not see, and version 1 has no action that removes them in bulk.
 

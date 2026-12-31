@@ -1229,7 +1229,7 @@ ge = "-"
 
 [[rule]]
 section = "merging-graphs"
-text = "The bucket is empty, and the repair sends everything"
+text = "The repair then sends whatever the bucket lacks"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything"]
 ge = "-"
 
@@ -1428,15 +1428,6 @@ text = "if nothing has got on for 100 seconds, whether or not a problem is recor
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#largeDownload"]
 ge = "-"
 gap = "A shortened timeout is tested only with a recorded error."
-
-[[rule]]
-section = "moving-a-graph"
-text = "Every change in the database and every piece of a file that arrives counts as getting on."
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#largeDownload",
-]
-gap = "A temporary file timestamp stands for download progress. Changes in the database aren't among what arrives there."
 
 [[rule]]
 section = "moving-a-graph"

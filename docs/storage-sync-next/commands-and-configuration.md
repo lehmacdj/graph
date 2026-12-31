@@ -34,7 +34,7 @@ What `fsck` does with a SQLite graph:
 
 Everything that sets up syncing on a Mac is `ge sync <command>`, or the same action in the app. Both use the code of `graph-syncd`, which `ge` runs for each command. The CLI never runs an engine, and never reads a credential or a key.
 
-**Waiting.** Interrupting a command that waits for a repair, a move or a merge stops only the waiting, and it says that the work goes on. A retiring or a rejoin that the service hasn't begun is taken back instead (see [Retiring, pausing and rejoining](retiring-pausing-and-rejoining.md)). After 100 seconds without progress, a command gives up waiting. Parts of a file that go up or arrive, and pages of a complete listing, count as progress.
+**Waiting.** Interrupting a command that waits for a repair, a move or a merge stops only the waiting, and it says that the work goes on. A retiring or a rejoin that the service hasn't begun is taken back instead (see [Retiring, pausing and rejoining](retiring-pausing-and-rejoining.md)). After 100 seconds without progress, a command gives up waiting. Every change in the database, every part of a file that goes up or arrives, and every page of a complete listing count as progress.
 
 **Questions.** Without a terminal and without `--yes`, a merge or a move is refused before the look at the old bucket, since the look already asks the engine for a repair. `--yes` also agrees to what a second look finds, if something arrived between the look and the step.
 

@@ -121,6 +121,18 @@ app = [
 
 [[rule]]
 section = "explicit-adds-and-ensure-writes"
+text = "These are the system nodes and their edges, a plain label for a text, and the add-node actions for the endpoints of an inserted edge or for a node whose data is set."
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#creates a plain label once for a text, compared in NFC",
+  "cli/src/DAL/Log/LabelsSpec.hs#adds the system nodes once",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#createsAPlainLabelOnce",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#systemNodes",
+]
+
+[[rule]]
+section = "explicit-adds-and-ensure-writes"
 text = "never removes and re-adds a fact that stays, and never sets a node's data to the value it already has, except in the two cases that `mg` needs"
 formal = ["test_commands.py"]
 ge = [
