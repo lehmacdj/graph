@@ -34,6 +34,20 @@ extension SyncAdvice {
     private static let hasTerminal = true
     #endif
 
+    /// How to start the sync service, to follow "sync isn't running". Empty on iOS, where there is
+    /// none.
+    public var serviceStart: String { serviceStart(hasService: Self.hasService) }
+    func serviceStart(hasService: Bool) -> String {
+        if !hasService { return "" }
+        return ". Turn on “Sync service” in the sync settings\(self == .ge ? " of Nodal" : ""), or off "
+            + "and on again if it is on"
+    }
+    #if os(macOS) || targetEnvironment(macCatalyst)
+    private static let hasService = true
+    #else
+    private static let hasService = false
+    #endif
+
     /// A text of the engine or of an action, which names commands of `ge` and paths, for this
     /// user. The app calls a graph by its name.
     public func adapted(_ text: String, of directory: URL) -> String {
@@ -172,7 +186,7 @@ extension GraphSyncState {
                     + todo("add", "configures it"))
             } else {
                 add("sync-service-not-running", .repair, "Sync isn't running",
-                    "sync isn't running\(waiting)"
+                    "sync isn't running\(waiting)\(advice.serviceStart)"
                     // the sync settings are what shows this
                     + (advice == .ge ? ". " + todo("status", "says more") : ""))
             }

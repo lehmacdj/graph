@@ -474,7 +474,7 @@ extension LogStore {
         let local = try await lines(.app)
         #expect(local.count == 2 && local[0] == "local, not synced", "\(local)")
         try await Dialog().actions(store, on: mac).configure(remote(mac))
-        #expect(try await lines(.ge).contains("engine: not running"))
+        #expect(try await lines(.ge).contains("engine: not running" + SyncAdvice.ge.serviceStart))
         let synced = try await lines(.app)
         #expect(synced.map { $0.prefix { $0 != ":" } } == ["repair", "log"], "\(synced)")
     }

@@ -47,8 +47,9 @@ public enum GraphStatus {
         let status = if let status { status } else { try await store.syncStatus() }
         // The app's own count can miss changes that wait.
         short.unsent = status.unsent
+        let problems = short.problems(of: store.directory, advice: advice)
+        let isServiceMissing = problems.contains { $0.code == "sync-service-not-running" }
         if isWhole {
-            let problems = short.problems(of: store.directory, advice: advice)
             if state.mode == .synced { say(short.line(problems)) }
             if let remote { say(remote) }
             for problem in problems {
@@ -62,7 +63,7 @@ public enum GraphStatus {
             say("local, not synced" + (entry != nil || !isWhole
                 ? "" : " (\(shellCommand("ge sync add", shellQuoted(path))) syncs it)"))
         } else if isWhole {
-            say("engine: " + (!short.isRunning ? "not running"
+            say("engine: " + (!short.isRunning ? "not running" + (isServiceMissing ? advice.serviceStart : "")
                 : state.maintenance == .rebuilding ? "not syncing until the rebuild ends"
                 : "running"))
         }

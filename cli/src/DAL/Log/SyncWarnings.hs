@@ -90,6 +90,7 @@ warningsOf dir now s
       | otherwise =
           [ "sync isn't running"
               <> waiting
+              <> "Turn on “Sync service” in the sync settings of Nodal, or off and on again if it is on. "
               <> command "status"
               <> " says more (sync-service-not-running)"
           ]

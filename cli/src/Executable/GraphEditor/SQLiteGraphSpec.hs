@@ -2884,7 +2884,7 @@ spec_labelsInCommands = do
           notRunning waiting =
             "warning: sync isn't running"
               <> waiting
-              <> ". "
+              <> ". Turn on “Sync service” in the sync settings of Nodal, or off and on again if it is on. "
               <> command "status"
               <> " says more (sync-service-not-running)"
           oneWaits = "; 1 unsynced change"

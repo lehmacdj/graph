@@ -5,10 +5,7 @@
 	<key>BundleProgram</key>
 	<string>Contents/Helpers/graph-syncd.app/Contents/MacOS/graph-syncd</string>
 	<key>KeepAlive</key>
-	<dict>
-		<key>SuccessfulExit</key>
-		<false/>
-	</dict>
+	<true/>
 	<key>Label</key>
 	<string>io.github.lehmacdj.graph-syncd</string>
 	<key>ProgramArguments</key>

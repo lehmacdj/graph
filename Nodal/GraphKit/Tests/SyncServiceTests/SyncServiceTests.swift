@@ -589,7 +589,7 @@ final class FakeLaunchctl: Launchctl {
             "BundleProgram": "Contents/Helpers/graph-syncd.app/Contents/MacOS/graph-syncd",
             "ProgramArguments": ["graph-syncd", "run"],
             "RunAtLoad": true,
-            "KeepAlive": ["SuccessfulExit": false],
+            "KeepAlive": true,
         ] as NSDictionary)
         let other = try #require(try PropertyListSerialization.propertyList(
             from: LaunchAgent.plist(bundleProgram: "Contents/MacOS/x", arguments: ["--config", "/c"]),

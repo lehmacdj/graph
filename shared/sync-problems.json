@@ -399,8 +399,8 @@
         {
           "code": "sync-service-not-running",
           "kind": "repair",
-          "ge": "sync isn't running; 12345 unsynced changes. `ge sync status '/graphs/my notes'` says more (sync-service-not-running)",
-          "app": "sync isn't running; 12345 unsynced changes (sync-service-not-running)"
+          "ge": "sync isn't running; 12345 unsynced changes. Turn on “Sync service” in the sync settings of Nodal, or off and on again if it is on. `ge sync status '/graphs/my notes'` says more (sync-service-not-running)",
+          "app": "sync isn't running; 12345 unsynced changes. Turn on “Sync service” in the sync settings, or off and on again if it is on (sync-service-not-running)"
         }
       ]
     },
@@ -415,8 +415,8 @@
         {
           "code": "sync-service-not-running",
           "kind": "repair",
-          "ge": "sync isn't running; at least 100000 unsynced changes. `ge sync status '/graphs/my notes'` says more (sync-service-not-running)",
-          "app": "sync isn't running; at least 100000 unsynced changes (sync-service-not-running)"
+          "ge": "sync isn't running; at least 100000 unsynced changes. Turn on “Sync service” in the sync settings of Nodal, or off and on again if it is on. `ge sync status '/graphs/my notes'` says more (sync-service-not-running)",
+          "app": "sync isn't running; at least 100000 unsynced changes. Turn on “Sync service” in the sync settings, or off and on again if it is on (sync-service-not-running)"
         }
       ]
     },
@@ -1073,8 +1073,8 @@
         {
           "code": "sync-service-not-running",
           "kind": "repair",
-          "ge": "sync isn't running; 1 unsynced change. `ge sync status '/graphs/my notes'` says more (sync-service-not-running)",
-          "app": "sync isn't running; 1 unsynced change (sync-service-not-running)"
+          "ge": "sync isn't running; 1 unsynced change. Turn on “Sync service” in the sync settings of Nodal, or off and on again if it is on. `ge sync status '/graphs/my notes'` says more (sync-service-not-running)",
+          "app": "sync isn't running; 1 unsynced change. Turn on “Sync service” in the sync settings, or off and on again if it is on (sync-service-not-running)"
         },
         {
           "code": "clock-offset",

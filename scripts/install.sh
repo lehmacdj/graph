@@ -181,6 +181,8 @@ renew_service() {
   old=$(service_pid)
   if [[ $old ]]; then
     say "Stopping the old sync service, which can take 20 seconds for its last upload"
+    # launchd starts another one at once, which the renewal ends. Whatever that one has
+    # begun, the next goes on with.
     launchctl kill SIGTERM "$service" || true
     wait_for 50 is_gone "$old" || true
   fi
@@ -188,7 +190,8 @@ renew_service() {
   text=$(perl -e 'alarm shift; exec @ARGV' 60 \
     "$app/Contents/MacOS/Nodal" renew-sync-service 2> "$work/service.log") || code=$?
   if (( code == 0 )); then
-    if wait_for 20 runs_anew "$old" && sleep 3 && runs_anew "$old"; then
+    # launchd doesn't start a service twice within 10 seconds (ThrottleInterval)
+    if wait_for 40 runs_anew "$old" && sleep 3 && runs_anew "$old"; then
       done_with 'sync service' 'runs the new version'
       return
     fi

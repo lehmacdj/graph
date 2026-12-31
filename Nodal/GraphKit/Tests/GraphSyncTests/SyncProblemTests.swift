@@ -93,6 +93,11 @@ import Testing
         }
     }
 
+    /// The shared cases have what the app says on a Mac.
+    @Test func startsNoServiceOnIOS() {
+        #expect(SyncAdvice.app.serviceStart(hasService: false) == "")
+    }
+
     /// Each of them is a line in the database.
     @Test func errorsStayApart() async throws {
         let store = try LogStore.create(

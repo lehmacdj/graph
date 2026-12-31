@@ -24,8 +24,10 @@ public enum LaunchAgent {
     /// The agent's property list, for a plist embedded in
     /// `Contents/Library/LaunchAgents` and registered with
     /// `SMAppService.agent(plistName:)`: `BundleProgram` is relative to the
-    /// app bundle. It runs at login and is restarted if it exits
-    /// unsuccessfully (a crash), not after a clean exit. `arguments` come
+    /// app bundle. launchd starts the service again after any end, since it
+    /// ends by itself only in a crash, and with 0 only when a signal asks it to:
+    /// whoever wants it off takes it from launchd, and any other signal would
+    /// leave the Mac without sync until the next login. `arguments` come
     /// before `run`, e.g. `--config <path>`.
     public static func plist(
         bundleProgram: String = embeddedProgram, arguments: [String] = []
@@ -33,7 +35,7 @@ public enum LaunchAgent {
         let plist: [String: Any] = [
             "Label": label,
             "RunAtLoad": true,
-            "KeepAlive": ["SuccessfulExit": false],
+            "KeepAlive": true,
             "BundleProgram": bundleProgram,
             "ProgramArguments": [(bundleProgram as NSString).lastPathComponent] + arguments
                 + ["run"],

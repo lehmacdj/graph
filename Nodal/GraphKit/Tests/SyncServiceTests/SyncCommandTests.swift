@@ -1765,7 +1765,9 @@ func eventually(
         #expect(text.contains("  problem: syncing this graph is paused since "))
         #expect(text.contains("the directory is gone, so there is nothing to sync"))
         #expect(text.contains("  not sent: 1 change\n"))
-        #expect(text.contains("  engine: not running\n"))
+        #expect(text.contains(
+            "  engine: not running. Turn on “Sync service” in the sync settings of Nodal, or off and on "
+                + "again if it is on\n"))
         _ = try FileManager.default.moveItem(atPath: mac.path("g"), toPath: mac.path("moved-g"))
         let broken = try await mac.run(["status"])
         #expect(broken.status == 1)

@@ -419,7 +419,10 @@ public actor DeviceRequest {
         case .ended(let outcome): return outcome
         case .tooLong(let problem): return try await giveUp(problem)
         case .noEngine:
-            return try await giveUp("The sync service isn't running (sync-service-not-running)")
+            return try await giveUp(
+                "The sync service isn't running. "
+                    + "\(shellCommand("ge sync status", shellQuoted(store.directory.path))) says more "
+                    + "(sync-service-not-running)")
         }
     }
 }

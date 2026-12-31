@@ -25,7 +25,7 @@ import Database.SQLite3 (createFunction, funcResultNull)
 import Error.UserError
 import Models.NID
 import MyPrelude
-import System.Directory (removeFile)
+import System.Directory (makeAbsolute, removeFile)
 import System.Flock
 import System.Posix.IO
   ( OpenFileFlags (..),
@@ -34,6 +34,7 @@ import System.Posix.IO
     openFd,
   )
 import System.Posix.Types (Fd)
+import Utils.PrintedCommand (shellCommand, shellWord)
 import Utils.Testing.External
 
 -- | Have the engine download the blob, and wait until it is stored. This
@@ -54,8 +55,12 @@ fetchBlobWithin seconds g missing@(BlobNotDownloaded nid digest) =
       isRunning <- engineRuns g.directory
       withMVar g.lock \_ -> writing g (recordWants g [digest])
       postChange
-      unlessM ((isRunning ||) <$> isStored) $
-        refuse "the sync service isn't running (sync-service-not-running)"
+      unlessM ((isRunning ||) <$> isStored) do
+        dir <- makeAbsolute g.directory
+        refuse $
+          "the sync service isn't running. "
+            <> shellCommand ("ge sync status " <> shellWord (pack dir))
+            <> " says more (sync-service-not-running)"
       timeout (seconds * 1000000) (untilStored nextChange) >>= maybe giveUp pure
   where
     isStored = blobIsIntact g.directory digest
