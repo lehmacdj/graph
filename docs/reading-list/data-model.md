@@ -25,7 +25,7 @@ Blob contents are partial: <b>a device downloads a blob when it is needed, or on
 - app: [downloads what is wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L45)
 - app: [keeps all files](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L82) – A device that keeps every file has those of replaced versions too, and of the changes that come later.
 
-<b>Everything in object storage is encrypted and authenticated</b> (see Encryption).
+<b>Everything in object storage is encrypted and authenticated</b> (see Encryption, also for what isn't).
 
 - app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L911) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
 - shared case: [docs/storage-sync-vectors/encryption.json](../../docs/storage-sync-vectors/encryption.json)
@@ -43,21 +43,21 @@ A graph is the set of its operations, and <b>every graph keeps its log, local gr
 
 <b>The tables are a function of those operations and can be rebuilt from them</b> (see Rebuilding and recovery).
 
-- ge: [uses a graph that has changes in every state](../../cli/src/DAL/Log/StoreSpec.hs#L484)
+- ge: [uses a graph that has changes in every state](../../cli/src/DAL/Log/StoreSpec.hs#L489)
 - app: [every kind of change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/ConvergenceTests.swift#L228) – Every kind of change that can arrive, in two orders. With `GRAPHS_TO_KEEP`, the graphs stay there for a check by another program.
 - app: [random histories](../../Nodal/GraphKit/Tests/GraphLogStoreTests/ConvergenceTests.swift#L103) – Devices that edit a few nodes and get each other's changes late, twice and out of order all come to the state that the definition gives.
 - proof: [convergence](../../formalization/lean/Graph.lean#L548) – Devices that hold the same changes show the same graph, also if one of them had to wait for a newer program first. The order of rows may differ.
 
 <b>The complete history is kept.</b>
 
-- ge: [keeps every change under its number, whatever is deleted or fails](../../cli/src/DAL/Log/StoreSpec.hs#L191)
-- app: [keeps every change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L569) – A change that is gone from the log is gone for good, if no other device has it.
+- ge: [keeps every change under its number, whatever is deleted or fails](../../cli/src/DAL/Log/StoreSpec.hs#L196)
+- app: [keeps every change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L579) – A change that is gone from the log is gone for good, if no other device has it.
 
 <b>Each edge is stored once, by its source, with a row for each live tag. Queries see it as one triple, however many tags it has.</b>
 
 - ge: [writes nothing when nothing changes, or when the change fails](../../cli/src/DAL/Log/StoreSpec.hs#L124)
 - ge: [lists an edge that two devices added once](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3917)
-- app: [explicit adds survive removals](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L617) – Only an add that the user asks for is written again.
+- app: [explicit adds survive removals](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L627) – Only an add that the user asks for is written again.
 - app: [removes every tag of an edge](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L691) – Two devices add an edge at once. A tag that the removal didn't list would bring the edge back on every device.
 - shared case: [two tags of one edge](../../docs/storage-sync-vectors/merge.json#L259)
 

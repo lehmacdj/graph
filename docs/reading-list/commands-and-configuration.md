@@ -38,7 +38,7 @@
 
 If two programs create a graph in one place at once, <b>the first one's graph is never changed</b>.
 
-- ge: [creates a graph once, when several programs do it at once](../../cli/src/DAL/Log/StoreSpec.hs#L558)
+- ge: [creates a graph once, when several programs do it at once](../../cli/src/DAL/Log/StoreSpec.hs#L563)
 - app: [simultaneous creations](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L161) – One of several programs creates the graph, and the others say so.
 - Not checked: The content isn't compared, and in ge the id isn't either.
 
@@ -86,7 +86,7 @@ A command that may write checks that it may <b>before it reads files, asks a que
 
 A graph that is being removed (`removing`) is the exception: <b>nothing opens it any more but `ge backup`, and `fsck` as the only command</b>.
 
-- ge: [doesn't open a graph that is being removed](../../cli/src/DAL/Log/StoreSpec.hs#L666)
+- ge: [doesn't open a graph that is being removed](../../cli/src/DAL/Log/StoreSpec.hs#L671)
 - ge: [refuses a graph that a newer program removes from this device, also to read it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1448)
 - ge: [copies a graph that the app removes, without the mark that says so](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L390)
 - ge: [a graph in maintenance: , in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L865)
@@ -153,12 +153,18 @@ Plain labels with the same text <b>are one group in the app, also while the text
 - app: [repair stops waiting](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1607) – An error of the engine that stays ends the wait.
 - Not checked: The test has a shorter time.
 
-<b>Parts of a file that go up or arrive, and pages of a complete listing, count as progress.</b>
+<b>Every change in the database, every part of a file that goes up or arrives, and every page of a complete listing count as progress.</b>
 
 - app: [slow listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L792) – The listing goes on for longer than the command waits without news, and the command that asked for it is gone. The next one goes on with the same listing.
 - app: [listings that fail at one page](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L836) – A program that waits gives up on listings that always fail at one page.
 - app: [notes progress](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L40) – A long upload is noted at most every 30 seconds, without waking anybody.
-- Not checked: Parts of a file that arrive aren't tried.
+- app: [large download](../../Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#L427) – A large file arrives in pieces, which the database doesn't show, while something else is wrong.
+- app: [changes keep a command waiting](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1488) – Any other change of the database is progress, also if the caller sees no difference.
+- Not checked: A temporary file timestamp stands for download progress.
+
+<b>What the engine only notes about itself, such as when it last looked into the bucket, doesn't</b>, or an engine that tries the same again and again would keep a command waiting for ever.
+
+- app: [looks dont keep a command waiting](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1470) – An engine that finds nothing new, again and again, doesn't get on with anything.
 
 Without a terminal and without `--yes`, <b>a merge or a move is refused before the look at the old bucket</b>, since the look already asks the engine for a repair.
 
@@ -402,10 +408,6 @@ A program that changes the file <b>holds a lock on it from reading to saving, so
 
 - app: [add looks again after its question](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L865) – Other programs can change the configuration while the user is asked. If it names another bucket then, that one's credentials are asked for too.
 - app: [add asks again](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L3384)
-
-<b>It also watches the file</b>, so it notices an edit by hand, and a program that was killed before it posted.
-
-- app: [watches the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2770)
 
 ## [Settings in the app](../../docs/storage-sync-next/commands-and-configuration.md#settings-in-the-app)
 

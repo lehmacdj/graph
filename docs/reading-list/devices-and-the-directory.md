@@ -123,7 +123,7 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 
 <b>The previous id of a change that is invalid or waits for an update isn't used, so the list can hold more ids than it needs, which is harmless.</b>
 
-- app: [last IDs with an invalid change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2239) – What an invalid change names as its previous one doesn't count.
+- app: [last IDs with an invalid change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2249) – What an invalid change names as its previous one doesn't count.
 - Not checked: A change waiting for an upgrade is unchecked.
 
 <b>A writer names at most 50,000 ids, so that the status stays below 1 MiB.</b>
@@ -470,12 +470,12 @@ Before a program writes a name into a status, <b>it removes every U+0000</b> and
 
 The short id of a device is <b>the first six hex digits of its device id</b>.
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L543)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L548)
 - app: [rejoins alive](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1166) – A device that isn't retired, such as a copy that is to be told from its original.
 
 <b>Names are shown trimmed</b>, and an empty name shows as the short id.
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L543)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L548)
 - app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L348) – Two that look the same get the first digits of their ids, and one without a name is shown by them alone.
 
 … <b>an empty name shows as the short id</b>.
@@ -485,18 +485,18 @@ The short id of a device is <b>the first six hex digits of its device id</b>.
 
 <b>A device is labelled `<name>` when no other device in the local `device` table has the same name, retired devices included.</b>
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L543)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L548)
 - app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L348)
 - Not checked: Retired names are unchecked.
 
 <b>Names are compared trimmed and in NFC, so two that look the same count as the same.</b>
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L543)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L548)
 - app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L348)
 
 <b>Otherwise it is labelled `<name> (<short id>)`.</b>
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L543)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L548)
 - app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L348)
 
 <b>A device with no `device` row, because no status has been read, is labelled by its short id alone.</b>
@@ -526,7 +526,7 @@ The short id of a device is <b>the first six hex digits of its device id</b>.
 
 <b>Clients read names, counts and retirements there.</b>
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L543)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L548)
 - app: **no test**
 - Not checked: The Haskell assertion checks only names.
 
@@ -537,4 +537,4 @@ The short id of a device is <b>the first six hex digits of its device id</b>.
 
 <b>`ge` never works out other devices' names itself.</b>
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L543)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L548)

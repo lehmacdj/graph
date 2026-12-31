@@ -25,20 +25,20 @@
 
 <b>A node's data is in conflict when its current versions have two or more different contents.</b>
 
-- ge: [has versions that saw nothing of each other in conflict](../../cli/src/DAL/Log/StoreSpec.hs#L219)
-- app: [concurrent data is a conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L668)
+- ge: [has versions that saw nothing of each other in conflict](../../cli/src/DAL/Log/StoreSpec.hs#L224)
+- app: [concurrent data is a conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L678)
 - shared case: [conflict](../../docs/storage-sync-vectors/merge.json#L1297) – Two devices set the data concurrently.
 - shared case: [conflict with a deletion](../../docs/storage-sync-vectors/merge.json#L1366) – An edit and a deletion conflict.
 
 <b>The same content written concurrently is one value, and two deletions are no conflict.</b>
 
-- app: [equal contents are one value](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L692) – The same content written twice is no conflict, whichever version carries it.
+- app: [equal contents are one value](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L702) – The same content written twice is no conflict, whichever version carries it.
 - shared case: [equal contents](../../docs/storage-sync-vectors/merge.json#L1435) – Two versions, but one value.
 - shared case: [equal deletions](../../docs/storage-sync-vectors/merge.json#L1549) – Two deletions are no conflict.
 
 It is not part of the format: <b>every device stores all the current versions, and the next write replaces all those that its writer saw</b>.
 
-- app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L708) – An edit replaces the versions that the user saw, not one that arrived while they edited.
+- app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L718) – An edit replaces the versions that the user saw, not one that arrived while they edited.
 - shared case: [conflict](../../docs/storage-sync-vectors/merge.json#L1297)
 - shared case: [conflict resolved](../../docs/storage-sync-vectors/merge.json#L1606) – One version replaces both.
 
@@ -97,7 +97,7 @@ A version that restates another, when a conflict is resolved by choosing a versi
 
 <b>`ge` reads names from its local table</b> (see Local database), since it has neither credentials nor keys.
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L543)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L548)
 
 <b>Listing never downloads anything.</b>
 
@@ -112,8 +112,8 @@ A version that restates another, when a conflict is resolved by choosing a versi
 
 <b>Contents are listed by the earliest current version of each content</b>, whose device and time are the ones shown: by its change's \`(wall, counter, …
 
-- ge: [orders versions by time, then by id, then by index](../../cli/src/DAL/Log/StoreSpec.hs#L529)
-- app: [order of versions](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L728) – By time, id and index, on every device.
+- ge: [orders versions by time, then by id, then by index](../../cli/src/DAL/Log/StoreSpec.hs#L534)
+- app: [order of versions](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L738) – By time, id and index, on every device.
 - shared case: [conflicts](../../docs/storage-sync-vectors/merge.json#L1358)
 
 <b>A version that another one replaced doesn't count, also if it had the same content.</b>
@@ -170,7 +170,7 @@ A version that restates another, when a conflict is resolved by choosing a versi
 <b>goes ahead. Its deletion replaces every version</b>
 
 - ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3472)
-- app: [deleting a node in conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L652) – Otherwise a version would stay, and with it the node.
+- app: [deleting a node in conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L662) – Otherwise a version would stay, and with it the node.
 
 <b>`cat [^v]` prints the data of the current node unchanged.</b>
 
@@ -271,7 +271,7 @@ Keep both, or Keep all if there are more than two, <b>when at least two contents
 
 <b>Deleting a node whose data is in conflict goes ahead, as `rmnf` does.</b>
 
-- app: [deleting a node in conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L652)
+- app: [deleting a node in conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L662)
 
 ## [Nodes that dropped out of view](../../docs/storage-sync-next/data-conflicts-in-use.md#nodes-that-dropped-out-of-view)
 

@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/blobs.md) · [All documents](README.md)
 
-<details><summary>7 of 151 rules have no test</summary>
+<details><summary>7 of 152 rules have no test</summary>
 
 - An import into a new graph and a backup are the exception: they build a hidden directory that nothing else opens, and may flush all of it at the end, before it gets its own name. [↓](#no-test-1)
 - This applies to local graphs too, since they may be synced later. [↓](#no-test-2)
@@ -61,13 +61,13 @@
 <b>Rename it to `blobs/<aa>/<hash>`.</b>
 
 - ge: [blobs, in formalization/import/result.py](../../formalization/import/result.py#L85)
-- app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L743)
+- app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L753)
 - Not checked: The final path is checked, not atomic rename.
 
 <b>Flush `blobs/<aa>/` and `blobs/`, so that the rename is durable.</b>
 
 - ge: [writes no change that names a blob before the directory of blobs is flushed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2077)
-- app: [files that are there are flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L784) – Whoever stored a file may have been killed before it flushed the folder. A folder that can't be opened for that, but whose files can, shows that it is done.
+- app: [files that are there are flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L794) – Whoever stored a file may have been killed before it flushed the folder. A folder that can't be opened for that, but whose files can, shows that it is done.
 - other check: [check kills, in formalization/engine/swift/Power.swift](../../formalization/engine/swift/Power.swift#L34)
 - Not checked: For ge, not of `blobs/<aa>/`.
 
@@ -78,13 +78,13 @@
 
 <b>Check, inside the transaction that refers to the blob, that the graph's path still leads to the database file that this program has open.</b>
 
-- ge: [writes nothing while another graph is at its path, where a file would go](../../cli/src/DAL/Log/StoreSpec.hs#L635)
+- ge: [writes nothing while another graph is at its path, where a file would go](../../cli/src/DAL/Log/StoreSpec.hs#L640)
 - app: [directory moved away](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L222) – Its database goes with the directory, but a file would go to the graph that is at the path now, so nothing is written until the directory is back.
 - Not checked: The tests replace the path before the edit, not during the transaction.
 
 <b>Only then commit that transaction.</b>
 
-- ge: [has the blobs stored before the change that refers to them](../../cli/src/DAL/Log/StoreSpec.hs#L445)
+- ge: [has the blobs stored before the change that refers to them](../../cli/src/DAL/Log/StoreSpec.hs#L450)
 - ge: [writes no change that names a blob before the directory of blobs is flushed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2077)
 - app: **no test**
 - other check: [check kills, in formalization/engine/swift/Power.swift](../../formalization/engine/swift/Power.swift#L34)
@@ -108,7 +108,7 @@
 
 <b>If the check fails, the program refuses the edit with a readable error (`graph-moved`), and the graph has to be opened again.</b>
 
-- ge: [writes nothing while another graph is at its path, where a file would go](../../cli/src/DAL/Log/StoreSpec.hs#L635)
+- ge: [writes nothing while another graph is at its path, where a file would go](../../cli/src/DAL/Log/StoreSpec.hs#L640)
 - app: [directory moved away](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L222)
 - Not checked: The error code is checked, not the instruction to reopen.
 
@@ -136,10 +136,10 @@
 <b>A file whose content doesn't match its name counts as absent, for uploads, wants and readers alike, and is replaced.</b>
 
 - ge: [takes a damaged file for none, and replaces it](../../cli/src/DAL/Log/Blobs.hs#L535)
-- app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L743)
+- app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L753)
 - app: [writes no length of a damaged file](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L920) – Other devices would take the wrong length from the log for good.
-- app: [replaces a damaged file](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1164)
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1250) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
+- app: [replaces a damaged file](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1162)
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1248) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
 
 <b>Programs stream blobs.</b>
 
@@ -175,7 +175,7 @@
 <b>A version with inline content needs no blob.</b>
 
 - ge: **no test**
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1657)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1667)
 
 <b>Clients read the content from `data.inline` if it is there, and from the blob otherwise.</b>
 
@@ -209,7 +209,7 @@
 <b>Writers include inline content by default when the content is at most 1 KiB.</b>
 
 - ge: [keeps content over 1 KiB as a blob, named by SHA-256](../../cli/src/DAL/Log/Blobs.hs#L473)
-- app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L743)
+- app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L753)
 
 <b>It covers copies by hash too: `mg`, `sd p`, `swd p` and `split` take the content from the source's `data.inline`, so they don't read a blob.</b>
 
@@ -242,7 +242,7 @@
 
 <b>Inline content is never uploaded as a blob by default.</b>
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1657)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1667)
 - Not checked: The segment excludes inline blobs but the test does not inspect the bucket.
 
 <b>The engine checks with HEAD which blobs of the changes that aren't sent are missing, and uploads them beside its other work.</b>
@@ -266,12 +266,12 @@
 
 <b>The engine computes the SHA-256 hash of the bytes as it seals them</b>.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1250)
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1248)
 - Not checked: The test requires detecting a change during sealing, not the exact hash algorithm.
 
 <b>If the result isn't the expected hash, it abandons the upload and treats the file as absent.</b>
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1250)
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1248)
 
 <b>A blob that a change names, that this device doesn't hold and that the bucket lacks doesn't stop the segment</b>.
 
@@ -331,14 +331,25 @@ Only the changes that need this file wait, since uploading them without it would
 
 - app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L424)
 
-<b>Only a device that wants the blob notices it.</b>
+<b>Only a device that wants the blob notices it, after two downloads about a second apart</b> (see Encryption: Sealing and opening in pieces).
 
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
 - app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L726) – Junk, objects of a newer version and names of nothing are neither replaced nor deleted, and the repair ends.
 - Not checked: Only repair of a damaged remote file is checked.
 
-<b>The error names the object, and says to delete it in the bucket and then to run the repair on every device</b> (see Encryption: Sealing and opening in pieces).
+The error names the object, and says: <b>if the file still opens on another device, delete the object in the bucket, then run the repair on that device</b>.
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
+- app: [file whose downloads are damaged](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L757) – As if something between one device and the bucket damages what that device downloads. It can't tell, and what it says to do is right also then.
+- app: [a failed download names what the app has](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L289)
+
+A repair can only send an intact file, and <b>every program compares a file with its hash before it opens it</b>.
+
+- ge: [says that a node's data is damaged when its blob doesn't hold it](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L343)
+- app: [damaged data is not available locally](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L758)
+
+<b>Otherwise delete nothing, since the object may be all that is left of the file, or only the downloads of this device may be damaged.</b>
+
+- app: [file whose downloads are damaged](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L757)
 
 ### [Blobs the remote lacks](../../docs/storage-sync-next/blobs.md#blobs-the-remote-lacks)
 
@@ -351,10 +362,6 @@ Only the changes that need this file wait, since uploading them without it would
 
 - app: [nothing is missing](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L461) – Then it writes only its status, and looks for no file by itself.
 - Not checked: The test bounds page requests without requiring exactly one pass.
-
-<b>The error of a want for such a file names the object, and says to delete it in the bucket and then to run the repair on every device.</b>
-
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
 
 <b>A device downloads only the blobs that it wants, so only some devices may hold a lost one.</b>
 
@@ -371,7 +378,7 @@ Only the changes that need this file wait, since uploading them without it would
 
 <b>This includes files that only a change names which waits for an update: a repair after the update uploads them.</b>
 
-- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L771) – A change of a newer version may need files that this one can't tell.
+- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L809) – A change of a newer version may need files that this one can't tell.
 - Not checked: Only upload after the update is checked.
 
 <b>Uploading blobs doesn't delay discovery or other changes.</b>
@@ -478,7 +485,7 @@ That stays so if a HEAD fails later, but <b>one that has failed only at the HEAD
 <b>Both writers refuse content above 4 GiB (4,294,967,296 bytes) before they store it, with a readable error that keeps the code `blob-too-large`.</b>
 
 - ge: [refuses a file above the largest size before it copies any of it](../../cli/src/DAL/Log/Blobs.hs#L525)
-- app: [refuses too large content before copying it](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L767) – Not even the folder is made, which comes before the first byte of a copy.
+- app: [refuses too large content before copying it](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L777) – Not even the folder is made, which comes before the first byte of a copy.
 - Not checked: In ge, only the import of node files is tried.
 
 <b>`:import` of a folder looks at the size of every file first, and refuses the whole import, naming each such file, before it stores anything.</b>
@@ -538,7 +545,7 @@ That stays so if a HEAD fails later, but <b>one that has failed only at the HEAD
 <b>Inline content is never wanted as a blob.</b>
 
 - ge: **no test**
-- app: [inline content is not pinned](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1215)
+- app: [inline content is not pinned](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1213)
 - Not checked: Only pinning is tried.
 
 <a name="no-test-3"></a><b>It must do this before it commits the want.</b>
@@ -658,35 +665,35 @@ If it has no usable key, or can't reach the bucket to find it, it records that a
 <b>A pinned file is tried again with backoff, doubling from 30 seconds to an hour.</b>
 
 - app: [retries later](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L283)
-- app: [never comes alone](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L814) – Nothing else is wanted, and discovery works: the first parts of a file whose third one never comes are fetched less and less often.
+- app: [never comes alone](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L812) – Nothing else is wanted, and discovery works: the first parts of a file whose third one never comes are fetched less and less often.
 
 <b>The engine keeps this schedule in memory, so after a restart it tries once at once.</b>
 
-- app: [tries pinned ones at once after a restart](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L944) – Only the memory of the engine holds the times of the next tries.
+- app: [tries pinned ones at once after a restart](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L942) – Only the memory of the engine holds the times of the next tries.
 
 If the bucket can't be reached, <b>a client's want records that at once, and the file is tried again after 5 seconds, then after twice as long each time, up to a minute, and at once when the bucket has answered something.</b>
 
-- app: [lost connection of a client](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L539) – Who waits is told at once, and gets the file soon after the connection is back, also while pinned files wait for the next discovery.
+- app: [lost connection of a client](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L537) – Who waits is told at once, and gets the file soon after the connection is back, also while pinned files wait for the next discovery.
 
 <b>After about 20 failures in a row, no more pinned files are requested until the next discovery that succeeds.</b>
 
-- app: [lost connection](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L512) – A lost connection ends the pass. It says nothing about a file, and the next discovery goes on.
-- app: [offline for hours](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L572) – A client can be gone for long, so its file is asked for less and less often, but at once if the bucket has answered, or a client asks again.
+- app: [lost connection](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L510) – A lost connection ends the pass. It says nothing about a file, and the next discovery goes on.
+- app: [offline for hours](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L570) – A client can be gone for long, so its file is asked for less and less often, but at once if the bucket has answered, or a client asks again.
 
 <b>A request that got no answer counts against its file only if the file's try before got none either and the bucket has answered something in between: a file, a part of one or a whole discovery.</b>
 
-- app: [never comes among others](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L790) – If others come, the connection is there, so a file that never does has a backoff.
-- app: [never comes alone](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L814)
-- app: [never comes for a client](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L850) – A file that alone doesn't come is asked for less and less often, also for a client.
+- app: [never comes among others](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L788) – If others come, the connection is there, so a file that never does has a backoff.
+- app: [never comes alone](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L812)
+- app: [never comes for a client](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L848) – A file that alone doesn't come is asked for less and less often, also for a client.
 
 <b>So a lost connection counts against no file, and one that always fails doesn't use up the connection.</b>
 
-- app: [lost connection](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L512)
-- app: [never comes alone](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L814)
+- app: [lost connection](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L510)
+- app: [never comes alone](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L812)
 
 <b>The graph's status says why pinned files don't come, also if discovery works and only files get no answer.</b>
 
-- app: [says why during a long pass](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L682) – Discovery works, and each file fails so slowly that one succeeds before 20 files have failed, so that the pass goes on. Its end isn't awaited to say why no file comes.
+- app: [says why during a long pass](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L680) – Discovery works, and each file fails so slowly that one succeeds before 20 files have failed, so that the pass goes on. Its end isn't awaited to say why no file comes.
 - app: [files that do not come](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L942) – Discovery works, and no request for a file gets an answer. The status says so until one comes, also that of the next engine.
 - app: [files that do not come](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1943) – As the engine records it. The code at the end says that it can end by itself.
 
@@ -710,18 +717,18 @@ If the bucket can't be reached, <b>a client's want records that at once, and the
 
 <b>The engine only looks whether a file is there, and makes its name durable before it sets `present_at`</b>: a program that was killed may have left a name that a power failure would take away.
 
-- app: [pin arrivals flushes a file that is there](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1193) – Pinning all files sets `present_at` for a file that is here only once its name is durable, and once the folder can be opened again it ends up present without a download.
-- app: [pin arrivals flushes nothing when nothing is new](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1229) – A second pass with nothing new flushes nothing, also on a new engine starting over.
+- app: [pin arrivals flushes a file that is there](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1191) – Pinning all files sets `present_at` for a file that is here only once its name is durable, and once the folder can be opened again it ends up present without a download.
+- app: [pin arrivals flushes nothing when nothing is new](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1227) – A second pass with nothing new flushes nothing, also on a new engine starting over.
 - other check: [check kills, in formalization/engine/swift/Power.swift](../../formalization/engine/swift/Power.swift#L34)
 
 <b>It doesn't check the content, since that would mean reading every file at each start.</b>
 
-- app: [pinning checks no content](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L962) – Pinning reads no file, so a damaged one counts as there.
+- app: [pinning checks no content](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L960) – Pinning reads no file, so a damaged one counts as there.
 
 <b>A damaged one is found when a program reads it, and by `ge backup`.</b>
 
 - ge: [leaves out damaged and unreadable files, and copies the rest](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L218)
-- app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L743)
+- app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L753)
 
 Files that have disappeared: <b>when an engine starts, and when a client turns the setting on, also if it is on already, `present_at` is cleared for each file that isn't there any more, so that the engine downloads it again.</b>
 
@@ -761,31 +768,31 @@ Files that have disappeared: <b>when an engine starts, and when a client turns t
 <b>It opens the object while streaming it, and writes each opened chunk to a temporary file in `blobs/`.</b>
 
 - app: [large objects are piecewise](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L56)
-- app: [cancelled in the middle](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1136) – What isn't stored goes, and nobody is told of an error.
+- app: [cancelled in the middle](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1134) – What isn't stored goes, and nobody is told of an error.
 - Not checked: No test sees where the opened chunks go.
 
 <b>Before it renames the file, the last chunk must have opened, the padding must be valid, and the content's hash must match.</b>
 
 - app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
-- app: [content of another name](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L330) – Whole objects with the right key, in one request and in parts, but of other content.
+- app: [content of another name](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L328) – Whole objects with the right key, in one request and in parts, but of other content.
 - shared case: [nonzero padding](../../docs/storage-sync-vectors/encryption.json#L1006) – The padding byte is 1.
 - shared case: [blob under another name](../../docs/storage-sync-vectors/encryption.json#L1054) – A valid blob under another blob's name.
 - Not checked: For the padding, the vectors check rejection, not the rename boundary.
 
 <b>Then it makes the file and its name durable, as for other blob files.</b>
 
-- app: [flushes a file that is there](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1176) – A wanted file that is there counts only once its name is durable.
+- app: [flushes a file that is there](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1174) – A wanted file that is there counts only once its name is durable.
 - Not checked: The test covers an existing file's directory only.
 
 <b>The engine fetches an object with one GET, or with ranges that all carry `If-Match` with the first response's ETag.</b>
 
-- app: [replaced during every download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L357) – An object that changes again and again ends the attempt.
+- app: [replaced during every download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L355) – An object that changes again and again ends the attempt.
 - Not checked: Replacement is detected but every range header is not inspected.
 
 <b>The engine fetches several files at the same time, with up to 52 connections to a host for everything that it does.</b>
 
 - app: [connections for all requests](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L220) – None of an engine's requests waits for another to end, which would use up its timeout.
-- app: [fetches several at once](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L446) – All of them are stored, with never more requests at once than there may be, and by fewer transactions than files.
+- app: [fetches several at once](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L444) – All of them are stored, with never more requests at once than there may be, and by fewer transactions than files.
 
 <b>Those that have arrived are stored as a group: all their contents are durable before the first name, and all names before the transaction that marks them.</b>
 
@@ -795,13 +802,13 @@ Files that have disappeared: <b>when an engine starts, and when a client turns t
 
 <b>A client's file goes first, and is stored without waiting for a group.</b>
 
-- app: [client takes over](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L491) – A client gets what is under way already, without a request twice, and before all others.
-- app: [pinned ones pause for a client](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L876) – While a client's file is under way, no request for a pinned one begins, though there may be more requests.
+- app: [client takes over](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L489) – A client gets what is under way already, without a request twice, and before all others.
+- app: [pinned ones pause for a client](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L874) – While a client's file is under way, no request for a pinned one begins, though there may be more requests.
 
 <b>An object that fails as junk is fetched a second time.</b>
 
 - app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
-- app: [damaged once](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L395) – Damage from transit goes with a second download.
+- app: [damaged once](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L393) – Damage from transit goes with a second download.
 
 <b>If that fails too, the want records the error of Encryption: Sealing and opening in pieces, which names the object and says what to do, and is tried again with backoff.</b>
 

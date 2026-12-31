@@ -685,8 +685,8 @@ A text whose file is damaged or can't be read <b>counts as one that is missing, 
 
 <b>`rmnf` of a label node also removes every edge it labels.</b>
 
-- ge: [deletes a node with every edge that it is part of](../../cli/src/DAL/Log/StoreSpec.hs#L169)
-- app: [deleting a node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L628)
+- ge: [deletes a node with every edge that it is part of](../../cli/src/DAL/Log/StoreSpec.hs#L174)
+- app: [deleting a node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L638)
 
 <b>`rmnf` lists them: `un-indexed @S from author`. They are not moved to a twin.</b>
 

@@ -67,7 +67,7 @@
 
 <b>A client changes the state, commits it and posts the notification.</b>
 
-- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L709) – (any other program that changes a graph posts it too, so this tells nothing while one does) (needs change notifications)
+- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L714) – (any other program that changes a graph posts it too, so this tells nothing while one does) (needs change notifications)
 - app: **no test**
 - Not checked: The notification is observed after an interrupted commit without isolating its order.
 
@@ -83,7 +83,7 @@
 
 <b>A process posts it after it commits something that another process may care about.</b>
 
-- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L709)
+- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L714)
 - app: **no test**
 - Not checked: Only change writes interrupted at commit are checked here.
 
@@ -114,7 +114,7 @@
 - app: [downloads what is wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L45)
 - app: [retries later](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L283)
 - app: [reads all of a log with news](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L159) – A log is listed only when its status shows something new. Then everything in it is read, also what isn't announced yet.
-- app: [announces a change that turns out invalid](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1113) – Its state and the notice about it are news too.
+- app: [announces a change that turns out invalid](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1123) – Its state and the notice about it are news too.
 
 <a name="no-test-4"></a><b>A client that waits registers for the notification and then checks the state once, so it can't miss a notification in between.</b>
 
@@ -278,7 +278,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>Every change is sent: no row is marked `not_sent`.</b>
 
-- app: [any order](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1678) – Edits, cycles, failures of every kind, stops, copies and restored databases, in any order. In the end every device has the same tables and has sent everything. A change that waited for its file when its disk went back is lost, and if a later one was sent, every device says so.
+- app: [any order](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1704) – Edits, cycles, failures of every kind, stops, copies and restored databases, in any order. In the end every device has the same tables and has sent everything. A change that waited for its file when its disk went back is lost, and if a later one was sent, every device says so.
 - app: [service is killed](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L326)
 
 <b>Every wanted blob is in `blobs/`.</b>
@@ -301,7 +301,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 <b>Unfinished work goes on: maintenance, the repair, and requests to retire a device or to rejoin.</b>
 
 - app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1724) – The machine loses its power after a request, a transaction or in between, and all that it has is what was on its disk then. The user finds out what became of the request, and asks again if need be.
-- app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1002) – Stops after every single request and transaction of a repair. Then the engine goes on by itself, or the user asks again. With a move, a device that is in the new bucket already hears of no loss that isn't one.
+- app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1040) – Stops after every single request and transaction of a repair. Then the engine goes on by itself, or the user asks again. With a move, a device that is in the new bucket already hears of no loss that isn't one.
 - Not checked: Resumption of maintenance is unchecked here.
 
 <b>Changes wait while the device is paused, retired or lacks the graph's key.</b>
@@ -408,7 +408,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 - app: [resume always tells](../../Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#L321) – An engine that the service hasn't started hears of it.
 - Not checked: Only resume's signal is counted.
 
-<b>It also watches the configuration file itself.</b>
+<b>It also watches the configuration file itself</b>, so it notices an edit by hand, and a program that was killed before it posted.
 
 - app: [watches the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2770)
 

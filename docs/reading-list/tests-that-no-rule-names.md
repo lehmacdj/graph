@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-1944 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+1940 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -119,7 +119,7 @@
 
 </details>
 
-<details><summary>cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs: 11 of 23</summary>
+<details><summary>cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs: 10 of 23</summary>
 
 
 **against in memory**
@@ -134,7 +134,6 @@
 **transactions**
 
 - [stores a blob between two runs of the transaction](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L295)
-- [says that a node's data is damaged when its blob doesn't hold it](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L343)
 - [imports a folder in work that grows linearly](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L381)
 - [makes no change in a transaction that only reads](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L402)
 
@@ -235,17 +234,17 @@
 
 <details><summary>cli/src/DAL/Log/StoreSpec.hs: 11 of 45</summary>
 
-- [doesn't take a damaged edge as proof that a node is there](../../cli/src/DAL/Log/StoreSpec.hs#L155)
-- [knows when nodes were created and changed](../../cli/src/DAL/Log/StoreSpec.hs#L236)
-- [makes a transaction inside another one a part of it](../../cli/src/DAL/Log/StoreSpec.hs#L380)
-- [writes nothing more once SQLite has ended the transaction in an inner one](../../cli/src/DAL/Log/StoreSpec.hs#L394)
-- [begins the change again after an inner transaction that began it failed](../../cli/src/DAL/Log/StoreSpec.hs#L405)
-- [undoes the rows of a large change that an inner transaction wrote](../../cli/src/DAL/Log/StoreSpec.hs#L415)
-- [changes nothing in a transaction that only reads](../../cli/src/DAL/Log/StoreSpec.hs#L427)
-- [says what a dry run would change, and changes nothing](../../cli/src/DAL/Log/StoreSpec.hs#L432)
-- [stores blobs in batches limited by their number and size](../../cli/src/DAL/Log/StoreSpec.hs#L458)
-- [leaves the database first when creating a graph is cut short](../../cli/src/DAL/Log/StoreSpec.hs#L582)
-- [keeps one prepared statement for a text, also if it failed or the tables changed](../../cli/src/DAL/Log/StoreSpec.hs#L620)
+- [doesn't take a damaged edge as proof that a node is there](../../cli/src/DAL/Log/StoreSpec.hs#L160)
+- [knows when nodes were created and changed](../../cli/src/DAL/Log/StoreSpec.hs#L241)
+- [makes a transaction inside another one a part of it](../../cli/src/DAL/Log/StoreSpec.hs#L385)
+- [writes nothing more once SQLite has ended the transaction in an inner one](../../cli/src/DAL/Log/StoreSpec.hs#L399)
+- [begins the change again after an inner transaction that began it failed](../../cli/src/DAL/Log/StoreSpec.hs#L410)
+- [undoes the rows of a large change that an inner transaction wrote](../../cli/src/DAL/Log/StoreSpec.hs#L420)
+- [changes nothing in a transaction that only reads](../../cli/src/DAL/Log/StoreSpec.hs#L432)
+- [says what a dry run would change, and changes nothing](../../cli/src/DAL/Log/StoreSpec.hs#L437)
+- [stores blobs in batches limited by their number and size](../../cli/src/DAL/Log/StoreSpec.hs#L463)
+- [leaves the database first when creating a graph is cut short](../../cli/src/DAL/Log/StoreSpec.hs#L587)
+- [keeps one prepared statement for a text, also if it failed or the tables changed](../../cli/src/DAL/Log/StoreSpec.hs#L625)
 
 </details>
 
@@ -2409,19 +2408,19 @@
 - [a refused edit leaves the others](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L284)
 - [bytes that change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L316)
 - [read only](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L426)
-- [removing what the change added](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L472)
-- [devices of a pass that fails](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1189)
-- [free space is read again](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1269)
-- [waiting changes are found by an index](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1281)
-- [own changes from the bucket](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1335)
-- [joining](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1346)
-- [gives up in passing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1414)
-- [asks until its limit](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1436)
-- [receiving can be cancelled](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1933)
-- [every segment is recorded](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2220)
-- [holds back damaged changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2268)
-- [files of unknown changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2311)
-- [holds back changes on corrupt pages](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2326)
+- [removing what the change added](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L482)
+- [devices of a pass that fails](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1199)
+- [free space is read again](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1279)
+- [waiting changes are found by an index](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1291)
+- [own changes from the bucket](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1345)
+- [joining](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1356)
+- [gives up in passing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1424)
+- [asks until its limit](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1446)
+- [receiving can be cancelled](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1943)
+- [every segment is recorded](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2230)
+- [holds back damaged changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2278)
+- [files of unknown changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2321)
+- [holds back changes on corrupt pages](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2336)
 
 </details>
 
@@ -2599,25 +2598,25 @@
 
 <details><summary>Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift: 19 of 51</summary>
 
-- [stopped download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L344)
-- [replaced during a download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L378)
-- [small ones pass large ones](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L467)
-- [lost and then refused](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L622)
-- [lost and then missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L643)
-- [only clients were tried](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L661)
-- [one of two is no longer wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L701)
-- [due while another is under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L723)
-- [client file that is pinned](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L756)
-- [lost while many are under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L774)
-- [counts a file once that a client wants too](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L898)
-- [takes out a file without looking at the others](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L919)
-- [when pinned ones are tried again](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L978)
-- [few wait for a slow disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L992)
-- [full disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1027)
-- [keeps space free](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1060)
-- [file that does not fit](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1085)
-- [space that goes during a download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1106)
-- [many missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1123)
+- [stopped download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L342)
+- [replaced during a download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L376)
+- [small ones pass large ones](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L465)
+- [lost and then refused](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L620)
+- [lost and then missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L641)
+- [only clients were tried](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L659)
+- [one of two is no longer wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L699)
+- [due while another is under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L721)
+- [client file that is pinned](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L754)
+- [lost while many are under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L772)
+- [counts a file once that a client wants too](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L896)
+- [takes out a file without looking at the others](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L917)
+- [when pinned ones are tried again](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L976)
+- [few wait for a slow disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L990)
+- [full disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1025)
+- [keeps space free](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1058)
+- [file that does not fit](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1083)
+- [space that goes during a download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1104)
+- [many missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1121)
 
 </details>
 
@@ -2819,19 +2818,19 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift: 11 of 41</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift: 11 of 42</summary>
 
 - [file that was there](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L544)
 - [file that comes back](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L555)
 - [damaged file](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L623)
 - [many files](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L665)
 - [knows few files at a time](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L685)
-- [waiting changes in the report](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L798)
-- [ends while edits go on](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L838)
-- [forgets failures](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L852)
-- [second engine of one store](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L933)
-- [want while the bucket is another](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L983)
-- [damaged report](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1192)
+- [waiting changes in the report](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L836)
+- [ends while edits go on](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L876)
+- [forgets failures](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L890)
+- [second engine of one store](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L971)
+- [want while the bucket is another](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1021)
+- [damaged report](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1230)
 
 </details>
 
@@ -2905,7 +2904,7 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift: 22 of 61</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift: 21 of 62</summary>
 
 - [key while the first objects are written](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L294)
 - [answers also after the clock was set back](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L600)
@@ -2923,12 +2922,11 @@
 - [names what arrived late](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1140)
 - [no downloads after a stop](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1432)
 - [wait without a problem](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1458)
-- [looks dont keep a command waiting](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1470)
-- [looks before it gives up](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1490)
-- [sees that a repair gets on](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1520)
-- [waits after a long look](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1540)
-- [looks once the engine is gone](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1562)
-- [flush during a discovery](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1576)
+- [looks before it gives up](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1516)
+- [sees that a repair gets on](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1546)
+- [waits after a long look](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1566)
+- [looks once the engine is gone](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1588)
+- [flush during a discovery](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1602)
 
 </details>
 
@@ -3128,12 +3126,11 @@
 
 </details>
 
-<details><summary>Nodal/NodalTests/EmbeddedServiceTests.swift: 4 of 7</summary>
+<details><summary>Nodal/NodalTests/EmbeddedServiceTests.swift: 3 of 7</summary>
 
 - [a download that was asked for stays](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L250)
 - [what no background refresh means](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L266)
 - [local graph has nothing to download](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L276)
-- [a failed download names what the app has](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L289)
 
 </details>
 
@@ -3188,7 +3185,7 @@
 
 </details>
 
-<details><summary>Nodal/NodalTests/LogGraphRepositoryTests.swift: 20 of 47</summary>
+<details><summary>Nodal/NodalTests/LogGraphRepositoryTests.swift: 19 of 47</summary>
 
 - [later watchers of a node](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L130)
 - [a watched node is not read for each watcher](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L150)
@@ -3199,7 +3196,6 @@
 - [what counts as text](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L316)
 - [notices](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L414)
 - [the row of a tag removes only that tag](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L642)
-- [damaged data is not available locally](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L758)
 - [unreadable data counts as remote](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L766)
 - [new data is not shown with the old content](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L782)
 - [the node shows without its data](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L800)

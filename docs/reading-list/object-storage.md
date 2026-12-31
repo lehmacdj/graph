@@ -476,9 +476,10 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 
 - app: [lost answer](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L416)
 
-If the engine finds its own status absent, <b>it creates one with `If-None-Match: *` at once</b>, unless its `device` row says that the id is retired (see Who writes a status).
+If the engine finds its own status absent, <b>it reads its own log and then creates one with `If-None-Match: *`</b> (see Upload), unless its `device` row says that the id is retired (see Who writes a status).
 
 - app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1053) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
+- app: [own log after a lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1094) – After the status was lost, what a copy of this database wrote meanwhile is read, and the count goes on after it, so that others miss nothing.
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
 - Not checked: Recreation and the create condition are tested separately.
 
@@ -530,23 +531,23 @@ A reader doesn't rely on that, since <b>a segment that a later program merges ca
 
 Element 5 holds <b>each change as a CBOR byte string of its original encoding</b>, so that a reader can skip one alone.
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1657)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1667)
 - shared case: [operation not bytes](../../docs/storage-sync-vectors/operations.json#L3734) – An operation that isn't in a byte string.
 - shared case: [operations that dont apply](../../docs/storage-sync-vectors/operations.json#L3369) – One of an unknown version, one with an unknown key and an invalid one, before a valid one that applies. The bytes of all of them are kept.
 
 <b>Their order has no meaning for a reader.</b>
 
-- app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L852) – A change applies whatever is missing before it, and only once.
+- app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L862) – A change applies whatever is missing before it, and only once.
 - shared case: [edge removed](../../docs/storage-sync-vectors/merge.json#L53) – Without node tags, nothing is left.
 
 <b>An empty list is valid and holds nothing</b>, but no writer writes one.
 
-- app: [segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L878) – What a segment holds is recorded, also of changes that were there.
+- app: [segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L888) – What a segment holds is recorded, also of changes that were there.
 - shared case: [no operations](../../docs/storage-sync-vectors/operations.json#L3353) – It holds nothing. No writer writes it.
 
 … <b>no writer writes one</b>.
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1657)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1667)
 
 A segment's plaintext is <b>at most 4 GiB (4,294,967,296 bytes)</b>, and a larger segment is invalid.
 
@@ -586,7 +587,7 @@ It <b>opens a segment larger than 4 MiB into a temporary file in the engine's ca
 
 <b>Nothing of a segment reaches the database until it has opened whole and passed the checks below.</b>
 
-- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1312)
+- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1322)
 - app: [fetching](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteSegmentsTests.swift#L81)
 - Not checked: Envelope rejection and database exclusion are exercised separately.
 
@@ -694,7 +695,7 @@ If the plaintext isn't such an array, or <b>element 0 isn't a uint, a segment is
 
 <b>A reader takes nothing from a segment that fails a check</b>, and the engine adds an `invalid segment` notice.
 
-- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1312)
+- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1322)
 - shared case: [trailing byte](../../docs/storage-sync-vectors/operations.json#L2985)
 
 … <b>the engine adds an `invalid segment` notice</b>.
@@ -722,18 +723,18 @@ If the plaintext isn't such an array, or <b>element 0 isn't a uint, a segment is
 
 A change without an id (see Operations: The id of a change) <b>is skipped alone, and the segment's other changes apply</b>.
 
-- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1312)
+- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1322)
 - shared case: [operations without an id](../../docs/storage-sync-vectors/operations.json#L3406) – An array, no bytes and a cut operation between two valid ones, which apply.
 - model: [a bucket that keeps everything](../../formalization/test_change_sets.py#L928)
 
 The engine adds <b>an `invalid change` notice that names the object</b>.
 
-- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1312)
+- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1322)
 
 <b>An unknown or invalid change with an id is kept</b> (see Unknown and invalid operations).
 
-- app: [invalid changes apply as nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1288)
-- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1075)
+- app: [invalid changes apply as nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1298)
+- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1085)
 
 From a segment that opens, but <b>whose format version is unknown, a reader takes nothing</b>, and the engine reports that an upgrade is needed.
 

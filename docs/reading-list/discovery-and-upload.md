@@ -61,7 +61,7 @@ Discovery reads the directory and the statuses, and <b>lists a log only when its
 
 <b>The device's own log is read like any other, since a copy of its database may write there.</b>
 
-- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1651) – A disk that goes back to an earlier state gets back what it had sent, and what it does then is sent too.
+- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1677) – A disk that goes back to an earlier state gets back what it had sent, and what it does then is sent too.
 
 <b>Fetches and applies every listed segment that it hasn't read, also one that ends above the count</b> (see Writing and applying changes).
 
@@ -125,7 +125,7 @@ Discovery reads the directory and the statuses, and <b>lists a log only when its
 
 <b>If the system kills the program instead, the next discovery fetches again what wasn't stored yet.</b>
 
-- app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1604) – The engine is stopped after every single request and transaction, also between a request and its answer, and another one goes on.
+- app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1630) – The engine is stopped after every single request and transaction, also between a request and its answer, and another one goes on.
 
 A listed segment that answers 404 is gone, for example because the user deleted a damaged one: <b>the engine lists that log again, at once the first time and then with a second between tries</b>, and gives up on the log for this discovery after 30 seconds.
 
@@ -150,7 +150,7 @@ A listed segment that answers 404 is gone, for example because the user deleted 
 
 - app: [endless listing](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L294) – A listing that would never end fails. Until then the engine sends no edits.
 - app: [edits go though no listing works](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L998) – A listing that would never end is reported, and isn't taken for complete. The edits go in the same cycle, and the next one lists again.
-- app: [report after a failed listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1140) – Without the bucket, uploads of files wait, so that they are counted.
+- app: [report after a failed listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1178) – Without the bucket, uploads of files wait, so that they are counted.
 
 A listing may take any time, for example if the device sleeps meanwhile: version 1 deletes nothing, so <b>the listing only lacks what came since it began, and a later one finds that</b>.
 
@@ -410,7 +410,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 <b>Uploads wait while a repair is asked for and hasn't yet marked what the bucket lacks (`sync_state.repair` is 1, see Rebuilding and recovery: The repair).</b>
 
 - app: [waits for others](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1259) – Nothing is sent or read while something else has to come first.
-- app: [sends nothing before it knows](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L875) – Nothing is sent before the marks are set.
+- app: [sends nothing before it knows](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L913) – Nothing is sent before the marks are set.
 
 <b>They also wait while the engine lacks the graph's key, while the first-sync check is pending</b>, and while the database is migrated.
 
@@ -419,7 +419,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>Take the changes that aren't sent, in the order of their local numbers.</b>
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1657)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1667)
 
 <b>Leave out each change whose stored bytes no longer give its id</b>, each change of this device that fails validation (see Unknown and invalid …
 
@@ -427,7 +427,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 … <b>each change of this device that fails validation</b> …
 
-- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2253) – An own change that isn't valid stays here, and the others go. Those of other devices go as they are.
+- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2263) – An own change that isn't valid stays here, and the others go. Those of other devices go as they are.
 
 … <b>each that waits for a blob file which can't be read</b> …
 
@@ -494,7 +494,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>A set-data with inline content needs none.</b>
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1657)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1667)
 
 <b>Write the status with the new count and the last ids</b> (see Devices and the directory: The status object), on the condition that it …
 

@@ -16,7 +16,7 @@
 
 <b>Two databases that write different changes give them different ids.</b>
 
-- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L467)
+- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L472)
 - app: [copies](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L262)
 
 <a name="no-test-1"></a><b>A removal names what its writer saw, so it can't hit a change of the other database.</b>
@@ -33,7 +33,7 @@
 
 <b>Both read the log, so each gets the other's changes.</b>
 
-- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1651) – A disk that goes back to an earlier state gets back what it had sent, and what it does then is sent too.
+- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1677) – A disk that goes back to an earlier state gets back what it had sent, and what it does then is sent too.
 - Not checked: The restored copy reads back its log, with no simultaneous writers in this check.
 
 <b>Both may send the same unsent changes, and every reader takes them once.</b>
@@ -43,7 +43,7 @@
 
 <b>The device gets back what the bucket holds, its own changes included, like any other device's.</b>
 
-- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1651)
+- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1677)
 - model: [go, in formalization/test\_change\_sets.py](../../formalization/test_change_sets.py#L718) – With a bucket that keeps everything
 
 <b>In the device list, the two show as one device, with the name of the last one to write.</b>
@@ -64,7 +64,7 @@
 
 <b>No database takes a new id because it is a copy.</b>
 
-- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L467)
+- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L472)
 - app: [copies](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L262)
 - Not checked: The older model renumbers copies.
 
@@ -90,7 +90,7 @@
 
 <b>The previous id, the clock and 8 random bytes make that sure for copies, for restored disks and for clocks that were set back.</b>
 
-- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L467)
+- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L472)
 - model: [the same edit again after a restored disk](../../formalization/test_change_sets.py#L962)
 - shared case: [change ids](../../docs/storage-sync-vectors/change-ids.json#L2)
 - Not checked: The vectors check hashing, not the source or freshness of the eight bytes.

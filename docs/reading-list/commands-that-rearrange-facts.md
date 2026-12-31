@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/commands-that-rearrange-facts.md) · [All documents](README.md)
 
-<details><summary>6 of 102 rules have no test</summary>
+<details><summary>6 of 101 rules have no test</summary>
 
 - The results follow from add-wins edges: [↓](#no-test-1)
 - Two devices that run the same `rn` leave one edge with two tags. [↓](#no-test-2)
@@ -45,7 +45,7 @@
 
 For each edge it takes away, <b>a remove-edge action that lists every live tag of that edge</b>.
 
-- ge: [removes an edge with every tag that it has](../../cli/src/DAL/Log/StoreSpec.hs#L140)
+- ge: [removes an edge with every tag that it has](../../cli/src/DAL/Log/StoreSpec.hs#L145)
 - app: [removes every tag of an edge](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L691) – Two devices add an edge at once. A tag that the removal didn't list would bring the edge back on every device.
 
 <b>This includes each edge that reads as the same edge because its label is a twin</b> (see Labels and system nodes: Plain labels).
@@ -57,7 +57,7 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 
 - ge: [says before the editor starts which versions saving will replace](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3530)
 - ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3472)
-- app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L708) – An edit replaces the versions that the user saw, not one that arrived while they edited.
+- app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L718) – An edit replaces the versions that the user saw, not one that arrived while they edited.
 
 <b>A rearranging command never removes and adds again a fact that stays</b>, and never sets data to the value a node already has when its data is not in conflict.
 
@@ -69,15 +69,8 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 
 - ge: [writes only what mg changes: the survivor's other edges stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1898)
 - ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2191)
-- app: [nothing changed or failed writes nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L522)
-- app: [equal data is written only in a conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L546) – A write of the same content would undo a concurrent edit. In a conflict it is the user's choice, and has to be written.
-
-<b>Creating a plain label, system nodes and the endpoints of an edge are ensure writes.</b>
-
-- ge: [creates a plain label once for a text, compared in NFC](../../cli/src/DAL/Log/LabelsSpec.hs#L43)
-- ge: [adds the system nodes once](../../cli/src/DAL/Log/LabelsSpec.hs#L22)
-- app: [creates a plain label once](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L285)
-- app: [system nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L69)
+- app: [nothing changed or failed writes nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L532)
+- app: [equal data is written only in a conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L556) – A write of the same content would undo a concurrent edit. In a conflict it is the user's choice, and has to be written.
 
 ## [`rn`, `cl`, `mv`, `cp` and `dd`](../../docs/storage-sync-next/commands-that-rearrange-facts.md#rn-cl-mv-cp-and-dd)
 
@@ -573,9 +566,9 @@ After `sd`, `swd` or `vi`, <b>`ge` corrects the node's types if the content leav
 
 `rmnf` <b>removes every edge of each target node, its node tags, and every edge it labels, and deletes its data</b> (see Merge semantics).
 
-- ge: [deletes a node with every edge that it is part of](../../cli/src/DAL/Log/StoreSpec.hs#L169)
-- ge: [deletes a node's data with it, if it has any](../../cli/src/DAL/Log/StoreSpec.hs#L180)
-- app: [deleting a node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L628)
+- ge: [deletes a node with every edge that it is part of](../../cli/src/DAL/Log/StoreSpec.hs#L174)
+- ge: [deletes a node's data with it, if it has any](../../cli/src/DAL/Log/StoreSpec.hs#L185)
+- app: [deleting a node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L638)
 
 <b>If any target is a system node, `rmnf` deletes nothing.</b>
 
