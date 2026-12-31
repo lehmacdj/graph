@@ -1015,7 +1015,42 @@ app = "-"
 
 [[rule]]
 section = "label-texts-on-a-device"
-text = "When `vi` or `text` stores such data as the text of a label, or a text with U+0000, `ge` warns that no typed text finds the label by it (`label-not-text`)."
+text = "stores text composed, and says so if that changed its bytes (`label-text-composed`)."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#composes the text that a command gives a label, and no other data",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#composes the text of a name that split or mg copies",
+]
+app = "-"
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "Only the text of a label, or the name of a node, is changed: all other data keeps the bytes that it was given"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#keeps decomposed text in data that isn't a label's, whichever command stores it",
+]
+app = "-"
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "Data that isn't UTF-8, or has U+0000 in it, stays as it is, since composing makes no typed text of it."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says that data which vi or text stored is no text for a label"]
+app = "-"
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "So does text over 64 KiB that is copied from another node, which would have to be read for it."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#composes a long text of a label that vi saves, but none over 64 KiB that is copied"]
+app = "-"
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "A node that becomes a label or a name later keeps its data, until `vi` saves it."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#composes the text that a label had only when vi saves it"]
+app = "-"
+
+[[rule]]
+section = "label-texts-on-a-device"
+text = "When `vi` or `text` gives a label data that isn't UTF-8, or a text with U+0000, `ge` stores it and warns that no typed text finds the label by it (`label-not-text`)."
 ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says that data which vi or text stored is no text for a label"]
 app = "-"
 

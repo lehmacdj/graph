@@ -23,7 +23,9 @@ module DAL.Log.Labels
 
     -- * Writing
     plainLabelFor,
+    composeLabelText,
     whyNoLabelText,
+    longestShownText,
     ensureSystemNodes,
     lacksSystemNodes,
 
@@ -242,6 +244,13 @@ labelInfos tx ns =
       | otherwise = case eitherDecodeUtf8 bytes of
           Right text | toNFC text == text -> LabelText text
           _ -> NotText
+
+-- | The text of a label as it is stored: composed, as 'plainLabelFor' stores it.
+-- Bytes that no composing makes a text that can be typed stay as they are.
+composeLabelText :: ByteString -> ByteString
+composeLabelText bytes = case eitherDecodeUtf8 bytes of
+  Right text | '\0' `notElem` text -> encodeUtf8 (toNFC text)
+  _ -> bytes
 
 -- | Why no typed text finds a label with these bytes for its text, if none does
 whyNoLabelText :: ByteString -> Maybe Text

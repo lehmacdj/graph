@@ -18,7 +18,7 @@ A blob file is written in this order, so that a file that a committed change nam
 - Blob files are immutable. To edit data, for example with `vi`, a program edits a copy and stores the result as a new blob.
 - The hash alone decides whether a file is right. If a version without inline content names a hash with the wrong size, readers accept the file and use its real length once they have it.
 - A file whose content doesn't match its name counts as absent, for uploads, wants and readers alike, and is replaced.
-- Programs stream blobs. They never hold a whole blob of more than 1 MiB in memory. `ge` does in two cases: what it fetches from a URL, and the text of a label that `vi` has saved, since comparing it with its composed form (NFC) takes all of it. [AGENT CHOICE: blobs-held-whole]
+- Programs stream blobs. They never hold a whole blob of more than 1 MiB in memory. `ge` does in two cases: what it fetches from a URL, and the text of a label that `vi` has saved, since composing it (NFC) takes all of it. [AGENT CHOICE: blobs-held-whole]
 - A failed command may leave a blob file that nothing refers to, and so may a URL import. The command must not delete it: the engine or the app may be about to refer to it, and GraphKit doesn't check the file again inside its write transaction. These files cost only space. `ge` checks whether it may write before it reads a file or fetches anything, which avoids most of them.
 
 ## Inline content and references

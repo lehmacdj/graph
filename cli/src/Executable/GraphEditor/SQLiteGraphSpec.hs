@@ -1612,25 +1612,31 @@ spec_sqliteGraph = againIfGeIsKilled do
       (command, code, out) `shouldBe` (command, 1, "")
       decodeUtf8 err `shouldSatisfy` (("(blob-damaged " :: Text) `isInfixOf`)
     doesPathExist ran `shouldReturn` False
-  it "stores nothing in a graph that takes the place of the one that vi edits" $ inScratch \scratch -> do
-    let dir = scratch </> "g"
-        dataHome = scratch </> "data"
-        editor = scratch </> "editor"
-    writeFile (scratch </> "one") (big "one")
-    writeFile editor . encodeUtf8 . unlines $
-      [ "#!/bin/sh" :: Text,
-        "cd '" <> pack scratch <> "' && mv g away && mv other g && cp one \"$1\""
-      ]
-    setFileMode editor 0o755
-    _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
-    _ <- geNew ["--new", "--sqlite", scratch </> "other", "-e", "nid"]
-    (code, _, err) <- geWith [("EDITOR", editor), ("XDG_DATA_HOME", dataHome)] dir ["-e", "at a vi"]
-    code `shouldBe` 1
-    for_ ["(graph-moved)", "(vi-edit-kept)"] \part ->
-      decodeUtf8 err `shouldSatisfy` ((part :: Text) `isInfixOf`)
-    listDirectory (blobsDirectory dir) `shouldReturn` []
-    file <- editKeptIn dataHome
-    readFile file `shouldReturn` big "one"
+  for_
+    [ ("a node", "a", big "one"),
+      -- (which is composed)
+      ("a label", show plainLabelsNID <> "/a", mconcat (replicate 1000 "e\204\129"))
+    ]
+    \(what, path, saved) ->
+      it ("stores nothing in a graph that takes the place of the one in which vi edits " <> what) . inScratch $ \scratch -> do
+        let dir = scratch </> "g"
+            dataHome = scratch </> "data"
+            editor = scratch </> "editor"
+        writeFile (scratch </> "one") saved
+        writeFile editor . encodeUtf8 . unlines $
+          [ "#!/bin/sh" :: Text,
+            "cd '" <> pack scratch <> "' && mv g away && mv other g && cp one \"$1\""
+          ]
+        setFileMode editor 0o755
+        _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
+        _ <- geNew ["--new", "--sqlite", scratch </> "other", "-e", "nid"]
+        (code, _, err) <- geWith [("EDITOR", editor), ("XDG_DATA_HOME", dataHome)] dir ["-e", "at " <> path <> " vi"]
+        code `shouldBe` 1
+        for_ ["(graph-moved)", "(vi-edit-kept)"] \part ->
+          decodeUtf8 err `shouldSatisfy` ((part :: Text) `isInfixOf`)
+        listDirectory (blobsDirectory dir) `shouldReturn` []
+        file <- editKeptIn dataHome
+        readFile file `shouldReturn` saved
   it "says that the graph moved also if vi would look at the old data to store the edit" $ inScratch \scratch ->
     for_ [("typed", []), ("noeol", ["-e", "tag " <> show mimeTypesNID <> "/text/noeol a"])] \(name, tagging) -> do
       let dir = scratch </> name
@@ -1729,19 +1735,154 @@ spec_sqliteGraph = againIfGeIsKilled do
             query g.database "SELECT count(*) FROM data WHERE inline = ?" [SQLBlob bytes]
               `shouldReturn` [[SQLInteger 1]]
           label name = show plainLabelsNID <> "/" <> name
-          decomposed = "cafe\204\129" :: ByteString
-      _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a; mk b; mk c; mk s"]
-      vi (label "a") "cafe\\314\\201\\012" >>= warnsOf "NFC"
-      stores decomposed
-      vi (label "b") "x\\000y" >>= warnsOf "U+0000"
-      stores "x\0y"
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "mk b; mk c; mk s"]
+      -- (composing it would find it no better)
+      vi (label "b") "e\\314\\201\\000y" >>= warnsOf "U+0000"
+      stores "e\204\129\0y"
       vi (label "c") "\\377" >>= warnsOf "UTF-8"
       stores "\255"
-      ge dir ["-e", "at s text name ne\769e"] >>= warnsOf "NFC"
-      -- where labels aren't nodes, it is only data
+  it "composes the text that a command gives a label, and no other data" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          vi path script =
+            geWith [("EDITOR", "sh -c '" <> script <> "'")] dir ["-e", "at " <> path <> " vi"]
+          saving = vi' "cafe\\314\\201\\012"
+          vi' bytes path = vi path ("printf \"" <> bytes <> "\" > $0")
+          composes (code, _, err) = do
+            code `shouldBe` (0 :: Int)
+            decodeUtf8 err `shouldSatisfy` (("(label-text-composed)" :: Text) `isInfixOf`)
+            decodeUtf8 err `shouldNotSatisfy` (("(label-not-text)" :: Text) `isInfixOf`)
+          counts bytes = withLogGraph "ge test" (pure ()) dir \g ->
+            query g.database "SELECT count(*) FROM data WHERE inline = ?" [SQLBlob bytes]
+          changes = withLogGraph "ge test" (pure ()) dir \g ->
+            query g.database "SELECT count(*) FROM change" []
+          label name = show plainLabelsNID <> "/" <> name
+          decomposed = "cafe\204\129" :: ByteString
+          composed = "caf\195\169" :: ByteString
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a/x; mk b; mk s/name/n; mk t/name/n; mk d"]
+      saving (label "a") >>= composes
+      counts composed `shouldReturn` [[SQLInteger 1]]
+      (code, _, _) <- ge dir ["-e", "at caf\233/x nid"]
+      code `shouldBe` 0
+      -- the same text again is no change, whichever way it is written
+      before <- changes
+      saving (label "caf\233") `shouldReturn` (0, "", "")
+      vi' "caf\\303\\251\\012" (label "caf\233") `shouldReturn` (0, "", "")
+      changes `shouldReturn` before
+      -- the names of other labels
+      ge dir ["-e", "at s text name cafe\769"] >>= composes
+      counts decomposed `shouldReturn` [[SQLInteger 0]]
+      -- other data is stored as it is, also where labels aren't nodes
+      saving "d" `shouldReturn` (0, "", "")
+      counts (decomposed <> "\n") `shouldReturn` [[SQLInteger 1]]
+      ge dir ["-e", "text e cafe\769"] `shouldReturn` (0, "", "")
+      counts decomposed `shouldReturn` [[SQLInteger 1]]
       geNew ["--new", scratch </> "files", "-e", "text note ne\769e"] `shouldReturn` (0, "", "")
-      -- other data may be anything
-      vi "s" "cafe\\314\\201" `shouldReturn` (0, "", "")
+      -- copies of it to labels, twice without a second change
+      ge dir ["-e", "at t/name sd @000000000000/e"] >>= composes
+      again <- changes
+      ge dir ["-e", "at t/name sd @000000000000/e"] >>= composes
+      changes `shouldReturn` again
+      counts decomposed `shouldReturn` [[SQLInteger 1]]
+      ge dir ["-e", "at " <> label "b" <> " swd @000000000000/e"] >>= composes
+      counts decomposed `shouldReturn` [[SQLInteger 0]]
+      counts "b" `shouldReturn` [[SQLInteger 1]]
+  it "keeps decomposed text in data that isn't a label's, whichever command stores it" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          decomposed = "cafe\204\129" :: ByteString
+          composed = "caf\195\169" :: ByteString
+          runs line = do
+            (code, _, err) <- ge dir ["-e", line]
+            (line, code, err) `shouldBe` (line, 0, "")
+          has path bytes = ge dir ["-e", "at " <> path <> " cat"] `shouldReturn` (0, bytes, "")
+          stored = withLogGraph "ge test" (pure ()) dir \g ->
+            query g.database "SELECT count(*) FROM data WHERE inline = ?" [SQLBlob decomposed]
+      createDirectory (scratch </> "files")
+      writeFile (scratch </> "files" </> "f.txt") decomposed
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a; mk b; mk c; mk d"]
+      runs (":import " <> scratch </> "files")
+      stored `shouldReturn` [[SQLInteger 1]]
+      runs "text e cafe\769"
+      stored `shouldReturn` [[SQLInteger 2]]
+      _ <- geWith [("EDITOR", "sh -c 'printf \"cafe\\314\\201\" > $0'")] dir ["-e", "at a vi"]
+      has "a" decomposed
+      runs "at b sd @000000000000/e"
+      has "b" decomposed
+      -- both encodings of a text, each as it was given
+      runs "text f caf\233"
+      has "f" composed
+      runs "at b swd @000000000000/f"
+      has "b" composed
+      has "f" decomposed
+      before <- stored
+      runs "at f split"
+      stored >>= (`shouldNotBe` before)
+      runs "mg --keep a c"
+      has "c" decomposed
+      -- also when the data comes from a label that has such a text
+      (_, e, _) <- ge dir ["-e", "at e nid"]
+      runs ("mk s/name/" <> unpack (T.strip (decodeUtf8 e)))
+      runs "at d sd @000000000000/e"
+      has "d" decomposed
+  it "composes the text that a label had only when vi saves it" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          vi script = geWith [("EDITOR", script)] dir ["-e", "at s/name vi"]
+          counts bytes = withLogGraph "ge test" (pure ()) dir \g ->
+            query g.database "SELECT count(*) FROM data WHERE inline = ?" [SQLBlob bytes]
+      -- it had the text before it held a name
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "mk s\ntext e cafe\769"]
+      (_, e, _) <- ge dir ["-e", "at e nid"]
+      _ <- ge dir ["-e", "mk s/name/" <> unpack (T.strip (decodeUtf8 e))]
+      vi "true" `shouldReturn` (0, "", "")
+      counts "cafe\204\129" `shouldReturn` [[SQLInteger 1]]
+      (code, _, err) <- vi "touch"
+      code `shouldBe` 0
+      decodeUtf8 err `shouldSatisfy` (("(label-text-composed)" :: Text) `isInfixOf`)
+      counts "cafe\204\129" `shouldReturn` [[SQLInteger 0]]
+      vi "touch" `shouldReturn` (0, "", "")
+  it "composes a long text of a label that vi saves, but none over 64 KiB that is copied" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          savingIn path bytes = do
+            writeFile (scratch </> "text") bytes
+            geWith [("EDITOR", "cp " <> (scratch </> "text"))] dir ["-e", "at " <> path <> " vi"]
+          composes (code, _, err) = do
+            code `shouldBe` (0 :: Int)
+            -- once, though the transaction runs again for a text that is a blob
+            map ("(label-text-composed)" `isSuffixOf`) (lines (decodeUtf8 err :: Text)) `shouldBe` [True]
+          named bytes = ge dir ["-e", "at s/name cat"] `shouldReturn` (0, bytes, "")
+          -- 64 KiB, and a byte more
+          longest = mconcat (replicate 21845 "e\204\129") <> "a" :: ByteString
+          tooLong = longest <> "a"
+          composed = mconcat (replicate 21845 "\195\169") <> "a" :: ByteString
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "mk s/name/n; mk e; mk f"]
+      savingIn "e" longest `shouldReturn` (0, "", "")
+      savingIn "f" tooLong `shouldReturn` (0, "", "")
+      ge dir ["-e", "at s/name sd @000000000000/e"] >>= composes
+      named composed
+      ge dir ["-e", "at s/name sd @000000000000/f"] `shouldReturn` (0, "", "")
+      named tooLong
+      savingIn "s/name" tooLong >>= composes
+      named (composed <> "a")
+  it "composes the text of a name that split or mg copies" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          composes (code, _, err) = do
+            code `shouldBe` (0 :: Int)
+            decodeUtf8 err `shouldSatisfy` (("(label-text-composed)" :: Text) `isInfixOf`)
+          counts = for ["cafe\204\129", "caf\195\169"] \bytes -> withLogGraph "ge test" (pure ()) dir \g ->
+            query g.database "SELECT count(*) FROM data WHERE inline = ?" [SQLBlob bytes]
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "mk s; mk t/name/n\ntext e cafe\769"]
+      (_, e, _) <- ge dir ["-e", "at e nid"]
+      _ <- ge dir ["-e", "mk s/name/" <> unpack (T.strip (decodeUtf8 e))]
+      ge dir ["-e", "at e split"] >>= composes
+      -- (the node itself is as it was)
+      counts `shouldReturn` [[[SQLInteger 1]], [[SQLInteger 1]]]
+      _ <- ge dir ["-e", "text f cafe\769"]
+      ge dir ["-e", "mg --keep f t/name"] >>= composes
+      counts `shouldReturn` [[[SQLInteger 1]], [[SQLInteger 2]]]
   it "sets the data that vi edited also when the graph is rebuilt meanwhile" $
     inScratch \scratch -> do
       let dir = scratch </> "g"

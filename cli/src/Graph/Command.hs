@@ -10,7 +10,7 @@ import DAL.Interpreters.SQLiteGraphEditing (inOneTransaction, storingBlobs, stor
 import DAL.Log.Blobs (copyOfFile, dataDigest, readingData, withoutLastByte)
 import DAL.Log.Check (checkSQLiteGraph)
 import DAL.Log.Database (Access (..), LogGraph (..), checkCanWrite, checkNotMoved, filesToImport, inTransaction)
-import DAL.Log.Labels (whyNoLabelText)
+import DAL.Log.Labels (composeLabelText, longestShownText, whyNoLabelText)
 import DAL.Log.Wants (wantIfFree)
 import DAL.RawGraph
 import DAL.SQLite.Database (catchingDatabaseErrors)
@@ -1847,6 +1847,9 @@ mergeIntoStubs large args = do
       types <- concat <$> traverse (typesOf tree) plan.discarded
       pure . map (describeType tree) $ filter (`notElem` own) (ordNub types)
     mergeAsPlanned plan
+    when (isJust plan.dataFrom) $
+      composedCopyOfData plan.survivor plan.survivor
+        >>= traverse_ (writeComposed plan.survivor)
     for_ plan.dropped \(stub, other) ->
       echo . unpack $ tshow stub ++ " no longer leads to " ++ tshow other
     unless (null plan.discarded) . warnText $
@@ -2337,11 +2340,18 @@ editingCopyOfData g n version = do
               isUntouched = maybe (isNothing original) (isOld . fst) settled
           notingUnless isStored (if isJust saved then editKept else notDeleted) $
             do
-              edited <- restore (traverse withoutAddedNewline saved)
-              let -- saving one of several versions chooses it, also unchanged
+              given <- restore (traverse withoutAddedNewline saved)
+              let isNew = (dataDigest <$> given) /= (dataDigest <$> original)
+              -- composing alone is no reason to write what the user didn't save
+              composed <-
+                if isLabel && (isNew || not isUntouched)
+                  then restore (liftIO (join <$> traverse composedText given))
+                  else pure Nothing
+              let edited = maybe given (Just . Left) composed
+                  -- saving one of several versions chooses it, also unchanged
                   isChoice = length contents > 1 && not isUntouched
               when ((dataDigest <$> edited) /= (dataDigest <$> original) || isChoice) do
-                restore (setEdited edited)
+                restore (setEdited (isJust composed) edited)
                 -- (the data is deleted by now, also if nobody can be told)
                 when (isNothing edited && isNothing g.dryRun) $
                   warn (OtherError ("Note: the data of " <> tshow n <> " was deleted, since the editor removed its file"))
@@ -2413,7 +2423,7 @@ editingCopyOfData g n version = do
             "Note: the editor's file and what is beside it stay in "
               <> pack dir
               <> "; what is saved there from now on isn't put into the graph (vi-files-left)"
-        setEdited copied = do
+        setEdited isComposed copied = do
           edited <- for copied \case
             Left bytes -> pure (Left bytes)
             Right blob -> do
@@ -2431,6 +2441,7 @@ editingCopyOfData g n version = do
                 lookup (dataDigest new) known
           editing . correctingTypes (if null types then mempty else known <> knownBefore) [(n, Nothing)] $ do
             replaceSeen edited
+            when isComposed (noteComposed n)
             traverse_ (givingType n) firstEvidence
         -- what another device wrote since then stays, in conflict with it
         replaceSeen edited = do
@@ -2539,13 +2550,100 @@ unfinishedMerge stub survivors =
     ++ intercalate " or " (map tshow survivors)
     ++ " finishes the merge"
 
+-- | Whether the node's data is the text of a label, which is stored composed
+storesLabelText ::
+  (LabelledReading effs, Members [Dualizeable, IOE] effs) => NID -> Eff effs Bool
+storesLabelText n = labelsAreNodes <&&> withoutDualizing (holdsTextOfLabel n)
+
+-- | Say that the bytes stored aren't those that the user gave
+noteComposed :: (Warn UserError :> effs) => NID -> Eff effs ()
+noteComposed n =
+  warnText $
+    "Note: the data of "
+      <> tshow n
+      <> " is the text of a label, so it was stored composed (Unicode NFC), as typed"
+      <> " text is (label-text-composed)"
+
+-- | The text of a label composed, if it isn't yet. This holds all of it.
+composedText :: Either ByteString FileData -> IO (Maybe ByteString)
+composedText content = readingData content \pieces -> do
+  let given = toStrict pieces
+      composed = composeLabelText given
+  evaluate $ justIfTrue (composed /= given) composed
+
+-- | One of the contents of the first node, composed, if it is to become the text of
+-- a label, the second node, and isn't composed yet. A content that isn't on this
+-- device, or is longer than what labels are shown by, isn't read for this.
+composedCopy ::
+  (LabelledReading effs, Members [Dualizeable, IOE, Error UserError] effs) =>
+  NID -> Maybe ByteString -> NID -> Eff effs (Maybe ByteString)
+composedCopy source digest target =
+  storesLabelText target >>= \case
+    False -> pure Nothing
+    True -> do
+      contents <- getDataContents source
+      let isShort c = c.hash == digest && fromIntegral c.size <= longestShownText
+          -- the size that a version names can be wrong
+          isHeld = (<= longestShownText) . either (fromIntegral . length) (.size)
+      content <-
+        if isJust digest && any isShort contents
+          then either (const Nothing) id <$> tryError @UserError (readContent source digest)
+          else pure Nothing
+      liftIO $ join <$> traverse composedText (content >>= \c -> justIfTrue (isHeld c) c)
+
+-- | 'composedCopy' of the data of a node that isn't in conflict
+composedCopyOfData ::
+  (LabelledReading effs, Members [Dualizeable, IOE, Error UserError] effs) =>
+  NID -> NID -> Eff effs (Maybe ByteString)
+composedCopyOfData source target =
+  getDataContents source >>= \case
+    [c] -> composedCopy source c.hash target
+    _ -> pure Nothing
+
+writeComposed ::
+  (Members [GraphDataEditing, Warn UserError] effs) => NID -> ByteString -> Eff effs ()
+writeComposed n composed = writeRawData n composed >> noteComposed n
+
+-- | 'copyRawData', composing the text of a label
+copyData ::
+  ( LabelledReading effs,
+    Members [GraphDataEditing, Dualizeable, IOE, Error UserError, Warn UserError] effs
+  ) =>
+  NID -> NID -> Eff effs ()
+copyData source target =
+  composedCopyOfData source target
+    >>= maybe (copyRawData source target) (writeComposed target)
+
+-- | 'copyContent', composing the text of a label
+copyVersion ::
+  ( LabelledReading effs,
+    Members [GraphDataEditing, Dualizeable, IOE, Error UserError, Warn UserError] effs
+  ) =>
+  NID -> Maybe ByteString -> NID -> Eff effs ()
+copyVersion source digest target =
+  composedCopy source digest target
+    >>= maybe (copyContent source digest target) (writeComposed target)
+
+-- | 'swapRawData', composing the texts of labels
+swapData ::
+  ( LabelledReading effs,
+    Members [GraphDataEditing, Dualizeable, IOE, Error UserError, Warn UserError] effs
+  ) =>
+  NID -> NID -> Eff effs ()
+swapData a b =
+  ((,) <$> composedCopyOfData b a <*> composedCopyOfData a b) >>= \case
+    (Nothing, Nothing) -> swapRawData a b
+    (Just forA, Nothing) -> copyRawData a b >> writeComposed a forA
+    (Nothing, Just forB) -> copyRawData b a >> writeComposed b forB
+    (Just forA, Just forB) -> writeComposed a forA >> writeComposed b forB
+
 -- | Say so if the user has given a label this data for its text, and no typed text
 -- finds the label by it
 warnOfNoLabelText ::
-  (LabelledReading effs, Members [Warn UserError, IOE] effs) =>
+  (LabelledReading effs, Members [Dualizeable, IOE, Warn UserError] effs) =>
   NID -> Either ByteString FileData -> Eff effs ()
 warnOfNoLabelText n content =
-  whenM (labelsAreNodes <&&> holdsTextOfLabel n) do
+  whenM (storesLabelText n) do
     -- (this holds all of the text, which 'whyNoLabelText' normalizes)
     problem <- liftIO $ readingData content (evaluate . whyNoLabelText . toStrict)
     for_ problem \why ->
@@ -2695,7 +2793,7 @@ firstTagNode p = case p of
 -- of the node's edges. The node keeps the one that is named, or else the oldest
 -- that is no deletion. Data that is not in conflict is copied to one new node.
 splitNode ::
-  (Members [GraphMetadataEditing, Labels, GraphDataEditing, FreshNID, Echo, GetTime, Dualizeable, Error UserError] effs) =>
+  (Members [GraphMetadataEditing, Labels, GraphDataEditing, FreshNID, Echo, GetTime, Dualizeable, IOE, Error UserError, Warn UserError] effs) =>
   NID ->
   Maybe VersionName ->
   Eff effs ()
@@ -2726,15 +2824,15 @@ splitNode n version = do
           <> commandAt n "sd ^deleted"
       others <- for (filter ((/= kept) . (.hash)) written) \c -> do
         new <- copyOfNode
-        copyContent n c.hash new
+        copyVersion n c.hash new
         pure (tshow new <> " has " <> described c)
-      copyContent n kept n
+      copyVersion n kept n
       for_ (filter ((== kept) . (.hash)) written) \c ->
         echo . unpack $ tshow n <> " keeps " <> described c
       traverse_ (echo . unpack) others
     else do
       new <- copyOfNode
-      for_ written \c -> copyContent n c.hash new
+      for_ written \c -> copyVersion n c.hash new
       echo . unpack $ tshow new <> " is a copy of " <> tshow n
   where
     copyOfNode = do
@@ -2928,8 +3026,11 @@ runCommand' open = \case
       vNid <-
         (subsumeUserError @Missing . taggingFreshNodesWithTime)
           (transitionsFreshVia nid label)
-      writeRawData vNid bytes
-      warnOfNoLabelText vNid (Left bytes)
+      isLabel <- storesLabelText vNid
+      let stored = if isLabel then composeLabelText bytes else bytes
+      writeRawData vNid stored
+      when (stored /= bytes) (noteComposed vNid)
+      warnOfNoLabelText vNid (Left stored)
       traverse_ (givingType vNid) evidence
   Describe d -> runCommand' open (Text (ById Nothing descriptionLabelNID) d)
   At p0 c -> do
@@ -3188,7 +3289,7 @@ runCommand' open = \case
             DeletedVersion -> deleteRawData nid
             VersionPrefix _ -> do
               content <- contentOf nid version
-              copyContent nid content nid
+              copyVersion nid content nid
       DataOfNode p0 -> do
         known <- knowing =<< contentsAtPath p0
         inOneOperation (urlsIn p0) do
@@ -3209,7 +3310,7 @@ runCommand' open = \case
                 ++ ", write "
                 ++ commandAt nid "set-data ^deleted"
             when (other /= nid) $
-              correctingTypes known [(nid, Just other)] (tellingReplaced nid (copyRawData other nid))
+              correctingTypes known [(nid, Just other)] (tellingReplaced nid (copyData other nid))
   SwapData p0 -> do
     nid <- currentLocation
     checkingWritable
@@ -3222,7 +3323,7 @@ runCommand' open = \case
         _ <- subsumeUserError @Missing (getNodeSem @LabelRef nid)
         other <- targetOf "swap-data" nid p
         when (other /= nid) $
-          correctingTypes known [(nid, Just other), (other, Just nid)] (swapRawData nid other)
+          correctingTypes known [(nid, Just other), (other, Just nid)] (swapData nid other)
   Split version -> do
     nid <- currentLocation
     editing do
