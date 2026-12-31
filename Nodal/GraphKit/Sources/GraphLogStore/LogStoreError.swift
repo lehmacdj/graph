@@ -126,9 +126,8 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
         case .blobDamaged(let hash):
             "The file of the data \(hash.hex) is damaged (blob-damaged)"
         case .inlineDataDamaged(let hash):
-            "The data \(hash.hex) is damaged in the graph's database. \"Rebuild this graph\" in "
-                + "the graph's sync settings, or ge sync rebuild, gets it from the graph's log, if "
-                + "that is intact (inline-data-damaged)"
+            "The data \(hash.hex) is damaged in the graph's database. ge sync rebuild gets it "
+                + "from the graph's log, if that is intact (inline-data-damaged)"
         case .notSynced:
             "The graph isn't synced with a bucket. ge sync add syncs it (not-synced)"
         case .retiredDevice:

@@ -332,4 +332,28 @@ import Testing
         guard case .failed(let problem)? = states.first else { return #expect(Bool(false), "\(states)") }
         #expect(problem.description.contains("isn't synced"))
     }
+
+    @Test func aFailedDownloadNamesWhatTheAppHas() async throws {
+        let (_, file, graph) = service("only")
+        let store = try await LogGraphRepository.createGraph(at: graph, options: .app)
+        _ = try await SyncSetup(remote: remote.remote, keys: keys)
+            .add(store, to: try remote.objectStore { throw CancellationError() })
+        let hash = try #require(try store.content(Data(repeating: 1, count: 3_000)).hash)
+        var isRecorded = false
+        for await state in DataDownloads(store: store, configuration: file).follow(hash) {
+            guard case .failed(let problem) = state else { continue }
+            if !isRecorded {
+                // As an engine does once the file was asked for.
+                try await store.recordFailure(
+                    of: hash, "\(BlobDownloadError.damaged(object: "o", reason: "The key is wrong"))")
+                isRecorded = true
+                continue
+            }
+            #expect(problem.description
+                == "The data can't be downloaded now. The stored copy, o, is damaged or was written with a "
+                + "wrong key; delete it in the bucket, then run “Repair the bucket” in the sync settings on "
+                + "every device. The key is wrong (blob-damaged)")
+            break
+        }
+    }
 }

@@ -92,7 +92,7 @@ struct DataDownloads: Sendable {
                         "The data's file is missing from this device or damaged, and the graph isn't synced, "
                             + "so there is nowhere to download it from (\(LogStoreError.blobMissing(hash)))"))
                 } catch {
-                    state = .failed(DataProblem(describe(error)))
+                    state = .failed(DataProblem(inApp(describe(error))))
                 }
                 if Task.isCancelled { break }
                 if state != latest { tell(state) }
@@ -116,7 +116,7 @@ struct DataDownloads: Sendable {
         if let entry, entry.isStopped {
             return (.failed(Self.inRecovery), false)
         }
-        if let error = want.error { return (.failed(Self.problem(error)), false) }
+        if let error = want.error { return (.failed(problem(error)), false) }
         if try EngineLock.isHeld(graph: store.directory) { return (nil, true) }
         if let entry = configuration.unreadable(directory: path) {
             return (.failed(Self.unreadable(entry)), false)
@@ -126,7 +126,12 @@ struct DataDownloads: Sendable {
 
     // MARK: Texts
 
-    private static func problem(_ error: String) -> DataProblem {
+    /// The engine's texts name commands of `ge`.
+    private func inApp(_ text: String) -> String {
+        SyncAdvice.app.adapted(text, of: store.directory)
+    }
+
+    private func problem(_ error: String) -> DataProblem {
         if error.contains("(blob-not-in-remote)") {
             return DataProblem(
                 "This data isn't in the bucket: no device has uploaded it yet, or it was lost there. "
@@ -134,7 +139,7 @@ struct DataDownloads: Sendable {
                 .waits)
         }
         return DataProblem(
-            "The data can't be downloaded now. \(error)",
+            "The data can't be downloaded now. \(inApp(error))",
             GraphSyncState.isPassing(error) ? .waits : .broken)
     }
     private static let paused = DataProblem(

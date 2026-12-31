@@ -29,24 +29,21 @@ extension SyncAdvice {
             : "This app can't make a new graph of what can still be read yet, so don't delete the app: "
                 + "that deletes its graphs too"
     }
-    #if os(iOS)
-    private static let hasTerminal = false
-    #else
-    private static let hasTerminal = true
-    #endif
 
     /// How to start the sync service, to follow "sync isn't running". Empty on iOS, where there is
     /// none.
-    public var serviceStart: String { serviceStart(hasService: Self.hasService) }
+    public var serviceStart: String { serviceStart(hasService: Self.isOnMac) }
     func serviceStart(hasService: Bool) -> String {
         if !hasService { return "" }
         return ". Turn on “Sync service” in the sync settings\(self == .ge ? " of Nodal" : ""), or off "
             + "and on again if it is on"
     }
+
+    /// `os(iOS)` also holds for the app on a Mac.
     #if os(macOS) || targetEnvironment(macCatalyst)
-    private static let hasService = true
+    private static let isOnMac = true
     #else
-    private static let hasService = false
+    private static let isOnMac = false
     #endif
 
     /// An error of whatever reads or writes a graph, for this user.
@@ -59,7 +56,7 @@ extension SyncAdvice {
     /// A text of the engine or of an action, which names commands of `ge` and paths, for this
     /// user. The app calls a graph by its name.
     public func adapted(_ text: String, of directory: URL) -> String {
-        adapted(text, of: directory, hasTerminal: Self.hasTerminal)
+        adapted(text, of: directory, hasTerminal: Self.isOnMac)
     }
 
     package func adapted(_ text: String, of directory: URL, hasTerminal: Bool) -> String {

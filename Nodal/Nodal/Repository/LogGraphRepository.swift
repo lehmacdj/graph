@@ -10,6 +10,7 @@ import GraphEncryption
 import GraphLog
 import GraphLogStore
 import GraphStore
+import GraphSync
 import SyncService
 
 /// A ``GraphRepository`` on a SQLite graph: a `LogStore` over a directory
@@ -164,7 +165,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
             // only this device has the graph, as the refresh finds out too
         } catch {
             logError("asking for the data of \(nid) failed: \(error)")
-            watches[nid]?.data.publish(.unavailable(url: url, DataProblem(describe(error))))
+            watches[nid]?.data.publish(.unavailable(url: url, problem(error)))
             return
         }
         guard let watch = watches[nid] else { return }
@@ -186,7 +187,14 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
             throw DataProblem(
                 "The data isn't on this device yet, or its file is damaged. Open the node to download it "
                     + "(\(LogStoreError.blobMissing(hash)))")
+        } catch let error as LogStoreError {
+            throw problem(error)
         }
+    }
+
+    /// GraphKit's errors name commands of `ge`.
+    private func problem(_ error: any Error) -> DataProblem {
+        DataProblem(SyncAdvice.app.adapted(describe(error), of: store.directory))
     }
 
     func dataDescription(of nid: NID) async throws -> DataDescription? {
@@ -224,7 +232,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
             do {
                 return tell(.loaded(LocalData(try hash.checked(inline))))
             } catch {
-                return tell(.failed(error))
+                return tell(.failed(problem(error)))
             }
         }
         if await !isIntact(hash) {
@@ -241,7 +249,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         do {
             tell(.loaded(try LocalData(file: store.blobs.url(for: hash))))
         } catch {
-            tell(.failed(error))
+            tell(.failed(problem(error)))
         }
     }
 
@@ -339,7 +347,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
             watch.availability.fail(error)
             // who follows the data has its availability already, and can show the rest without it
             if let url = watch.availability.latest?.url, watch.data.latest?.url != url {
-                watch.data.publish(.unavailable(url: url, DataProblem(describe(error))))
+                watch.data.publish(.unavailable(url: url, problem(error)))
             }
         }
     }
@@ -381,7 +389,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
                 return (.availableLocally(url), .content(LocalData(try hash.checked(inline)), url: url))
             } catch {
                 // no download helps: it is here, and damaged
-                return (.availableLocally(url), .unavailable(url: url, DataProblem(describe(error))))
+                return (.availableLocally(url), .unavailable(url: url, problem(error)))
             }
         case .content(let hash, let size, nil):
             let url = store.blobs.url(for: hash)
@@ -396,14 +404,14 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
                 } catch {
                     // it changed, or can't be read, since it was checked
                     watch.checked = nil
-                    return (.availableRemotely(url), .unavailable(url: url, DataProblem(describe(error))))
+                    return (.availableRemotely(url), .unavailable(url: url, problem(error)))
                 }
             }
             let mayDownload: Bool
             do {
                 mayDownload = try await self.mayDownload(hash, size, watch)
             } catch {
-                return (.availableRemotely(url), .unavailable(url: url, DataProblem(describe(error))))
+                return (.availableRemotely(url), .unavailable(url: url, problem(error)))
             }
             // a refresh that isn't the latest may have read earlier data
             if watch.data.isEmpty || watch.generation != generation { return (.availableRemotely(url), nil) }

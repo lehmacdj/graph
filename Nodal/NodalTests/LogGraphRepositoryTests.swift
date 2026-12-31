@@ -280,8 +280,11 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         #expect(states.sorted() == ["damaged", "other"])
     }
 
+    /// In the words of the app.
     private static func isDamage(_ error: any Error) -> Bool {
-        Nodal.describe(error).contains("(inline-data-damaged)")
+        let text = Nodal.describe(error)
+        return text.contains("“Rebuild this graph” in the sync settings gets it")
+            && text.hasSuffix("(inline-data-damaged)")
     }
 
     /// Gives the database other bytes for the data, and leaves their hash.
