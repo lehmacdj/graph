@@ -243,6 +243,13 @@ ge = [
 
 [[rule]]
 section = "1-which-commands-take-paths"
+text = "If the node was deleted or merged away while the editor ran, a graph of node files keeps what it saved in `unsaved/` in `ge`'s data directory"
+ge = [
+  "cli/src/Executable/GraphEditor/GoldenSpec.hs#keeps what the editor saved of a node that was deleted meanwhile, and leaves no data without a node",
+]
+
+[[rule]]
+section = "1-which-commands-take-paths"
 text = "`vi` at a current node whose file is gone is refused, as `cd` and `text` are"
 ge = [
   "cli/test/golden/ge/one-shot/vi-deleted-current-node.golden",

@@ -105,7 +105,7 @@ import Models.PathPattern.Match
 import Models.PathPattern.Suggest (renderSurfacePath)
 import MyPrelude hiding (at, indexed, to)
 import System.Console.Terminal.Size qualified as Terminal
-import System.Directory (createDirectoryIfMissing, doesFileExist, getModificationTime, listDirectory, removePathForcibly, setModificationTime)
+import System.Directory (copyFile, createDirectoryIfMissing, doesFileExist, getModificationTime, listDirectory, removeFile, removePathForcibly, setModificationTime)
 import System.Environment.XDG.BaseDir (getUserDataDir)
 import System.FilePath (takeFileName)
 import System.Posix.Temp (mkdtemp)
@@ -2287,11 +2287,8 @@ editingCopyOfData g n version = do
       . intercalate "\n"
       $ ("saving replaces these versions of the data of " <> tshow n <> ":")
         : listContents now versions
-  unsaved <- liftIO $ (</> "unsaved") <$> getUserDataDir "ge"
-  liftIO $ createDirectoryIfMissing True unsaved
   mask \restore -> do
-    -- (the error doesn't say where)
-    dir <- liftIO . modifyIOError (`ioeSetFileName` unsaved) $ mkdtemp (unsaved </> "vi-")
+    dir <- liftIO newUnsavedFolder
     -- an editor shows text, so a type of text goes first
     let extension = fromMaybe "data" (extensionToEdit tree found)
         file = dir </> unpack (nidRepresentation n <> "." <> extension)
@@ -2416,6 +2413,14 @@ editingCopyOfData g n version = do
         | asGiven && not failure.bySignal -> removeCopy >> throwError (failedAfterSaving failure)
         | otherwise -> throwError (failedAfterSaving failure <> folderStays)
       Right Nothing -> maybe removeCopy throwError saved
+
+-- | A new folder for what an editor saves, in ge's data directory
+newUnsavedFolder :: IO FilePath
+newUnsavedFolder = do
+  unsaved <- (</> "unsaved") <$> getUserDataDir "ge"
+  createDirectoryIfMissing True unsaved
+  -- (the error doesn't say where)
+  modifyIOError (`ioeSetFileName` unsaved) $ mkdtemp (unsaved </> "vi-")
 
 -- | The nodes that the node was merged into, and whether an edge leads to it, not
 -- counting those from its types, which list every file
@@ -3052,8 +3057,23 @@ runCommand' open = \case
         -- counted as a change when the editor has changed the file, which
         -- an interrupted line then says, as for any other change
         let file = legacyNodeDataFile path n
-        changingGraphFileOutside writes file $
-          invokeEditor [file] >>= traverse_ (throwError . failedAfterSaving)
+        failure <- changingGraphFileOutside writes file (invokeEditor [file])
+        -- another program can have removed the node meanwhile, and what fsck
+        -- reads are the nodes: it doesn't see data without one
+        whenM (liftIO (doesFileExist file) <&&> (not <$> doesNodeExist path n)) do
+          kept <- liftIO do
+            folder <- newUnsavedFolder
+            let kept = folder </> takeFileName file
+            copyFile file kept
+            removeFile file
+            pure kept
+          throwText $
+            tshow n
+              <> " was deleted or merged into another node while you edited it, so what"
+              <> " the editor saved is not its data; it is kept in "
+              <> pack kept
+              <> " (vi-edit-kept)"
+        traverse_ (throwError . failedAfterSaving) failure
       SQLiteStore g -> editingCopyOfData g n version
   SetData source -> do
     nid <- currentLocation

@@ -1545,6 +1545,17 @@ spec_editor = againIfGeIsKilled do
             <> " with an error (editor-failed: ExitFailure 1); what it saved"
             <> " to the node's data before that stays\n"
         )
+  it "keeps what the editor saved of a node that was deleted meanwhile, and leaves no data without a node" $
+    withSystemTempDirectory "ge-unsaved" \home -> withEmptyTempGraph \directory -> do
+      writeBaseGraph directory "0 -a-> 2\n"
+      let editor = "sh -c 'ge " <> directory <> " -e \"rmnf @000000000002\" && echo hi > $0'"
+      (code, _, err) <- runGeWith [("EDITOR", editor), ("XDG_DATA_HOME", home)] directory ["-e", "at @000000000002 vi"] ""
+      code `shouldBe` 1
+      doesPathExist (directory </> "000000000002.data") `shouldReturn` False
+      [folder] <- listDirectory (home </> "ge" </> "unsaved")
+      let kept = home </> "ge" </> "unsaved" </> folder </> "000000000002.data"
+      B.readFile kept `shouldReturn` "hi\n"
+      decodeUtf8 err `shouldSatisfy` ((pack kept <> " (vi-edit-kept)") `isInfixOf`)
   it "says readably that there is no such editor" do
     (ran, dataFile) <- editing "no-such-editor-for-ge" "at @000000000002 vi"
     fmap (\(code, _, err) -> (code, "could not be started" `isInfixOf` decodeUtf8 err)) ran

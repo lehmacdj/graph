@@ -27,7 +27,7 @@ Every path is parsed before anything on the command line runs, so a parse error 
 
 `sd p` (`set-data`) and `swd p` (`swap-data`) take a path that must reach one node, and `sd ^v` takes none. `dd l` (`dedup`) and `text l …` (`mkt`) take a label, not a path, and `desc …` (`describe`) takes free text. `cat`, `si` (`show-image`), `vi` and `split` take nothing or a version `^v` of the current node's data. The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`, `fix [--dry-run] [@id …]` (whole node ids, not paths), `:i dir` (`:import`), `:d` (`:debug`)) take no path.
 
-`vi` edits the current node's data with the editor that `$VISUAL`, or `$EDITOR`, names (`vim` when neither is set), as Ctrl-G at the prompt does. A shell runs it, so the variable may hold arguments and quotes (`EDITOR="code --wait"`). When an editor fails (`editor-failed`), what it saved to the data before that stays. `vi` at a current node whose file is gone is refused, as `cd` and `text` are.
+`vi` edits the current node's data with the editor that `$VISUAL`, or `$EDITOR`, names (`vim` when neither is set), as Ctrl-G at the prompt does. A shell runs it, so the variable may hold arguments and quotes (`EDITOR="code --wait"`). When an editor fails (`editor-failed`), what it saved to the data before that stays. If the node was deleted or merged away while the editor ran, a graph of node files keeps what it saved in `unsaved/` in `ge`'s data directory, and `ge` names the file (`vi-edit-kept`); see [SQLite graphs](sqlite-graphs.md) for those. `vi` at a current node whose file is gone is refused, as `cd` and `text` are.
 
 `cat` prints the current node's data as it is, with no newline added, and nothing if it has none.
 
