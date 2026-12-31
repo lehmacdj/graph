@@ -30,10 +30,10 @@ import MyPrelude hiding (isLeft)
 import System.Directory
   ( doesDirectoryExist,
     listDirectory,
-    pathIsSymbolicLink,
     renameDirectory,
   )
 import System.FilePath (takeDirectory, takeExtension, takeFileName)
+import System.Posix.Files (getSymbolicLinkStatus, isDirectory)
 
 -- | What makes the graph
 data Making = Import | Backup
@@ -163,9 +163,8 @@ checkPlaces making source target = do
   where
     parent = takeDirectory target
     article = (if making == Import then "an " else "a ") <> name' making
-    isDirectoryItself name = (&&) <$> doesDirectoryExist (parent </> name) <*> (not <$> isLink (parent </> name))
     -- (a running import can remove it meanwhile)
-    isLink path = either (const False) id <$> tryIO (pathIsSymbolicLink path)
+    isDirectoryItself name = either (const False) isDirectory <$> tryIO (getSymbolicLinkStatus (parent </> name))
     isLeft name =
       "." `isPrefixOf` name
         && any
