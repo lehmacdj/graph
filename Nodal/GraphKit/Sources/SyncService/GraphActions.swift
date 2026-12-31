@@ -595,7 +595,9 @@ public struct GraphActions: Sendable {
             connects. It keeps the changes made there since, and can rejoin as a new device.
             Retiring it doesn't remove its access. If you give it away, erase it. If it was lost or \
             stolen, revoke the bucket's credential, which all your devices share, then take the \
-            device out of your Apple Account, and only then enter a new credential.
+            device out of your Apple Account, and only then enter a new credential. After retiring it, \
+            replace the graph's key, which that device still has: infra/README.md in the repository \
+            says how, under “A lost or stolen device”.
             """, isAgreed: isAgreed)
         try await ask(.retire(device))
     }

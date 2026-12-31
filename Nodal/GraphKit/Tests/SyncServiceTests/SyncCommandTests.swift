@@ -1923,7 +1923,10 @@ func eventually(
             #expect(unasked.text.contains("(needs-confirmation)"))
             let declined = try await mac.run(words, answers: ["n"])
             #expect(declined.status == 1)
-            for part in ["when it next connects", "rejoin as a new device", "revoke the bucket's credential"] {
+            for part in [
+                "when it next connects", "rejoin as a new device", "revoke the bucket's credential",
+                "replace the graph's key",
+            ] {
                 #expect(unasked.text.contains(part))
                 #expect(declined.text.contains(part))
             }
