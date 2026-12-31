@@ -1027,7 +1027,7 @@ Engines read them: <b>the app's engine on iOS, and `graph-syncd` on a Mac</b>.
 
 The apps may read a key to show it, but <b>only after the device owner authenticates</b> (`LAContext`, `deviceOwnerAuthentication`).
 
-- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L721)
+- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L725)
 - Not checked: The authentication callback is simulated.
 
 <a name="no-test-14"></a><b>The CLI never reads or writes keys.</b>
@@ -1131,7 +1131,7 @@ It <b>refuses a code with another character</b>, with another number of characte
 In version 1 <b>the app shows the code</b>, so that the owner can keep a copy outside iCloud, and takes one when it joins …
 
 - app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L208)
-- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L721)
+- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L725)
 
 … <b>takes one when it joins a graph whose key isn't on the device</b>.
 
@@ -1139,11 +1139,11 @@ In version 1 <b>the app shows the code</b>, so that the owner can keep a copy ou
 
 <b>The sync settings of a graph here that lacks its key (`key needed`) take one too, and store it.</b>
 
-- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L771)
+- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L775)
 
 <b>The field uses the system's own secure text entry</b>, like that of a password: what is entered can't be seen, other programs can't …
 
-- app: [secrets are entered in secure fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L887) – Each field that takes a secret is the system's for passwords, and is empty after the app was in the background.
+- app: [secrets are entered in secure fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L891) – Each field that takes a secret is the system's for passwords, and is empty after the app was in the background.
 - Not checked: The UI test checks secure entry without probing accessibility or Mac event input.
 
 <a name="no-test-15"></a><b>`ge` never takes a code.</b>
@@ -1174,12 +1174,12 @@ When the app enables sync for a graph, <b>it offers once to show the key code</b
 
 <b>The owner can skip this, and the code stays available in settings.</b>
 
-- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L771)
+- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L775)
 - Not checked: Later availability is checked without skipping the prompt.
 
 <b>The prompt says what losing every copy of the key costs</b>: the history survives on the devices, but the content of every blob that no device holds is lost.
 
-- app: [says what is lost with the key](../../Nodal/NodalTests/SyncSettingsTests.swift#L747) – All that is lost with the key: files, and changes too.
+- app: [says what is lost with the key](../../Nodal/NodalTests/SyncSettingsTests.swift#L751) – All that is lost with the key: files, and changes too.
 
 The CLI never sees a key, so <b>`ge sync add` cannot show the code. It says instead that the app can.</b>
 
@@ -1195,7 +1195,7 @@ The CLI never sees a key, so <b>`ge sync add` cannot show the code. It says inst
 … <b>whether the key is needed</b>.
 
 - ge: [key comes later](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1132)
-- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L771)
+- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L775)
 
 ## [A lost or stolen device](../../docs/storage-sync-next/encryption.md#a-lost-or-stolen-device)
 

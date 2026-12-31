@@ -152,7 +152,7 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 So <b>a program may read tags in one transaction and write them in a later one</b>, as `vi` and the app do.
 
-- ge: [sets the data that vi edited also when the graph is rebuilt meanwhile](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1514)
+- ge: [sets the data that vi edited also when the graph is rebuilt meanwhile](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1568)
 - app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L708) – An edit replaces the versions that the user saw, not one that arrived while they edited.
 
 <b>A program refuses to open a database whose `user_version` is newer than it knows.</b>
@@ -189,7 +189,7 @@ The one exception is the index of the changes that aren't sent: <b>the service m
 
 <b>A command that needs a blob it doesn't have, or that edits data in an editor, does that before its write transaction.</b>
 
-- ge: [keeps what is written while the editor runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3319)
+- ge: [keeps what is written while the editor runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3457)
 - Not checked: Nothing looks whether the wait for a blob holds a lock.
 
 <b>A transaction holds the write lock for at most about a second</b>, except for the long transactions listed under Long transactions (see Writing …
@@ -281,7 +281,7 @@ Local tables are not permanent, but <b>both implementations use the same ones, b
 - ge: [finds what the log has lost:, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L506) – fsck and a rebuild go by the same
 - ge: [nothing where a rebuild gave it up already](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L559)
 - app: [check numbers, in formalization/engine/swift/LostChanges.swift](../../formalization/engine/swift/LostChanges.swift#L65) – Whether each number that was ever given has a change or was given up. Only damage takes a change out of the log.
-- app: [last numbers](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L150) – SQLite would take the highest number that is left.
+- app: [last numbers](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L163) – SQLite would take the highest number that is left.
 
 <b>`AUTOINCREMENT` also keeps an edit from getting the number of a lost change</b>, which a segment may still name, so that it would count as sent.
 
@@ -291,7 +291,7 @@ Local tables are not permanent, but <b>both implementations use the same ones, b
 <b>In a graph whose definition of `change` doesn't say `AUTOINCREMENT`, as older programs made it, nobody compares these numbers.</b>
 
 - ge: [in an older graph what something names, and no damage in the definition](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L570)
-- app: [older graph](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L164) – It works as it did, though nobody sees that its newest change is gone if nothing names it.
+- app: [older graph](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L177) – It works as it did, though nobody sees that its newest change is gone if nothing names it.
 
 <b>`previous`, `device`, `hlc_wall` and `hlc_counter` are NULL in the states 0, 2 and 4</b>, since the program can't read or trust them.
 
@@ -348,7 +348,7 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 <b>A client writes `retire_requested_ms`, in the device's own row to retire this device, renews it while it waits, and clears it when it stops waiting</b> (see Retiring, pausing and rejoining: Requests end with their command).
 
 - app: [renewal](../../Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#L536) – Renewing keeps a request, tells nobody, and brings none back.
-- app: [interrupted request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2472)
+- app: [interrupted request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2483)
 
 <b>Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later</b> (see Devices and the directory).
 
@@ -444,11 +444,11 @@ After each complete listing, <b>the engine takes out those that are no longer mi
 
 <b>It stays while any error lasts, and is deleted when `last_error` is</b>.
 
-- app: [failing since](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L119) – The first error says since when, however it changes, until there is none.
+- app: [failing since](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L120) – The first error says since when, however it changes, until there is none.
 
 <b>It isn't set while the only errors are of `downloads`.</b>
 
-- app: [failing since](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L119)
+- app: [failing since](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L120)
 
 INTEGER: <b>when the engine last got a part of an upload or a page of a complete listing through, written at most every 30 seconds</b>.
 

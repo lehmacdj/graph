@@ -60,9 +60,9 @@
 
 <b>Clients can read the engine's progress as state: `not_sent` marks, blob files, and errors on wants.</b>
 
-- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2899)
+- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3007)
 - ge: [fails with what the engine recorded, and asks again](../../cli/src/DAL/Log/Wants.hs#L223) – (needs change notifications)
-- app: [retires with a change](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2427) – The change is written before the engine can send it.
+- app: [retires with a change](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2438) – The change is written before the engine can send it.
 
 <b>A client changes the state, commits it and posts the notification.</b>
 
@@ -73,7 +73,7 @@
 <b>If it needs the result, it watches the database until the state it wants holds.</b>
 
 - ge: [waits until the engine has stored the blob](../../cli/src/DAL/Log/Wants.hs#L210)
-- app: [retires this device](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2156)
+- app: [retires this device](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2167)
 
 <a name="no-test-2"></a><b>Notifications. The Darwin notification `io.github.lehmacdj.graph.changed` means only "the database changed, look again" and has no data.</b>
 
@@ -149,13 +149,13 @@
 
 <b>So once it has the lock, it reads the configuration entry again, and lets go if that has changed in any way, a pause included.</b>
 
-- app: [paused while the service waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2790) – The service hears of nothing here, and reads the entry itself once it has the lock.
+- app: [paused while the service waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2801) – The service hears of nothing here, and reads the entry itself once it has the lock.
 - model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 - Not checked: The test covers a pause while waiting, not all entry fields.
 
 <b>If the entry has an origin, the graph then goes to its new place before the engine starts</b> (see Rebuilding and recovery: The place of a graph).
 
-- app: [service does the step](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2983) – Whatever could end the request, or would sync the graph where it was, refuses until the service has done the step. That starts one engine, which the step doesn't stop.
+- app: [service does the step](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2994) – Whatever could end the request, or would sync the graph where it was, refuses until the service has done the step. That starts one engine, which the step doesn't stop.
 - Not checked: The older move protocol records the destination in the database.
 
 <b>Only the service waits to become the engine when another one exits</b>.
@@ -186,7 +186,7 @@
 
 <b>On a synced graph, `ge` then warns that its changes aren't being uploaded, and says how many changes aren't sent.</b>
 
-- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2899)
+- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3007)
 
 <b>As soon as it has the lock, it releases it.</b>
 
@@ -228,7 +228,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 … <b>may show a key after the device owner authenticates</b>
 
-- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L721)
+- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L725)
 
 <a name="no-test-6"></a>client only; <b>never reads credentials or graph keys</b>.
 
@@ -367,11 +367,11 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>Configuration changes. The service keeps running even if no graphs are configured.</b>
 
-- app: [watches the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2759) – Nobody posts a notification: a program was killed before that, or an editor wrote the file, in place or by replacing it.
+- app: [watches the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2770) – Nobody posts a notification: a program was killed before that, or an editor wrote the file, in place or by replacing it.
 
 <b>Before it first reads its configuration and credentials, it registers for the Darwin notification `io.github.lehmacdj.graph-syncd.configuration-changed`.</b>
 
-- app: [changed while the service registers](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2852) – The change comes while the service registers, which is before it reads the file, so nothing has to tell it.
+- app: [changed while the service registers](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2863) – The change comes while the service registers, which is before it reads the file, so nothing has to tell it.
 
 <b>Programs that change either one post this notification after the change.</b>
 
@@ -380,7 +380,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>It also watches the configuration file itself.</b>
 
-- app: [watches the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2759)
+- app: [watches the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2770)
 
 <a name="no-test-14"></a><b>The service combines bursts of notifications.</b>
 
@@ -389,23 +389,23 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>It reads both again and then: - flushes and stops the engine of an entry that was removed, paused, marked or changed;</b>
 
-- app: [service follows the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2660) – A paused entry whose directory is gone is no problem, and a broken file changes nothing.
-- app: [watches the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2759)
+- app: [service follows the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2671) – A paused entry whose directory is gone is no problem, and a broken file changes nothing.
+- app: [watches the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2770)
 - Not checked: The lock is released but the flush is unchecked.
 
 <b>starts an engine for every entry that is neither paused nor marked and has none, which waits for that graph's lock.</b>
 
-- app: [service follows the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2660)
-- app: [paused while the service waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2790)
+- app: [service follows the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2671)
+- app: [paused while the service waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2801)
 
 <b>The service compares after each notification, and again whenever an engine has ended that it stopped or that let go because its entry had changed.</b>
 
-- app: [changed without news](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2814) – The service looks again once it finds that the entry has changed, and after an engine that it stopped, though nothing tells it of either change.
+- app: [changed without news](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2825) – The service looks again once it finds that the entry has changed, and after an engine that it stopped, though nothing tells it of either change.
 - model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 
 <b>After an engine that ended for another reason, such as a newer database, it waits for the next notification.</b>
 
-- app: [newer database waits for news](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2871) – Only an update of this program helps, so the service doesn't try again by itself.
+- app: [newer database waits for news](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2882) – Only an update of this program helps, so the service doesn't try again by itself.
 
 <a name="no-test-15"></a><b>Such an engine no longer counts as the entry's engine from before it lets go of the lock, so the notification that `ge sync resume` posts always starts a new one.</b>
 
@@ -436,7 +436,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>The service creates nothing in a directory that holds no graph, not even the lock file.</b>
 
-- app: [interrupted join beside the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2950) – The service makes nothing where there is no graph, so the join can be repeated.
+- app: [interrupted join beside the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2961) – The service makes nothing where there is no graph, so the join can be repeated.
 
 ## [The iOS app](../../docs/storage-sync-next/processes-on-one-device.md#the-ios-app)
 

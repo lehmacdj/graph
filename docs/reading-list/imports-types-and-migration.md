@@ -31,13 +31,13 @@
 
 <b>A URL import is part of the change of the command that names it, so a command that fails leaves nothing of it in the log.</b>
 
-- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1809)
-- ge: [imports the URL of sd and swd in their one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2019)
-- ge: [imports a URL of at in the operation of each target, and nothing for one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1831)
+- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1863)
+- ge: [imports the URL of sd and swd in their one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2073)
+- ge: [imports a URL of at in the operation of each target, and nothing for one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1885)
 
 <b>On a node-file graph it is a change of its own and stays.</b>
 
-- ge: [keeps the import of a URL on node files when its command fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1853)
+- ge: [keeps the import of a URL on node files when its command fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1907)
 
 <b>Questions and downloads come before the transaction, so that no transaction waits for the user or the network.</b>
 
@@ -47,26 +47,26 @@
 
 <b>A new session downloads a URL again</b>, since reusing the earlier import is opt-in: the user names its node by the …
 
-- ge: [keeps what a URL led to when its content has changed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1907)
+- ge: [keeps what a URL led to when its content has changed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1961)
 
 ### [Where imported URLs are stored](../../docs/storage-sync-next/imports-types-and-migration.md#where-imported-urls-are-stored)
 
 <b>The node labelled `https` holds both http and https URLs.</b>
 
 - ge: [splits URLs, and refuses labels that aren't URLs](../../cli/src/Graph/Import/NodeFiles/Plan.hs#L512)
-- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1809)
+- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1863)
 - other check: [check seeds, in formalization/import/check.py](../../formalization/import/check.py#L551)
 
 <b>The domain is in lowercase, with the port if the URL has one.</b>
 
-- ge: [stores a URL by its domain, and refuses one with a user name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1977)
+- ge: [stores a URL by its domain, and refuses one with a user name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2031)
 - ge: [splits URLs, and refuses labels that aren't URLs](../../cli/src/Graph/Import/NodeFiles/Plan.hs#L512)
-- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1809)
+- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1863)
 - other check: [check seeds, in formalization/import/check.py](../../formalization/import/check.py#L551)
 
 <b>Twin domain nodes are handled like plain-label twins.</b>
 
-- ge: [reads all twins of a URL's domain, writes under the first, and merges them with mg](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1868)
+- ge: [reads all twins of a URL's domain, writes under the first, and merges them with mg](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1922)
 
 The rest of the URL is one label, <b>exactly as the user typed it but for the normalization to NFC, with the query string and the fragment</b>.
 
@@ -80,11 +80,11 @@ The split: <b>the domain ends at the first `/`, `?` or `#`, and a slash right af
 
 <b>A URL with a user name or password is refused.</b> Storing the user name would put passwords into listings and into the history …
 
-- ge: [stores a URL by its domain, and refuses one with a user name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1977)
+- ge: [stores a URL by its domain, and refuses one with a user name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2031)
 
 If the content of a URL changed, <b>a new import keeps the old edge beside the new one</b>, so that the URL leads to everything that it has served.
 
-- ge: [keeps what a URL led to when its content has changed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1907)
+- ge: [keeps what a URL led to when its content has changed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1961)
 
 ## [Directory imports](../../docs/storage-sync-next/imports-types-and-migration.md#directory-imports)
 
@@ -162,13 +162,13 @@ For a type without a node, the table counts for its own edges, so that <b>a type
 
 <b>Labels and nodes that hold a label's name count as `text/noeol` without an edge.</b>
 
-- ge: [stores what vi's editor saved, but for the newline after a label's text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1466)
+- ge: [stores what vi's editor saved, but for the newline after a label's text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1520)
 
 <b>For data of this type, `vi` drops the newline that an editor adds at the end. It never does so if the data ended in one before</b>, or if the content isn't UTF-8 text without U+0000: in UTF-16, say, that byte …
 
 - ge: [drops the newline that an editor adds to text/noeol](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L646)
-- ge: [drops the newline that the editor added](../../cli/src/Graph/Command.hs#L2551)
-- ge: [keeps a newline that was there, and an empty last line](../../cli/src/Graph/Command.hs#L2554)
+- ge: [drops the newline that the editor added](../../cli/src/Graph/Command.hs#L2554)
+- ge: [keeps a newline that was there, and an empty last line](../../cli/src/Graph/Command.hs#L2557)
 
 It never does so if the data ended in one before, or <b>if the content isn't UTF-8 text without U+0000: in UTF-16, say, that byte can be half of a character</b>.
 
@@ -178,7 +178,7 @@ It never does so if the data ended in one before, or <b>if the content isn't UTF
 
 <b>All other data is stored exactly as the editor saved it.</b>
 
-- ge: [stores what vi's editor saved, but for the newline after a label's text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1466)
+- ge: [stores what vi's editor saved, but for the newline after a label's text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1520)
 
 ### [Who writes types](../../docs/storage-sync-next/imports-types-and-migration.md#who-writes-types)
 
@@ -255,7 +255,7 @@ One sign of it alone would make Markdown of shell comments and of plain lists, <
 <b>When the app shows an image or gives it to another program, what the content is counts more than the stated type</b>, since an image can be told by its content.
 
 - app: [names have the extension of the type](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#L65)
-- app: [a row keeps its image](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L908) – A row that is scrolled away and back doesn't make its image again. The image shows although the graph states another type.
+- app: [a row keeps its image](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L911) – A row that is scrolled away and back doesn't make its image again. The image shows although the graph states another type.
 
 <b>For all else only the stated type counts</b>, since the content of a text doesn't say which kind of text it is.
 
@@ -444,7 +444,7 @@ One sign of it alone would make Markdown of shell comments and of plain lists, <
 
 … <b>and the only writer of that flag</b> …
 
-- ge: [flags no change of a command as an import of node files, such as one of mg or :import](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1891)
+- ge: [flags no change of a command as an import of node files, such as one of mg or :import](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1945)
 - app: **no test**
 
 <b>Nodes keep their ids.</b>
