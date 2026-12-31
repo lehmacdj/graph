@@ -105,9 +105,9 @@ import Models.PathPattern.Match
 import Models.PathPattern.Suggest (renderSurfacePath)
 import MyPrelude hiding (at, indexed, to)
 import System.Console.Terminal.Size qualified as Terminal
-import System.Directory (createDirectoryIfMissing, getModificationTime, setModificationTime)
+import System.Directory (createDirectoryIfMissing, getModificationTime, removePathForcibly, setModificationTime)
 import System.Environment.XDG.BaseDir (getUserDataDir)
-import System.IO (openBinaryTempFile)
+import System.Posix.Temp (mkdtemp)
 import Utils.Parsing.Common (showSpan)
 import Utils.Prettyprinter qualified as PP
 import Utils.PrintedCommand (geCommand)
@@ -2192,11 +2192,13 @@ byStore onNodeFiles onSQLite =
 -- blob, which never changes), in a file of its own, and what it saved
 -- there becomes the node's data when it ends, also when it fails or is
 -- interrupted (as it would be in the node's data file of a graph of node
--- files). Removing the file removes the data. If the data can't be set
--- (the sync service began to maintain the graph while the editor ran,
--- say), what the editor saved is kept in @unsaved/@ in ge's data
--- directory, and the error says where. (That the graph can be written at
--- all is checked before the editor starts, by the transaction of @vi@
+-- files). Removing the file removes the data. That file is in @unsaved/@ in
+-- ge's data directory, and goes once the graph has what it holds. So
+-- whatever ends ge before that leaves the edit there: a closed terminal gives
+-- it little time to wait for another writer ('endingBySignal'). If the data
+-- can't be set (the sync service began to maintain the graph while the editor
+-- ran, say), the error says where the file is. (That the graph can be written
+-- at all is checked before the editor starts, by the transaction of @vi@
 -- that makes sure the node is there.)
 editingCopyOfData ::
   forall effs.
@@ -2238,24 +2240,27 @@ editingCopyOfData g n version = do
       . intercalate "\n"
       $ ("saving replaces these versions of the data of " <> tshow n <> ":")
         : listContents now versions
-  withSystemTempDirectory "ge-vi" \dir -> do
+  unsaved <- liftIO $ (</> "unsaved") <$> getUserDataDir "ge"
+  liftIO $ createDirectoryIfMissing True unsaved
+  mask \restore -> do
+    -- (the error doesn't say where)
+    dir <- liftIO . modifyIOError (`ioeSetFileName` unsaved) $ mkdtemp (unsaved </> "vi-")
     -- an editor shows text, so a type of text goes first
     let extension = fromMaybe "data" (extensionToEdit tree found)
-        name = unpack (nidRepresentation n <> "." <> extension)
-        file = dir </> name
-    for_ original (writeFile file)
-    -- as old as no file that an editor saves, to see whether it did
-    let unsaved' = posixSecondsToUTCTime 1000000000
-    when (isJust original) . liftIO $ setModificationTime file unsaved'
-    let saveEdit :: (forall a. Eff effs a -> Eff effs a) -> Eff effs ()
-        saveEdit restore = do
+        file = dir </> unpack (nidRepresentation n <> "." <> extension)
+        removeCopy = liftIO $ removePathForcibly dir `catch` \(_ :: IOException) -> pure ()
+        -- as old as no file that an editor saves, to see whether it did
+        untouched = posixSecondsToUTCTime 1000000000
+    for_ original (\bytes -> writeFile file bytes >> liftIO (setModificationTime file untouched))
+      `onException` removeCopy
+    let saveEdit = do
           saved <-
             liftIO $
               (Just <$> readFile file) `catch` \e ->
                 if isDoesNotExistError e then pure Nothing else throwIO e
           isUntouched <- case saved of
             Nothing -> pure (isNothing original)
-            Just _ -> liftIO $ (== unsaved') <$> getModificationTime file
+            Just _ -> liftIO $ (== untouched) <$> getModificationTime file
           -- the text of a label has this type without an edge
           let endsWithout = isLabel || any (hasKind tree (MimeType "text" "noeol")) types
           isText <-
@@ -2271,8 +2276,9 @@ editingCopyOfData g n version = do
             result <-
               tryError @UserError (restore (setEdited edited))
                 `withException` \(_ :: SomeException) ->
-                  keepEdit edited >>= warn
-            either (\(_, e) -> keepEdit edited >>= throwError . (e <>)) pure result
+                  notStored edited >>= warn
+            either (\(_, e) -> notStored edited >>= throwError . (e <>)) pure result
+          removeCopy
         setEdited edited = do
           known <- examined (map Left (toList edited <> (guard (not (null types)) *> toList original)))
           -- (a node that had data keeps the types it had)
@@ -2297,36 +2303,32 @@ editingCopyOfData g n version = do
               <> " while you edited it; it is now in conflict between "
               <> tshow (length now)
               <> " versions"
-        keepEdit = \case
-          Nothing ->
+        notStored = \case
+          Nothing -> do
+            removeCopy
             pure . OtherError $
               "Note: the data of "
                 <> tshow n
                 <> " was not deleted, although the editor removed its file"
-          Just edited -> liftIO do
-            unsaved <- (</> "unsaved") <$> getUserDataDir "ge"
-            createDirectoryIfMissing True unsaved
-            (kept, h) <- openBinaryTempFile unsaved name
-            hPut h edited `finally` hClose h
+          Just _ ->
             pure . OtherError $
               "Note: what the editor saved was not made the data of "
                 <> tshow n
                 <> "; it is kept in "
-                <> pack kept
+                <> pack file
                 <> " (vi-edit-kept)"
     -- However the editor ends, what it saved is stored next. An interrupt
     -- finds that either not begun, in the editor, or in 'setEdited', which can
-    -- take long and keeps the edit then.
-    mask \restore -> do
-      ended <- withRunInIO \run -> E.try (run (restore (invokeEditor [file])))
-      saved <- either (Just . snd) (const Nothing) <$> tryError @UserError (saveEdit restore)
-      case (ended, saved) of
-        (Left (interrupt :: SomeException), _) -> do
-          traverse_ warn saved
-          liftIO (E.throwIO interrupt)
-        (Right (Just failure), Just e) -> throwError (OtherError failure.message <> e)
-        (Right (Just failure), Nothing) -> throwError (failedAfterSaving failure)
-        (Right Nothing, _) -> traverse_ throwError saved
+    -- take long and leaves the edit in its file then.
+    ended <- withRunInIO \run -> E.try (run (restore (invokeEditor [file])))
+    saved <- either (Just . snd) (const Nothing) <$> tryError @UserError saveEdit
+    case (ended, saved) of
+      (Left (interrupt :: SomeException), _) -> do
+        traverse_ warn saved
+        liftIO (E.throwIO interrupt)
+      (Right (Just failure), Just e) -> throwError (OtherError failure.message <> e)
+      (Right (Just failure), Nothing) -> throwError (failedAfterSaving failure)
+      (Right Nothing, _) -> traverse_ throwError saved
 
 -- | Say so if the user has given a label this data for its text, and no typed text
 -- finds the label by it

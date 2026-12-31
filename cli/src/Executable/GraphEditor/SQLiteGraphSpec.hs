@@ -1603,10 +1603,8 @@ spec_sqliteGraph = againIfGeIsKilled do
           dir
           ["-e", "at a vi"]
       (code, out) `shouldBe` (1, "")
-      kept <- listDirectory (dataHome </> "ge" </> "unsaved")
-      [file] <- pure kept
-      readFile (dataHome </> "ge" </> "unsaved" </> file)
-        `shouldReturn` ("edited\n" :: ByteString)
+      file <- editKeptIn dataHome
+      readFile file `shouldReturn` ("edited\n" :: ByteString)
       decodeUtf8 err
         `shouldSatisfy` ( ( "(graph-in-maintenance: rebuilding)\nNote: what the"
                               <> " editor saved was not made the data of @" ::
@@ -1616,7 +1614,7 @@ spec_sqliteGraph = againIfGeIsKilled do
                         )
       decodeUtf8 err
         `shouldSatisfy` ( ( "; it is kept in "
-                              <> pack (dataHome </> "ge" </> "unsaved" </> file)
+                              <> pack file
                               <> " (vi-edit-kept)"
                           )
                             `isInfixOf`
@@ -1658,13 +1656,23 @@ spec_sqliteGraph = againIfGeIsKilled do
             & setStdin nullStream
             & setStdout nullStream
       saidBy scratch = decodeUtf8 <$> readFile (scratch </> "err") :: IO Text
-      interrupt p = getPid p >>= traverse_ (Signals.signalProcess Signals.sigINT)
+      signalling signal p = getPid p >>= traverse_ (Signals.signalProcess signal)
+      interrupt = signalling Signals.sigINT
       shouldKeepEdit scratch = do
-        let unsaved = scratch </> "data" </> "ge" </> "unsaved"
-        [file] <- listDirectory unsaved
-        readFile (unsaved </> file) `shouldReturn` ("edited\n" :: ByteString)
+        file <- editKeptIn (scratch </> "data")
+        readFile file `shouldReturn` ("edited\n" :: ByteString)
         said <- saidBy scratch
-        said `shouldSatisfy` ((pack (unsaved </> file) <> " (vi-edit-kept)") `isInfixOf`)
+        said `shouldSatisfy` ((pack file <> " (vi-edit-kept)") `isInfixOf`)
+  it "names the folder that it can't put the editor's copy into" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+        unsaved = scratch </> "data" </> "ge" </> "unsaved"
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
+    createDirectoryIfMissing True unsaved
+    (code, _, err) <-
+      bracket_ (setFileMode unsaved 0o500) (setFileMode unsaved 0o700) $
+        geWith [("XDG_DATA_HOME", scratch </> "data")] dir ["-e", "at a vi"]
+    code `shouldBe` 1
+    decodeUtf8 err `shouldSatisfy` (("can't use " <> pack unsaved <> ": there is no permission for it") `isInfixOf`)
   it "says where the edit is also when the editor failed" $ inScratch \scratch -> do
     editor <- editorThat scratch [rebuilding (scratch </> "g"), "exit 1"]
     config <- viProcess scratch editor
@@ -1692,6 +1700,21 @@ spec_sqliteGraph = againIfGeIsKilled do
       interrupt p
       timeout 20000000 (waitExitCode p) >>= (`shouldSatisfy` maybe False (/= ExitSuccess))
     map snd <$> dataIn (scratch </> "g") `shouldReturn` ["edited\n"]
+    listDirectory (scratch </> "data" </> "ge" </> "unsaved") `shouldReturn` []
+  for_ [("SIGHUP", Signals.sigHUP), ("SIGTERM", Signals.sigTERM), ("SIGKILL", Signals.sigKILL)] \(name, signal) ->
+    it ("keeps what the editor saved when " <> name <> " ends vi while another program writes") $ inScratch \scratch -> do
+      editor <- editorThat scratch ["touch '" <> pack scratch <> "/ready'", "exec sleep 60"]
+      config <- viProcess scratch editor
+      withLogGraph "ge test" (pure ()) (scratch </> "g") \g -> withProcessTerm config \p -> do
+        eventuallyWithin 20 (doesFileExist (scratch </> "ready")) `shouldReturn` True
+        executeScript g.database "BEGIN IMMEDIATE"
+        signalling signal p
+        ended <- timeout 20000000 (waitExitCode p)
+        executeScript g.database "ROLLBACK"
+        ended `shouldBe` Just (ExitFailure (negate (fromIntegral signal)))
+      dataIn (scratch </> "g") `shouldReturn` []
+      file <- editKeptIn (scratch </> "data")
+      readFile file `shouldReturn` ("edited\n" :: ByteString)
   for_ [("a large change", True), ("other changes", False)] \(what, isLarge) ->
     it ("lets the user interrupt vi's wait for " <> unpack what <> ", and keeps the edit") . inScratch $ \scratch -> do
       let dir = scratch </> "g"
@@ -1716,6 +1739,15 @@ spec_sqliteGraph = againIfGeIsKilled do
         executeScript g.database "ROLLBACK"
         ended `shouldSatisfy` maybe False (/= ExitSuccess)
       shouldKeepEdit scratch
+
+-- | The one file that @vi@ has left of an edit, given the data directory
+editKeptIn :: FilePath -> IO FilePath
+editKeptIn dataHome = entryOf =<< entryOf (dataHome </> "ge" </> "unsaved")
+  where
+    entryOf dir =
+      listDirectory dir >>= \case
+        [name] -> pure (dir </> name)
+        names -> fail (dir <> " holds " <> show names)
 
 -- | The names of the blob files of the SQLite graph in this directory, in
 -- order
