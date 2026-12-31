@@ -11,11 +11,11 @@ What storage and sync and the language of paths promise, and what checks it. Eac
 | [Operations](operations.md) | 151 | 5 |
 | [Unknown and invalid operations](unknown-and-invalid-operations.md) | 38 | 2 |
 | [Merge semantics](merge-semantics.md) | 44 | 1 |
-| [Local database](local-database.md) | 101 | 2 |
-| [Writing and applying changes](writing-and-applying-changes.md) | 107 | 7 |
+| [Local database](local-database.md) | 102 | 2 |
+| [Writing and applying changes](writing-and-applying-changes.md) | 109 | 7 |
 | [Copies and device identity](copies-and-device-identity.md) | 16 | 2 |
-| [Rebuilding and recovery](rebuilding-and-recovery.md) | 345 | 17 |
-| [Blobs](blobs.md) | 131 | 5 |
+| [Rebuilding and recovery](rebuilding-and-recovery.md) | 346 | 17 |
+| [Blobs](blobs.md) | 135 | 7 |
 | [Processes on one device](processes-on-one-device.md) | 87 | 16 |
 | [Object storage](object-storage.md) | 147 | 10 |
 | [Encryption](encryption.md) | 267 | 21 |
@@ -23,15 +23,15 @@ What storage and sync and the language of paths promise, and what checks it. Eac
 | [Discovery and upload](discovery-and-upload.md) | 134 | 3 |
 | [Retiring, pausing and rejoining](retiring-pausing-and-rejoining.md) | 117 | 2 |
 | [Compaction and snapshots](compaction-and-snapshots.md) | 7 | 1 |
-| [Labels and system nodes](labels-and-system-nodes.md) | 120 | 5 |
+| [Labels and system nodes](labels-and-system-nodes.md) | 124 | 6 |
 | [Commands that rearrange facts](commands-that-rearrange-facts.md) | 99 | 6 |
 | [Data conflicts in use](data-conflicts-in-use.md) | 58 | 3 |
-| [Imports, types and migration](imports-types-and-migration.md) | 80 | 3 |
+| [Imports, types and migration](imports-types-and-migration.md) | 82 | 3 |
 | [Commands and configuration](commands-and-configuration.md) | 101 | 15 |
 | [Commands and paths](commands.md) | 366 | 12 |
 | [The path language](path-language.md) | 279 | 1 |
-| **All** | **2986** | **151** |
+| **All** | **3000** | **154** |
 
-[Tests that no rule names](tests-that-no-rule-names.md): 1903.
+[Tests that no rule names](tests-that-no-rule-names.md): 1913.
 
 scripts/merge.sh makes these pages at each landing. Don't edit them.

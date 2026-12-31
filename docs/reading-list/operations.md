@@ -76,7 +76,7 @@
 
 … <b>one user action in the app</b>.
 
-- app: [an action is one change](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L515) – Whatever ends the app, and on every other device, an action is there whole or not at all.
+- app: [an action is one change](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L550) – Whatever ends the app, and on every other device, an action is there whole or not at all.
 
 <b>Each command of a `;` sequence is its own change.</b>
 
@@ -298,7 +298,7 @@ In a version-1 change, every known field must have the type and meet the conditi
 
 <b>random bytes, drawn anew for each change</b>
 
-- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L456)
+- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L467)
 - app: [equal edits are two changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L500) – Two edits that are the same but for their random bytes.
 - model: [the same edit again after a restored disk](../../formalization/test_change_sets.py#L962) – The device's clock state is ahead, so the time of its next edit doesn't depend on when it is made.
 - Not checked: Different ids do not prove random generation.
@@ -323,18 +323,18 @@ In every format version, a change is a map in which <b>key 0 is the format versi
 
 <b>It orders nothing and names nothing, and two databases may write under one device id.</b>
 
-- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L456)
+- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L467)
 - app: [equal edits are two changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L500)
 - Not checked: Copies are checked, but ordering by device is not isolated.
 
 While the programs have no version numbers that anyone raises, the version is <b>the first 8 digits of the newest commit that the build has in common with `main`</b>, with a `+` after it if the program's source files differed from that commit: `ge 48ab4576+`.
 
-- ge: **no test**
+- ge: [names the commit, and says whether sources differ from it](../../cli/src/Utils/ProgramAtBuild.hs#L67)
 - app: [write commit](../../Nodal/GraphKit/Tests/GraphLogStoreTests/ProgramTextTests.swift#L36) – The script of the app's build phase, in a repository like this one.
 
 … <b>with a `+` after it if the program's source files differed</b> …
 
-- ge: **no test**
+- ge: [names the commit, and says whether sources differ from it](../../cli/src/Utils/ProgramAtBuild.hs#L67)
 - app: [write commit](../../Nodal/GraphKit/Tests/GraphLogStoreTests/ProgramTextTests.swift#L36)
 
 <b>A build that doesn't know its commit writes its version number</b>, for an app with the build number (`nodal 1.0 (57)`), and one without either …
@@ -344,7 +344,7 @@ While the programs have no version numbers that anyone raises, the version is <b
 
 … <b>one without either writes only the program's name</b>.
 
-- ge: **no test**
+- ge: [names the commit, and says whether sources differ from it](../../cli/src/Utils/ProgramAtBuild.hs#L67)
 - app: [text](../../Nodal/GraphKit/Tests/GraphLogStoreTests/ProgramTextTests.swift#L6)
 
 <b>The apps on iOS and the Mac are called `nodal`</b>, and the service `graph-syncd`, if it ever writes a change.
@@ -398,7 +398,7 @@ It must be <b>above −1,440 and below 1,440</b>, or the change is invalid.
 
 <b>Every change has both, those of an import included.</b>
 
-- ge: [names the program in every change, imports included](../../cli/src/DAL/Log/StoreSpec.hs#L719)
+- ge: [names the program in every change, imports included](../../cli/src/DAL/Log/StoreSpec.hs#L735)
 - app: [zone of a change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1043)
 - shared case: [import without program](../../docs/storage-sync-vectors/operations.json#L2372) – An import has a program too.
 - shared case: [import without zone](../../docs/storage-sync-vectors/operations.json#L2379) – An import has a zone too.
@@ -420,7 +420,7 @@ So <b>it goes on when the database takes a new device id</b>, and a copy goes on
 
 … <b>a copy goes on from the same change as the original</b>.
 
-- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L456)
+- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L467)
 - app: **no test**
 
 <b>The import flag is `true` on a change of an import and absent otherwise.</b>
@@ -458,7 +458,7 @@ So <b>it goes on when the database takes a new device id</b>, and a copy goes on
 
 … <b>a renamed device shows its new name on every version it ever wrote</b>.
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L554)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L565)
 - app: **no test**
 - Not checked: No test renames a device.
 
@@ -478,7 +478,7 @@ In an action that is a map with the unsigned integer 5 under key 0 (the encoded 
 
 <b>A float 5.0 or a tagged 5 there replaces nothing.</b>
 
-- app: [kinds that are nearly set data](../../Nodal/GraphKit/Tests/GraphLogTests/OperationTests.swift#L124) – Only an unsigned 5 under key 0 has the content count as its hash, in every version.
+- app: [kinds that are nearly set data](../../Nodal/GraphKit/Tests/GraphLogTests/OperationTests.swift#L133) – Only an unsigned 5 under key 0 has the content count as its hash, in every version.
 - shared case: [v2 float kind](../../docs/storage-sync-vectors/operations.json#L1528) – The same with kind 5.0, for which nothing is replaced.
 - shared case: [v2 tagged kind](../../docs/storage-sync-vectors/operations.json#L1536) – The same with a 5 in a tag. Nothing is replaced either.
 
@@ -781,9 +781,9 @@ It also holds for <b>copies by hash: `mg`, `sd p`, `swd p` and `split` take the 
 
 <b>A writer refers to a hash only when it holds the blob, or when the hash is current.</b>
 
-- ge: [has the blobs stored before the change that refers to them](../../cli/src/DAL/Log/StoreSpec.hs#L434)
-- app: **no test**
-- Not checked: New content is checked, but copies by hash and the current-hash exception are not.
+- ge: [has the blobs stored before the change that refers to them](../../cli/src/DAL/Log/StoreSpec.hs#L445)
+- app: [keeps no version that is gone](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L919) – Only a file that is here or that the bucket has may be named.
+- Not checked: For ge, new content is checked, but copies by hash and the current-hash exception are not.
 
 ## [Limits](../../docs/storage-sync-next/operations.md#limits)
 
@@ -835,7 +835,7 @@ The item cap (permanent for `ops/v1/`) is <b>4 MiB minus 64 KiB (4,128,768 bytes
 
 <b>They warn above 64 MiB</b> (see Writing and applying changes: Long transactions).
 
-- ge: [says that a change is over 64 MiB once its transaction has ended](../../cli/src/DAL/Log/StoreSpec.hs#L751)
+- ge: [says that a change is over 64 MiB once its transaction has ended](../../cli/src/DAL/Log/StoreSpec.hs#L767)
 - app: [warns of the whole size](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1585) – What the change has besides its actions counts too.
 - Not checked: The tests use configured thresholds.
 
@@ -846,7 +846,8 @@ The item cap (permanent for `ops/v1/`) is <b>4 MiB minus 64 KiB (4,128,768 bytes
 A removal whose list of tags would not fit within the item cap is written as <b>several removals of the same fact in the same change, each listing a disjoint run of the tags</b>.
 
 - ge: [divides a removal whose list is too long](../../cli/src/DAL/Log/Operation.hs#L678)
-- app: [long removals are divided](../../Nodal/GraphKit/Tests/GraphLogTests/OperationTests.swift#L87)
+- app: [long removals are divided](../../Nodal/GraphKit/Tests/GraphLogTests/OperationTests.swift#L96)
+- app: [divided removals fit with the head of their list](../../Nodal/GraphKit/Tests/GraphLogTests/OperationTests.swift#L88) – The head of a list grows from its 24th tag on, so a run can fit without it and not with it.
 - Not checked: The split is checked outside a transaction.
 
 <b>The one action that can't be divided is a set-data</b>, whose replaces list names every version of the node that its writer saw (see …

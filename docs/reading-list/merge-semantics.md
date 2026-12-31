@@ -76,7 +76,7 @@
 
 - ge: [removes an edge with every tag that it has](../../cli/src/DAL/Log/StoreSpec.hs#L140)
 - app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L436)
-- app: [removes every tag of an edge](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L640) – Two devices add an edge at once. A tag that the removal didn't list would bring the edge back on every device.
+- app: [removes every tag of an edge](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L665) – Two devices add an edge at once. A tag that the removal didn't list would bring the edge back on every device.
 - shared case: [concurrent add survives](../../docs/storage-sync-vectors/merge.json#L156)
 
 <b>Concurrent renames of one edge, or concurrent moves, therefore leave both new edges.</b>

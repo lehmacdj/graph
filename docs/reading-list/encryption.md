@@ -193,7 +193,7 @@ The blob tag of the blob whose SHA-256 content hash is `H` is <b>`hmac(N, 2 ‖ 
 
 <b>A reader looks for a blob under `blobs/v1/<blob tag hex>`.</b>
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L270)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L305)
 - shared case: [blob several chunks](../../docs/storage-sync-vectors/encryption.json#L371) – 300 KiB in five chunks, the last one partial.
 
 ## [Object kinds](../../docs/storage-sync-next/encryption.md#object-kinds)
@@ -358,12 +358,12 @@ A reader opens an envelope against the kind that its name implies, and <b>checks
 <b>A writer checks the sealed size before it uploads one.</b>
 
 - app: [writes](../../Nodal/GraphKit/Tests/SyncServiceTests/RecordSizeTests.swift#L53) – Nothing is written that readers would take for junk, and what is there stays.
-- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1147) – A status that no reader would take: it isn't uploaded, and the user learns why.
+- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1166) – A status that no reader would take: it isn't uploaded, and the user learns why.
 
 If it is over the limit, it <b>uploads nothing, leaves the object in the bucket as it is, and reports `object-too-large`</b>.
 
 - app: [writes](../../Nodal/GraphKit/Tests/SyncServiceTests/RecordSizeTests.swift#L53)
-- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1147)
+- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1166)
 - Not checked: The directory case starts with no prior object.
 
 <b>The envelope version is `1`. Otherwise it is junk</b>, not a sign that an upgrade is needed.
@@ -454,7 +454,7 @@ An object that is junk by any of steps 1 to 6 is <b>fetched once more in the sam
 It is <b>invalid only if the second fetch fails too</b>, and is then tried again only at the next complete listing (see Object …
 
 - app: [segments that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L318) – One bad object doesn't stop the others, nor hold up what was read.
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L270)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L305)
 
 … <b>tried again only at the next complete listing</b> …
 
@@ -463,7 +463,7 @@ It is <b>invalid only if the second fetch fails too</b>, and is then tried again
 
 A blob that is wanted is the exception: <b>its want is tried again with backoff</b>, since the user may have repaired the object meanwhile.
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L270)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L305)
 - Not checked: A retry is requested without checking the delay after junk.
 
 But <b>a reader never tries keys</b>.
@@ -501,7 +501,7 @@ A segment is large if its plaintext is <b>over 4 MiB when it is sealed</b>, or i
 
 The engine <b>checks the file's hash before it starts</b>, and takes `P` from the file's size and the name from `H`.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1140) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1175) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
 - Not checked: The failed upload does not locate the first hash check.
 
 … <b>takes `P` from the file's size and the name from `H`</b>.
@@ -516,21 +516,21 @@ The engine <b>checks the file's hash before it starts</b>, and takes `P` from th
 
 If the result is not `H`, <b>it abandons the upload and treats the file as one whose content does not match its name</b>.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1140)
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1175)
 - app: [abandons changed content](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L97)
 
 <b>Each opened chunk is written to the temporary file in `blobs/` and hashed.</b>
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L270)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L305)
 
 The file is <b>renamed into place only after the last chunk has opened, the padding has been checked and the hash has matched</b>.
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L270)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L305)
 - Not checked: No final file remains on authentication failure but intermediate visibility is not checked.
 
 The engine <b>writes the plaintext to a temporary file in its cache</b>, and reads that twice, as it reads a blob's file twice: once for the name, and once as it seals.
 
-- app: [large change without space](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L670) – A large change whose file can't be written keeps back only itself.
+- app: [large change without space](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L672) – A large change whose file can't be written keeps back only itself.
 
 … <b>reads that twice, as it reads a blob's file twice</b> …
 
@@ -559,17 +559,17 @@ The segment counts as received <b>only after the last chunk has opened, the padd
 
 When an engine starts, <b>holding the engine lock, it deletes its own temporary files in its cache</b>.
 
-- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1321) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
+- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1340) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
 - Not checked: The test checks cleanup without observing lock ownership.
 
 In `blobs/`, <b>it deletes those of downloads, which only the engine makes, and other temporary files that are more than a day old</b>, since another program may be writing a newer one.
 
-- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1321)
+- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1340)
 - Not checked: Fresh and 90000-second-old files leave the exact cutoff open.
 
 An object is fetched with one `GET`, or with <b>ranged `GET`s that all carry `If-Match` with the first response's ETag</b>, as a resumed download does.
 
-- app: [replaced during every download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L318) – An object that changes again and again ends the attempt.
+- app: [replaced during every download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L353) – An object that changes again and again ends the attempt.
 - app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L414)
 
 A download that delivers <b>fewer or more bytes than the object's length is a failed download, not junk</b>, and doesn't use up the second fetch.
@@ -589,16 +589,16 @@ A download that delivers <b>fewer or more bytes than the object's length is a fa
 
 <b>After the second fetch, its want records the failure</b> ("the stored copy, \<object\>, is damaged or was written with a wrong key; …
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L270)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L305)
 - Not checked: The failure is a damaged tag rather than mismatched content.
 
 <b>Nothing replaces junk by itself</b>, since the `HEAD` before an upload only finds that the name is taken.
 
-- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L707) – Junk, objects of a newer version and names of nothing are neither replaced nor deleted, and the repair ends.
+- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L726) – Junk, objects of a newer version and names of nothing are neither replaced nor deleted, and the repair ends.
 
 <b>After the user has deleted the object, a repair on a device that holds the blob uploads it again.</b>
 
-- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L707)
+- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L726)
 
 ## [Finding the key](../../docs/storage-sync-next/encryption.md#finding-the-key)
 
@@ -612,15 +612,15 @@ An engine needs the graph's key from the Keychain (see Keys on devices) <b>befor
 
 While it lacks the key, it also reads its Keychain again <b>whenever the app comes to the foreground</b> and when a discovery falls due, before testing whether it holds the key.
 
-- app: [key that an early look finds](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L364) – The graph then doesn't wait for the time of the next look.
+- app: [key that an early look finds](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L383) – The graph then doesn't wait for the time of the next look.
 - app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L161) – The app goes to the background and comes back. What it sent at last is announced.
 - Not checked: That the app starts the service in the foreground is not tested with a key that arrives.
 
 … <b>when a discovery falls due, before testing whether it holds the key</b>.
 
-- app: [key that arrives later](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L325) – The Keychain is read again when a discovery falls due.
-- app: [early looks for the key](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L344) – A look for the key before its time, such as after a changed configuration, doesn't put off the next one. An edit causes none.
-- app: [key that an early look finds](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L364)
+- app: [key that arrives later](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L344) – The Keychain is read again when a discovery falls due.
+- app: [early looks for the key](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L363) – A look for the key before its time, such as after a changed configuration, doesn't put off the next one. An edit causes none.
+- app: [key that an early look finds](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L383)
 
 <a name="no-test-12"></a><b>Reading the Keychain is local and makes no request.</b>
 
@@ -661,9 +661,9 @@ If `sync_state.key_id` is not set, <b>the engine fetches `devices/v1/directory`<
 
 … <b>opens that object to authenticate it before recording `sync_state.key_id`</b>.
 
-- app: [key of an empty place](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L291)
+- app: [key of an empty place](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L310)
 - app: [never uses a wrong key](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L129)
-- Not checked: No valid header with an unauthenticated body is isolated in the lookup.
+- app: [key that a damaged object names](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L247) – Anybody who can write to the bucket can name a key in a header, so only an object that opens says which key is the right one.
 
 For the directory, <b>opening includes checking its graph id</b>.
 
@@ -672,20 +672,20 @@ For the directory, <b>opening includes checking its graph id</b>.
 <b>If the directory is damaged, the engine tries other objects</b> in the same way, and stops with `no-usable-object` if none opens.
 
 - app: [key from any object](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L230) – The directory is missing or damaged, and other objects say which key is the right one.
-- app: [key behind damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L246) – Many damaged objects come before the good ones.
+- app: [key behind damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L265) – Many damaged objects come before the good ones.
 
 … <b>stops with `no-usable-object` if none opens</b>.
 
-- app: [key of an empty place](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L291)
+- app: [key of an empty place](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L310)
 
 If the remote holds no object at all and the Keychain holds <b>exactly one valid `<graph id hex>.*` item, the engine uses it and records `sync_state.key_id`</b>; if more than one valid item exists with no surviving object to tell them …
 
-- app: [key of an empty place](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L291)
+- app: [key of an empty place](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L310)
 - Not checked: A directory is created without inspecting the recorded key id.
 
 … <b>it refuses with `ambiguous-graph-key`</b>.
 
-- app: [key of an empty place](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L291)
+- app: [key of an empty place](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L310)
 
 While the engine lacks the key, it does not sync the graph: <b>uploads, downloads and status writes wait</b>, its changes stay marked as not sent, and it records `key needed` ("this …
 
@@ -742,7 +742,7 @@ If exactly one valid item already exists for this graph id (for instance because
 If several valid items exist, <b>it takes the one with the smallest key id</b>, so that all devices with the same Keychain choose alike.
 
 - app: [several unused keys](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L336) – Two copies stored a key each and stopped before their local step. Then iCloud Keychain brings both keys to both, and both take the same.
-- model: [controls](../../formalization/test_first_sync.py#L232)
+- model: [controls](../../formalization/test_first_sync.py#L238)
 
 <b>If only damaged ones exist, it refuses with `invalid-key-item` and makes no second key.</b>
 
@@ -773,7 +773,7 @@ If several valid items exist, <b>it takes the one with the smallest key id</b>, 
 The transaction also <b>gives the database a new random device id</b>, and is flushed.
 
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
-- model: [controls](../../formalization/test_first_sync.py#L232)
+- model: [controls](../../formalization/test_first_sync.py#L238)
 - Not checked: The id must change but its entropy is not measured.
 
 … <b>and is flushed</b>.
@@ -794,7 +794,7 @@ While `sync_state.first_sync_pending` is set, the engine makes the first-sync ch
 If the listing is empty, <b>create `devices/v1/directory` sealed with `K`, with `If-None-Match: *`</b>.
 
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
-- model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L223)
+- model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L224)
 - Not checked: The model checks conditional creation and the engine test checks key identity.
 
 <b>It lists only this device's id.</b>
@@ -804,7 +804,7 @@ If the listing is empty, <b>create `devices/v1/directory` sealed with `K`, with 
 <b>If the listing was nonempty or the create met a 412, fetch `devices/v1/directory`.</b>
 
 - app: [foreign places](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L502)
-- model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L223)
+- model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L224)
 
 <b>After an ambiguous failure, back off and read it again.</b>
 
@@ -872,7 +872,7 @@ If it has an unknown format version, <b>the engine stops with `upgrade-needed` i
 <a name="no-test-13"></a><b>If both then meet the directory, both go on</b>, like any two copies of a synced database (see Copies and device identity).
 
 - app: **no test**
-- model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L223)
+- model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L224)
 - Not checked: The model includes copying after add but omits physical key storage. The model allows this but doesn't demand it.
 
 `ge sync join <dir> <graph id>`, with or without `--merge`, <b>checks the remote and key before it changes anything</b>:
@@ -1139,11 +1139,11 @@ In version 1 <b>the app shows the code</b>, so that the owner can keep a copy ou
 
 <b>The sync settings of a graph here that lacks its key (`key needed`) take one too, and store it.</b>
 
-- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L697)
+- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L704)
 
 <b>The field uses the system's own secure text entry</b>, like that of a password: what is entered can't be seen, other programs can't …
 
-- app: [secrets are entered in secure fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L813) – Each field that takes a secret is the system's for passwords, and is empty after the app was in the background.
+- app: [secrets are entered in secure fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L820) – Each field that takes a secret is the system's for passwords, and is empty after the app was in the background.
 - Not checked: The UI test checks secure entry without probing accessibility or Mac event input.
 
 <a name="no-test-15"></a><b>`ge` never takes a code.</b>
@@ -1174,7 +1174,7 @@ When the app enables sync for a graph, <b>it offers once to show the key code</b
 
 <b>The owner can skip this, and the code stays available in settings.</b>
 
-- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L697)
+- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L704)
 - Not checked: Later availability is checked without skipping the prompt.
 
 <b>The prompt says what losing every copy of the key costs</b>: the history survives on the devices, but the content of every blob that no device holds is lost.
@@ -1195,7 +1195,7 @@ The CLI never sees a key, so <b>`ge sync add` cannot show the code. It says inst
 … <b>whether the key is needed</b>.
 
 - ge: [key comes later](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1132)
-- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L697)
+- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L704)
 
 ## [A lost or stolen device](../../docs/storage-sync-next/encryption.md#a-lost-or-stolen-device)
 

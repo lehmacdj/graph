@@ -240,7 +240,7 @@ Conditional reads: <b>a `GET` with `If-None-Match` and an ETag, which answers 30
 
 <b>Version 1 deletes nothing in the bucket</b>, so a credential without the right to delete works.
 
-- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L707) – Junk, objects of a newer version and names of nothing are neither replaced nor deleted, and the repair ends.
+- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L726) – Junk, objects of a newer version and names of nothing are neither replaced nor deleted, and the repair ends.
 - app: [deletes nothing in the bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L360) – One repair is enough only as long as every loss comes from outside.
 
 S3 and Azure can withhold that right, and <b>can keep what a device overwrites as an older version</b>.
@@ -378,7 +378,7 @@ So <b>the message for a refused SAS names all three</b>, and the engine tries ag
 
 … <b>the engine tries again with backoff</b>.
 
-- app: [backoff](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1186) – Failures are retried less and less often, until the bucket answers again.
+- app: [backoff](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1205) – Failures are retried less and less often, until the bucket answers again.
 
 <b>What waits is sent once the SAS works.</b>
 
@@ -427,7 +427,7 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 
 - app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L414)
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
-- model: [controls](../../formalization/test_first_sync.py#L232)
+- model: [controls](../../formalization/test_first_sync.py#L238)
 
 <b>After a successful write the writer records the new ETag.</b>
 
@@ -478,7 +478,7 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 
 If the engine finds its own status absent, <b>it creates one with `If-None-Match: *` at once</b>, unless its `device` row says that the id is retired (see Who writes a status).
 
-- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1010) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
+- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1029) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
 - Not checked: Recreation and the create condition are tested separately.
 
@@ -592,7 +592,7 @@ It <b>opens a segment larger than 4 MiB into a temporary file in the engine's ca
 
 <b>An abandoned fetch leaves only a cache file.</b>
 
-- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1321) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
+- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1340) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
 
 ### [How readers check a segment](../../docs/storage-sync-next/object-storage.md#how-readers-check-a-segment)
 

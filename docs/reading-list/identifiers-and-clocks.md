@@ -107,7 +107,7 @@ Device id: <b>16 random bytes, generated for each new database and stored in it<
 
 A device id names a log in the bucket and a row in the device list, and <b>nothing depends on only one database using it</b> (see Copies and device identity).
 
-- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L456)
+- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L467)
 - app: [equal edits are two changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L500) – Two edits that are the same but for their random bytes.
 - Not checked: Only the distinct edits are checked here.
 
@@ -226,14 +226,14 @@ A wall time is <b>milliseconds since the Unix epoch</b>, at least −2^63 and be
 
 <b>Changes are ordered by `(wall, counter, change id)`, with the ids compared bytewise, so the order is total</b>.
 
-- ge: [orders versions by time, then by id, then by index](../../cli/src/DAL/Log/StoreSpec.hs#L529)
+- ge: [orders versions by time, then by id, then by index](../../cli/src/DAL/Log/StoreSpec.hs#L540)
 - shared case: [order by time](../../docs/storage-sync-vectors/merge.json#L2145) – Versions are listed by the time of their change, not by the order of arrival.
 - shared case: [order by counter](../../docs/storage-sync-vectors/merge.json#L2209) – The counter decides between equal times, as a number.
 - shared case: [order by id](../../docs/storage-sync-vectors/merge.json#L2289) – The ids of the changes decide between equal clocks, bytewise.
 
 <b>No order uses a change's local number</b>, which differs between devices.
 
-- ge: [orders versions by time, then by id, then by index](../../cli/src/DAL/Log/StoreSpec.hs#L529)
+- ge: [orders versions by time, then by id, then by index](../../cli/src/DAL/Log/StoreSpec.hs#L540)
 - shared case: [order by id](../../docs/storage-sync-vectors/merge.json#L2289)
 
 <b>The clock's state `(wall, counter)` is stored in the database.</b>
@@ -253,7 +253,7 @@ A wall time is <b>milliseconds since the Unix epoch</b>, at least −2^63 and be
 
 <b>The device's time is read once the transaction holds the write lock</b>, since a writer may have waited long for it.
 
-- ge: [reads the time only once no other program can write](../../cli/src/DAL/Log/StoreSpec.hs#L705)
+- ge: [reads the time only once no other program can write](../../cli/src/DAL/Log/StoreSpec.hs#L721)
 - ge: [reads the time only when it holds the write lock](../../cli/src/DAL/Log/StoreSpec.hs#L92)
 - app: [time is read under the write lock](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1025) – The time before a wait for the lock could be before that of a change that another program wrote meanwhile.
 
@@ -324,7 +324,7 @@ A command may read it, though: where data is in conflict, <b>`split` leaves the 
 
 The Mac's next edit has the right time again, since <b>a state that is far ahead doesn't count</b>.
 
-- ge: [leaves a time that is far ahead, even the last one](../../cli/src/DAL/Log/StoreSpec.hs#L694)
+- ge: [leaves a time that is far ahead, even the last one](../../cli/src/DAL/Log/StoreSpec.hs#L710)
 - app: [check time, in formalization/engine/swift/main.swift](../../formalization/engine/swift/main.swift#L446) – The newest change must have a time that its device's clock allows.
 - app: [own clock far ahead](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L947) – A clock that was set back takes the graph's clock with it.
 - shared case: [local ten years ahead](../../docs/storage-sync-vectors/cbor-and-clocks.json#L550)
@@ -363,7 +363,7 @@ If the clock was behind, <b>the creation time of the nodes that the edit added i
 The engine and the CLI <b>warn when the offset exceeds half of `maxDrift`</b>.
 
 - ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2878)
-- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L273)
+- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L278)
 - app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L53)
 
 <b>The warning is computed from that number and goes by itself</b>, so there is nothing to dismiss.
@@ -375,7 +375,7 @@ The engine and the CLI <b>warn when the offset exceeds half of `maxDrift`</b>.
 It says that this device's <b>edits will show a time that is wrong by about that much</b>.
 
 - ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2878)
-- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L273)
+- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L278)
 - app: [new credentials reach the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L726) – The service has no credentials at first, and gets others later. It also records how far the clock is off.
 
 <b>It is never used to stamp changes.</b>
@@ -406,7 +406,7 @@ It says that this device's <b>edits will show a time that is wrong by about that
 
 <b>`` if now > state.wall ∨ FarAhead now state then some ⟨now, 0⟩ ``</b>
 
-- ge: [leaves a time that is far ahead, even the last one](../../cli/src/DAL/Log/StoreSpec.hs#L694)
+- ge: [leaves a time that is far ahead, even the last one](../../cli/src/DAL/Log/StoreSpec.hs#L710)
 - shared case: [local 1 ms too far](../../docs/storage-sync-vectors/cbor-and-clocks.json#L524)
 - shared case: [local clock ahead](../../docs/storage-sync-vectors/cbor-and-clocks.json#L355)
 - proof: [local event](../../formalization/lean/Clock.lean#L118)
@@ -432,5 +432,5 @@ It says that this device's <b>edits will show a time that is wrong by about that
 
 <b>`` (a.id < b.id ∨ a.id = b.id ∧ a.index < b.index) ``</b>
 
-- ge: [orders versions by time, then by id, then by index](../../cli/src/DAL/Log/StoreSpec.hs#L529)
+- ge: [orders versions by time, then by id, then by index](../../cli/src/DAL/Log/StoreSpec.hs#L540)
 - shared case: [order by index](../../docs/storage-sync-vectors/merge.json#L2369)

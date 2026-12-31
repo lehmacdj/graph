@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/writing-and-applying-changes.md) · [All documents](README.md)
 
-<details><summary>7 of 107 rules have no test</summary>
+<details><summary>7 of 109 rules have no test</summary>
 
 - It encodes and hashes each action as it makes it, and buffers the encoded actions in rows of the transaction, each at most the item cap. [↓](#no-test-1)
 - Only the engine applies received changes and retries those that wait. Clients never do. [↓](#no-test-2)
@@ -38,7 +38,7 @@ A change is written, and applied on every other device, <b>whole and in one tran
 
 It makes the <b>checks every write transaction makes</b> (see Local database: Connections and transactions).
 
-- ge: [goes on as usual after a transaction that was refused](../../cli/src/DAL/Log/StoreSpec.hs#L726)
+- ge: [goes on as usual after a transaction that was refused](../../cli/src/DAL/Log/StoreSpec.hs#L742)
 - app: [refuses newer schema and maintenance](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L384)
 - Not checked: Only maintenance and schema checks are identified here.
 
@@ -148,14 +148,14 @@ Before it applies an action with a list of tags, it checks each tag: it refuses 
 
 <b>The commit is flushed to disk before the command reports success</b> (see Local database: Durability).
 
-- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L608)
+- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L619)
 - app: [own changes are flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L509) – Own changes are on stable storage when `write` returns.
 - app: [after each commit](../../Nodal/GraphKit/Tests/GraphSyncTests/PowerFailureTests.swift#L15) – The power fails after each commit of a device that edits, sends and reads. Commits that aren't flushed can then be lost, but no later one without those before it, since SQLite reads its log up to the first frame that isn't whole. Files count as flushed once they have their names. That they are is tested with the store of files.
 - Not checked: Flush settings and simulated loss do not exercise real power failure.
 
 After it, in both modes, <b>the writer posts the Darwin notification `io.github.lehmacdj.graph.changed`</b>, so that the engine and other programs that have the graph open learn of the …
 
-- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L738) – (any other program that changes a graph posts it too, so this tells nothing while one does) (needs change notifications)
+- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L754) – (any other program that changes a graph posts it too, so this tells nothing while one does) (needs change notifications)
 - app: **no test**
 - Not checked: The listener does not establish the exact ordering relative to commit.
 
@@ -313,16 +313,16 @@ After an upgrade, the engine <b>classifies the changes in state 2 again and appl
 <b>It says which devices' waiting changes applied.</b>
 
 - app: [after an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1093)
-- app: [update during maintenance](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1121) – Changes that waited for an update apply once the graph can be written.
+- app: [update during maintenance](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1140) – Changes that waited for an update apply once the graph can be written.
 
 <b>If `sync_state.repair_unread` is set and no change waits any more, it adds the notice `repair again`</b>, which asks for another repair, since the earlier one couldn't tell which …
 
-- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L752) – A change of a newer version may need files that this one can't tell.
+- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L771) – A change of a newer version may need files that this one can't tell.
 - Not checked: The last waiting change succeeds without another still pending.
 
 <b>The engine then clears the key.</b>
 
-- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L752)
+- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L771)
 
 ## [Long transactions](../../docs/storage-sync-next/writing-and-applying-changes.md#long-transactions)
 
@@ -352,7 +352,7 @@ After an upgrade, the engine <b>classifies the changes in state 2 again and appl
 
 An import of node files writes its graph <b>in a directory that no other process opens until the graph is complete</b>, so it blocks nobody.
 
-- ge: [leaves alone what appears at the target during the import](../../cli/src/Graph/Import/NodeFilesSpec.hs#L606)
+- ge: [leaves alone what appears at the target during the import](../../cli/src/Graph/Import/NodeFilesSpec.hs#L622)
 
 <b>Before the engine applies a large change, it checks that the volume has about that much free space.</b>
 
@@ -385,14 +385,14 @@ If not, <b>it records a readable error</b>, such as "applying a change of 540 MB
 
 <b>A writer warns when a change it writes is larger than 64 MiB, and the change goes ahead.</b>
 
-- ge: [says that a change is over 64 MiB once its transaction has ended](../../cli/src/DAL/Log/StoreSpec.hs#L751)
+- ge: [says that a change is over 64 MiB once its transaction has ended](../../cli/src/DAL/Log/StoreSpec.hs#L767)
 - app: [warns once of a large change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1570)
 - app: [warns of the whole size](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1585) – What the change has besides its actions counts too.
 - Not checked: Configured thresholds do not pin the default.
 
 <b>If the session ends before the transaction commits, the change rolls back</b>, and the engine applies it again from the start in a later session.
 
-- app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1561) – The engine is stopped after every single request and transaction, also between a request and its answer, and another one goes on.
+- app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1580) – The engine is stopped after every single request and transaction, also between a request and its answer, and another one goes on.
 
 … <b>the engine applies it again from the start in a later session</b>.
 
@@ -524,6 +524,14 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 - **Nothing checks this.**
 - Not checked: It needs the background of iOS, which no test has.
 
+Failed edits in the app <b>are told over any screen until the user dismisses them, also after the app was started again.</b>
+
+- app: [failures of edits](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L435) – Whoever made an edit may be on another screen when it fails, or iOS may have ended the app.
+
+<b>An edit that was going on when the app ended is told then too, as one to check, since it may have been written.</b>
+
+- app: [failures of edits](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L435)
+
 <b>In `ge`, the user can interrupt it.</b>
 
 - ge: [says that it waits, so that the engine lets it write first](../../cli/src/DAL/Log/StoreSpec.hs#L331)
@@ -574,13 +582,13 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 
 `ge sync status` and the app <b>show waiting changes by reason</b>, and whether a long write is running.
 
-- ge: [changes that wait](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1776) – By their reasons: an update, or what the error says.
+- ge: [changes that wait](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1881) – By their reasons: an update, or what the error says.
 - app: **no test**
 
 … <b>whether a long write is running</b>.
 
 - ge: **no test**
-- app: [status during a long write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1860)
+- app: [status during a long write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1965)
 
 ## [Tombstones](../../docs/storage-sync-next/writing-and-applying-changes.md#tombstones)
 

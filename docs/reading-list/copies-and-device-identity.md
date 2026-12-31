@@ -16,7 +16,7 @@
 
 <b>Two databases that write different changes give them different ids.</b>
 
-- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L456)
+- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L467)
 - app: [copies](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L262)
 
 <a name="no-test-1"></a><b>A removal names what its writer saw, so it can't hit a change of the other database.</b>
@@ -33,7 +33,7 @@
 
 <b>Both read the log, so each gets the other's changes.</b>
 
-- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1608) – A disk that goes back to an earlier state gets back what it had sent, and what it does then is sent too.
+- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1627) – A disk that goes back to an earlier state gets back what it had sent, and what it does then is sent too.
 - Not checked: The restored copy reads back its log, with no simultaneous writers in this check.
 
 <b>Both may send the same unsent changes, and every reader takes them once.</b>
@@ -43,7 +43,7 @@
 
 <b>The device gets back what the bucket holds, its own changes included, like any other device's.</b>
 
-- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1608)
+- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1627)
 - model: [go, in formalization/test\_change\_sets.py](../../formalization/test_change_sets.py#L718) – With a bucket that keeps everything
 
 <b>In the device list, the two show as one device, with the name of the last one to write.</b>
@@ -64,7 +64,7 @@
 
 <b>No database takes a new id because it is a copy.</b>
 
-- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L456)
+- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L467)
 - app: [copies](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L262)
 - Not checked: The older model renumbers copies.
 
@@ -74,14 +74,14 @@
 - app: [copies added at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1168) – Copies of a local graph are added to one place, on devices with the same key or with one each, and neither `add` finds anything there, since no service has sent anything yet. The services then begin at once. One goes on, and the other stops and is merged.
 - app: [merges](../../Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#L68)
 - app: [two copies](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L752) – Two copies are added at once, and one goes on at any request of the other. One syncs, and the other stops, with one key and with two. The step of a merge then brings everything together.
-- model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L223)
+- model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L224)
 - Not checked: The refusal's directions to the user are unchecked.
 
 <b>Each gets a device id of its own when it is added or merged, so they show as two devices.</b>
 
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
 - app: [merges](../../Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#L68)
-- model: [controls](../../formalization/test_first_sync.py#L232)
+- model: [controls](../../formalization/test_first_sync.py#L238)
 
 <b>One engine at a time still holds for one directory</b>, since the engine lock is a file in it (see Processes on one device).
 
@@ -90,7 +90,7 @@
 
 <b>The previous id, the clock and 8 random bytes make that sure for copies, for restored disks and for clocks that were set back.</b>
 
-- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L456)
+- ge: [gives the changes of two copies different ids](../../cli/src/DAL/Log/StoreSpec.hs#L467)
 - model: [the same edit again after a restored disk](../../formalization/test_change_sets.py#L962)
 - shared case: [change ids](../../docs/storage-sync-vectors/change-ids.json#L2)
 - Not checked: The vectors check hashing, not the source or freshness of the eight bytes.

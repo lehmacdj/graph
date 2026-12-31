@@ -1692,11 +1692,11 @@ It is an option of `mk` and `tag` alone, since it limits what they do with the w
 
 `plus = shared` reads every `+` in `p` as `++`, `plus = relational` as `|`, in any command; <b>the innermost override wins</b>, `|` and `++` written in `p` are unaffected, and a `+` inside a `%targets(…)` …
 
-- ge: [the innermost override wins, and \| and ++ are unaffected](../../cli/src/Models/PathPattern/CompileSpec.hs#L1249)
+- ge: [the innermost override wins, and \| and ++ are unaffected](../../cli/src/Models/PathPattern/CompileSpec.hs#L1253)
 
 … <b>`|` and `++` written in `p` are unaffected</b> …
 
-- ge: [the innermost override wins, and \| and ++ are unaffected](../../cli/src/Models/PathPattern/CompileSpec.hs#L1249)
+- ge: [the innermost override wins, and \| and ++ are unaffected](../../cli/src/Models/PathPattern/CompileSpec.hs#L1253)
 - Not checked: Only a `++` is in the test, no `|`.
 
 ### [5.4 `%override({label-texts = …}, p)`](../../cli/docs/commands.md#54-overridelabel-texts---p)
@@ -1739,7 +1739,7 @@ It is an option of `mk` and `tag` alone, since it limits what they do with the w
 
 <b>If a text doesn't come within 30 seconds</b>, if the sync service isn't running, or if nothing can bring the text (its file …
 
-- ge: [gives up after a while, but leaves the want](../../cli/src/DAL/Log/Wants.hs#L249)
+- ge: [gives up after a while, but leaves the want](../../cli/src/DAL/Log/Wants.hs#L254)
 - Not checked: The 30 seconds are not checked, nor a command that gives up.
 
 … <b>if the sync service isn't running, or if nothing can bring the text (its file can't be read, or the graph isn't synced), the command fails and changes nothing</b>.
@@ -1798,7 +1798,7 @@ On a `;` line the commands run from left to right, and the line stops at the fir
 
 <b>On a SQLite graph `fsck` also fails if it couldn't check all</b>.
 
-- ge: [a file that can't be read, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L862)
+- ge: [a file that can't be read, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L886)
 
 `ge --dry-run` (with `-e` or as a REPL) <b>prints the changes instead of writing them, and leaves the node files as they were</b>.
 
@@ -1904,4 +1904,4 @@ A command that changes something <b>is refused before it writes anything if the 
 <b>On a SQLite graph `fsck` checks the database, and says what helps; `fix` repairs nothing there</b> (sqlite-graphs.md).
 
 - ge: [checks a graph with fsck, and says that fix is for node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L784)
-- ge: [finds tables that aren't what the log gives:, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L218)
+- ge: [finds tables that aren't what the log gives:, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L227)

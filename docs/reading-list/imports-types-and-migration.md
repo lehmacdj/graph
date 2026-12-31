@@ -2,9 +2,9 @@
 
 [The document](../../docs/storage-sync-next/imports-types-and-migration.md) · [All documents](README.md)
 
-<details><summary>3 of 80 rules have no test</summary>
+<details><summary>3 of 82 rules have no test</summary>
 
-- A new session downloads a URL again, since reusing the earlier import is opt-in: the user names its node by the … [↓](#no-test-1)
+- `ge`'s `vi` names the file for the editor by the stated type, also for an image, and by the content if none is stated. [↓](#no-test-1)
 - The date tree and `file-hashes` are not imported. [↓](#no-test-2)
 - Any label of an edge into a file counts as a name that it came with, since node files don't say which edges came from an import. [↓](#no-test-3)
 
@@ -45,10 +45,9 @@
 - ge: [refuses ls and cd of a path with a URL while the graph is maintained, before it fetches](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1303)
 - ge: [asks about a dualized graph before a URL's transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L868)
 
-<a name="no-test-1"></a><b>A new session downloads a URL again</b>, since reusing the earlier import is opt-in: the user names its node by the …
+<b>A new session downloads a URL again</b>, since reusing the earlier import is opt-in: the user names its node by the …
 
-- **Nothing checks this.**
-- Not checked: It needs a web server.
+- ge: [keeps what a URL led to when its content has changed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1886)
 
 ### [Where imported URLs are stored](../../docs/storage-sync-next/imports-types-and-migration.md#where-imported-urls-are-stored)
 
@@ -253,20 +252,28 @@ One sign of it alone would make Markdown of shell comments and of plain lists, <
 
 ### [Reading types](../../docs/storage-sync-next/imports-types-and-migration.md#reading-types)
 
-<b>What the content is counts more than the stated type</b>, which is for what the content can't tell, such as data that has not been downloaded.
+<b>When the app shows an image or gives it to another program, what the content is counts more than the stated type</b>, since an image can be told by its content.
 
-- ge: **no test**
-- app: [names have the extension of the type](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#L57)
-- app: [a row keeps its image](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L798) – A row that is scrolled away and back doesn't make its image again. The image shows although the graph states another type.
+- app: [names have the extension of the type](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#L65)
+- app: [a row keeps its image](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L833) – A row that is scrolled away and back doesn't make its image again. The image shows although the graph states another type.
+
+<b>For all else only the stated type counts</b>, since the content of a text doesn't say which kind of text it is.
+
+- app: [names have the extension of the type](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#L65)
+
+<a name="no-test-1"></a>`ge`'s `vi` <b>names the file for the editor by the stated type, also for an image, and by the content if none is stated</b>.
+
+- **Nothing checks this.**
+- Not checked: Only run by hand.
 
 <b>Opening a node in the app downloads its data only up to 20 MB, on every kind of connection.</b>
 
-- app: [large data waits for the user](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L214) – Above the limit, looking at a node downloads nothing until the user asks, and then goes on also when the user has left the node.
-- app: [opening a node downloads up to20 MB](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L270)
+- app: [large data waits for the user](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L218) – Above the limit, looking at a node downloads nothing until the user asks, and then goes on also when the user has left the node.
+- app: [opening a node downloads up to20 MB](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L274)
 
 <b>Other programs never get a blob's path, only a copy, since a program that saves over the file destroys the data.</b>
 
-- app: [copies are not the graphs file](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#L29) – Whoever saves over the copy leaves the graph's file as it is.
+- app: [copies are not the graphs file](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#L35)
 - app: [data in the database and in a file](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L218)
 
 ### [When a file changes](../../docs/storage-sync-next/imports-types-and-migration.md#when-a-file-changes)
@@ -304,9 +311,9 @@ One sign of it alone would make Markdown of shell comments and of plain lists, <
 
 <b>The new graph appears at `<dir>` only when it is complete.</b>
 
-- ge: [leaves nothing when the disk is full, at any point, and says so](../../cli/src/Graph/Import/NodeFilesSpec.hs#L614) – (hdiutil makes the disk)
+- ge: [leaves nothing when the disk is full, at any point, and says so](../../cli/src/Graph/Import/NodeFilesSpec.hs#L630) – (hdiutil makes the disk)
 - ge: [cleans up after an import that is ended by signals, however many](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L470)
-- ge: [leaves alone what appears at the target during the import](../../cli/src/Graph/Import/NodeFilesSpec.hs#L606)
+- ge: [leaves alone what appears at the target during the import](../../cli/src/Graph/Import/NodeFilesSpec.hs#L622)
 - ge: [leaves nothing behind and the source as it is if it is stopped at any question](../../cli/src/Graph/Import/NodeFilesSpec.hs#L357)
 - ge: [asks at a terminal what it can't import as it is, also while its messages go through tee](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L325)
 - other check: [check cases, in formalization/import/check.py](../../formalization/import/check.py#L579) – Each case prepares a folder. The import then has to refuse with the code, or to succeed if there is none.
@@ -318,13 +325,13 @@ One sign of it alone would make Markdown of shell comments and of plain lists, <
 
 <b>If the source changes meanwhile, the import stops.</b>
 
-- ge: [stops if the source changes, whenever that is](../../cli/src/Graph/Import/NodeFilesSpec.hs#L567)
+- ge: [stops if the source changes, whenever that is](../../cli/src/Graph/Import/NodeFilesSpec.hs#L583)
 - other check: [check cases, in formalization/import/check.py](../../formalization/import/check.py#L579)
 
 <b>What belongs to a node and can't be read is asked about.</b>
 
 - ge: [lists all that stops an import at once, before it reads data](../../cli/src/Graph/Import/NodeFilesSpec.hs#L164)
-- ge: [refuses data that is no file, and takes links to files](../../cli/src/Graph/Import/NodeFilesSpec.hs#L550)
+- ge: [refuses data that is no file, and takes links to files](../../cli/src/Graph/Import/NodeFilesSpec.hs#L566)
 - other check: [check refusal, in formalization/import/check.py](../../formalization/import/check.py#L176) – What an import without a terminal says: each kind with its number
 - Not checked: The random graphs have no socket and no device.
 
@@ -342,7 +349,7 @@ One sign of it alone would make Markdown of shell comments and of plain lists, <
 
 <b>So the import asks first.</b>
 
-- ge: [refuses times later than now, unless they are to be cut](../../cli/src/Graph/Import/NodeFilesSpec.hs#L497)
+- ge: [refuses times later than now, unless they are to be cut](../../cli/src/Graph/Import/NodeFilesSpec.hs#L513)
 - other check: [check refusal, in formalization/import/check.py](../../formalization/import/check.py#L176)
 
 <b>What can't be carried over as it is gets settled only in the new graph, and the user chooses how.</b>
@@ -368,6 +375,7 @@ One sign of it alone would make Markdown of shell comments and of plain lists, <
 
 - ge: [asks again if what a question was about differs after a new look](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L357)
 - ge: [gives commands that a shell runs as they stand, looks again, and keeps the answers](../../cli/src/Graph/Import/NodeFilesSpec.hs#L366)
+- ge: [asks again before it repairs damage that the question didn't have](../../cli/src/Graph/Import/NodeFilesSpec.hs#L421)
 
 <b>Without a terminal the import refuses instead of asking.</b>
 
@@ -397,7 +405,7 @@ One sign of it alone would make Markdown of shell comments and of plain lists, <
 
 <b>A node with one of the fixed ids that node files don't use gets a new id, since it would otherwise become a system node.</b>
 
-- ge: [refuses ids that a SQLite graph gives to its own nodes](../../cli/src/Graph/Import/NodeFilesSpec.hs#L451)
+- ge: [refuses ids that a SQLite graph gives to its own nodes](../../cli/src/Graph/Import/NodeFilesSpec.hs#L467)
 
 <b>It is one operation with the import flag</b>, and the only writer of that flag (see Operations: The import flag).
 
@@ -428,7 +436,7 @@ It can have several for a node, and each becomes an add-node, <b>so that the ear
 So where a tag leads to a node only by edges with labels of their own, <b>the import adds a member edge beside them</b>, also for favorites and worse lists.
 
 - ge: [adds one member edge where a tag or a list has only edges with labels of their own](../../cli/src/Graph/Import/NodeFiles/Plan.hs#L548)
-- ge: [keep all but what the import names](../../cli/src/Graph/Import/NodeFilesSpec.hs#L843)
+- ge: [keep all but what the import names](../../cli/src/Graph/Import/NodeFilesSpec.hs#L859)
 - other check: [check reading, in formalization/import/check.py](../../formalization/import/check.py#L347) – What ge lists at every node, in both graphs. A node has the tags that it had, and maybe more, and stays in the lists that it was in.
 
 <b>It adds none out of `import-urls`, whose edges are addresses, and none out of `tags` itself</b>, since the new graph would show a tag without a name.
@@ -441,7 +449,7 @@ So where a tag leads to a node only by edges with labels of their own, <b>the im
 <b>Where a node loses a tag or its place in a list by an exception, the import names the edge.</b>
 
 - ge: [names no edge if another gives the same tag or place in a list](../../cli/src/Graph/Import/NodeFiles/Plan.hs#L586)
-- ge: [keep all but what the import names](../../cli/src/Graph/Import/NodeFilesSpec.hs#L843)
+- ge: [keep all but what the import names](../../cli/src/Graph/Import/NodeFilesSpec.hs#L859)
 - other check: [check report, in formalization/import/check.py](../../formalization/import/check.py#L291)
 
 <b>Every data file without a type gets one.</b>
@@ -451,7 +459,7 @@ So where a tag leads to a node only by edges with labels of their own, <b>the im
 
 <b>A member edge that the import adds for a tag doesn't count as one</b>, since nobody has said that the file is of that type.
 
-- ge: [takes a member edge that it adds for no type of a file](../../cli/src/Graph/Import/NodeFilesSpec.hs#L685)
+- ge: [takes a member edge that it adds for no type of a file](../../cli/src/Graph/Import/NodeFilesSpec.hs#L701)
 - other check: [types, in formalization/import/rules.py](../../formalization/import/rules.py#L508)
 
 <a name="no-test-3"></a><b>Any label of an edge into a file counts as a name that it came with</b>, since node files don't say which edges came from an import.
@@ -466,7 +474,7 @@ So where a tag leads to a node only by edges with labels of their own, <b>the im
 
 <b>The rest is in a file beside the new graph.</b>
 
-- ge: [writes a long list to a file beside the new graph](../../cli/src/Graph/Import/NodeFilesSpec.hs#L421)
+- ge: [writes a long list to a file beside the new graph](../../cli/src/Graph/Import/NodeFilesSpec.hs#L437)
 - other check: [check report, in formalization/import/check.py](../../formalization/import/check.py#L291)
 
 ## [Node-file graphs until the migration](../../docs/storage-sync-next/imports-types-and-migration.md#node-file-graphs-until-the-migration)

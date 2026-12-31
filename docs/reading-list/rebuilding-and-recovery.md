@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/rebuilding-and-recovery.md) · [All documents](README.md)
 
-<details><summary>17 of 345 rules have no test</summary>
+<details><summary>17 of 346 rules have no test</summary>
 
 - Several can run at once: they may upload the same changes twice, which is harmless. [↓](#no-test-1)
 - If no engine runs, the program says that the repair starts when the sync service runs (`sync-service-not-running`). [↓](#no-test-2)
@@ -56,7 +56,7 @@
 
 <b>It can run again at any time without harm.</b>
 
-- app: [request during the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L887) – A new request at any time makes the engine begin again, and is never lost: what the bucket loses before it is brought back.
+- app: [request during the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L906) – A new request at any time makes the engine begin again, and is never lost: what the bucket loses before it is brought back.
 - model: [a repair leaves nothing out](../../formalization/test_repair.py#L166)
 
 <b>A client sets `sync_state.repair` and deletes `sync_state.repair_report` in one transaction, which is flushed.</b>
@@ -67,7 +67,7 @@
 
 <b>Then it posts the change notification.</b>
 
-- app: [runs](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L944) – The loop itself, on the real clock, ends a repair without help.
+- app: [runs](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L963) – The loop itself, on the real clock, ends a repair without help.
 
 <b>Such a request never sends the graph to another bucket.</b>
 
@@ -99,8 +99,8 @@
 
 … <b>junk and newer formats don't</b>.
 
-- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L707) – Junk, objects of a newer version and names of nothing are neither replaced nor deleted, and the repair ends.
-- app: [newer format](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L738) – Then nobody can tell whether something is missing, but what this device has goes out.
+- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L726) – Junk, objects of a newer version and names of nothing are neither replaced nor deleted, and the repair ends.
+- app: [newer format](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L757) – Then nobody can tell whether something is missing, but what this device has goes out.
 
 <b>Before its first listing, the engine writes an empty `sync_state.repair_report`.</b>
 
@@ -118,7 +118,7 @@
 
 Then, in one transaction, <b>it marks as not sent every change that it holds and that no listed segment holds: whoever wrote it, and also if it is invalid or waits for an update.</b>
 
-- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L752) – A change of a newer version may need files that this one can't tell.
+- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L771) – A change of a newer version may need files that this one can't tell.
 - app: [single objects](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L418)
 - model: [a repair leaves nothing out](../../formalization/test_repair.py#L166)
 - proof: [repair cleans](../../formalization/lean/Sync.lean#L219)
@@ -131,12 +131,12 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 
 <b>It also sets `sync_state.repair` to 2.</b> Until then the engine uploads nothing, writes no status of its own, and adds …
 
-- app: [request is noticed at once](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L873) – It doesn't wait for the next discovery, also not for a second one.
+- app: [request is noticed at once](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L892) – It doesn't wait for the next discovery, also not for a second one.
 
 <b>Until then the engine uploads nothing, writes no status of its own</b>, and adds no notice about missing changes.
 
-- app: [sends nothing before it knows](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L856) – Nothing is sent before the marks are set.
-- app: [waits for others](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1216) – Nothing is sent or read while something else has to come first.
+- app: [sends nothing before it knows](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L875) – Nothing is sent before the marks are set.
+- app: [waits for others](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1235) – Nothing is sent or read while something else has to come first.
 - app: [repair asked for meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L381) – A client asks for a repair while a segment is uploaded: the changes stay marked, no other segment follows, and nothing is announced.
 
 … <b>adds no notice about missing changes</b>.
@@ -157,7 +157,7 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 
 <b>If it holds such changes, it sets `repair_unread` and says "3 changes wait for an update; run the repair again after it".</b>
 
-- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L752)
+- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L771)
 - Not checked: The advice to rerun repair is unchecked.
 
 <b>Changes. It uploads the marked changes as it uploads any others: into its own log, with the same bytes, so they keep their ids and their authors</b> (see Discovery and upload: Upload).
@@ -173,7 +173,7 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 <b>The step ends when each marked change is sent or can't be sent for a reason of its own, such as a file that can't be read.</b>
 
 - app: [unreadable file](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L587) – It holds up neither the repair nor other files, and goes later by itself.
-- app: [damaged change](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L690) – Its bytes can't be sent, and the repair ends.
+- app: [damaged change](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L709) – Its bytes can't be sent, and the repair ends.
 
 <b>After a lost connection, it is tried again, and the repair goes on.</b>
 
@@ -189,7 +189,7 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 
 <b>Report. In one transaction, it clears `sync_state.repair` and finishes `sync_state.repair_report`, from which every program can show the report</b> (see Local database: Sync state).
 
-- app: [report after stops](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1067) – Stops after every request and transaction. A flush comes first then. The numbers are those of a repair that nothing stopped.
+- app: [report after stops](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1086) – Stops after every request and transaction. A flush comes first then. The numbers are those of a repair that nothing stopped.
 
 <b>The last sentence always comes, also when nothing was missing</b>.
 
@@ -213,31 +213,31 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 
 <b>The repair goes by the names in the listing</b>.
 
-- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L707)
+- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L726)
 
 <b>So it doesn't replace a segment or a file that is still there but can't be opened.</b>
 
-- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L707)
+- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L726)
 
 <b>A device that fetches such an object names it in a notice, or in the error of the file.</b>
 
-- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L707)
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L270)
+- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L726)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L305)
 
 <b>After a crash, the engine goes on by `sync_state.repair`: with 1 it starts again from step 1, and with 2 from step 3.</b> If a client sets it to 1 again during the later steps, the engine starts again from step 1 at once.
 
-- app: [report after stops](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1067)
+- app: [report after stops](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1086)
 - app: [unreadable file](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L587)
 - Not checked: The tests check resumed state and results, not the exact first request.
 
 <b>If a client sets it to 1 again during the later steps, the engine starts again from step 1 at once.</b>
 
-- app: [request during the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L887)
+- app: [request during the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L906)
 - Not checked: The repaired result is checked, not restart latency.
 
 <b>While a segment of a newer format is listed</b> (see Discovery and upload: What the bucket lacks), the report says that the …
 
-- app: [newer format](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L738)
+- app: [newer format](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L757)
 - app: [newer format after a restart](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L276) – The engine starts again in the second stage.
 - Not checked: The tests use an ops/v2 directory, not a version inside a segment.
 
@@ -255,7 +255,7 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 
 <b>The same mark keeps the notice about a change whose stored bytes are damaged.</b>
 
-- app: [damaged change](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L690)
+- app: [damaged change](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L709)
 
 <b>The repair refuses on a paused graph, and names `ge sync resume`.</b>
 
@@ -264,7 +264,7 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 
 <b>While a move or a merge waits, it refuses with `move-pending`</b> (see The place of a graph).
 
-- app: [service does the step](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2814) – Whatever could end the request, or would sync the graph where it was, refuses until the service has done the step. That starts one engine, which the step doesn't stop.
+- app: [service does the step](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2922) – Whatever could end the request, or would sync the graph where it was, refuses until the service has done the step. That starts one engine, which the step doesn't stop.
 - app: [nothing else begins](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L141) – While a request waits, no other begins, and the graph makes no request to any bucket.
 
 <b>On a retired device it refuses, and names `ge sync rejoin`.</b>
@@ -292,7 +292,7 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 <b>The exception is a join of the same graph from the same bucket. The command goes on with an unfinished one, also if another program began it at the same moment.</b>
 
 - app: [joined twice at once](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L441) – Two programs begin the same join, and the slower one goes on with it. If the other one's is of another bucket, it doesn't.
-- app: [interrupted join beside the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2781) – The service makes nothing where there is no graph, so the join can be repeated.
+- app: [interrupted join beside the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2889) – The service makes nothing where there is no graph, so the join can be repeated.
 
 <b>If it has finished meanwhile, the command has nothing left to do and succeeds.</b>
 
@@ -327,12 +327,12 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 
 If it has an origin, <b>the join is refused, since the move or the merge would be forgotten.</b>
 
-- app: [add ends a request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L3109) – Only a yes, or the options of another bucket, end what waits.
+- app: [add ends a request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L3217) – Only a yes, or the options of another bucket, end what waits.
 - Not checked: Tried with a graph in the directory, not with an entry that is left alone.
 
 <b>If the directory holds this graph already and its entry names another one, the join is refused too.</b>
 
-- app: [asks about another graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L3064) – The directory holds another graph than its entry names. Nothing tells a backup from before a merge from a graph that the user means to sync here, so `add` asks.
+- app: [asks about another graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L3172) – The directory holds another graph than its entry names. Nothing tells a backup from before a merge from a graph that the user means to sync here, so `add` asks.
 
 <b>`ge sync status` and the app then say to run the join again, and name the entry's graph and bucket.</b>
 
@@ -373,7 +373,7 @@ If it has an origin, <b>the join is refused, since the move or the merge would b
 
 - ge: **no test**
 - app: [reads the history](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L62)
-- app: [says what goes on in one line](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L176)
+- app: [says what goes on in one line](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L181)
 - Not checked: The progress formatter is checked separately from either user interface.
 
 <b>The total is in `sync_state.joining_total`</b>.
@@ -511,20 +511,20 @@ If it has an origin, <b>the join is refused, since the move or the merge would b
 
 <b>Whoever starts one takes the engine lock and reads the entry.</b>
 
-- app: [paused while the service waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2621) – The service hears of nothing here, and reads the entry itself once it has the lock.
+- app: [paused while the service waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2729) – The service hears of nothing here, and reads the entry itself once it has the lock.
 
 <b>A pause or a recovery's mark ends the start there, so the step waits for `ge sync resume`.</b>
 
 - app: [service follows marks](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1359) – No engine runs for an entry with a mark, also of a kind that only a newer version knows, and one does once the mark is gone.
-- app: [paused while the service waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2621)
+- app: [paused while the service waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2729)
 - app: [waits for resume](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L571) – The request waits as long as the graph is paused or has a mark, and nothing is sent.
-- app: [paused merge waits for resume](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2858) – The service starts nothing before the user goes on, and the status says what it takes.
+- app: [paused merge waits for resume](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2966) – The service starts nothing before the user goes on, and the status says what it takes.
 - model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 
 <b>If the entry has an origin, the step comes before the engine</b>:
 
 - app: [nothing else begins](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L141)
-- app: [service does the step](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2814)
+- app: [service does the step](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2922)
 - model: [nothing goes wrong](../../formalization/test_places.py#L517)
 
 <b>Take the file's lock and read the entry again.</b>
@@ -578,15 +578,15 @@ If it has an origin, <b>the join is refused, since the move or the merge would b
 <b>The origin is removed, and the engine stops with `remote-changed`, with the message for an unfinished join</b> (see New devices).
 
 - app: [unfinished join](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L437)
-- app: [unfinished join while it waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2971) – A backup of a device that was still joining is put back while a move or a merge waits, and the request goes. Both ways that the message names lead on: back to the old place, where the join ends and the same can be asked for again, and to the new one as a new device.
+- app: [unfinished join while it waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L3079) – A backup of a device that was still joining is put back while a move or a merge waits, and the request goes. Both ways that the message names lead on: back to the old place, where the join ends and the same can be asked for again, and to the new one as a new device.
 
 <b>It names first the way back, `ge sync add <dir>` with the old place, where the join goes on and the user then asks for the move or the merge again</b>: what only the old bucket has isn't left behind that way.
 
-- app: [unfinished join while it waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2971)
+- app: [unfinished join while it waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L3079)
 
 <b>The other way is to move the directory away and to join the entry's graph.</b>
 
-- app: [unfinished join while it waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2971)
+- app: [unfinished join while it waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L3079)
 
 <b>The next start sees this and only removes the origin.</b>
 
@@ -602,18 +602,18 @@ If it has an origin, <b>the join is refused, since the move or the merge would b
 - ge: **no test**
 - app: [request is removed later](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L258) – The engine still runs once the entry can be written again, and the request goes without another start. Whatever it kept from beginning begins then.
 - app: [request stays for another database](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L291) – The database isn't at the place that the entry names, such as after a backup was put back. The next start decides about the request.
-- app: [service removes the request later](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L3289) – The file can't be written when the step is done. The service removes the request while its engine runs, and goes on with that one.
-- app: [service removes the request without the bucket](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L3341) – The same, but nothing can be read from the new bucket, as if its name were mistyped. Then the user has to take the graph elsewhere, which the request must not refuse.
+- app: [service removes the request later](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L3397) – The file can't be written when the step is done. The service removes the request while its engine runs, and goes on with that one.
+- app: [service removes the request without the bucket](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L3449) – The same, but nothing can be read from the new bucket, as if its name were mistyped. Then the user has to take the graph elsewhere, which the request must not refuse.
 
-The message for `move-pending` holds in this case too: <b>it says that the move or the merge isn't finished, that the sync service finishes it, and, except on iOS, that the service's log has the reason if that takes long.</b>
+The message for `move-pending` holds in this case too: <b>it says that the move or the merge isn't finished, that the sync service finishes it, and, in `ge` and `ge sync`, that the service's log has the reason if that takes long.</b>
 
 - ge: **no test**
-- app: [service does the step](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2814)
+- app: [service does the step](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2922)
 - Not checked: That the service's log has the reason isn't checked.
 
 <b>If the origin means another database and can't be removed, no engine starts, and the service tries again.</b>
 
-- app: [service removes the request of another database](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L3241) – The request is about another device of the graph, and can't be removed at first. No engine runs until then, since it would do nothing, and the service tries the start again after its pause.
+- app: [service removes the request of another database](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L3349) – The request is about another device of the graph, and can't be removed at first. No engine runs until then, since it would do nothing, and the service tries the start again after its pause.
 
 <a name="no-test-9"></a><b>The engine itself never writes the configuration file</b>.
 
@@ -654,12 +654,12 @@ The message for `move-pending` holds in this case too: <b>it says that the move 
 
 <b>If the origin of another entry fits the database, that is, if the database is at the place that the origin comes from and has its device id, `ge sync add` refuses with `move-pending` and names that path.</b>
 
-- app: [taken away while it waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2887) – The directory is taken to another path while its move or merge waits. There it isn't synced with the place that it was to leave, and the same can be asked for there.
+- app: [taken away while it waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2995) – The directory is taken to another path while its move or merge waits. There it isn't synced with the place that it was to leave, and the same can be asked for there.
 
 <b>If a backup has taken the old path, the origin goes with the next start there.</b>
 
 - app: [another database while it waits](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L389)
-- app: [unfinished join while it waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2971)
+- app: [unfinished join while it waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L3079)
 
 <b>After that, nothing tells the directory that was moved aside from an ordinary copy, and `add` syncs it with the old place, with all its newest edits.</b>
 
@@ -669,8 +669,8 @@ The message for `move-pending` holds in this case too: <b>it says that the move 
 While the entry has an origin, <b>`ge` and `ge sync status` say that the move or the merge isn't finished (`move-pending`), and that the sync service finishes it, or that it needs `ge sync resume` if the entry is paused or marked.</b>
 
 - ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2765)
-- app: [service does the step](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2814)
-- app: [paused merge waits for resume](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2858)
+- app: [service does the step](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2922)
+- app: [paused merge waits for resume](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2966)
 
 <b>They read this from the entry: `ge sync status` and the app always, and `ge` at its start only when no engine runs.</b>
 
@@ -681,7 +681,7 @@ While the entry has an origin, <b>`ge` and `ge sync status` say that the move or
 
 - app: [move that no engine has begun](../../Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#L704) – The sync service hasn't run since the move. Nothing else begins, and nothing calls the move off.
 - app: [while a move is pending](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1533) – The engine would forget a request to retire a device with the old bucket, and would report a rejoin as something else.
-- app: [service does the step](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2814)
+- app: [service does the step](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2922)
 - app: [nothing else begins](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L141)
 
 <a name="no-test-12"></a><b>The step needs no network, so a mistyped bucket doesn't get in the way: after it, the graph can move on or back.</b>
@@ -785,7 +785,7 @@ While the entry has an origin, <b>`ge` and `ge sync status` say that the move or
 
 <b>The user can go on editing meanwhile.</b>
 
-- app: [edits during the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L797) – Edits at every request are sent too, and none makes the repair begin again.
+- app: [edits during the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L816) – Edits at every request are sent too, and none makes the repair begin again.
 - Not checked: The concurrent writes are tested during ordinary repair only.
 
 <b>The merged graph has the facts and the history of both graphs.</b>
@@ -918,12 +918,12 @@ While the entry has an origin, <b>`ge` and `ge sync status` say that the move or
 <b>deletes `listed_ms`, `looked_ms`, `activity`, `repair_unread`, `missing_changes`, `missing_dismissed`, `unusable_objects` and the notices about the old bucket, which are those of the kinds `changes missing`, `invalid segment`, `invalid device status`, `retirement lost` and `repair again`.</b>
 
 - app: [forgetting](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L305)
-- app: [forgets the last look into another bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L639) – Of a graph in another bucket, nobody has looked yet. Who asked for a look gets one there.
+- app: [forgets the last look into another bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L658) – Of a graph in another bucket, nobody has looked yet. Who asked for a look gets one there.
 - Not checked: The unusable\_objects key is unchecked.
 
 <b>`look_requested` and `look_answer` stay, and the engine answers a request in the new bucket.</b>
 
-- app: [forgets the last look into another bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L639)
+- app: [forgets the last look into another bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L658)
 
 <b>`missing_files` stays, since the new bucket lacks these files too unless a complete listing shows them;</b>
 
@@ -1061,20 +1061,20 @@ The command also says what may stay behind: <b>what other devices have sent to t
 
 <b>If the graph's directory was moved or replaced while it was copied, or if its `blobs/` directory is gone, the command fails and leaves nothing at the target.</b>
 
-- ge: [makes no backup of a graph that was moved or replaced meanwhile](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L401)
+- ge: [makes no backup of a graph that was moved or replaced meanwhile](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L414)
 
 Its target follows the import's rules (see Importing node files): <b>the graph is built in a hidden directory beside the target and moved there once it is complete and flushed</b>.
 
-- ge: [leaves nothing when it is interrupted, and names what a killed one left](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L528)
+- ge: [leaves nothing when it is interrupted, and names what a killed one left](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L541)
 - other check: [import and backup](../../formalization/flushes/check.py#L125)
 
 So <b>an interrupted backup leaves nothing at the target</b>, and an existing target is refused (`target-exists`).
 
-- ge: [leaves nothing when it is interrupted, and names what a killed one left](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L528)
+- ge: [leaves nothing when it is interrupted, and names what a killed one left](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L541)
 
 … <b>an existing target is refused</b> …
 
-- ge: [refuses what is no SQLite graph, and places that can't be used](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L493)
+- ge: [refuses what is no SQLite graph, and places that can't be used](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L506)
 
 <b>how many files the log names that this device doesn't have, so that they aren't in the backup either, and how many of them belong only to replaced versions</b>.
 
@@ -1084,7 +1084,7 @@ So <b>an interrupted backup leaves nothing at the target</b>, and an existing ta
 
 - ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
 
-<b>If that is on already, it says instead that they haven't arrived yet, and that `ge sync status` shows whether the bucket lacks them;</b>
+<b>If that is on already, it says instead how many were here and have disappeared (see Blobs: Wants and pins), which the same command has downloaded again, and of the others that they haven't arrived yet, and that `ge sync status` shows whether the bucket lacks them;</b>
 
 - ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
 
@@ -1104,16 +1104,16 @@ So <b>an interrupted backup leaves nothing at the target</b>, and an existing ta
 
 <b>in the same way, with exit status 1, each file that isn't here and that `sync_state.missing_files` names, since the bucket lacked it too when this device last looked.</b>
 
-- ge: [takes a file that the bucket is known to lack for lost](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L341)
+- ge: [takes a file that the bucket is known to lack for lost](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L354)
 
 <b>The command checks the finished copy with `PRAGMA integrity_check`.</b>
 
-- ge: [keeps a copy of a damaged database, and says so](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L430)
+- ge: [keeps a copy of a damaged database, and says so](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L443)
 - Not checked: The check detects corruption but does not assert the pragma used.
 
 <b>On damage it keeps the copy, since a damaged one is better than none, names the damage, says that older backups must be kept, that the graph itself is probably damaged too, and exits with 1;</b>
 
-- ge: [keeps a copy of a damaged database, and says so](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L430)
+- ge: [keeps a copy of a damaged database, and says so](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L443)
 - Not checked: The advice about older backups and likely source damage is unchecked.
 
 <b>if the graph is being joined or rebuilt, that the copy is incomplete until it goes on syncing, or until `ge sync rebuild` has run on it;</b>
@@ -1126,7 +1126,7 @@ So <b>an interrupted backup leaves nothing at the target</b>, and an existing ta
 
 <b>On a full or read-only disk, SQLite can't make the files that it needs beside the database, so the backup is refused unless another program has the graph open.</b>
 
-- ge: [says what it needs if SQLite can't make its files](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L485)
+- ge: [says what it needs if SQLite can't make its files](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L498)
 - Not checked: Only a read-only graph without a second connection is checked.
 
 <a name="no-test-14"></a><b>The error says that the graph's directory has to be writable and needs some free space.</b>
@@ -1150,17 +1150,17 @@ So <b>an interrupted backup leaves nothing at the target</b>, and an existing ta
 
 <b>The user closes the programs that use the graph, moves the old directory away as a whole, moves or copies the backup there, and runs `ge sync add`</b> if the graph syncs, also if the directory is configured already.
 
-- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L373)
+- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L386)
 - ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
 - Not checked: The tests check printed commands, not the instruction to close every program.
 
 <b>Nothing may be copied into the old directory: its WAL would stay, and SQLite would apply it to the other database and damage it.</b>
 
-- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L373)
+- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L386)
 
 <b>Nor may the old directory be moved to a path where something is already, such as the old directory of an earlier restore.</b>
 
-- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L373)
+- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L386)
 
 <b>They sync only after `ge sync add` has been run on the old directory too, in its new place, and it can go once `ge sync status` shows that nothing in it waits.</b>
 
@@ -1169,13 +1169,13 @@ So <b>an interrupted backup leaves nothing at the target</b>, and an existing ta
 
 <b>`ge backup` says all of this at the end, with the commands as the user can run them.</b>
 
-- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L373)
+- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L386)
 - ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
 - Not checked: The tests check executable moves and add commands but not all the advice.
 
 <b>For the old directory it names a path that doesn't exist yet and isn't the backup's, and each command that moves a directory refuses if something is at its target by then</b>, since `mv` would put one graph inside the other.
 
-- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L373)
+- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L386)
 
 <b>Its `ge sync add` commands name no bucket, so that the old directory goes on with its own, also if the graph has moved or was merged since the backup was made.</b>
 
@@ -1210,7 +1210,7 @@ So <b>an interrupted backup leaves nothing at the target</b>, and an existing ta
 
 <b>A backup only reads and adds, so running it can't undo a newer edit.</b>
 
-- app: [any loss](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1202) – Edits, cycles, failures, stops, copies, restored disks and repairs, while the bucket is emptied, goes back or loses any of its objects. One repair on each device then brings back all that some device has.
+- app: [any loss](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1221) – Edits, cycles, failures, stops, copies, restored disks and repairs, while the bucket is emptied, goes back or loses any of its objects. One repair on each device then brings back all that some device has.
 
 ## [Rebuilding](../../docs/storage-sync-next/rebuilding-and-recovery.md#rebuilding)
 
@@ -1338,7 +1338,7 @@ Then set `maintenance = 'rebuilding'`, and <b>set the state of every change in s
 
 - app: [removed stays removed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L39) – The removal left no tombstone, so it has to be applied after the change is judged, whichever of the two has the smaller number.
 - app: [rebuild applies an edit held back by mistake](../../Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#L150) – The device has lost the facts of its own edit too, until a rebuild brings them back. The others still have to get it.
-- app: [file of a change that waited](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L185) – A rebuild applies a change that waited for an update as an update of the program does. So its file is fetched as well.
+- app: [file of a change that waited](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L220) – A rebuild applies a change that waited for an update as an update of the program does. So its file is fetched as well.
 - model: [as if it had never been wrong](../../formalization/test_rebuild.py#L175)
 - model: [each rule is needed](../../formalization/test_rebuild.py#L180)
 
@@ -1447,7 +1447,7 @@ While `maintenance` is set, <b>clients refuse to write</b> ("the graph is being 
 
 <b>While another program migrates the database (`maintenance = 'migrating'`), the engine waits for the change notification, and no request is taken: neither a move or a merge, nor retiring, rejoining or dismissing notices.</b>
 
-- app: [waits for others](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1216)
+- app: [waits for others](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1235)
 - app: [database that migrates](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L500) – A program migrates the database, or was interrupted at that. Nobody else may change it, so the request stays, and the graph goes once that is done.
 - Not checked: The wait and a move or a merge are checked, not waking on the notification nor the other requests.
 
@@ -1465,7 +1465,7 @@ While `maintenance` is set, <b>clients refuse to write</b> ("the graph is being 
 
 <b>A rebuild that was interrupted has emptied them already, so it doesn't refuse for this.</b>
 
-- app: [while it is interrupted](../../Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#L266) – The engine goes on with a rebuild that nobody asked it for, so a notice tells the user, also if the program was killed after any of its transactions.
+- app: [while it is interrupted](../../Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#L290) – The engine goes on with a rebuild that nobody asked it for, so a notice tells the user, also if the program was killed after any of its transactions.
 - app: [after any transaction](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L109)
 
 If it goes on, <b>the transaction of step 2 makes sure that nothing names the number of a lost change any more</b>.
@@ -1485,7 +1485,7 @@ If it goes on, <b>the transaction of step 2 makes sure that nothing names the nu
 
 <b>The transaction also adds a `changes lost` notice, which stays until the user dismisses it.</b>
 
-- app: [while it is interrupted](../../Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#L266)
+- app: [while it is interrupted](../../Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#L290)
 - app: [end rebuild, in formalization/engine/swift/LostChanges.swift](../../formalization/engine/swift/LostChanges.swift#L94)
 
 <b>Then the graph lacks what the change did until another device repairs the bucket.</b>
@@ -1494,7 +1494,7 @@ If it goes on, <b>the transaction of step 2 makes sure that nothing names the nu
 
 <b>`ge fsck` finds it, and a rebuild cures it, unless the tables also show something else that the lost change did.</b>
 
-- ge: [finds what the log has lost:, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L475) – fsck and a rebuild go by the same
+- ge: [finds what the log has lost:, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L495) – fsck and a rebuild go by the same
 - app: [arrives again](../../Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#L75) – The bucket has lost it too, and the other device sends it again. Until a rebuild, what the change did is back although its removal was applied: to see that when a change arrives would cost each of them something.
 - Not checked: The test of fsck has a lost change, but none that arrived again.
 
@@ -1520,6 +1520,11 @@ The program never drops a change silently: it goes by the highest number that a 
 - app: [damaged local graph](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L68)
 - app: [into a new directory](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L209)
 
+<b>Of each lost change it says how many nodes, edges and versions of data the old tables still have of it, or that nothing says how much it did</b>: one change can be a whole import, so their number alone would say too little.
+
+- app: [what lost changes added](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L811) – Of a lost change, only the tables can still say how much it did, as far as they can be read.
+- app: [damaged local graph](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L68)
+
 <b>If that number can't be read, the program says that more may be lost.</b>
 
 - app: [no highest number](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L653)
@@ -1544,7 +1549,7 @@ The program never drops a change silently: it goes by the highest number that a 
 
 <b>If the graph was synced, a merge then brings both together.</b>
 
-- app: [damaged synced graph](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L101) – The bucket gives back what it has, it gets what only this device had, and the other devices end with the same graph.
+- app: [damaged synced graph](../../Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#L110) – The bucket gives back what it has, it gets what only this device had, and the other devices end with the same graph.
 - app: [into a new directory](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L209)
 
 <b>In a synced graph whose database the engine can still use, a repair run on the directory is shorter: it sends what only this device has, as far as it can be read.</b>

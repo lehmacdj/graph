@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/local-database.md) · [All documents](README.md)
 
-<details><summary>2 of 101 rules have no test</summary>
+<details><summary>2 of 102 rules have no test</summary>
 
 - It is built with the options that the release has by default, never with options of our own. [↓](#no-test-1)
 - A program raises `user_version` before older ones would misread its edits. It does so in the transaction in which it first writes a change that programs … [↓](#no-test-2)
@@ -96,29 +96,30 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 <b>The database is in WAL mode, with `foreign_keys` off</b> and `synchronous = NORMAL`, except for transactions that write changes of this …
 
-- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L608)
-- app: **no test**
+- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L619)
+- app: [every connection flushes fully](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L252) – SQLite's own defaults would flush nothing fully, so each kind of connection sets it: one that creates a graph, opens it, or only reads, and each before it commits.
+- Not checked: For GraphKit, only that `foreign_keys` is off.
 
 <b>Every connection that can write sets `PRAGMA checkpoint_fullfsync = 1`</b>, so that a checkpoint that any process runs moves commits into `graph.sqlite3` with `F_FULLFSYNC`.
 
-- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L608)
+- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L619)
 - app: [connection settings](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L206)
-- app: [every connection flushes fully](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L252) – SQLite's own defaults would flush nothing fully, so each kind of connection sets it: one that creates a graph, opens it, or only reads, and each before it commits.
+- app: [every connection flushes fully](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L252)
 
 <b>Both flush settings come before the first statement that reads the database, since that one can already recover what an interrupted program left.</b>
 
-- ge: [sets both flushes before the first statement that reads the database](../../cli/src/DAL/Log/StoreSpec.hs#L631) – That statement can already recover what an interrupted program left. It fails here, and ends the script.
+- ge: [sets both flushes before the first statement that reads the database](../../cli/src/DAL/Log/StoreSpec.hs#L642) – That statement can already recover what an interrupted program left. It fails here, and ends the script.
 - app: [flushes fully before the first read](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L218) – The first statement that reads the database can already recover what an interrupted program left, so both are set by then. It fails here, and ends the script.
 
 <b>Every connection sets a busy timeout of 5 seconds for what doesn't wait by the rules of Waiting writers, and every one that can write also `PRAGMA journal_size_limit = 67108864` (64 MiB).</b>
 
-- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L608)
+- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L619)
 - app: [connection settings](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L206)
 - Not checked: No test of the app looks at the busy timeout. What the limit does to the WAL is for SQLite to test.
 
 <b>No connection changes SQLite's checkpoint threshold of 1,000 pages.</b>
 
-- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L608)
+- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L619)
 - app: [journals](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L399) – Only the table of what is listed does without a journal in a file.
 
 <b>Concurrent writers therefore wait, and none fails while upgrading a read lock.</b>
@@ -129,13 +130,13 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 <b>It refuses to write, with a readable message, if the version is newer than it knows or if maintenance is in progress.</b>
 
-- ge: [refuses to write once a newer program has raised the version](../../cli/src/DAL/Log/StoreSpec.hs#L686)
+- ge: [refuses to write once a newer program has raised the version](../../cli/src/DAL/Log/StoreSpec.hs#L702)
 - ge: [reads a graph that the sync service maintains, saying it may be incomplete](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1346)
 - app: [refuses newer schema and maintenance](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L384)
 
 <b>A transaction that only reads checks `user_version` in the same way</b>, so that a program that has been open for long doesn't misread what a newer one wrote.
 
-- ge: [refuses to write once a newer program has raised the version](../../cli/src/DAL/Log/StoreSpec.hs#L686)
+- ge: [refuses to write once a newer program has raised the version](../../cli/src/DAL/Log/StoreSpec.hs#L702)
 - app: [reading checks the version too](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L191) – A program that has been open for long must not misread it.
 
 <b>The writer also reads the device id, the clock and its previous change inside the transaction</b>, since another process may have changed them.
@@ -156,7 +157,7 @@ So <b>a program may read tags in one transaction and write them in a later one</
 
 <b>A program refuses to open a database whose `user_version` is newer than it knows.</b>
 
-- ge: [refuses databases of the prototypes and of newer programs](../../cli/src/DAL/Log/StoreSpec.hs#L679)
+- ge: [refuses databases of the prototypes and of newer programs](../../cli/src/DAL/Log/StoreSpec.hs#L690)
 - app: [refuses newer schema and maintenance](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L384)
 
 <a name="no-test-2"></a><b>A program raises `user_version` before older ones would misread its edits.</b> It does so in the transaction in which it first writes a change that programs …
@@ -172,6 +173,10 @@ Apart from that, <b>only the program that creates or migrates a database changes
 
 - ge: **no test**
 - app: [other databases stay](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L145)
+
+The one exception is the index of the changes that aren't sent: <b>the service makes it again if it is missing or damaged</b>, since it would hide edits from the upload (see Discovery and upload).
+
+- app: [mended once a day](../../Nodal/GraphKit/Tests/GraphSyncTests/UnsentIndexTests.swift#L163) – The engine finds out with its next complete listing, and only then reads the whole table.
 
 <b>A command collects what it prints and writes it after its transaction ends.</b>
 
@@ -197,7 +202,7 @@ Apart from that, <b>only the program that creates or migrates a database changes
 
 <b>Each transaction that writes a change of this device commits with `synchronous = FULL` and `fullfsync = 1`, in local and in synced graphs.</b>
 
-- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L608)
+- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L619)
 - app: [own changes are flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L509) – Own changes are on stable storage when `write` returns.
 
 <b>The device's other commits use `synchronous = NORMAL` and can roll back, which costs only work</b>: what came from the bucket is read again, and what was sent is sent again.
@@ -234,8 +239,8 @@ In the other direction, <b>it flushes a changed configuration file before it com
 
 <b>Creating a graph there goes on with it, in one transaction that writes all tables and `user_version`.</b>
 
-- ge: [goes on with a creation that was interrupted](../../cli/src/DAL/Log/StoreSpec.hs#L586)
-- ge: [creates a graph once, when several programs do it at once](../../cli/src/DAL/Log/StoreSpec.hs#L578)
+- ge: [goes on with a creation that was interrupted](../../cli/src/DAL/Log/StoreSpec.hs#L597)
+- ge: [creates a graph once, when several programs do it at once](../../cli/src/DAL/Log/StoreSpec.hs#L589)
 - app: [interrupted creation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L61)
 - app: [simultaneous creations](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L161) – One of several programs creates the graph, and the others say so.
 
@@ -273,8 +278,8 @@ Local tables are not permanent, but <b>both implementations use the same ones, b
 
 <b>If the number of missing rows isn't `given_up`, the log has lost changes since the last rebuild.</b>
 
-- ge: [finds what the log has lost:, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L475) – fsck and a rebuild go by the same
-- ge: [nothing where a rebuild gave it up already](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L528)
+- ge: [finds what the log has lost:, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L495) – fsck and a rebuild go by the same
+- ge: [nothing where a rebuild gave it up already](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L548)
 - app: [check numbers, in formalization/engine/swift/LostChanges.swift](../../formalization/engine/swift/LostChanges.swift#L65) – Whether each number that was ever given has a change or was given up. Only damage takes a change out of the log.
 - app: [last numbers](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L150) – SQLite would take the highest number that is left.
 
@@ -285,7 +290,7 @@ Local tables are not permanent, but <b>both implementations use the same ones, b
 
 <b>In a graph whose definition of `change` doesn't say `AUTOINCREMENT`, as older programs made it, nobody compares these numbers.</b>
 
-- ge: [in an older graph what something names, and no damage in the definition](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L539)
+- ge: [in an older graph what something names, and no damage in the definition](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L559)
 - app: [older graph](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L164) – It works as it did, though nobody sees that its newest change is gone if nothing names it.
 
 <b>`previous`, `device`, `hlc_wall` and `hlc_counter` are NULL in the states 0, 2 and 4</b>, since the program can't read or trust them.
@@ -343,7 +348,7 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 <b>A client writes `retire_requested_ms`, in the device's own row to retire this device, renews it while it waits, and clears it when it stops waiting</b> (see Retiring, pausing and rejoining: Requests end with their command).
 
 - app: [renewal](../../Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#L536) – Renewing keeps a request, tells nobody, and brings none back.
-- app: [interrupted request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2303)
+- app: [interrupted request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2411)
 
 <b>Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later</b> (see Devices and the directory).
 
@@ -352,30 +357,30 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 
 <b>`ge` can't read the bucket, so it takes every device's name from this table.</b>
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L554)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L565)
 
 ### [Sync state](../../docs/storage-sync-next/local-database.md#sync-state)
 
 INTEGER: <b>when the engine last finished a complete listing and had read every segment in it</b>.
 
 - app: [listing that fails](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L830) – Any step of a listing fails, and nothing is recorded or reported wrongly.
-- app: [segment that cannot be fetched](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1160) – A segment that can't be fetched at all: nothing is reported as missing, and the error stays until it can.
+- app: [segment that cannot be fetched](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1179) – A segment that can't be fetched at all: nothing is reported as missing, and the error stays until it can.
 
 INTEGER: <b>when the last complete look into the bucket began, by this device's clock. The beginning, since what came into the bucket after it can be missing here. A device that finds itself retired doesn't write it.</b>
 
-- app: [says when it looked last](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L430) – The status in the bucket is as old as the last change, which may be long ago.
+- app: [says when it looked last](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L449) – The status in the bucket is as old as the last change, which may be long ago.
 - app: [a look that finds out is not complete](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L471) – It reads no further then, so nobody may take that for a complete look.
 
 INTEGER: <b>the number of the last request for a look before the next one is due. A client raises it, and nothing deletes it</b>
 
-- app: [looks when it is asked](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L468) – Another program asks. Nothing else becomes due by that.
-- app: [asks again only after a while](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L581) – Somebody who opens the app again and again asks for one look.
+- app: [looks when it is asked](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L487) – Another program asks. Nothing else becomes due by that.
+- app: [asks again only after a while](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L600) – Somebody who opens the app again and again asks for one look.
 
 TEXT: <b>the request that the engine had read before its last look began, and why that look isn't complete, if so. It answers that request and all before it.</b>
 
-- app: [looks when it is asked](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L468)
-- app: [answers what was asked during the cycle](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L539) – Each look answers what was asked before it began, also the first of an engine, and the one after an upload.
-- app: [answers if it may not look](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L569) – The configuration names another bucket, so this engine doesn't look.
+- app: [looks when it is asked](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L487)
+- app: [answers what was asked during the cycle](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L558) – Each look answers what was asked before it began, also the first of an engine, and the one after an upload.
+- app: [answers if it may not look](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L588) – The configuration names another bucket, so this engine doesn't look.
 
 <b>While files are under way it is written at most every 10 seconds</b>, since each write wakes the programs that show it.
 
@@ -391,22 +396,22 @@ TEXT: <b>the request that the engine had read before its last look began, and wh
 
 1: <b>the bucket is to be repaired, and the engine doesn't know yet what it lacks, so it uploads nothing and writes no status of its own</b>.
 
-- app: [report after stops](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1067) – Stops after every request and transaction. A flush comes first then. The numbers are those of a repair that nothing stopped.
-- app: [request during the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L887) – A new request at any time makes the engine begin again, and is never lost: what the bucket loses before it is brought back.
+- app: [report after stops](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1086) – Stops after every request and transaction. A flush comes first then. The numbers are those of a repair that nothing stopped.
+- app: [request during the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L906) – A new request at any time makes the engine begin again, and is never lost: what the bucket loses before it is brought back.
 - model: [a repair leaves nothing out](../../formalization/test_repair.py#L166)
 - Not checked: No test looks for an upload or a status in the first stage of a repair.
 
 <b>These three are written in its last transaction.</b>
 
-- app: [report after stops](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1067)
+- app: [report after stops](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1086)
 
 <b>The report calls something uploaded only by these numbers, never because no notice is there</b>, since the user can dismiss a notice.
 
-- app: [report without its notice](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L624) – The user can dismiss the notice, and the report still says what wasn't sent. The file is of a version that isn't current any more.
+- app: [report without its notice](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L643) – The user can dismiss the notice, and the report still says what wasn't sent. The file is of a version that isn't current any more.
 
 <b>The client that asks for a repair deletes the key in the same transaction.</b>
 
-- app: [request drops the report](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1144) – Of an earlier repair, whether it has ended or not.
+- app: [request drops the report](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1163) – Of an earlier repair, whether it has ended or not.
 - Not checked: That it is one transaction is not looked at together with the report.
 
 <b>The step that joins, merges, switches to synced or moves writes it</b>
@@ -416,7 +421,7 @@ TEXT: <b>the request that the engine had read before its last look began, and wh
 
 INTEGER 1: <b>a repair met changes that wait for an update, so the user is asked for another one after it</b>
 
-- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L752) – A change of a newer version may need files that this one can't tell.
+- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L771) – A change of a newer version may need files that this one can't tell.
 
 TEXT: <b>the changes that the last complete listing showed as missing, without those that a segment from the bucket has brought since</b>, as a JSON array of ranges `[first, last]` of `change.n`, ascending and not adjacent.
 
@@ -425,8 +430,8 @@ TEXT: <b>the changes that the last complete listing showed as missing, without t
 
 <b>The engine adds one when it sends a change whose file neither it nor the bucket has, or when a wanted file turns out to be missing in the bucket. It removes one once the bucket has it</b>, which it checks at each complete listing.
 
-- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L511) – One notice for all, also for changes of other devices, until the bucket has the files. It is made again after a restart.
-- app: [retries later](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L244)
+- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L513) – One notice for all, also for changes of other devices, until the bucket has the files. It is made again after a restart.
+- app: [retries later](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L279)
 
 At each discovery, and before this device retires, <b>it looks whether it holds one of them by now, and uploads it</b>.
 
@@ -439,11 +444,11 @@ After each complete listing, <b>the engine takes out those that are no longer mi
 
 <b>It stays while any error lasts, and is deleted when `last_error` is</b>.
 
-- app: [failing since](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L114) – The first error says since when, however it changes, until there is none.
+- app: [failing since](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L119) – The first error says since when, however it changes, until there is none.
 
 <b>It isn't set while the only errors are of `downloads`.</b>
 
-- app: [failing since](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L114)
+- app: [failing since](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L119)
 
 INTEGER: <b>when the engine last got a part of an upload or a page of a complete listing through, written at most every 30 seconds</b>.
 
@@ -476,7 +481,7 @@ INTEGER 1: <b>set by `ge sync add` until the engine creates `devices/v1/director
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
 - app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L830) – Stops after every request, transaction and use of the key store. Another device may join before the first one goes on.
 - app: [two copies](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L752) – Two copies are added at once, and one goes on at any request of the other. One syncs, and the other stops, with one key and with two. The step of a merge then brings everything together.
-- model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L223)
+- model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L224)
 
 <b>The engine adds each notice once and keeps the latest 50.</b>
 
@@ -491,7 +496,7 @@ INTEGER 1: <b>set by `ge sync add` until the engine creates `devices/v1/director
 
 <b>Those tables are a function of the set of applied changes and can be rebuilt from it.</b>
 
-- ge: [uses a graph that has changes in every state](../../cli/src/DAL/Log/StoreSpec.hs#L473)
+- ge: [uses a graph that has changes in every state](../../cli/src/DAL/Log/StoreSpec.hs#L484)
 - app: [random histories](../../Nodal/GraphKit/Tests/GraphLogStoreTests/ConvergenceTests.swift#L103) – Devices that edit a few nodes and get each other's changes late, twice and out of order all come to the state that the definition gives.
 - app: [every kind of change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/ConvergenceTests.swift#L228) – Every kind of change that can arrive, in two orders. With `GRAPHS_TO_KEEP`, the graphs stay there for a check by another program.
 - proof: [convergence](../../formalization/lean/Graph.lean#L548) – Devices that hold the same changes show the same graph, also if one of them had to wait for a newer program first. The order of rows may differ.
@@ -509,7 +514,7 @@ INTEGER 1: <b>set by `ge sync add` until the engine creates `devices/v1/director
 
 So <b>any device, and any copy of its directory, can bring back what the bucket loses</b>.
 
-- app: [any loss](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1202) – Edits, cycles, failures, stops, copies, restored disks and repairs, while the bucket is emptied, goes back or loses any of its objects. One repair on each device then brings back all that some device has.
+- app: [any loss](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1221) – Edits, cycles, failures, stops, copies, restored disks and repairs, while the bucket is emptied, goes back or loses any of its objects. One repair on each device then brings back all that some device has.
 - app: [backup repairs the bucket](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1092) – No device is left, and the bucket has lost some objects, or all of them. A repair of the backup brings back what it holds.
 - model: [a repair leaves nothing out](../../formalization/test_repair.py#L166)
 
@@ -517,8 +522,8 @@ So <b>any device, and any copy of its directory, can bring back what the bucket 
 
 <b>Every write makes a change in both modes, and the writer posts the change notification in both</b>, since another program may have the graph open.
 
-- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L738) – (any other program that changes a graph posts it too, so this tells nothing while one does) (needs change notifications)
-- app: [changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1127)
+- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L754) – (any other program that changes a graph posts it too, so this tells nothing while one does) (needs change notifications)
+- app: [changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1152)
 - Not checked: The notification is tried only in local graphs.
 
 Switching a local graph to synced (`ge sync add`) <b>sets `mode`, stores or reuses the graph's key in the Keychain, records `sync_state.key_id`</b>, and sets `first_sync_pending = 1`.
@@ -550,7 +555,7 @@ Switching a local graph to synced (`ge sync add`) <b>sets `mode`, stores or reus
 
 - app: [two copies](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L752)
 - app: [copies added at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1168) – Copies of a local graph are added to one place, on devices with the same key or with one each, and neither `add` finds anything there, since no service has sent anything yet. The services then begin at once. One goes on, and the other stops and is merged.
-- model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L223)
+- model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L224)
 
 <b>The repair then sends whatever the bucket lacks, which is the whole log if the bucket is empty</b> (see Rebuilding and recovery: The repair).
 
