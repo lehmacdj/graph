@@ -1503,7 +1503,9 @@ spec_sqliteGraph = againIfGeIsKilled do
         vi script = geWith [("EDITOR", "sh -c '" <> script <> "'"), ("VISUAL", "")] dir ["-e", "at a vi"]
     _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
     map snd <$> dataIn dir `shouldReturn` ["hello"]
-    vi "rm $0" `shouldReturn` (0, "", "")
+    (code, out, err) <- vi "rm $0"
+    (code, out) `shouldBe` (0, "")
+    decodeUtf8 err `shouldSatisfy` (" was deleted, since the editor removed its file\n" `isSuffixOf`)
     dataIn dir `shouldReturn` []
     vi "true" `shouldReturn` (0, "", "")
     dataIn dir `shouldReturn` []
@@ -1718,6 +1720,43 @@ spec_sqliteGraph = againIfGeIsKilled do
     file <- editKeptIn (scratch </> "data")
     said <- saidBy scratch
     said `shouldSatisfy` ((pack (takeDirectory file) <> "; what is saved there from now on") `isInfixOf`)
+  let -- the rest of an editor that saves by renaming: the old file is gone when it
+      -- ends, and a window that is still open runs these lines
+      savingLater scratch commands =
+        [ "mv \"$1\" \"$1~\"",
+          "( touch '" <> pack scratch <> "/ready'; " <> commands <> " ) > /dev/null 2>&1 &",
+          "while ! [ -e '" <> pack scratch <> "/ready' ]; do :; done"
+        ]
+  it "stores what an editor saves by renaming, also if its file is missing when it has ended" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+    editor <- editorThat scratch (savingLater scratch "sleep 0.02; echo renamed > \"$1\"")
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
+    geWith [("EDITOR", editor), ("VISUAL", "")] dir ["-e", "at a vi"] `shouldReturn` (0, "", "")
+    map snd <$> dataIn dir `shouldReturn` ["renamed\n"]
+  it "stores nothing that is saved after an editor failed without its file" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+    editor <- editorThat scratch (savingLater scratch "sleep 0.15; echo renamed > \"$1\"" <> ["exit 1"])
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
+    (code, _, err) <- geWith [("EDITOR", editor), ("VISUAL", "")] dir ["-e", "at a vi"]
+    code `shouldBe` 1
+    decodeUtf8 err `shouldSatisfy` ("(vi-files-left)" `isInfixOf`)
+    map snd <$> dataIn dir `shouldReturn` ["hello"]
+  it "stores nothing of a file that goes on changing, and says where it is" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+        stop = scratch </> "stop"
+    editor <-
+      editorThat
+        scratch
+        ["( while ! [ -e '" <> pack stop <> "' ]; do echo more >> \"$1\"; sleep 0.01; done ) > /dev/null 2>&1 &"]
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
+    (code, _, err) <-
+      geWith [("EDITOR", editor), ("VISUAL", ""), ("XDG_DATA_HOME", scratch </> "data")] dir ["-e", "at a vi"]
+        `finally` writeFile stop ("" :: ByteString)
+    code `shouldBe` 1
+    for_ ["didn't stop changing", "(vi-edit-kept)"] \part ->
+      decodeUtf8 err `shouldSatisfy` (part `isInfixOf`)
+    map snd <$> dataIn dir `shouldReturn` ["hello"]
+    void $ editKeptIn (scratch </> "data")
   it "removes the folder of vi's file only once the editor is done with it" $ inScratch \scratch -> do
     let unsaved = scratch </> "data" </> "ge" </> "unsaved"
         vi commands = do

@@ -1,5 +1,6 @@
 module Graph.Command where
 
+import Control.Concurrent (threadDelay)
 import Control.Exception qualified as E
 import DAL.DirectoryFormat (legacyNodeDataFile)
 import DAL.FileSystemOperations.Metadata
@@ -112,6 +113,7 @@ import System.Posix.Temp (mkdtemp)
 import Utils.Parsing.Common (showSpan)
 import Utils.Prettyprinter qualified as PP
 import Utils.PrintedCommand (geCommand)
+import Utils.SettledFile
 import Utils.Singleton
 import Utils.Testing hiding (node)
 
@@ -2233,7 +2235,8 @@ byStore onNodeFiles onSQLite =
 -- there becomes the node's data when it ends, also when it fails or is
 -- interrupted (as it would be in the node's data file of a graph of node
 -- files). Removing the file removes the data, unless the editor failed: then it
--- may have ended between moving the old file away and writing the new one. That file is in a folder in
+-- may have ended between moving the old file away and writing the new one
+-- ('readingSettled' is for one that hasn't failed). That file is in a folder in
 -- @unsaved/@ in ge's data directory, which goes once the editor is done with it
 -- and the graph has what it holds. So whatever ends ge before that leaves the
 -- edit there: a closed terminal gives it little time to wait for another writer
@@ -2297,31 +2300,43 @@ editingCopyOfData g n version = do
         untouched = posixSecondsToUTCTime 1000000000
     for_ original (\bytes -> writeFile file bytes >> liftIO (setModificationTime file untouched))
       `onException` removeCopy
-    let saveEdit = do
-          saved <-
-            liftIO $
-              (Just <$> readFile file) `catch` \e ->
-                if isDoesNotExistError e then pure Nothing else throwIO e
-          isUntouched <- case saved of
-            Nothing -> pure (isNothing original)
-            Just _ -> liftIO $ (== untouched) <$> getModificationTime file
-          -- the text of a label has this type without an edge
-          let endsWithout = isLabel || any (hasKind tree (MimeType "text" "noeol")) types
-          isText <-
-            if endsWithout
-              then maybe False ((`elem` [Bookmark, OtherText]) . (.shown)) . join <$> traverse examineNew saved
-              else pure False
-          let edited = (if isText then withoutAddedNewline original else id) <$> saved
-              -- saving one of several versions chooses it, also unchanged
-              isChoice = length contents > 1 && not isUntouched
-          when (edited /= original || isChoice) do
-            -- what fails other than with a user error (an interrupt) is
-            -- passed on, with the note printed before it
-            result <-
-              tryError @UserError (restore (setEdited edited))
-                `withException` \(_ :: SomeException) ->
-                  notStored edited >>= warn
-            either (\(_, e) -> notStored edited >>= throwError . (e <>)) pure result
+    let saveEdit hasSucceeded = do
+          -- (that of an editor that failed can come back while this waits)
+          isGone <- liftIO $ not <$> doesFileExist file
+          unless (isGone && not hasSucceeded) $
+            noting stillInFolder readSettled >>= saveSettled hasSucceeded
+          when (isGone && not hasSucceeded && isJust original) $ throwError filesLeft
+        readSettled =
+          liftIO (readingSettled (threadDelay 100000) file \modified -> (modified == untouched,) <$> readFile file) >>= \case
+            Settled saved -> pure (Just saved)
+            Absent -> pure Nothing
+            Unsettled ->
+              throwText "the editor's file didn't stop changing within 3 seconds after the editor had ended"
+        saveSettled hasSucceeded settled = do
+          let saved = snd <$> settled
+              isUntouched = maybe (isNothing original) fst settled
+          when (isNothing saved && isJust original && not hasSucceeded) $ throwError filesLeft
+          noting (if isJust saved then editKept else notDeleted) $ do
+            -- the text of a label has this type without an edge
+            let endsWithout = isLabel || any (hasKind tree (MimeType "text" "noeol")) types
+            isText <-
+              if endsWithout && saved /= original
+                then maybe False ((`elem` [Bookmark, OtherText]) . (.shown)) . join <$> restore (traverse examineNew saved)
+                else pure False
+            let edited = (if isText then withoutAddedNewline original else id) <$> saved
+                -- saving one of several versions chooses it, also unchanged
+                isChoice = length contents > 1 && not isUntouched
+            when (edited /= original || isChoice) do
+              restore (setEdited edited)
+              when (isNothing edited && isNothing g.dryRun) . warn . OtherError $
+                "Note: the data of " <> tshow n <> " was deleted, since the editor removed its file"
+        -- what fails other than with a user error (an interrupt) is passed
+        -- on, with the note printed before it
+        noting :: Eff effs UserError -> Eff effs a -> Eff effs a
+        noting note action = do
+          result <-
+            tryError @UserError action `withException` \(_ :: SomeException) -> note >>= warn
+          either (\(_, e) -> note >>= throwError . (e <>)) pure result
         -- nobody saved anything, and the editor left nothing beside the file
         isAsGiven =
           liftIO $
@@ -2373,37 +2388,37 @@ editingCopyOfData g n version = do
               <> " is its data, but nothing leads to it; "
               <> geCommand ("mk " <> tshow nilNID <> "/edited/" <> tshow n)
               <> " links it to the origin"
-        notStored = \case
-          Nothing -> do
-            removeCopy
-            pure . OtherError $
-              "Note: the data of "
-                <> tshow n
-                <> " was not deleted, although the editor removed its file"
-          Just _ ->
-            pure . OtherError $
-              "Note: what the editor saved was not made the data of "
-                <> tshow n
-                <> "; it is kept in "
-                <> pack file
-                <> " (vi-edit-kept)"
-    -- However the editor ends, what it saved is stored next. An interrupt
-    -- finds that either not begun, in the editor, or in 'setEdited', which can
-    -- take long and leaves the edit in its file then.
-    ended <- withRunInIO \run -> E.try (run (restore (invokeEditor [file])))
-    asGiven <- isAsGiven
-    isGone <- liftIO $ (isJust original &&) . not <$> doesFileExist file
-    let hasSucceeded = either (const False) isNothing ended
-    saved <-
-      if isGone && not hasSucceeded
-        then
-          pure . Just . OtherError $
+        filesLeft =
+          OtherError $
             "Note: the data of "
               <> tshow n
               <> " was not deleted, although the editor's file is gone; what the editor left is in "
               <> pack dir
               <> " (vi-files-left)"
-        else either (Just . snd) (const Nothing) <$> tryError @UserError saveEdit
+        stillInFolder = do
+          isThere <- liftIO (doesFileExist file)
+          if isThere then editKept else pure folderStays
+        notDeleted = do
+          removeCopy
+          pure . OtherError $
+            "Note: the data of "
+              <> tshow n
+              <> " was not deleted, although the editor removed its file"
+        editKept =
+          pure . OtherError $
+            "Note: what the editor saved was not made the data of "
+              <> tshow n
+              <> "; it is kept in "
+              <> pack file
+              <> " (vi-edit-kept)"
+    -- However the editor ends, what it saved is stored next. An interrupt
+    -- finds that either not begun, in the editor, or in 'saveEdit', which can
+    -- take long and leaves the edit in its file then.
+    ended <- withRunInIO \run -> E.try (run (restore (invokeEditor [file])))
+    asGiven <- isAsGiven
+    saved <-
+      either (Just . snd) (const Nothing)
+        <$> tryError @UserError (saveEdit (either (const False) isNothing ended))
     case ended of
       Left (interrupt :: SomeException) -> do
         warn (fromMaybe folderStays saved)
