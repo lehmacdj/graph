@@ -71,11 +71,18 @@ data System = System
   { -- | what the times of the source are checked with
     clock :: IO POSIXTime,
     -- | whether iCloud has taken the content of the file off this device
-    isEvicted :: FilePath -> IO Bool
+    isEvicted :: FilePath -> IO Bool,
+    -- | how many other versions of the file iCloud keeps after a conflict
+    conflictVersions :: FilePath -> IO Int
   }
 
 theSystem :: System
-theSystem = System {clock = getPOSIXTime, isEvicted = ICloud.isEvicted}
+theSystem =
+  System
+    { clock = getPOSIXTime,
+      isEvicted = ICloud.isEvicted,
+      conflictVersions = ICloud.conflictVersions
+    }
 
 -- | Make a SQLite graph in the second directory, where nothing may be, from
 -- the graph of node files in the first, which stays as it is. If this fails
@@ -203,7 +210,9 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
                 <> " and "
                 <> counted (length settled.dataFiles) "data file"
                 <> "; this can take minutes"
-            let naming path e = e {ioe_filename = ioe_filename e <|> Just path}
+            versions <- for (keys noted) \name -> (name,) <$> system.conflictVersions (source </> name)
+            let conflicts = [shownName name <> ": " <> counted count "other version" | (name, count) <- versions, count > 0]
+                naming path e = e {ioe_filename = ioe_filename e <|> Just path}
                 buildUnchanged new = do
                   -- (not every failure to write says where)
                   typesGiven <- unlessChanged checkUnchanged . noticingFullDisk new . modifyIOError (naming new) $ build reached program new plan settled
@@ -227,6 +236,9 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
                   <> [Line Few what cases | (what, cases) <- changes]
                   <> [Line Few ("all new nodes are under migrated-nodes, " <> tshow n) [] | n <- toList settled.migrated]
                   <> details plan typesGiven attributes settled.strays copies
+                  <> [ Line ToSee (counted (length conflicts) "file" <> " of which iCloud keeps other versions, from changes on several devices at once, not imported (conflict-versions)") conflicts
+                     | not (null conflicts)
+                     ]
                   <> [ Line ToSee (counted (length kept) "file" <> " that fix kept, since it couldn't read " <> (if length kept == 1 then "it" else "them") <> ", not imported: edges may be only there") kept
                      | not (null kept)
                      ]

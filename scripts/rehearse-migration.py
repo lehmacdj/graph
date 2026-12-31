@@ -469,7 +469,7 @@ def generate(options):
 CODES = set('''
 attributes-not-imported blob-damaged blob-disappeared blob-download-failed blob-download-timeout
 blob-missing
-blob-too-large blobs-directory-missing clock-offset damaged-graph data-conflict data-not-imported
+blob-too-large blobs-directory-missing clock-offset conflict-versions damaged-graph data-conflict data-not-imported
 data-without-node database-damaged device-retired disk-full edges-not-members editor-failed
 file-not-copied files-not-on-device fixed-ids-in-use graph-already-exists graph-exists
 graph-in-maintenance graph-moved graph-not-found graph-not-readable graph-paused

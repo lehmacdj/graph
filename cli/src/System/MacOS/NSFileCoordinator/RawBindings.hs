@@ -228,6 +228,21 @@ m_NSFileCoordinator_cancel :: Ptr NSFileCoordinator -> IO ()
 m_NSFileCoordinator_cancel fileCoordinator =
   [C.exp| void { [$(NSFileCoordinator *fileCoordinator) cancel] } |]
 
+-- | + (nullable NSArray<NSFileVersion *> *)unresolvedConflictVersionsOfItemAtURL:(NSURL *)url;
+--
+-- How many there are of the file. None if it isn't there.
+countUnresolvedConflictVersions :: CString -> IO NSUInteger
+countUnresolvedConflictVersions path =
+  [C.block| NSUInteger {
+    @autoreleasepool {
+      NSURL *url =
+        [NSURL fileURLWithFileSystemRepresentation: $(char *path)
+          isDirectory: NO
+          relativeToURL: nil];
+      return [NSFileVersion unresolvedConflictVersionsOfItemAtURL: url].count;
+    }
+  } |]
+
 -- * Coordinated calls
 
 -- Each of these runs in an autorelease pool of its own, and returns the

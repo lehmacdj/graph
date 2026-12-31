@@ -1,7 +1,13 @@
 {-# LANGUAGE CPP #-}
 
 -- | What iCloud Drive keeps from who only lists a directory.
-module System.Directory.ICloud (isEvicted, spec_isEvicted) where
+module System.Directory.ICloud
+  ( isEvicted,
+    conflictVersions,
+    spec_isEvicted,
+    spec_conflictVersions,
+  )
+where
 
 import MyPrelude
 import Utils.Testing hiding ((.&.))
@@ -15,6 +21,7 @@ import Foreign.C.Types (CInt (..), CUInt (..))
 import Foreign.Marshal.Alloc (allocaBytes)
 import Foreign.Ptr (Ptr)
 import Foreign.Storable (peekByteOff)
+import System.MacOS.NSFileCoordinator.RawBindings (countUnresolvedConflictVersions)
 import System.Process.Typed (proc, runProcess_)
 #endif
 
@@ -44,6 +51,17 @@ foreign import capi unsafe "sys/stat.h value SF_DATALESS" c_SF_DATALESS :: CUInt
 isEvicted _ = pure False
 #endif
 
+-- | How many other versions of the file iCloud keeps since it was changed on
+-- several devices at once. They aren't in the directory, and stay until a
+-- program says that the conflict is resolved. None on other systems than macOS.
+conflictVersions :: FilePath -> IO Int
+#ifdef darwin_HOST_OS
+conflictVersions path =
+  fromIntegral <$> useAsCString (encodeUtf8 (pack path)) countUnresolvedConflictVersions
+#else
+conflictVersions _ = pure 0
+#endif
+
 -- | Only the system can take the content of a file away, so this looks at
 -- another flag
 spec_isEvicted :: Spec
@@ -61,3 +79,11 @@ spec_isEvicted =
 
 foreign import capi unsafe "sys/stat.h value UF_HIDDEN" c_UF_HIDDEN :: CUInt
 #endif
+
+-- | Only iCloud can make such a version
+spec_conflictVersions :: Spec
+spec_conflictVersions =
+  it "finds no other versions of a file that iCloud doesn't have" $
+    withSystemTempDirectory "versions" \dir -> do
+      writeFile (dir </> "é") ("x" :: ByteString)
+      conflictVersions (dir </> "é") `shouldReturn` 0

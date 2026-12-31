@@ -247,6 +247,17 @@ spec_importNodeFiles = do
     (_, [question]) <- answering source (dir </> "new.g") ["q"]
     lines question `shouldSatisfy` \ls ->
       all (\part -> any (part `isInfixOf`) ls) ["what is missing may still be coming", "repair this in the new graph only"]
+  it "names the files of which iCloud keeps other versions" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+        files = [metadataFile source (n i) | i <- [1 .. 21]]
+        title = "- 21 files of which iCloud keeps other versions, from changes on several devices at once, not imported (conflict-versions)"
+        system = theSystem {conflictVersions = \file -> pure (if file `elem` files then 2 else 0)}
+    write source [Edge nilNID (tshow i) (n i) | i <- [1 .. 22]] []
+    void (importNodeFilesWith system (\_ -> pure ()) Nothing "ge test" False source target)
+    -- all are in the file, since they are too many to show
+    written <- lines . decodeUtf8 <$> readFile (target <> ".import.txt")
+    take 22 (dropWhile (/= title) written)
+      `shouldMatchList` (title : ["  \"" <> pack (digits (n i)) <> ".json\": 2 other versions" | i <- [1 .. 21]])
   it "names the placeholders of node files beside damage" $ inDirectory \dir -> do
     let source = dir </> "source.g"
         importing' = importing source (dir </> "new.g")

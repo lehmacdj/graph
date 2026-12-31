@@ -539,6 +539,16 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
+text = "The import takes the file, and names those with other versions at the end"
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#names the files of which iCloud keeps other versions",
+  "cli/src/System/Directory/ICloud.hs#finds no other versions of a file that iCloud doesn't have",
+]
+app = "-"
+gap = "Only iCloud can make such a version, so the tests say that there are some."
+
+[[rule]]
+section = "importing-node-files"
 text = "So do Finder tags and other attributes that a user sets."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#names the data files with attributes that a user set",
