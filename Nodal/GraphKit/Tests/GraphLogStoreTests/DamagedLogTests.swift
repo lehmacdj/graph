@@ -384,6 +384,24 @@ import Testing
         #expect(heldBack.allSatisfy { $0.reason.hasSuffix("(damaged-change)") })
     }
 
+    /// It is damage of the index, and no lack of memory (SQLITE_NOMEM).
+    @Test func unsentIndexWithAWrongLength() async throws {
+        // SQLite reads the index only if some are sent.
+        let store = try await damaged(
+            "the length of a row of the index of what isn't sent",
+            then: "UPDATE change SET not_sent = 0 WHERE n = 200")
+        for (name, read) in [
+            ("unsentChanges", { _ = try await store.unsentChanges() }),
+            ("syncStatus", { _ = try await store.syncStatus() }),
+            ("exactUnsentCount", { _ = try await store.exactUnsentCount() }),
+            ("mendUnsentMarks", { try await store.mendUnsentMarks() }),
+        ] as [(String, () async throws -> Void)] {
+            await #expect("\(name)") {
+                try await read()
+            } throws: { "\($0)".contains("(sqlite-error 11: ") }
+        }
+    }
+
     @Test func nothingToRead() async throws {
         let original = try await original()
         var pages = original.pages

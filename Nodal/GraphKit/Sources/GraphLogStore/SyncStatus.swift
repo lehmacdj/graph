@@ -162,7 +162,7 @@ extension LogStore {
             """
             SELECT n, EXISTS (
               SELECT 1 FROM data WHERE change = change.n AND hash IS NOT NULL AND inline IS NULL)
-            FROM change WHERE not_sent = 1 ORDER BY n DESC LIMIT \(Self.mostUnsentCounted)
+            FROM change WHERE \(Self.isNotSent) ORDER BY n DESC LIMIT \(Self.mostUnsentCounted)
             """
         ).count { row in
             if row.int(1) == 1 { return true }

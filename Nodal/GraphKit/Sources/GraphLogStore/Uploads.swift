@@ -223,12 +223,18 @@ extension LogStore {
         }
     }
 
+    /// For a scan of the index `change_not_sent` that wants the numbers. Every number is in the
+    /// range, but without it, SQLite can call a damaged length in the index a lack of memory (see
+    /// `DamagedLog.idScans`).
+    static let isNotSent = "not_sent = 1 AND n BETWEEN \(Int64.min) AND \(Int64.max)"
+
     private func countUnsentChanges() throws -> UnsentChanges {
         unsentCounts += 1
         let row = try db.row(
             """
             SELECT count(*), CAST(total(length) AS INTEGER), max(n) FROM
-              (SELECT n, length FROM change WHERE not_sent = 1 ORDER BY n DESC LIMIT \(Self.mostUnsentCounted))
+              (SELECT n, length FROM change WHERE \(Self.isNotSent)
+               ORDER BY n DESC LIMIT \(Self.mostUnsentCounted))
             """)!
         return UnsentChanges(count: Int(row.int(0)), size: row.int(1), newest: row.int(2))
     }
@@ -244,7 +250,7 @@ extension LogStore {
         guard try hasUnsentIndex() else { return "state <> 0 AND not_sent IS NOT 0" }
         return """
             state <> 0 AND (not_sent IS NOT 0
-              OR n IN (SELECT n FROM change INDEXED BY change_not_sent WHERE not_sent = 1))
+              OR n IN (SELECT n FROM change INDEXED BY change_not_sent WHERE \(Self.isNotSent)))
             """
     }
 
@@ -290,7 +296,7 @@ extension LogStore {
             let isRight = try db.row(
                 """
                 WITH listed AS MATERIALIZED (
-                  SELECT n FROM change INDEXED BY change_not_sent WHERE not_sent = 1)
+                  SELECT n FROM change INDEXED BY change_not_sent WHERE \(Self.isNotSent))
                 SELECT count(*) = total(state <> 0 AND n IN listed) AND count(*) = (SELECT count(*) FROM listed)
                 FROM change NOT INDEXED WHERE not_sent IS NOT 0
                 """)!.int(0) == 1
