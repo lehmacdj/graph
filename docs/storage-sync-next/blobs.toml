@@ -926,12 +926,12 @@ gap = "Replacement is detected but every range header is not inspected."
 
 [[rule]]
 section = "fetching"
-text = "The engine fetches several files at the same time, with up to 36 connections to a host for everything that it does."
+text = "The engine fetches several files at the same time, with up to 52 connections to a host for everything that it does."
 app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#connectionsForAllRequests",
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#fetchesSeveralAtOnce",
 ]
 ge = "-"
-gap = "The number of connections isn't checked."
 
 [[rule]]
 section = "fetching"

@@ -216,6 +216,27 @@ enum LocalServiceKind: CaseIterable {
         await #expect(throws: CancellationError.self) { try await download.value }
     }
 
+    /// None of an engine's requests waits for another to end, which would use up its timeout.
+    @Test(.timeLimit(.minutes(2))) func connectionsForAllRequests() async throws {
+        let options = EngineOptions(
+            cache: FileManager.default.temporaryDirectory, deviceName: { "Mac" }, program: "test")
+        let count = 3 * options.fetchesInFlight + options.filesInFlight
+        let arrived = Shared(0)
+        let server = try await LocalHTTPServer(clockAhead: 0, pause: .zero) { _ in
+            arrived.change { $0 += 1 }
+            while arrived.value < count, (try? await Task.sleep(for: .milliseconds(5))) != nil {}
+            return .init(status: 404)
+        }
+        let store = S3ObjectStore(
+            configuration: S3Configuration(endpoint: server.endpoint, bucket: "b", region: "auto"),
+            credentials: LocalS3Server.credentials)
+        try await withThrowingTaskGroup { group in
+            for number in 0..<count { group.addTask { _ = try await store.head("\(number)") } }
+            try await group.waitForAll()
+        }
+        #expect(arrived.value == count)
+    }
+
     @Test(arguments: LocalServiceKind.allCases) func clockSkew(kind: LocalServiceKind) async throws {
         let slow = try await kind.server(clockAhead: 600)
         let store = slow.client()

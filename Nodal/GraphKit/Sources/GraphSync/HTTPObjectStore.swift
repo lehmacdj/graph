@@ -213,7 +213,9 @@ package struct HTTPTransport: Sendable {
         // If nothing is sent or received for so long, a request fails. For all of it, the default
         // of 7 days stays, since a large file on a slow connection can rightly take hours.
         configuration.timeoutIntervalForRequest = 60
-        configuration.httpMaximumConnectionsPerHost = 2 * RemoteGraph.fetchesInFlight + 4
+        // As many as an engine makes requests at once: for segments, for pinned files and those of
+        // clients, and uploads. Waiting for a connection counts as time in which nothing moves.
+        configuration.httpMaximumConnectionsPerHost = 3 * RemoteGraph.fetchesInFlight + 4
         return URLSession(configuration: configuration)
     }()
 
