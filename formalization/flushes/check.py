@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Whether a new graph is on stable storage before it gets its name.
 
+A join makes the graph in its place, and then flushes the names that lead to it
+(local-database.md, Durability).
 An import of node files, a backup and a rebuild into a new directory build the
 graph in a hidden directory and then rename it (docs/storage-sync-next/blobs.md,
 The local store). This runs them with a library that writes down each write, flush and rename
@@ -22,6 +24,7 @@ import pathlib
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 HERE = pathlib.Path(__file__).resolve().parent
@@ -33,44 +36,70 @@ def below(path, directory):
     return path == directory or path.startswith(directory + "/")
 
 
-def faults(events, target):
-    """What wasn't stored when the target got its name, and afterwards"""
-    changed, given, found, renames = set(), set(), [], 0
+class Disk:
+    """What isn't stored yet"""
+    def __init__(self):
+        self.changed, self.given = set(), set()
 
-    def moved(paths, old, new):
-        return {new + p[len(old):] if below(p, old) else p for p in paths}
+    def missing(self, directory):
+        return sorted(p for p in self.changed | self.given
+                      if below(p, directory))
 
-    for kind, path, new in events:
+    def change(self, *paths):
+        self.changed.update(paths)
+        self.given.difference_update(paths)
+
+    def take(self, kind, path, new):
         above = os.path.dirname(path)
         if kind == "write":
-            changed.add(path)
-            given.discard(path)
+            self.change(path)
         elif kind == "new":
-            changed |= {path, above}
-            given -= {path, above}
+            self.change(path, above)
         elif kind == "gone":
-            changed.discard(path)
-            given.discard(path)
+            self.changed.discard(path)
+            self.given.discard(path)
         elif kind in ("hand", "full"):
-            if path in changed:
-                changed.remove(path)
-                given.add(path)
+            if path in self.changed:
+                self.changed.remove(path)
+                self.given.add(path)
             if kind == "full":
-                given.clear()
+                self.given.clear()
         elif kind == "rename":
-            if new == target:
-                renames += 1
-                found += ["before its name: " + p[len(path):]
-                          for p in sorted(changed | given) if below(p, path)]
-            changed, given = moved(changed, path, new), moved(given, path, new)
-            for directory in {above, os.path.dirname(new)}:
-                changed.add(directory)
-                given.discard(directory)
+            self.changed, self.given = (
+                {new + p[len(path):] if below(p, path) else p for p in paths}
+                for paths in (self.changed, self.given))
+            self.change(above, os.path.dirname(new))
+
+
+def faults(events, target):
+    """What wasn't stored when the target got its name, and afterwards"""
+    disk, found, renames = Disk(), [], 0
+    for kind, path, new in events:
+        if kind == "rename" and new == target:
+            renames += 1
+            found += ["before its name: " + p[len(path):]
+                      for p in disk.missing(path)]
+        disk.take(kind, path, new)
     if renames != 1:
         found.append("%d renames to the target" % renames)
     # The program may go on and open the graph
-    if os.path.dirname(target) in changed | given:
+    if os.path.dirname(target) in disk.changed | disk.given:
         found.append("at the end: the directory above")
+    return found
+
+
+def faults_in_place(events, top):
+    """What wasn't stored when the last name was that a new graph needs, the
+    one in the directory that was there"""
+    disk, found = Disk(), ["never: " + top]
+    for event in events:
+        was_missing = top in disk.changed | disk.given
+        disk.take(*event)
+        if was_missing and top not in disk.changed | disk.given:
+            # SQLite makes the file of the shared memory anew after a restart.
+            # blobs/ is empty, and whoever makes something in it flushes it.
+            found = [p[len(top):] for p in disk.missing(top)
+                     if not p.endswith(("-shm", "/blobs"))]
     return found
 
 
@@ -151,17 +180,61 @@ class Flushes(unittest.TestCase):
         self.each_graph("import", look)
 
     def test_rebuild_into(self):
-        # Without these, it would ask the Keychain and launchd.
-        options = ["--no-launchctl", *(
-            part for name in ("config", "keys-file", "credentials-file")
-            for part in ("--" + name, "%s/%s.json" % (self.root, name)))]
-
         def look(old, _):
             new = old + ".rebuilt"
             self.look(self.events(
-                "rebuild", old, "--into", new, *options,
+                "rebuild", old, "--into", new, *self.options("rebuild"),
                 program="GRAPH_SYNCD_FOR_TESTS"), new)
         self.each_graph("rebuild", look)
+
+    def options(self, device):
+        """Without these, the program would ask the Keychain and launchd"""
+        return ["--no-launchctl", *(
+            part for name, whose in (
+                ("config", device), ("keys-file", "all"),
+                ("credentials-file", "all"))
+            for part in (
+                "--" + name, "%s/%s-%s.json" % (self.root, whose, name)))]
+
+    def test_join(self):
+        first, remote = self.root + "/first", self.root + "/remote"
+        os.mkdir(remote)
+        bucket = ["--endpoint", "file://" + remote, "--bucket", "b",
+                  "--prefix", "p"]
+        self.events("--new", "--sqlite", first, "-e", "nid")
+        self.events("add", first, *bucket, *self.options("first"),
+                    program="GRAPH_SYNCD_FOR_TESTS")
+        service = subprocess.Popen(
+            [os.environ["GRAPH_SYNCD_FOR_TESTS"], "run",
+             *self.options("first")],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        try:
+            for _ in range(300):
+                if list(pathlib.Path(remote).rglob("*.seg")):
+                    break
+                time.sleep(0.1)
+        finally:
+            service.terminate()
+            service.wait()
+        for made in ("", "/x", "/x/y"):
+            top = self.root + "/top" + made.replace("/", "-")
+            os.mkdir(top)
+            new = top + made + "/new"
+            with self.subTest(new):
+                events = self.events(
+                    "join", new, *bucket, *self.options(os.path.basename(top)),
+                    program="GRAPH_SYNCD_FOR_TESTS")
+                self.assertTrue(os.path.exists(new + "/graph.sqlite3"))
+                self.assertEqual([], faults_in_place(events, top))
+                path = os.path.dirname(new)
+                while below(path, top):
+                    self.assertNotEqual([], faults_in_place([
+                        e for e in events if e[0] not in ("hand", "full")
+                        or e[1] != path], top), path)
+                    path = os.path.dirname(path)
+                self.assertNotEqual([], faults_in_place([
+                    ["hand", *e[1:]] if e[0] == "full" else e
+                    for e in events], top))
 
 
 if __name__ == "__main__":
