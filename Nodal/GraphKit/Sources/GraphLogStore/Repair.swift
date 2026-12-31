@@ -157,8 +157,8 @@ extension LogStore {
 
     /// Ends a repair, unless the user has asked for another one meanwhile.
     /// - Parameter found: files that the bucket has.
-    /// - Parameter missing: files that changes name and that neither this device
-    ///   nor the bucket has.
+    /// - Parameter missing: files that changes name and that neither the bucket has
+    ///   nor, undamaged, this device.
     /// - Parameter blocked: files that this device has and can't upload.
     /// - Parameter readAll: whether it could tell which files each change needs.
     /// - Returns: false if the repair begins again.
@@ -184,7 +184,10 @@ extension LogStore {
                 try db.row(
                     "SELECT 1 FROM data WHERE hash = ? AND inline IS NULL LIMIT 1", [$0]) != nil
             }
+            // They were counted as held, as only an upload reads them.
+            let damaged = missing.subtracting(found).count(where: blobs.contains)
             try tables.changeRepairNumbers {
+                $0.files = $0.files.map { max(0, $0 - damaged) }
                 ($0.missingFiles, $0.unsent, $0.finished) = (
                     current.count, unsent, options.now())
             }

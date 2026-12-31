@@ -619,6 +619,25 @@ extension LogStore {
         try await expectWhole([device])
     }
 
+    /// It isn't uploaded, so the report doesn't count it as held.
+    @Test func damagedFile() async throws {
+        let device = try await device()
+        let bad = try await addFile(device, 1), good = try await addFile(device, 2)
+        _ = try await device.engine.completeCycle()
+        for hash in [bad, good] { try await bucket.delete(blobKey(hash)) }
+        try Data("damaged".utf8).write(to: file(bad, of: device))
+        let report = try await repair(device)
+        #expect(report.files == 1 && report.missingFiles == 1)
+        #expect(await bucket.object(blobKey(good)) != nil)
+        #expect(await bucket.object(blobKey(bad)) == nil)
+        let notice = try #require(try await device.store.notices().first)
+        #expect(notice.contains("this device has no intact copy of a file"))
+        try await bucket.delete(blobKey(good))
+        try Data("damaged".utf8).write(to: file(good, of: device))
+        #expect("\(try await repair(device))".hasPrefix(
+            "The bucket lacked nothing that this device holds."))
+    }
+
     /// The user can dismiss the notice, and the report still says what wasn't sent. The
     /// file is of a version that isn't current any more.
     @Test func reportWithoutItsNotice() async throws {

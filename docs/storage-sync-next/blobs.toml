@@ -324,7 +324,7 @@ ge = "-"
 
 [[rule]]
 section = "uploading"
-text = "Whoever wrote the change, the engine adds a `file missing` notice when it sends it: this device doesn't have the file, the bucket lacks it, and running `ge sync repair` on the other devices brings it back if one of them has it."
+text = "Whoever wrote the change, the engine adds a `file missing` notice when it sends it: this device has no intact copy of the file, the bucket lacks it, and running `ge sync repair` on the other devices brings it back if one of them has it."
 formal = [
   "test_files_of_changes.py#test_controls",
   "lean/Files.lean#missing_is_said",
