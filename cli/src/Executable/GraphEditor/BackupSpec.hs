@@ -580,9 +580,11 @@ spec_backup = do
     [left'] <- hidden
     doesPathExist copy `shouldReturn` False
     removeFile slow
-    (code, _, err) <- backup graph copy
-    code `shouldBe` 0
-    says "unfinished-backup" err
-    err `shouldSatisfy` (pack left' `isInfixOf`)
-    isWhole copy
+    -- whatever the next one is called
+    for_ [copy, dir </> "other"] \new -> do
+      (code, _, err) <- backup graph new
+      code `shouldBe` 0
+      says "unfinished-backup" err
+      err `shouldSatisfy` (pack left' `isInfixOf`)
+      isWhole new
     doesDirectoryExist (dir </> left') `shouldReturn` True

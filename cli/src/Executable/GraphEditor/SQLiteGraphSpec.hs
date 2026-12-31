@@ -396,9 +396,13 @@ spec_sqliteGraph = againIfGeIsKilled do
     let (source, dir) = (scratch </> "-s.g", scratch </> "g")
         left = [".g.importing1", ".other.sqlite.importing23"]
         -- of a user, or of something else
-        others = [".g.importing", "g.importing1", ".g.backing-up1"]
+        others = [".g.importing", "g.importing1", ".g.backing-up1", ".g.importing2x"]
+        -- which an import doesn't make
+        noDirectories = [".notes.importing2024", ".x.importing7"]
     _ <- geNew ["--new", source, "-e", "mk #book/first/x; mk #book/description"]
     for_ (left <> others) (createDirectory . (scratch </>))
+    writeFile (scratch </> ".notes.importing2024") ("" :: ByteString)
+    createDirectoryLink "g.importing1" (scratch </> ".x.importing7")
     environment <- getEnvironment
     (code, out, err) <-
       withSystemTempDirectory "ge-data" \dataHome ->
@@ -411,12 +415,12 @@ spec_sqliteGraph = againIfGeIsKilled do
     doesPathExist (dir </> "graph.sqlite3") `shouldReturn` True
     decodeUtf8 (toStrict err) `shouldSatisfy` \said ->
       all (`isInfixOf` said) [", 11 edges and", "nothing needs you", "(edges-not-members)", "(unfinished-import)", "details: " :: Text]
-    [name | line <- lines (decodeUtf8 (toStrict err)), " is left from an import " `isInfixOf` line, name <- left <> others, ("/" <> pack name <> " is left") `isInfixOf` line]
+    [name | line <- lines (decodeUtf8 (toStrict err)), " is left from an import " `isInfixOf` line, name <- left <> others <> noDirectories, ("/" <> pack name <> " is left") `isInfixOf` line]
       `shouldBe` left
     written <- readFile (dir <> ".import.txt")
     decodeUtf8 written `shouldSatisfy` \text ->
       all (`isInfixOf` text) ["- 1 member edge added where a tag", "-\"description\"-> " :: Text]
-    listDirectory scratch >>= (`shouldMatchList` (["-s.g", "g", "g.import.txt"] <> left <> others))
+    listDirectory scratch >>= (`shouldMatchList` (["-s.g", "g", "g.import.txt"] <> left <> others <> noDirectories))
   -- (ge warns only where these folders are protected)
   onMacOS . it "warns of a new SQLite graph where macOS may sync it or keep the service out" $ inScratch \scratch -> do
     let source = scratch </> "s.g"

@@ -30,6 +30,7 @@ import MyPrelude hiding (isLeft)
 import System.Directory
   ( doesDirectoryExist,
     listDirectory,
+    pathIsSymbolicLink,
     renameDirectory,
   )
 import System.FilePath (takeDirectory, takeExtension, takeFileName)
@@ -138,7 +139,7 @@ checkPlaces making source target = do
   leftovers <-
     ( do
         withTempDirectory parent (buildPrefix making target) \_ -> pure ()
-        filter isLeft . sort <$> listDirectory parent
+        filterM isDirectoryItself . filter isLeft . sort =<< listDirectory parent
     )
       `catch` \e ->
         if isFullDisk e
@@ -162,6 +163,9 @@ checkPlaces making source target = do
   where
     parent = takeDirectory target
     article = (if making == Import then "an " else "a ") <> name' making
+    isDirectoryItself name = (&&) <$> doesDirectoryExist (parent </> name) <*> (not <$> isLink (parent </> name))
+    -- (a running import can remove it meanwhile)
+    isLink path = either (const False) id <$> tryIO (pathIsSymbolicLink path)
     isLeft name =
       "." `isPrefixOf` name
         && any
