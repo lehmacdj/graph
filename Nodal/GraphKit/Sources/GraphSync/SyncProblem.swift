@@ -236,9 +236,13 @@ extension GraphSyncState {
         }
         // The engine records the retirement too, and what `remoteHasChanged` says, which can be over
         // since.
-        let lastErrors = lastErrors.filter {
+        var lastErrors = lastErrors.filter {
             !(isRetired && $0.hasSuffix("(device-retired)"))
                 && !(!isRunning && RemoteHasChanged.isOne($0))
+        }
+        // Without an engine, room alone doesn't help.
+        if isDiskFull, isRunning, !isRetired, !lastErrors.contains(where: Self.isAboutAFullDisk) {
+            lastErrors.insert(Self.fullDisk, at: 0)
         }
         if let lastError = lastErrors.asOneText {
             // An address with a mistake looks like a lost connection too, but doesn't get better.
@@ -251,7 +255,10 @@ extension GraphSyncState {
             let needsSpace = lastErrors.allSatisfy { Self.isPassing($0) || LacksSpace.isOne($0) }
             let isOffline = lastErrors.contains(where: Self.isAboutTheConnection)
             add("sync-error", isPassing && longSince == nil ? .waits : .repair,
-                (!isPassing ? (needsSpace ? "Too little space for all files" : "Syncing failed")
+                (!isPassing
+                    ? (needsSpace ? "Too little space for all files"
+                        : lastErrors.contains(where: Self.isAboutAFullDisk) ? "The disk is full"
+                        : "Syncing failed")
                     : isOffline ? "No connection"
                     : lastErrors.contains(where: Self.isAboutACutRequest) ? "Bad connection"
                     : lastErrors.contains(where: NotAllSent.isOne)
@@ -294,6 +301,12 @@ extension GraphSyncState {
         return "ge sync add \(shellQuoted(directory)) --endpoint <url> --bucket <bucket> "
             + "--prefix <prefix> (and --region if the bucket needs another one than auto)"
     }
+
+    private static let fullDisk = "the disk with the graph is full; free some space, and syncing goes "
+        + "on by itself (disk-full)"
+
+    /// The engine can have recorded it all the same, since a small write can still succeed.
+    private static func isAboutAFullDisk(_ error: String) -> Bool { error.contains("(disk-full") }
 
     /// Whether what the engine or a download failed with can end by itself, as the code at its end
     /// says: there is no connection, the object storage is overloaded or down, or the next sync goes

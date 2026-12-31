@@ -7,6 +7,7 @@ module DAL.Log.SyncWarnings
     SyncState (..),
     warningsOf,
     waitingRequest,
+    leastFreeSpace,
   )
 where
 
@@ -19,6 +20,7 @@ import Data.Time (getCurrentTime, nominalDay, utcToLocalZonedTime, zonedTimeToUT
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import MyPrelude
 import System.Directory (makeAbsolute)
+import System.Directory.LocalDisk (freeSpace)
 import Utils.PrintedCommand (shellCommand, shellWord)
 
 syncWarnings :: LogGraph -> IO [Text]
@@ -31,6 +33,8 @@ data SyncState = SyncState
     -- | whether an engine syncs the graph
     runs :: Bool,
     isRetired :: Bool,
+    -- | whether the disk is full, which an engine can't record then
+    isDiskFull :: Bool,
     -- | whether damage took changes out of the log
     hasLostChanges :: Bool,
     -- | a move or a merge that waits for the next engine
@@ -193,7 +197,16 @@ warningsOf dir now s
       pure (day (zonedTimeToLocalTime since))
     -- the engine records the retirement too, and that the places differ, which
     -- can be over since
-    errors = filter (not . isSaidAlready) s.lastErrors
+    errors = [fullDisk | isNewlyFull] <> engineErrors
+    engineErrors = filter (not . isSaidAlready) s.lastErrors
+    fullDisk = "the disk with the graph is full; free some space, and syncing goes on by itself (disk-full)"
+    isNewlyFull =
+      s.isDiskFull
+        -- without an engine, room alone doesn't help
+        && s.runs
+        && not s.isRetired
+        -- a small write can still succeed
+        && not (any ("(disk-full" `isInfixOf`) engineErrors)
     isSaidAlready e =
       s.isRetired && "(device-retired)" `isSuffixOf` e
         || not s.runs && isRemoteChanged e
@@ -322,6 +335,11 @@ shownPlace place =
 mostUnsentCounted :: Int64
 mostUnsentCounted = 100000
 
+-- | With less free than this, in bytes, the disk counts as full, by the same
+-- number in the app, where the reason stands (GraphLogStore/AllFiles.swift)
+leastFreeSpace :: Int64
+leastFreeSpace = 50000000
+
 isInvalid :: Text -> Bool
 isInvalid = ("invalid change: " `isPrefixOf`)
 
@@ -330,6 +348,7 @@ syncState :: LogGraph -> IO SyncState
 syncState g = handle (throwIO . databaseFailure) do
   isSynced <- (== Synced) <$> graphMode g.database
   runs <- if isSynced then engineRuns g.directory else pure False
+  isDiskFull <- maybe False (< leastFreeSpace) <$> freeSpace g.directory
   -- a local graph can have an entry too
   configuration <- if runs then pure Unknown else configured g.directory
   retired <-

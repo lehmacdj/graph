@@ -20,6 +20,9 @@ public struct GraphSyncState: Sendable, Equatable {
     /// How far this device has read the history, if it is new or reads it again. Until that is
     /// done, the graph is incomplete.
     public var history: HistoryProgress?
+    /// Whether the disk is full. Whoever read the state has found that out, since an engine can't
+    /// record it then.
+    public var isDiskFull = false
     /// What no other device has sent of the graph yet, if there is one.
     public var awaited: LogStore.AwaitedHistory?
     /// Whether the graph is being made again from its log, or that was interrupted. Until it is done,
@@ -105,6 +108,7 @@ public struct GraphSyncState: Sendable, Equatable {
         notices = try await store.notices()
         hasLostChanges = try await store.showsLostChanges()
         guard isSynced else { return }
+        isDiskFull = store.isDiskFull()
         isRunning = try entry?.isStopped != true && EngineLock.isHeld(graph: store.directory)
         if isRunning { activity = try await store.activity() }
         let devices = try await store.devices()

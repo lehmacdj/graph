@@ -10,6 +10,7 @@ import Testing
     private struct Cases: Decodable {
         var directory: String
         var now: Date
+        var leastFreeSpace: Int64
         var cases: [Case]
     }
     private struct Case: Decodable {
@@ -35,7 +36,7 @@ import Testing
             }
         }
         var isSynced, runs, isRetired, isConfigured, isBucketKnown, hasLostChanges: Bool?
-        var isJoining, isFirstSyncPending: Bool?
+        var isJoining, isFirstSyncPending, isDiskFull: Bool?
         var place, configured: Place?
         var origin: GraphOrigin?
         var pausedSince: Date?
@@ -57,6 +58,7 @@ import Testing
         let all = try decoder.decode(
             Cases.self, from: Data(contentsOf: root.appending(path: "sync-problems.json")))
         #expect(all.cases.count > 10)
+        #expect(all.leastFreeSpace == LogStore.leastFreeSpace)
         for test in all.cases {
             let given = test.state
             var state = GraphSyncState(nil)
@@ -65,6 +67,7 @@ import Testing
             state.isRetired = given.isRetired ?? false
             state.origin = given.origin
             state.hasLostChanges = given.hasLostChanges ?? false
+            state.isDiskFull = given.isDiskFull ?? false
             let isRefused = given.isFirstSyncPending == true
                 && given.lastErrors?.contains { $0.contains("graph-already-exists") } == true
             if let recorded = try given.place?.place, let configured = try given.configured?.place {
@@ -263,7 +266,51 @@ import Testing
         #expect(line { $0.notices = ["retired: x", "file missing: y"] } == "File missing")
     }
 
+    /// That the engine has recorded nothing for long isn't taken for a full disk.
+    @Test func ordinaryStatesOfAnEngineThatIsQuiet() async throws {
+        let space = Shared(LogStore.leastFreeSpace)
+        var options = LogStore.Options.test(now: { 1_800_000_000_000 })
+        options.availableSpace = { _ in space.value }
+        let store = try LogStore.create(
+            at: temporaryGraphDirectory(), mode: .synced, graph: testGraph, remote: testRemote,
+            options: options)
+        let remote = RemoteOptions(endpoint: "https://storage.example", bucket: "test", prefix: "")
+        func said(_ entry: ConfiguredGraph) async throws -> [String] {
+            let state = try await GraphSyncState(of: store, entry)
+            let problems = state.problems(
+                of: URL(filePath: "/g"), advice: .app, now: Self.now, timeZone: .gmt)
+            return [state.line(problems, now: Self.now)] + problems.map(\.code)
+        }
+        let entry = ConfiguredGraph(testGraph, remote: remote)
+        // An iPhone whose engine doesn't run, however full it is.
+        for free in [LogStore.leastFreeSpace, 0] {
+            space.change { $0 = free }
+            #expect(try await said(entry) == ["Sync isn't running", "sync-service-not-running"])
+        }
+        var lock = try await EngineLock.tryAcquire(graph: store.directory)
+        #expect(lock != nil)
+        #expect(try await said(entry) == ["The disk is full", "sync-error"])
+        // An engine that ends since the graph is paused.
+        let paused = ConfiguredGraph(testGraph, remote: remote, pausedSince: Self.now - 3_600)
+        #expect(try await said(paused) == ["Paused since today, 07:00", "graph-paused"])
+        space.change { $0 = LogStore.leastFreeSpace }
+        // A Mac that slept for three days.
+        try await store.recordLook(began: 1_800_000_000_000 - 3 * 86_400_000)
+        #expect(try await said(entry) == ["Up to date, 3 days ago"])
+        // A big file that arrives slowly.
+        try await store.setActivity(EngineActivity(
+            receiving: .init(done: 0, all: 1, size: .init(done: 0, all: 9_000_000_000))))
+        #expect(try await said(entry) == ["Receiving files, 0.0 of 9.0 GB"])
+        // The longest pause after failures.
+        try await store.setActivity(EngineActivity(nextTry: 1_800_003_600_000))
+        try await store.setLastErrors(["offline (NSURLErrorDomain -1009)"])
+        #expect(try await said(entry) == ["No connection, retry in an hour", "sync-error"])
+        withExtendedLifetime(lock) {}
+        lock = nil
+    }
+
     @Test(arguments: [
+        ("full (disk-full, sqlite-error 13: x)", "The disk is full"),
         ("offline (NSURLErrorDomain -1009)", "No connection"),
         ("timeout (NSURLErrorDomain -1001)", "No connection"),
         ("unknown host (NSURLErrorDomain -1003)", "No connection"),

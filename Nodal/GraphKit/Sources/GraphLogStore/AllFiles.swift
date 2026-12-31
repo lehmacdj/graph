@@ -36,6 +36,15 @@ extension LogStore {
     /// How much of the disk is free, in bytes, if it says.
     public nonisolated func freeSpace() -> Int64? { options.availableSpace(directory) }
 
+    /// With less free than this, in bytes, the disk counts as full, by the same number in `ge`
+    /// (DAL/Log/SyncWarnings.hs). APFS refuses to write while it still shows 34 MB as free. The
+    /// rest is for the WAL, which grows to 4 MB before a checkpoint, and for what the engine writes
+    /// at once.
+    static let leastFreeSpace: Int64 = 50_000_000
+
+    /// Whether the engine may be unable to write the database, so that it can't say so there.
+    public nonisolated func isDiskFull() -> Bool { freeSpace().map { $0 < Self.leastFreeSpace } ?? false }
+
     public func keepsAllFiles() throws -> Bool { try read { try tables.keepsAllFiles() } }
 
     /// The engine downloads them, replaced versions included. Turning it off deletes no

@@ -6,7 +6,7 @@ Every program on a device opens the same copy of a graph. On a Mac these are `ge
 
 **The database is the only channel between processes.** There are no other message formats, sockets or XPC interfaces. Edits are rows of `change` in both modes. Wants, and requests to retire, to rejoin or to repair, are database state too. Clients can read the engine's progress as state: `not_sent` marks, blob files, and errors on wants. A client changes the state, commits it and posts the notification. If it needs the result, it watches the database until the state it wants holds.
 
-**Notifications.** The Darwin notification `io.github.lehmacdj.graph.changed` means only "the database changed, look again" and has no data. A process posts it after it commits something that another process may care about. An engine posts `io.github.lehmacdj.graph.engine-started` when it begins, so that a program which shows that syncing isn't running looks again.
+**Notifications.** The Darwin notification `io.github.lehmacdj.graph.changed` means only "the database changed, look again" and has no data. A process posts it after it commits something that another process may care about. An engine posts `io.github.lehmacdj.graph.engine-started` when it begins, so that a program which shows that syncing isn't running looks again. It posts the same one when the disk becomes full or has room again, which the database can't always tell.
 
 - On receiving it, a process compares `PRAGMA data_version`, which changes only when another connection commits, and reads again whatever it watches.
 - The notification only saves waiting. Every process reads the database when it starts, so missing one loses nothing.
@@ -14,6 +14,12 @@ Every program on a device opens the same copy of a graph. On a Mac these are `ge
 - A client that waits registers for the notification and then checks the state once, so it can't miss a notification in between.
 
 **Why no engine starts, the reader finds out itself.** The database can't say it if the service can't open the graph, may not write it, has no credentials for the bucket or can't make its cache directory. So `ge sync status` and the app check the same things and show the reason. A file in which the service writes its reasons would be another channel, and would go on naming a reason that is over. What macOS denies only the service, they can't see. They warn of a protected folder by its path, and the service's log has the rest. [AGENT CHOICE: reader-finds-the-reason]
+
+**Whether the disk is full, the reader finds out itself too.** An engine can't record it then, and the last status, such as "Up to date", would stay. So while an engine runs, `ge` and the app show `disk-full` if the graph's disk has less than 50 MB free. [AGENT CHOICE: full-disk-by-free-space]
+
+- APFS refuses to write while it still shows about 34 MB as free, so 0 would never be seen. Between the two, syncing can still work although the status says that it doesn't. [AGENT CHOICE: full-disk-by-free-space]
+- How long ago the engine last wrote is no sign of it, since a Mac that slept and a slow download look the same. [AGENT CHOICE: full-disk-by-free-space]
+- Once there is room, the next cycle of the engine tries at once what failed meanwhile, whose pause can have grown to an hour. [AGENT CHOICE: full-disk-by-free-space]
 
 `sync.lock`, `long-write.lock` and `waiting-edit.lock` aren't channels either. They are lock files because the kernel releases them if their holder crashes. A row in the database couldn't do that. `sync.lock` keeps engines and recoveries apart, and shows clients whether one of them is running. The other two are described in Writing and applying changes: Waiting writers. [AGENT CHOICE: long-write-lock]
 

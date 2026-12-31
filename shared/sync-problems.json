@@ -1,6 +1,7 @@
 {
   "directory": "/graphs/my notes",
   "now": "2026-12-27T10:05:00Z",
+  "leastFreeSpace": 50000000,
   "cases": [
     {
       "name": "all is well",
@@ -786,6 +787,113 @@
           "kind": "repair",
           "ge": "syncing the graph failed: Could not reach object storage for GET: offline (NSURLErrorDomain -1009); There is no space left on this device (SQLITE_FULL) (sync-error)",
           "app": "syncing the graph failed: Could not reach object storage for GET: offline (NSURLErrorDomain -1009); There is no space left on this device (SQLITE_FULL) (sync-error)"
+        }
+      ]
+    },
+    {
+      "name": "a full disk, which the engine can't record",
+      "state": {
+        "runs": true,
+        "isDiskFull": true,
+        "unsent": 4
+      },
+      "warnings": [
+        {
+          "code": "sync-error",
+          "kind": "repair",
+          "ge": "syncing the graph failed: the disk with the graph is full; free some space, and syncing goes on by itself (disk-full) (sync-error)",
+          "app": "syncing the graph failed: the disk with the graph is full; free some space, and syncing goes on by itself (disk-full) (sync-error)"
+        }
+      ]
+    },
+    {
+      "name": "a full disk after an error that was recorded",
+      "state": {
+        "runs": true,
+        "isDiskFull": true,
+        "lastErrors": [
+          "Could not reach object storage for GET: offline (NSURLErrorDomain -1009)"
+        ],
+        "unsent": 4
+      },
+      "warnings": [
+        {
+          "code": "sync-error",
+          "kind": "repair",
+          "ge": "syncing the graph failed: the disk with the graph is full; free some space, and syncing goes on by itself (disk-full); Could not reach object storage for GET: offline (NSURLErrorDomain -1009) (sync-error)",
+          "app": "syncing the graph failed: the disk with the graph is full; free some space, and syncing goes on by itself (disk-full); Could not reach object storage for GET: offline (NSURLErrorDomain -1009) (sync-error)"
+        }
+      ]
+    },
+    {
+      "name": "a full disk that the engine could record",
+      "state": {
+        "runs": true,
+        "isDiskFull": true,
+        "lastErrors": [
+          "the disk with the graph's database is full, so this wasn't saved; free some space and try again (disk-full, sqlite-error 13: database or disk is full)"
+        ],
+        "unsent": 4
+      },
+      "warnings": [
+        {
+          "code": "sync-error",
+          "kind": "repair",
+          "ge": "syncing the graph failed: the disk with the graph's database is full, so this wasn't saved; free some space and try again (disk-full, sqlite-error 13: database or disk is full) (sync-error)",
+          "app": "syncing the graph failed: the disk with the graph's database is full, so this wasn't saved; free some space and try again (disk-full, sqlite-error 13: database or disk is full) (sync-error)"
+        }
+      ]
+    },
+    {
+      "name": "a full disk without an engine",
+      "state": {
+        "runs": false,
+        "isConfigured": true,
+        "isDiskFull": true,
+        "unsent": 0
+      },
+      "warnings": [
+        {
+          "code": "sync-service-not-running",
+          "kind": "repair",
+          "ge": "sync isn't running. Turn on “Sync service” in the sync settings of Nodal, or off and on again if it is on. `ge sync status '/graphs/my notes'` says more (sync-service-not-running)",
+          "app": "sync isn't running. Turn on “Sync service” in the sync settings, or off and on again if it is on (sync-service-not-running)"
+        }
+      ]
+    },
+    {
+      "name": "a full disk while the graph is paused",
+      "state": {
+        "runs": false,
+        "isConfigured": true,
+        "pausedSince": "2026-12-20T10:05:00Z",
+        "unsent": 2,
+        "isDiskFull": true
+      },
+      "warnings": [
+        {
+          "code": "graph-paused",
+          "kind": "notSyncing",
+          "ge": "syncing this graph is paused since 2026-12-20 10:05; 2 unsynced changes. `ge sync resume '/graphs/my notes'` starts it again (graph-paused)",
+          "app": "syncing this graph is paused since 2026-12-20 10:05; 2 unsynced changes. “Resume” in the sync settings starts it again (graph-paused)"
+        }
+      ]
+    },
+    {
+      "name": "a full disk of a retired device",
+      "state": {
+        "runs": true,
+        "isRetired": true,
+        "isConfigured": true,
+        "isDiskFull": true,
+        "unsent": 1
+      },
+      "warnings": [
+        {
+          "code": "device-retired",
+          "kind": "repair",
+          "ge": "this device is retired from the graph, so changes made here reach no other device; `ge sync rejoin '/graphs/my notes'` makes it a new device (device-retired)",
+          "app": "this device is retired from the graph, so changes made here reach no other device; “Rejoin as a new device” in the sync settings makes it a new device (device-retired)"
         }
       ]
     },

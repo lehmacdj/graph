@@ -66,6 +66,42 @@ gap = "The test checks detection, not the Darwin notification name."
 
 [[rule]]
 section = "the-database-is-the-channel"
+text = "It posts the same one when the disk becomes full or has room again, which the database can't always tell."
+gap = "The posting isn't tested: every engine of a test run posts the same notification."
+
+[[rule]]
+section = "the-database-is-the-channel"
+text = "So while an engine runs, `ge` and the app show `disk-full` if the graph's disk has less than 50 MB free."
+ge = [
+  "cli/src/DAL/Log/SyncWarningsSpec.hs#takes the disk for full at the shared number",
+  "cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: ",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FullDiskTests.swift#saysThatTheDiskIsFull",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases",
+]
+
+[[rule]]
+section = "the-database-is-the-channel"
+text = "APFS refuses to write while it still shows about 34 MB as free, so 0 would never be seen."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FullDiskTests.swift#saysThatTheDiskIsFull"]
+ge = "-"
+gap = "The disk of the test is small, and shows less then. 34 MB was measured on volumes of 2 to 400 GB."
+
+[[rule]]
+section = "the-database-is-the-channel"
+text = "How long ago the engine last wrote is no sign of it, since a Mac that slept and a slow download look the same."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#ordinaryStatesOfAnEngineThatIsQuiet"]
+ge = "-"
+
+[[rule]]
+section = "the-database-is-the-channel"
+text = "Once there is room, the next cycle of the engine tries at once what failed meanwhile, whose pause can have grown to an hour."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FullDiskTests.swift#saysThatTheDiskIsFull"]
+ge = "-"
+
+[[rule]]
+section = "the-database-is-the-channel"
 text = "On receiving it, a process compares `PRAGMA data_version`, which changes only when another connection commits, and reads again whatever it watches."
 app = [
   "Nodal/NodalTests/LogGraphRepositoryTests.swift#followsChangesOfThisStoreAndOthers",

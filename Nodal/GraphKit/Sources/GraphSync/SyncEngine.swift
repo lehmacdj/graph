@@ -119,6 +119,7 @@ public actor SyncEngine {
     /// The request for a look that this cycle has still to answer.
     private var askedLook: Int64?
     private let activity: ActivityReport
+    private var isDiskFull = false
 
     /// What there was to send at one moment. A file that is done can make a change
     /// ready, so it counts like a new change.
@@ -175,6 +176,7 @@ public actor SyncEngine {
     public func cycle(_ occasion: Occasion = .due) async -> Cycle {
         var cycle = Cycle()
         askedLook = nil
+        await lookAtTheDisk()
         do {
             try await cycleOnce(occasion, &cycle)
             problems[.database] = nil
@@ -199,6 +201,15 @@ public actor SyncEngine {
             if cycle.errors.isEmpty { cycle.errors = [reason] }
         }
         return cycle
+    }
+
+    /// The database can't tell others that the disk has become full, nor always that it has room
+    /// again. With room, what failed for the lack of it can work now, and waits no longer.
+    private func lookAtTheDisk() async {
+        if store.isDiskFull() == isDiskFull { return }
+        isDiskFull.toggle()
+        DarwinNotification.post(Self.startedNotification)
+        if !isDiskFull { await endWaits() }
     }
 
     private func recordProblems(_ cycle: inout Cycle) async throws {
@@ -937,7 +948,8 @@ public actor SyncEngine {
     public private(set) var newerDatabase: (any Error)?
 
     /// The Darwin notification that every engine posts when it begins to run, since it may then
-    /// have nothing to write. That one ends shows in its lock.
+    /// have nothing to write, and when the disk becomes full or has room again. That one ends shows
+    /// in its lock.
     public static let startedNotification = "io.github.lehmacdj.graph.engine-started"
 
     /// Syncs until `stop` has uploaded what is left, or the task is cancelled, or until there
