@@ -10,6 +10,8 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     /// An option with a query or a signature, which can be a SAS.
     case endpointWithQuery
     case invalidAzureEndpoint
+    /// Of R2 or S3.
+    case endpointWithPath(String)
     case invalidContainerName
     /// It isn't shown.
     case secretAsAccessKeyID
@@ -76,6 +78,10 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
         case .invalidAzureEndpoint:
             return "The endpoint of an Azure storage account is https://<account>.blob.core.windows.net "
                 + "without a path. The container is the bucket (invalid-azure-endpoint)"
+        case .endpointWithPath(let endpoint):
+            return "The endpoint \(endpoint) has a path, but those of Cloudflare R2 and Amazon S3 "
+                + "have none. Leave out what follows the host, and give the name of the bucket "
+                + "as the bucket (endpoint-with-path)"
         case .invalidContainerName:
             return "The bucket is the name of the container on Azure, which has 3 to 63 lowercase "
                 + "letters, digits and single hyphens (invalid-container-name)"

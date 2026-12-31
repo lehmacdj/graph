@@ -239,9 +239,15 @@ extension RemoteOptions {
             }
             return
         }
-        guard let scheme = URL(string: endpoint)?.scheme?.lowercased(),
+        guard let url = URL(string: endpoint), let scheme = url.scheme?.lowercased(),
             ["https", "http", "file"].contains(scheme)
         else { throw ServiceError.invalidEndpoint(endpoint) }
+        // Often the bucket, which the service would then take for the beginning of each key. Other
+        // services can have a path.
+        let host = url.host()?.lowercased() ?? ""
+        guard url.path().allSatisfy({ $0 == "/" })
+            || ![".r2.cloudflarestorage.com", ".amazonaws.com"].contains(where: host.hasSuffix)
+        else { throw ServiceError.endpointWithPath(endpoint) }
     }
 
     /// The bucket that this names. `credentials` is called only if it needs them.

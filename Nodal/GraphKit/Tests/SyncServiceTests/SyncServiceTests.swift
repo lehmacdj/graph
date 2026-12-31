@@ -501,6 +501,17 @@ func temporaryDirectory() -> URL {
             graph.endpoint = endpoint
             #expect(throws: ServiceError.invalidAzureEndpoint) { try graph.checkEndpoint() }
         }
+        for endpoint in [
+            "https://acct.r2.cloudflarestorage.com/b-1", "https://acct.eu.r2.cloudflarestorage.com/b-1/",
+            "https://s3.eu-west-1.amazonaws.com/b-1",
+        ] {
+            graph.endpoint = endpoint
+            #expect(throws: ServiceError.endpointWithPath(endpoint)) { try graph.checkEndpoint() }
+        }
+        for endpoint in ["https://acct.r2.cloudflarestorage.com/", "https://s3.example/storage"] {
+            graph.endpoint = endpoint
+            try graph.checkEndpoint()
+        }
         // Only on this machine.
         graph.endpoint = "azure+http://a.example"
         #expect(throws: ServiceError.invalidEndpoint("azure+http://a.example")) {
