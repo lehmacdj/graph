@@ -55,6 +55,7 @@ module DAL.Log.Database
 where
 
 import Control.Concurrent (ThreadId, myThreadId, threadDelay)
+import Control.Exception qualified as E
 import Crypto.Random (getRandomBytes)
 import DAL.Log.Blobs (blobPath, blobsDirectory, hashFile, storeBlobs, storeFiles, syncDirectory)
 import DAL.Log.Items (itemCap)
@@ -497,7 +498,10 @@ nodesWithNewData tx = (.dataChanges) <$> readIORef tx.pending
 -- | Run an action in a transaction. The outermost one of a thread is what one
 -- command does: when the action returns, its changes are committed as one
 -- operation, or nothing if it changed nothing. One inside it is a part of it.
--- If an action fails, what it changed is undone.
+-- If an action fails, what it changed is undone. If SQLite has ended the whole
+-- transaction by then, as it can when the disk is full, the outermost one fails
+-- with that error, whoever catches it: anything written after it would be
+-- committed at once, without its change in the log.
 --
 -- What commits a change is given as the third argument, to count it among the
 -- changes to the graph. A dry run is rolled back, and then prints what it
@@ -523,14 +527,13 @@ withTransaction g access committing action = withRunInIO \run -> do
     nested tx body = mask \restore -> do
       before <- readIORef tx.pending
       executeScript conn "SAVEPOINT scope"
-      result <-
-        restore body `onException` do
-          ignoringFailure "ROLLBACK TO scope"
-          ignoringFailure "RELEASE scope"
+      (restore body <* executeScript conn "RELEASE scope")
+        `E.catch` \(e :: SomeException) -> do
+          executeScript conn "ROLLBACK TO scope; RELEASE scope"
+            `catch` \(_ :: SQLError) -> E.throwIO (TransactionEnded e)
           writeIORef tx.pending before
-      executeScript conn "RELEASE scope"
-      pure result
-    outermost me body = do
+          E.throwIO e
+    outermost me body = E.handle endedBy do
       (result, wouldChange, isLarge) <- mask \restore -> do
         takeMVar g.lock
         flip finally (putMVar g.lock ()) do
@@ -564,6 +567,17 @@ withTransaction g access committing action = withRunInIO \run -> do
       when isLarge g.onLargeChange
       pure result
     nothingYet = Pending Nothing 0 [] 0 0 mempty [] mempty mempty Nothing
+    endedBy (TransactionEnded e) = maybe (E.throwIO e) endedBy (E.fromException e)
+
+-- | Why a transaction ended before its outermost action did
+newtype TransactionEnded = TransactionEnded SomeException
+  deriving stock (Show)
+
+-- | Asynchronous, so that what handles the failures of a part leaves it alone
+-- ('Error.Interrupt.isAsyncOrInterrupt')
+instance Exception TransactionEnded where
+  toException = E.asyncExceptionToException
+  fromException = E.asyncExceptionFromException
 
 -- | Whether this thread has a transaction of the graph in progress
 inTransaction :: LogGraph -> IO Bool

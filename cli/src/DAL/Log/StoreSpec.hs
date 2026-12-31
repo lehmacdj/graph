@@ -391,6 +391,17 @@ spec_logStore = do
                  ]
     rows g "SELECT count(*) FROM change" `shouldReturn` [[SQLInteger 1]]
 
+  it "writes nothing more once SQLite has ended the transaction in an inner one" $
+    inGraph \g -> do
+      -- as it does itself on some errors
+      let ending inner = executeScript (connection inner) "ROLLBACK" >> void (fail "disk full")
+          nested action = withChange g False \_ -> withChange g False action
+      withChange g False (\c -> tryAny (nested ending) >> addNode c n1 Nothing)
+        `shouldThrow` \(e :: IOException) -> "disk full" `isInfixOf` show e
+      reading g allNodes `shouldReturn` setFromList [nilNID]
+      withChange g False \c -> addNode c n2 Nothing
+      reading g allNodes `shouldReturn` setFromList [nilNID, n2]
+
   it "begins the change again after an inner transaction that began it failed" $
     inGraph \g -> do
       let failing outer =
