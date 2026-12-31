@@ -130,49 +130,12 @@ instance MonoTraversable (Graph' n t a) where
 emptyGraph :: forall t a n. (Ord n) => Graph' n t a
 emptyGraph = Graph mempty
 
-singletonGraph :: (Ord n) => Node' n t t a -> Graph' n t a
-singletonGraph n = Graph $ singletonMap n.nid n
-
 mapGraph ::
   (ValidNode' n t a) =>
   (Node' n t t a -> b) ->
   Graph' n t a ->
   Graph' n t b
 mapGraph f = Graph . fmap (extend f) . (.nodeMap) . checkedGraphInvariant
-
--- | Semantically removes nodes from the graph which don't meet the predicate.
--- It is guaranteed that the resulting graph doesn't contain the nodes for which
--- the predicate returns false.
-subtractiveFilterGraph ::
-  (ValidNode' n t a) =>
-  (Node' n t t a -> Bool) ->
-  Graph' n t a ->
-  Graph' n t a
-subtractiveFilterGraph f (checkedGraphInvariant -> g) =
-  foldl' maybeDelNode g g.nodeMap
-  where
-    maybeDelNode wg x
-      | not $ f x = delNode' x wg
-      | otherwise = wg
-
--- | Semantically builds a new graph by inserting the nodes that meet the
--- predicate. This removes fewer edges than subtractiveFilterGraph, however
--- the resulting graph may contain nodes that are not connected to the rest of
--- the graph.
-additiveFilterGraph ::
-  (ValidNode' n t a, MonoidAugmentation a) =>
-  (Node' n t t a -> Bool) ->
-  Graph' n t a ->
-  Graph' n t a
-additiveFilterGraph f =
-  foldl' maybeInsertNode emptyGraph
-  where
-    maybeInsertNode wg x
-      | f x = insertNode x wg
-      | otherwise = wg
-
-dualizeGraph :: Graph' n t a -> Graph' n t a
-dualizeGraph = omap dualizeNode
 
 -- | Looking up nodes
 maybeNodeLookup :: (Ord n) => n -> Graph' n t a -> Maybe (Node' n t t a)

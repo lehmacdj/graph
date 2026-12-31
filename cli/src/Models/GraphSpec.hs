@@ -55,10 +55,11 @@ spec_at = do
   it "removes outgoing edges" do
     (oneEdgeGraph & at (smallNID 0) ?~ n0) `shouldBe` noEdgeGraph
   it "removes incoming edges" do
-    (dualizeGraph oneEdgeGraph & at (smallNID 0) ?~ dualizeNode n0)
+    (omap dualizeNode oneEdgeGraph & at (smallNID 0) ?~ dualizeNode n0)
       `shouldBe` noEdgeGraph
   let foobarGraph :: Graph Text TestTextAugmentation
-      foobarGraph = singletonGraph (Node (smallNID 0) mempty mempty "foobar")
+      foobarGraph =
+        insertNode (Node (smallNID 0) mempty mempty "foobar") emptyGraph
   it "replaces augmentation" do
     (t_minimalGraph & at (smallNID 0) ?~ t_n0 & ix (smallNID 0) . #augmentation .~ "foobar")
       `shouldBe` foobarGraph
@@ -76,26 +77,3 @@ spec_at = do
         & (ix (smallNID 0) . #augmentation .~ "foobar")
       )
       `shouldBe` foobarGraph
-
-spec_subtractiveFilterGraph :: Spec
-spec_subtractiveFilterGraph = do
-  it "filters out nodes" do
-    subtractiveFilterGraph (const False) (disconnectedGraph [0, 1, 2])
-      `shouldBe` (emptyGraph :: Graph Text ())
-  it "filters out edges" do
-    subtractiveFilterGraph ((== smallNID 0) . (.nid)) (stronglyConnectedGraph [0, 1, 2])
-      `shouldBe` stronglyConnectedGraph [0]
-
-spec_additiveFilterGraph :: Spec
-spec_additiveFilterGraph = do
-  it "filters out nodes" do
-    additiveFilterGraph (const False) (disconnectedGraph [0, 1, 2])
-      `shouldBe` (emptyGraph :: Graph Text ())
-  let k3 = stronglyConnectedGraph [0, 1, 2]
-  it "filters out irrelevant edges" do
-    let expected =
-          emptyGraph
-            & insertNode (k3 ^. at (smallNID 0) . non (error "impossible"))
-    additiveFilterGraph ((== smallNID 0) . (.nid)) k3 `shouldBe` expected
-  it "filters out only irrelevant edges" do
-    additiveFilterGraph ((/= smallNID 2) . (.nid)) k3 `shouldBe` k3
