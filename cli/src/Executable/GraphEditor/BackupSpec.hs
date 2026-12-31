@@ -310,6 +310,7 @@ spec_backup = do
     -- (the directory's name for the old graph has the date)
     synced `shouldSatisfy` (("`ge sync add " <> pack graph <> "`") `isInfixOf`)
     synced `shouldSatisfy` (("`ge sync add " <> pack graph <> ".old-") `isInfixOf`)
+    synced `shouldSatisfy` ("also the entry with its directory from the configuration file" `isInfixOf`)
     -- a change that wasn't sent names a file that nobody else has
     opened graph \g -> execute g.database "UPDATE change SET not_sent = 1" []
     (unsentCode, _, unsentErr) <- backup graph (dir </> "unsent")

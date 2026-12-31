@@ -188,7 +188,8 @@ struct SyncCommands {
 
     /// All look at once. One that can't, or whose database isn't free, doesn't keep the others from it.
     private func lookIntoAll() async throws -> Int32 {
-        let graphs = try context.configuration.load().directories
+        let configuration = try context.configuration.load()
+        let graphs = configuration.directories
         if graphs.isEmpty { say(Self.noGraphs) }
         // The first of several handlers to end would take the signals from the others.
         var quiet = context
@@ -199,6 +200,7 @@ struct SyncCommands {
                 for path in graphs {
                     group.addTask {
                         do {
+                            try configuration.graph(directory: path).map(checkGraph(of:))
                             try await commands.actions(path).look()
                             return 0
                         } catch where !Task.isCancelled {

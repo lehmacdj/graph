@@ -2188,6 +2188,24 @@ func eventually(
         return (mac, store)
     }
 
+    /// As the steps of `ge backup` end, or whoever deletes a graph.
+    @Test func saysHowToForgetADeletedGraph() async throws {
+        let (mac, store) = try await synced(patience: .seconds(100))
+        try FileManager.default.removeItem(at: store.directory)
+        for command in [["status"], ["status", "g"], ["now"]] {
+            let (status, text) = try await mac.run(command)
+            #expect(status == 1 && text.contains("There is no graph at \(mac.path("g"))"), "\(text)")
+            #expect(text.contains("delete the entry with this directory from the configuration file, "
+                + "which ge sync status names (no-graph-directory)"), "\(text)")
+        }
+        #expect(try await mac.run(["status"]).text.contains("Configuration: \(mac.configuration.url.path)"))
+        try mac.configuration.change { $0.graphs = [] }
+        for command in ["status", "now"] {
+            let (status, text) = try await mac.run([command])
+            #expect(status == 0, "\(text)")
+        }
+    }
+
     /// The test holds the graph's lock like an engine that does nothing.
     private func withBusyEngine(
         patience: Duration = .seconds(100), _ body: (Mac, LogStore, EngineLock) async throws -> Void

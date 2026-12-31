@@ -384,7 +384,9 @@ describe source old' target copied request = do
                 <> " too, for the newest edits: those that weren't sent are only there. Delete it once"
                 <> " "
                 <> shellCommand ("ge sync status " <> shellWord old)
-                <> " shows that nothing in it waits"
+                <> " shows that nothing in it waits, and then also the entry with its directory from"
+                <> " the configuration file, which that command names. Otherwise ge sync status goes on"
+                <> " saying that the graph is gone"
             ]
           else
             [ "Keep the old directory: what was edited since the backup is only there. If the graph"

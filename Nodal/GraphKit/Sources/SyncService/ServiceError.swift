@@ -130,7 +130,9 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
             }
             return "There is no graph at \(entry.directory). If a join was interrupted, \(entry.joinCommand) "
                 + "goes on with it. If the graph was moved away, ge sync add configures it where it "
-                + "is now (no-graph-directory)"
+                + "is now. After that, or if the graph was deleted on purpose, delete the entry with "
+                + "this directory from the configuration file, which ge sync status names "
+                + "(no-graph-directory)"
         case .entryOfAnotherGraph(let entry, let graph):
             let path = shellQuoted(entry.directory)
             return "\(entry.directory) holds graph \(graph.hex) already, but its configuration names "

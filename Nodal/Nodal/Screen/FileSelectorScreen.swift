@@ -209,6 +209,13 @@ private struct GraphPickerView: View {
         unfinishedJoins = (try? ConfigurationFile.app.load().withoutAGraph) ?? []
     }
 
+    #if targetEnvironment(macCatalyst)
+    private static let howToForget = " If you deleted a graph on purpose, delete the entry with its "
+        + "directory from the file \(ConfigurationFile.app.url.path)."
+    #else
+    private static let howToForget = ""
+    #endif
+
     /// A join that was stopped leaves its entry alone.
     private var unfinished: some View {
         Section {
@@ -229,7 +236,7 @@ private struct GraphPickerView: View {
             Text("""
                 The sync settings name these graphs, but there is no graph in their folders. If joining one \
                 was interrupted, join it again under the same name.
-                """)
+                """ + Self.howToForget)
         }
     }
 
