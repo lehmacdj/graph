@@ -2,6 +2,7 @@ import Foundation
 import GraphLog
 import GraphStore
 import GraphSync
+import Synchronization
 import Testing
 @testable import GraphLogStore
 @testable import SyncService
@@ -294,8 +295,11 @@ import Testing
     /// which nothing else has.
     @Test func mergesIntoANewGraphWhenEveryKeyIsLost() async throws {
         // a merge waits so long for a last look into the old bucket, which can't succeed here
-        let impatient: @Sendable (inout ServiceContext) -> Void = { $0.patience = .seconds(1) }
-        let mac = Mac(adjust: impatient), other = Mac(bucketOf: mac, adjust: impatient)
+        let isImpatient = Atomic(false)
+        let adjust: @Sendable (inout ServiceContext) -> Void = {
+            if isImpatient.load(ordering: .relaxed) { $0.patience = .seconds(1) }
+        }
+        let mac = Mac(adjust: adjust), other = Mac(bucketOf: mac, adjust: adjust)
         let store = try await mac.create("g"), id = try await store.graphID()
         #expect(try await mac.run(["add", "g"] + mac.remote).status == 0)
         try await mac.whileServing {
@@ -306,6 +310,7 @@ import Testing
         }
         #expect(joined.status == 0, "\(joined.text)")
         for key in await mac.keys.items(of: id).keys { await mac.keys.set(nil, graph: id, id: key) }
+        isImpatient.store(true, ordering: .relaxed)
         let copies = [(mac, store), (other, try other.store("g"))]
         for (_, copy) in copies { try await copy.write { _ = try $0.createNode() } }
         let all = try await nodes(store).union(nodes(copies[1].1))
