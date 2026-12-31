@@ -619,6 +619,44 @@ extension LogStore {
         try await expectWhole([device])
     }
 
+    /// Too large for the disk here, say. That can end by itself, so the repair waits for the file like
+    /// for one that the bucket doesn't take, and the status says why.
+    @Test func fileThatCannotBeSealed() async throws {
+        let device = try await device(), cache = device.cache.path
+        var hashes: [ContentHash] = []
+        for byte in [1, 2] as [UInt8] {
+            // Before one of this size is sealed, the bucket is asked for it.
+            let content = try device.store.content(Data(repeating: byte, count: 1_100_000))
+            try await device.store.write { try $0.setData(content, of: try $0.createNode()) }
+            hashes.append(content.hash!)
+        }
+        let (bad, good) = (blobKey(hashes[0]), blobKey(hashes[1]))
+        _ = try await device.engine.completeCycle()
+        for key in [bad, good] { try await bucket.delete(key) }
+        let tries = Shared(0)
+        front.before { request, key in
+            guard request == .head else { return }
+            if key == bad { tries.change { $0 += 1 } }
+            #expect(chmod(cache, key == bad ? 0o500 : 0o700) == 0)
+        }
+        try await device.store.requestRepair()
+        for number in 1...3 {
+            let error = try await device.engine.completeCycle().error
+            #expect(error?.contains(file(hashes[0], of: device).path) == true)
+            #expect(error?.hasSuffix("can't use \(cache): there is no permission for it (errno 13)") == true)
+            #expect(try await device.store.syncState().lastError == error)
+            #expect(try await device.store.syncState().repair == .sending)
+            // Once more after the first failure, which is news.
+            #expect(tries.value == number + 1)
+            clock.advance(by: .seconds(3_600))
+        }
+        #expect(await bucket.object(good) != nil)
+        front.before(nil)
+        #expect(chmod(cache, 0o700) == 0)
+        #expect(try await finish(device).unsent == 0)
+        try await expectWhole([device])
+    }
+
     /// It isn't uploaded, so the report doesn't count it as held.
     @Test func damagedFile() async throws {
         let device = try await device()

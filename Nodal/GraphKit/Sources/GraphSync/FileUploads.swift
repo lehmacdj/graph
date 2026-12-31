@@ -523,10 +523,15 @@ actor FileUploads {
                     + "the file. If you delete it, they sync without it (unreadable-blob)",
                 isTemporary: false)
         }
-        // Every file is sealed there, so with a full disk, say, none can be.
-        let isAboutTheCache = if case GraphStoreError.fileSystem(let path, _) = error {
+        // Every file is sealed there, so with a full disk, say, none can be. Each try gives the sealed
+        // file another name, which would make the same failure look like a new one.
+        var (error, isAboutTheCache) = (error, false)
+        if case GraphStoreError.fileSystem(let path, let code) = error,
             path.hasPrefix(options.cache.path)
-        } else { false }
+        {
+            error = GraphStoreError.fileSystem(path: options.cache.path, errno: code)
+            isAboutTheCache = true
+        }
         return Failure(
             description: "the file \(blobs.url(for: hash).path) can't be uploaded now: \(describe(error))",
             isTemporary: (error as? ObjectStoreError).map { !$0.isAboutTheSize } ?? isAboutTheCache)

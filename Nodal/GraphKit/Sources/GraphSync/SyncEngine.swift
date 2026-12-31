@@ -932,8 +932,10 @@ public actor SyncEngine {
         if cycle.state == .syncing, !isSaid, occasion == .now || isCutOff,
             try await leavesSomething(through: newest ?? .max)
         {
+            // If files failed as before in the last round, no cycle followed that says so.
+            let failures = await parts?.files.errors ?? []
             // It goes when the next upload succeeds, like an error of one.
-            problems[.upload] = [NotAllSent()]
+            if failures.isEmpty { problems[.upload] = [NotAllSent()] } else { problems[.files] = failures }
             try await recordProblems(&cycle)
         }
         return cycle
