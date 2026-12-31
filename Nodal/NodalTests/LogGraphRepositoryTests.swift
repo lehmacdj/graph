@@ -250,7 +250,8 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         }
         try await store.edit { [a] in try $0.setData(.inline(Data("right".utf8)), of: node(a)) }
         _ = try await data.value("the data") { $0.loaded?.data.bytes == Data("right".utf8) }
-        try damageData("right", "wrong")
+        // other bytes, with the hash of the right ones
+        try execute("UPDATE data SET inline = CAST('wrong' AS BLOB) WHERE inline = CAST('right' AS BLOB)")
         await repository.retryData(of: a, at: store.blobs.url(for: ContentHash(of: Data("right".utf8))))
         _ = try await data.value("a message") {
             if case .unavailable(_, let problem) = $0 { Self.isDamage(problem) } else { false }
@@ -287,16 +288,6 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
             && text.hasSuffix("(inline-data-damaged)")
     }
 
-    /// Gives the database other bytes for the data, and leaves their hash.
-    private func damageData(_ old: String, _ new: String) throws {
-        var db: OpaquePointer?
-        defer { sqlite3_close(db) }
-        try #require(sqlite3_open(store.directory.appending(path: "graph.sqlite3").path, &db) == SQLITE_OK)
-        let sql = "UPDATE data SET inline = CAST('\(new)' AS BLOB) WHERE inline = CAST('\(old)' AS BLOB)"
-        try #require(sqlite3_exec(db, sql, nil, nil, nil) == SQLITE_OK)
-        #expect(sqlite3_changes(db) == 1)
-    }
-
     @Test func dataThatIsNotShownIsDescribed() async throws {
         #expect(try await repository.dataDescription(of: a) == nil)
         let node = node(a)
@@ -320,14 +311,7 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
     }
 
     @Test func dataInConflict() async throws {
-        let node = node(a)
-        for text in ["one", "two"] {
-            try await store.edit { [seenNothing] in
-                try $0.setData(.inline(Data(text.utf8)), of: node, replacing: seenNothing)
-            }
-        }
-        let recorder = await recorder(a)
-        _ = try await recorder.value("a conflict") { $0.facts?.conflict?.versions.count == 2 }
+        for text in ["one", "two"] { try await write(text, a) }
         let data = await Recorder(repository) { [a] in
             try $0.fetch(nid: a, dataNeed: .needDataEvenIfRemote).data
         }
