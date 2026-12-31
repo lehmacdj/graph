@@ -38,7 +38,7 @@
 
 If two programs create a graph in one place at once, <b>the first one's graph is never changed</b>.
 
-- ge: [creates a graph once, when several programs do it at once](../../cli/src/DAL/Log/StoreSpec.hs#L589)
+- ge: [creates a graph once, when several programs do it at once](../../cli/src/DAL/Log/StoreSpec.hs#L558)
 - app: [simultaneous creations](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L161) – One of several programs creates the graph, and the others say so.
 - Not checked: The content isn't compared, and in ge the id isn't either.
 
@@ -62,7 +62,7 @@ Each command is one transaction and one change, <b>in local and synced graphs al
 
 - ge: [runs tag, mg and a command with a URL in two paths, each as one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2123)
 - ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2057)
-- ge: [is one operation, or none when it fails or only reads](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L331)
+- ge: [is one operation, or none when it fails or only reads](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L280)
 - Not checked: Only checked on a local graph.
 
 So <b>questions, downloads, and reading, hashing and storing files come before it, and the output comes after it</b>.
@@ -86,7 +86,7 @@ A command that may write checks that it may <b>before it reads files, asks a que
 
 A graph that is being removed (`removing`) is the exception: <b>nothing opens it any more but `ge backup`, and `fsck` as the only command</b>.
 
-- ge: [doesn't open a graph that is being removed](../../cli/src/DAL/Log/StoreSpec.hs#L697)
+- ge: [doesn't open a graph that is being removed](../../cli/src/DAL/Log/StoreSpec.hs#L666)
 - ge: [refuses a graph that a newer program removes from this device, also to read it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1448)
 - ge: [copies a graph that the app removes, without the mark that says so](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L390)
 - ge: [a graph in maintenance: , in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L865)
@@ -284,8 +284,8 @@ Devices that have been silent for 30 days <b>are shown as inactive</b>.
 
 <b>An engine reads the credential again before each try</b> while the bucket refuses it or none is there, since nothing announces what …
 
-- app: [engine takes what arrives](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L109) – The service hears of nothing, and nobody runs a command. It has no credentials at first. Later the bucket refuses those that it has, until others arrive.
-- app: [asks again with other credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L179) – Requests that are under way at once all go on, and the Keychain is read only once the bucket has refused one. From then on, it is read before the next try too.
+- app: [engine takes what arrives](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L89) – The service hears of nothing, and nobody runs a command. It has no credentials at first. Later the bucket refuses those that it has, until others arrive.
+- app: [asks again with other credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L159) – Requests that are under way at once all go on, and the Keychain is read only once the bucket has refused one. From then on, it is read before the next try too.
 
 <b>They are stored for each bucket</b>, which is an endpoint and a bucket name, so graphs in one bucket share them.
 
@@ -387,11 +387,11 @@ An entry that can't be read <b>doesn't affect the others</b>.
 
 <b>An entry there names its graph relative to that directory</b>, since the path of the app's container can change.
 
-- app: [container moves](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L139) – The file has no path of the app's container, which can be another one after an update.
+- app: [container moves](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L127) – The file has no path of the app's container, which can be another one after an update.
 
 So a mark that is there when the app starts belongs to a recovery that was interrupted: <b>the app removes the marks by itself, and a pause of the user's stays</b>.
 
-- app: [finishes interrupted recoveries](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L360) – Whatever has a mark when the app starts was interrupted. The user's pause stays.
+- app: [finishes interrupted recoveries](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L348) – Whatever has a mark when the app starts was interrupted. The user's pause stays.
 
 A program that changes the file <b>holds a lock on it from reading to saving, so that no change is lost between two programs</b>.
 
@@ -429,12 +429,12 @@ Rebuilding, merging and repairing <b>each ask for confirmation and say what they
 On a device that has the credentials of a bucket, <b>the app offers that bucket and the graphs in it, so that nothing has to be typed</b>.
 
 - app: [joins with nothing typed](../../Nodal/NodalTests/GraphJoiningTests.swift#L105) – The key and the credentials came from iCloud Keychain.
-- app: [says which graphs there are](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L264) – Nothing is chosen for the user, who can take one of the commands.
+- app: [says which graphs there are](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L244) – Nothing is chosen for the user, who can take one of the commands.
 
 <b>The app stores the credentials only after the bucket has accepted them</b>, since another graph may already use that bucket with good ones.
 
 - app: [stores only accepted credentials](../../Nodal/NodalTests/GraphJoiningTests.swift#L181)
-- app: [keeps stored credentials until the bucket accepts others](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L81) – A mistyped secret, and a cancellation while the bucket is asked and when it has just answered.
+- app: [keeps stored credentials until the bucket accepts others](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L82) – A mistyped secret, and a cancellation while the bucket is asked and when it has just answered.
 
 <a name="no-test-5"></a><b>A graph of node files has no such action</b>, since its folder may be in iCloud Drive, where deleting it deletes it on every device.
 
@@ -548,5 +548,5 @@ Files that alone get no answer, <b>while discovery works, stay grey</b>.
 
 <b>It covers replaced versions too</b>, so that a backup made on this device is complete.
 
-- app: [keeps all files](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L81) – A device that keeps every file has those of replaced versions too, and of the changes that come later.
+- app: [keeps all files](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L82) – A device that keeps every file has those of replaced versions too, and of the changes that come later.
 - app: [all files](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1967)

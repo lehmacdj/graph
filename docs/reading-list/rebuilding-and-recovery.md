@@ -222,7 +222,7 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 <b>A device that fetches such an object names it in a notice, or in the error of the file.</b>
 
 - app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L726)
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L308)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
 
 <b>After a crash, the engine goes on by `sync_state.repair`: with 1 it starts again from step 1, and with 2 from step 3.</b> If a client sets it to 1 again during the later steps, the engine starts again from step 1 at once.
 
@@ -319,11 +319,11 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 
 <b>It holds the file's lock until the database is there, so that two joins into one directory can't mix.</b>
 
-- app: [two graphs into one directory](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L242) – Two graphs are joined into one directory at the same moment. The second join begins once the first one has written its entry, and would go as far as it can before the first one goes on.
+- app: [two graphs into one directory](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L243) – Two graphs are joined into one directory at the same moment. The second join begins once the first one has written its entry, and would go as far as it can before the first one goes on.
 
 <b>An entry that is left from a graph that was there before is replaced, with its pause and marks.</b>
 
-- app: [replaces an old entry](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L185) – An entry is left from a graph that was moved away. With its pause or mark, the new device would never sync, and with its bucket, it would look for the graph elsewhere.
+- app: [replaces an old entry](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L186) – An entry is left from a graph that was moved away. With its pause or mark, the new device would never sync, and with its bucket, it would look for the graph elsewhere.
 
 If it has an origin, <b>the join is refused, since the move or the merge would be forgotten.</b>
 
@@ -336,7 +336,7 @@ If it has an origin, <b>the join is refused, since the move or the merge would b
 
 <b>`ge sync status` and the app then say to run the join again, and name the entry's graph and bucket.</b>
 
-- app: [entry comes first](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L210) – Stopped after the entry was written. An older entry can't stay beside the new graph.
+- app: [entry comes first](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L211) – Stopped after the entry was written. An older entry can't stay beside the new graph.
 - Not checked: The app's words are not checked.
 
 <b>The new database is an empty synced graph with the graph's id, a new device id and `maintenance = 'joining'`.</b>
@@ -622,7 +622,7 @@ The message for `move-pending` holds in this case too: <b>it says that the move 
 
 <b>On iOS, a background refresh runs an engine once and tries nothing again.</b>
 
-- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L304) – In the background, the app sends what waits and looks for what others have sent, and ends.
+- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L292) – In the background, the app sends what waits and looks for what others have sent, and ends.
 - Not checked: That it tries nothing again is not tested.
 
 <a name="no-test-10"></a><b>The order of the locks is always the engine lock, the file's lock, the database transaction.</b>
@@ -1342,7 +1342,7 @@ Then set `maintenance = 'rebuilding'`, and <b>set the state of every change in s
 
 - app: [removed stays removed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L39) – The removal left no tombstone, so it has to be applied after the change is judged, whichever of the two has the smaller number.
 - app: [rebuild applies an edit held back by mistake](../../Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#L150) – The device has lost the facts of its own edit too, until a rebuild brings them back. The others still have to get it.
-- app: [file of a change that waited](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L223) – A rebuild applies a change that waited for an update as an update of the program does. So its file is fetched as well.
+- app: [file of a change that waited](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L224) – A rebuild applies a change that waited for an update as an update of the program does. So its file is fetched as well.
 - model: [as if it had never been wrong](../../formalization/test_rebuild.py#L175)
 - model: [each rule is needed](../../formalization/test_rebuild.py#L180)
 

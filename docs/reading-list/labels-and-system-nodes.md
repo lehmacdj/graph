@@ -63,7 +63,7 @@ What makes a node a semantic label is <b>being used as a label without being a p
 
 <b>Writes under `@plain-labels` by path are refused</b>, as other writes into system nodes are (`plain-labels-by-path`).
 
-- ge: [refuses to change which nodes are plain labels by path](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L579)
+- ge: [refuses to change which nodes are plain labels by path](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L514)
 
 <b>Twins have the same data hash, and they are matched by it, without needing their content.</b>
 
@@ -200,7 +200,7 @@ The app shows such a label in a row of its own, and <b>removing an edge there re
 
 Any other write under `labels` is refused with a readable error: <b>an entry whose key is not a plain label (`index-key-not-plain`), or whose sink is a plain label (`index-plain-sink`)</b>.
 
-- ge: [refuses index entries that readers would not count](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L573)
+- ge: [refuses index entries that readers would not count](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L508)
 
 If two devices index two labels under one text, <b>a construction with that text is refused as ambiguous until the user removes an entry or merges the labels</b>.
 
@@ -210,7 +210,7 @@ If two devices index two labels under one text, <b>a construction with that text
 
 <b>An entry whose key was deleted concurrently has no effect.</b>
 
-- ge: [finds no label by a key that another device deleted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3907)
+- ge: [finds no label by a key that another device deleted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3889)
 - app: [key deleted concurrently](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L614) – The text would lead to a label whose key nobody can see any more. If the key's text was changed too, its data outlives the deletion.
 
 ## [System nodes](../../docs/storage-sync-next/labels-and-system-nodes.md#system-nodes)
@@ -261,13 +261,13 @@ These writes only make sure that something exists, so <b>they write nothing that
 
 <b>`ge` and the app refuse to change the data of the nodes in the table above, the origin included, and of the member label's description.</b>
 
-- ge: [refuses to change the data of system nodes, the origin included](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L562)
+- ge: [refuses to change the data of system nodes, the origin included](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L497)
 - app: [refuses changes of system nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L120)
 - Not checked: The member label's description is not tried in ge. The app's test tries only the origin's data.
 
 The plain labels of the hierarchy are labels like any other in this, <b>so their texts can be edited</b>.
 
-- ge: [refuses to change the data of system nodes, the origin included](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L562)
+- ge: [refuses to change the data of system nodes, the origin included](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L497)
 - app: [texts of the hierarchy](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L102)
 
 <b>Every description stays one, and `desc` goes on working.</b>
@@ -325,7 +325,7 @@ Because `merged-into` is a system label, <b>an edge that a user writes with the 
 
 <b>A program that doesn't know a system label, because a newer program added it, reads it like any other label that is not plain.</b>
 
-- ge: [reads the system label of a newer program like any other that isn't plain](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3918)
+- ge: [reads the system label of a newer program like any other that isn't plain](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3900)
 - app: **no test**
 
 `*` means any edge, and <b>`mk` never creates an edge for it</b>.
@@ -492,12 +492,12 @@ So <b>a label is found, used and not duplicated even when its text is long and i
 `text@N` <b>is refused unless the text is one of the texts of `N`</b>.
 
 - ge: [refuses a text with the id of a label that doesn't have it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2444)
-- ge: [finds a label by its id, and refuses another text with it](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L488)
+- ge: [finds a label by its id, and refuses another text with it](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L437)
 
 In a query, <b>a bare text matches every label found by it, of any kind</b>.
 
 - ge: [finds both the plain label and what the index has under a text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2377)
-- ge: [finds what the index has under a text, beside the plain label](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L496)
+- ge: [finds what the index has under a text, beside the plain label](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L445)
 
 <b>The member label's text is `.`, so `regex:"m"` doesn't find it</b> and `regex:".*"` does.
 

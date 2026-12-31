@@ -310,7 +310,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 <b>when the app comes to the foreground, or the service starts;</b>
 
 - app: [looks on return](../../Nodal/NodalTests/SyncSettingsTests.swift#L136) – Only the lock is held here, since an engine could look by itself meanwhile.
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L164) – The app goes to the background and comes back. What it sent at last is announced.
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L152) – The app goes to the background and comes back. What it sent at last is announced.
 
 <b>when somebody asks for it: `ge sync now`, "Look now", or a person who comes back to the app, but then at most every 30 seconds</b>.
 
@@ -404,7 +404,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 <b>the app goes to the background, or the service is asked to stop.</b>
 
 - app: [stopped twice](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1413) – A second stop doesn't cut the last upload short.
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L164)
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L152)
 - Not checked: The actual iOS lifecycle callback is unchecked.
 
 <b>Uploads wait while a repair is asked for and hasn't yet marked what the bucket lacks (`sync_state.repair` is 1, see Rebuilding and recovery: The repair).</b>
@@ -445,7 +445,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 - app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L424)
 - app: [changes that cannot be sent](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L471)
-- app: [sends others beside a change that is always refused](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L216) – The other one waits for its file, and is sent only in the round after. The large one shares no segment with it.
+- app: [sends others beside a change that is always refused](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L217) – The other one waits for its file, and is sent only in the round after. The large one shares no segment with it.
 - Not checked: The twenty-change limit and count are unchecked.
 
 <b>Split them greedily into segments of at most 4 MiB of plaintext, framing included.</b>
@@ -516,7 +516,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>On iOS, a background upload must include the status write too.</b>
 
-- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L304) – In the background, the app sends what waits and looks for what others have sent, and ends.
+- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L292) – In the background, the app sends what waits and looks for what others have sent, and ends.
 - Not checked: Another device finds the change at its next look, which could also list the log.
 
 <b>After a crash, a refusal or an unknown outcome, the changes are still marked as not sent.</b>
@@ -612,30 +612,30 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 A sync that has to end, such as the app's refresh in the background, <b>goes on as long as something gets further</b>, but only for a limited number of rounds.
 
-- app: [sends all after a failure that passes](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L160) – The next occasion can be a day away.
-- app: [sends a change whose file is found later](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L193) – The round after only finds the file, and the one after that sends the change.
-- app: [ends if segments fail](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L46) – After each upload that failed, the engine looks for the files of its changes again. With two changes in turns, that gets on in every round. Only `.now` ends the waits after failures, so for the others time goes on so much that each change is due again.
+- app: [sends all after a failure that passes](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L161) – The next occasion can be a day away.
+- app: [sends a change whose file is found later](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L194) – The round after only finds the file, and the one after that sends the change.
+- app: [ends if segments fail](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L47) – After each upload that failed, the engine looks for the files of its changes again. With two changes in turns, that gets on in every round. Only `.now` ends the waits after failures, so for the others time goes on so much that each change is due again.
 
 … <b>but only for a limited number of rounds</b>.
 
-- app: [ends after the bound](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L96) – So does a program that writes a file in each cycle. Each 1,000 changes give one round more.
-- app: [ends if a program writes in every round](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L143) – A new file gets on in every round, while no segment does.
-- app: [ends if segments fail](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L46)
+- app: [ends after the bound](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L97) – So does a program that writes a file in each cycle. Each 1,000 changes give one round more.
+- app: [ends if a program writes in every round](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L144) – A new file gets on in every round, while no segment does.
+- app: [ends if segments fail](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L47)
 
 <b>If a change isn't sent or a repair isn't done, and nothing else says why, it records the error `not-all-sent`</b>: "Not everything could be sent to the bucket this time.
 
-- app: [says that a change is left](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L314) – Whatever the reason, as here another program that marks a change right after the last cycle. That files don't come, which another engine has recorded, is none.
-- app: [says that it was cut off](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L279) – A flush leaves a repair to a cycle of another kind. The call says so if a program that writes files makes it reach its bound, unless something else waits for the next call or the user. A call that ends by itself says nothing, also in the last round that it may have.
-- app: [ends and says what it leaves](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L379) – Requests fail at random, with new engines, repairs, pauses and rejoins in between, and with a program that asks for a rejoin again and again while the call runs.
+- app: [says that a change is left](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L315) – Whatever the reason, as here another program that marks a change right after the last cycle. That files don't come, which another engine has recorded, is none.
+- app: [says that it was cut off](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L280) – A flush leaves a repair to a cycle of another kind. The call says so if a program that writes files makes it reach its bound, unless something else waits for the next call or the user. A call that ends by itself says nothing, also in the last round that it may have.
+- app: [ends and says what it leaves](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L380) – Requests fail at random, with new engines, repairs, pauses and rejoins in between, and with a program that asks for a rejoin again and again while the call runs.
 
 <b>A pause, a rejoin or repair that is only requested, and edits made during the sync are no such error.</b>
 
-- app: [says that it was cut off](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L279)
-- app: [ends after the bound](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L96)
+- app: [says that it was cut off](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L280)
+- app: [ends after the bound](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L97)
 
 The limit is policy, and <b>high enough that a large repair never reaches it</b>.
 
-- app: [repairs more files than the bound](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L116) – The bucket lost all files of one change, for which the bound alone has too few rounds. This device may have none of them, or fail to upload them.
+- app: [repairs more files than the bound](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L117) – The bucket lost all files of one change, for which the bound alone has too few rounds. This device may have none of them, or fail to upload them.
 
 ## [Writing the status](../../docs/storage-sync-next/discovery-and-upload.md#writing-the-status)
 

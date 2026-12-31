@@ -67,7 +67,7 @@
 
 <b>A client changes the state, commits it and posts the notification.</b>
 
-- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L754) – (any other program that changes a graph posts it too, so this tells nothing while one does) (needs change notifications)
+- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L709) – (any other program that changes a graph posts it too, so this tells nothing while one does) (needs change notifications)
 - app: **no test**
 - Not checked: The notification is observed after an interrupted commit without isolating its order.
 
@@ -83,7 +83,7 @@
 
 <b>A process posts it after it commits something that another process may care about.</b>
 
-- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L754)
+- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L709)
 - app: **no test**
 - Not checked: Only change writes interrupted at commit are checked here.
 
@@ -111,8 +111,8 @@
 
 <b>The engine changes the database whenever it changes something that a client may be waiting for, such as an applied change, a stored blob or a recorded error.</b>
 
-- app: [downloads what is wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L44)
-- app: [retries later](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L282)
+- app: [downloads what is wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L45)
+- app: [retries later](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L283)
 - app: [reads all of a log with news](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L159) – A log is listed only when its status shows something new. Then everything in it is read, also what isn't announced yet.
 - app: [announces a change that turns out invalid](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1113) – Its state and the notice about it are news too.
 
@@ -240,7 +240,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>embedded engine while the app runs</b>; reads the credentials and the graph keys
 
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L164) – The app goes to the background and comes back. What it sent at last is announced.
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L152) – The app goes to the background and comes back. What it sent at last is announced.
 
 <a name="no-test-6"></a><b>client only, never an engine.</b>
 
@@ -283,7 +283,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>Every wanted blob is in `blobs/`.</b>
 
-- app: [downloads what is wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L44)
+- app: [downloads what is wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L45)
 
 <b>Every change that can apply is applied.</b>
 
@@ -472,33 +472,33 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>On iOS, each graph directory is in the app's own Application Support directory, never in iCloud Drive.</b>
 
-- app: [container moves](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L139) – The file has no path of the app's container, which can be another one after an update.
+- app: [container moves](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L127) – The file has no path of the app's container, which can be another one after an update.
 - Not checked: Relative configuration paths are checked in simulated containers only.
 
 <b>The embedded engine runs while the app runs, started by the same code as in the service</b> (see Commands and configuration: Sync configuration).
 
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L164)
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L152)
 - Not checked: The test drives the embedded service directly.
 
 <b>When the app goes to the background, the engine cuts a segment and finishes uploading it under `beginBackgroundTask`.</b>
 
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L164)
-- app: [stop waits for the last upload](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L185) – Nothing is cut short unless the system says that the time is up.
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L152)
+- app: [stop waits for the last upload](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L173) – Nothing is cut short unless the system says that the time is up.
 - Not checked: The final upload is checked without the UIKit background task.
 
 <b>Later, a `BGAppRefreshTask` uploads anything still pending and looks for remote changes.</b>
 
-- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L304) – In the background, the app sends what waits and looks for what others have sent, and ends.
+- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L292) – In the background, the app sends what waits and looks for what others have sent, and ends.
 - Not checked: Task scheduling by iOS is unchecked.
 
 <b>Each such upload must end with the status write.</b>
 
-- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L304)
+- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L292)
 - Not checked: For a refresh, not for an upload in the background.
 
 <b>What isn't sent when the time runs out stays marked as not sent.</b>
 
-- app: [hurries](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L225) – The system gives less time than the last upload takes.
+- app: [hurries](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L213) – The system gives less time than the last upload takes.
 
 <b>If the first-sync check hasn't ended yet, nothing is sent in the background, and the check goes on at the next start or refresh.</b>
 

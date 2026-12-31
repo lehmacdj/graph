@@ -193,7 +193,7 @@ The blob tag of the blob whose SHA-256 content hash is `H` is <b>`hmac(N, 2 ‖ 
 
 <b>A reader looks for a blob under `blobs/v1/<blob tag hex>`.</b>
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L308)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
 - shared case: [blob several chunks](../../docs/storage-sync-vectors/encryption.json#L371) – 300 KiB in five chunks, the last one partial.
 
 ## [Object kinds](../../docs/storage-sync-next/encryption.md#object-kinds)
@@ -454,7 +454,7 @@ An object that is junk by any of steps 1 to 6 is <b>fetched once more in the sam
 It is <b>invalid only if the second fetch fails too</b>, and is then tried again only at the next complete listing (see Object …
 
 - app: [segments that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L318) – One bad object doesn't stop the others, nor hold up what was read.
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L308)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
 
 … <b>tried again only at the next complete listing</b> …
 
@@ -463,7 +463,7 @@ It is <b>invalid only if the second fetch fails too</b>, and is then tried again
 
 A blob that is wanted is the exception: <b>its want is tried again with backoff</b>, since the user may have repaired the object meanwhile.
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L308)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
 - Not checked: A retry is requested without checking the delay after junk.
 
 But <b>a reader never tries keys</b>.
@@ -501,7 +501,7 @@ A segment is large if its plaintext is <b>over 4 MiB when it is sealed</b>, or i
 
 The engine <b>checks the file's hash before it starts</b>, and takes `P` from the file's size and the name from `H`.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1249) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1250) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
 - Not checked: The failed upload does not locate the first hash check.
 
 … <b>takes `P` from the file's size and the name from `H`</b>.
@@ -516,16 +516,16 @@ The engine <b>checks the file's hash before it starts</b>, and takes `P` from th
 
 If the result is not `H`, <b>it abandons the upload and treats the file as one whose content does not match its name</b>.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1249)
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1250)
 - app: [abandons changed content](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L97)
 
 <b>Each opened chunk is written to the temporary file in `blobs/` and hashed.</b>
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L308)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
 
 The file is <b>renamed into place only after the last chunk has opened, the padding has been checked and the hash has matched</b>.
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L308)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
 - Not checked: No final file remains on authentication failure but intermediate visibility is not checked.
 
 The engine <b>writes the plaintext to a temporary file in its cache</b>, and reads that twice, as it reads a blob's file twice: once for the name, and once as it seals.
@@ -569,7 +569,7 @@ In `blobs/`, <b>it deletes those of downloads, which only the engine makes, and 
 
 An object is fetched with one `GET`, or with <b>ranged `GET`s that all carry `If-Match` with the first response's ETag</b>, as a resumed download does.
 
-- app: [replaced during every download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L356) – An object that changes again and again ends the attempt.
+- app: [replaced during every download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L357) – An object that changes again and again ends the attempt.
 - app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L463)
 
 A download that delivers <b>fewer or more bytes than the object's length is a failed download, not junk</b>, and doesn't use up the second fetch.
@@ -589,7 +589,7 @@ A download that delivers <b>fewer or more bytes than the object's length is a fa
 
 <b>After the second fetch, its want records the failure</b> ("the stored copy, \<object\>, is damaged or was written with a wrong key; …
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L308)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
 - Not checked: The failure is a damaged tag rather than mismatched content.
 
 <b>Nothing replaces junk by itself</b>, since the `HEAD` before an upload only finds that the name is taken.
@@ -613,7 +613,7 @@ An engine needs the graph's key from the Keychain (see Keys on devices) <b>befor
 While it lacks the key, it also reads its Keychain again <b>whenever the app comes to the foreground</b> and when a discovery falls due, before testing whether it holds the key.
 
 - app: [key that an early look finds](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L383) – The graph then doesn't wait for the time of the next look.
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L164) – The app goes to the background and comes back. What it sent at last is announced.
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L152) – The app goes to the background and comes back. What it sent at last is announced.
 - Not checked: That the app starts the service in the foreground is not tested with a key that arrives.
 
 … <b>when a discovery falls due, before testing whether it holds the key</b>.
@@ -955,8 +955,8 @@ A merge uploads the source graph's changes from this device's plaintext log, <b>
 
 <b>The bucket's credential comes in the same way, and then the device joins.</b>
 
-- app: [needs credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L72)
-- app: [joins with nothing typed](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L234) – The other device has the key and the credentials from iCloud Keychain.
+- app: [needs credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L73)
+- app: [joins with nothing typed](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L214) – The other device has the key and the credentials from iCloud Keychain.
 - app: [joins with nothing typed](../../Nodal/NodalTests/GraphJoiningTests.swift#L105) – The key and the credentials came from iCloud Keychain.
 - Not checked: Only with a fake Keychain.
 
@@ -1011,7 +1011,7 @@ Because an item's data is a function of its account, <b>two devices never write 
 Engines read them: <b>the app's engine on iOS, and `graph-syncd` on a Mac</b>.
 
 - app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L911)
-- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L304) – In the background, the app sends what waits and looks for what others have sent, and ends.
+- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L292) – In the background, the app sends what waits and looks for what others have sent, and ends.
 - Not checked: Both take keys from a file or from memory.
 
 <b>The program that makes a key writes it</b>: `graph-syncd` for `ge sync`, or the app.

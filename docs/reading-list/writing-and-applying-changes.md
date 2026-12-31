@@ -38,7 +38,7 @@ A change is written, and applied on every other device, <b>whole and in one tran
 
 It makes the <b>checks every write transaction makes</b> (see Local database: Connections and transactions).
 
-- ge: [goes on as usual after a transaction that was refused](../../cli/src/DAL/Log/StoreSpec.hs#L742)
+- ge: [goes on as usual after a transaction that was refused](../../cli/src/DAL/Log/StoreSpec.hs#L697)
 - app: [refuses newer schema and maintenance](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L384)
 - Not checked: Only maintenance and schema checks are identified here.
 
@@ -148,20 +148,20 @@ Before it applies an action with a list of tags, it checks each tag: it refuses 
 
 <b>The commit is flushed to disk before the command reports success</b> (see Local database: Durability).
 
-- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L619)
+- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L588)
 - app: [own changes are flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L509) – Own changes are on stable storage when `write` returns.
 - app: [after each commit](../../Nodal/GraphKit/Tests/GraphSyncTests/PowerFailureTests.swift#L15) – The power fails after each commit of a device that edits, sends and reads. Commits that aren't flushed can then be lost, but no later one without those before it, since SQLite reads its log up to the first frame that isn't whole. Files count as flushed once they have their names. That they are is tested with the store of files.
 - Not checked: Flush settings and simulated loss do not exercise real power failure.
 
 After it, in both modes, <b>the writer posts the Darwin notification `io.github.lehmacdj.graph.changed`</b>, so that the engine and other programs that have the graph open learn of the …
 
-- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L754) – (any other program that changes a graph posts it too, so this tells nothing while one does) (needs change notifications)
+- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L709) – (any other program that changes a graph posts it too, so this tells nothing while one does) (needs change notifications)
 - app: **no test**
 - Not checked: The listener does not establish the exact ordering relative to commit.
 
 <b>The engine also scans when it starts.</b>
 
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L164) – The app goes to the background and comes back. What it sent at last is announced.
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L152) – The app goes to the background and comes back. What it sent at last is announced.
 
 ## [Applying a change](../../docs/storage-sync-next/writing-and-applying-changes.md#applying-a-change)
 
@@ -385,7 +385,7 @@ If not, <b>it records a readable error</b>, such as "applying a change of 540 MB
 
 <b>A writer warns when a change it writes is larger than 64 MiB, and the change goes ahead.</b>
 
-- ge: [says that a change is over 64 MiB once its transaction has ended](../../cli/src/DAL/Log/StoreSpec.hs#L767)
+- ge: [says that a change is over 64 MiB once its transaction has ended](../../cli/src/DAL/Log/StoreSpec.hs#L722)
 - app: [warns once of a large change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1570)
 - app: [warns of the whole size](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1585) – What the change has besides its actions counts too.
 - Not checked: Configured thresholds do not pin the default.

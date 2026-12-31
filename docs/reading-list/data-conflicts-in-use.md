@@ -97,7 +97,7 @@ A version that restates another, when a conflict is resolved by choosing a versi
 
 <b>`ge` reads names from its local table</b> (see Local database), since it has neither credentials nor keys.
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L565)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L543)
 
 <b>Listing never downloads anything.</b>
 
@@ -112,7 +112,7 @@ A version that restates another, when a conflict is resolved by choosing a versi
 
 <b>Contents are listed by the earliest current version of each content</b>, whose device and time are the ones shown: by its change's \`(wall, counter, …
 
-- ge: [orders versions by time, then by id, then by index](../../cli/src/DAL/Log/StoreSpec.hs#L540)
+- ge: [orders versions by time, then by id, then by index](../../cli/src/DAL/Log/StoreSpec.hs#L529)
 - app: [order of versions](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L728) – By time, id and index, on every device.
 - shared case: [conflicts](../../docs/storage-sync-vectors/merge.json#L1358)
 
@@ -139,7 +139,7 @@ A version that restates another, when a conflict is resolved by choosing a versi
 
 <b>The quoted text is the start of the first line, if the content is UTF-8 text on this device.</b>
 
-- ge: [quotes the start of a large text, which it reads to its end](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L376)
+- ge: [quotes the start of a large text, which it reads to its end](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L325)
 - Not checked: No test has a file that is missing.
 
 <b>print that version, or show it as an image. `^deleted` is refused (`deleted-version`)</b>
@@ -290,46 +290,46 @@ Keep both, or Keep all if there are more than two, <b>when at least two contents
 
 <b>It only lists them.</b>
 
-- ge: [lists the nodes that nothing or only system nodes lead to](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4011)
+- ge: [lists the nodes that nothing or only system nodes lead to](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3993)
 - Not checked: No test looks whether the graph is unchanged after a list.
 
 <b>The nodes are in three groups, by what still leads to them</b>:
 
-- ge: [lists the nodes that nothing or only system nodes lead to](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4011)
-- ge: [lists those that tags lead to when asked](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4013)
+- ge: [lists the nodes that nothing or only system nodes lead to](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3993)
+- ge: [lists those that tags lead to when asked](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3995)
 - app: [unreached nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1062) – The graph of `spec_unreachedNodes` in `ge`, where `gc` lists 2, 3, 9 and 8.
 - Not checked: The app has no list. It only asks before the last way to a node goes.
 
 <b>A node counts as reached if a path of any length leads to it.</b>
 
-- ge: [lists the nodes that nothing or only system nodes lead to](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4011)
+- ge: [lists the nodes that nothing or only system nodes lead to](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3993)
 - app: [unreached nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1062)
 - Not checked: No path in the tests is longer than one edge from the origin.
 
 <b>The walk from the origin stops at `tags`</b>, which the hierarchy links to.
 
-- ge: [doesn't count what tags lead to as reached, also if the origin leads to tags](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4015)
+- ge: [doesn't count what tags lead to as reached, also if the origin leads to tags](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3997)
 
 <b>A walk from a system node stops at the origin and at `tags`.</b>
 
-- ge: [lists the nodes that nothing or only system nodes lead to](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4011)
+- ge: [lists the nodes that nothing or only system nodes lead to](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3993)
 
 <b>It leaves out system nodes, labels (every node that labels an edge) with their names and descriptions, and the nodes that make up the trees of tags, types, extensions and import URLs.</b>
 
-- ge: [lists the nodes that nothing or only system nodes lead to](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4011)
+- ge: [lists the nodes that nothing or only system nodes lead to](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3993)
 - app: [unreached nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1062)
 - Not checked: No test has a description, an extension or the domain of an import URL.
 
 It also leaves out the stubs of merges, <b>if they have one redirect and no other live edge or data</b>, since those are unreachable on purpose.
 
-- ge: [leaves out stubs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4019)
+- ge: [leaves out stubs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4001)
 - Not checked: No stub in the tests has something else, and none has a deletion that `mg` left.
 
 <b>The list shows these nodes separately in each group, as deleted or merged but still in use.</b>
 
-- ge: [lists the nodes that nothing or only system nodes lead to](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4011)
+- ge: [lists the nodes that nothing or only system nodes lead to](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3993)
 - Not checked: Only the first group has such a node.
 
 <b>It includes stubs that have reappeared.</b>
 
-- ge: [lists a stub that another device used](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4026)
+- ge: [lists a stub that another device used](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4008)

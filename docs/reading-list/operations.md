@@ -398,7 +398,7 @@ It must be <b>above −1,440 and below 1,440</b>, or the change is invalid.
 
 <b>Every change has both, those of an import included.</b>
 
-- ge: [names the program in every change, imports included](../../cli/src/DAL/Log/StoreSpec.hs#L735)
+- ge: [names the program in every change, imports included](../../cli/src/DAL/Log/StoreSpec.hs#L690)
 - app: [zone of a change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1043)
 - shared case: [import without program](../../docs/storage-sync-vectors/operations.json#L2372) – An import has a program too.
 - shared case: [import without zone](../../docs/storage-sync-vectors/operations.json#L2379) – An import has a zone too.
@@ -458,7 +458,7 @@ So <b>it goes on when the database takes a new device id</b>, and a copy goes on
 
 … <b>a renamed device shows its new name on every version it ever wrote</b>.
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L565)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L543)
 - app: **no test**
 - Not checked: No test renames a device.
 
@@ -776,7 +776,7 @@ A writer that writes such a set-data <b>uploads the blob first, whatever its siz
 
 It also holds for <b>copies by hash: `mg`, `sd p`, `swd p` and `split` take the content from the source's `data.inline` column</b>, so they still read no blob.
 
-- ge: [copies and swaps data without reading blobs](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L356)
+- ge: [copies and swaps data without reading blobs](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L305)
 - Not checked: `split` is unchecked.
 
 <b>A writer refers to a hash only when it holds the blob, or when the hash is current.</b>
@@ -835,7 +835,7 @@ The item cap (permanent for `ops/v1/`) is <b>4 MiB minus 64 KiB (4,128,768 bytes
 
 <b>They warn above 64 MiB</b> (see Writing and applying changes: Long transactions).
 
-- ge: [says that a change is over 64 MiB once its transaction has ended](../../cli/src/DAL/Log/StoreSpec.hs#L767)
+- ge: [says that a change is over 64 MiB once its transaction has ended](../../cli/src/DAL/Log/StoreSpec.hs#L722)
 - app: [warns of the whole size](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1585) – What the change has besides its actions counts too.
 - Not checked: The tests use configured thresholds.
 

@@ -111,7 +111,7 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 
 `dd l` takes the targets of the `l` edges of the current node, <b>in node id order</b>.
 
-- ge: [numbers the targets of dd in node id order, the same on two devices](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3882)
+- ge: [numbers the targets of dd in node id order, the same on two devices](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3864)
 - Not checked: No test says which target gets which number.
 
 <b>With fewer targets, it writes nothing.</b>
@@ -147,7 +147,7 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 
 <b>Two concurrent runs of `dd` that saw the same targets give the same numbering.</b>
 
-- ge: [numbers the targets of dd in node id order, the same on two devices](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3882)
+- ge: [numbers the targets of dd in node id order, the same on two devices](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3864)
 - app: **no test**
 - Not checked: The model numbers the targets in one order, but no test runs `dd` on two devices.
 
@@ -403,7 +403,7 @@ What was typed for the merged node doesn't run at the survivor, since `rmnf @` w
 
 <b>Deleting the survivor instead removes the redirects into it, like all its edges.</b>
 
-- ge: [leaves out stubs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4019)
+- ge: [leaves out stubs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4001)
 
 <b>There a stub's id names the stub itself when another argument is its survivor, or one of the candidates at a cycle or a fork.</b>
 
@@ -452,7 +452,7 @@ What was typed for the merged node doesn't run at the survivor, since `rmnf @` w
 
 <b>Then the stub regains its membership edge and text, and has reappeared.</b>
 
-- ge: [marks a stub when the creation of its label arrives after the merge](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3895)
+- ge: [marks a stub when the creation of its label arrives after the merge](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3877)
 - app: **no test**
 
 ## [`split`](../../docs/storage-sync-next/commands-that-rearrange-facts.md#split)
@@ -554,7 +554,7 @@ Some edges stay on the original only and are not copied: <b>`merged-into` edges 
 <b>Each writes the hash, the size and any inline content, so neither needs a download.</b>
 
 - ge: [writes the size that a version has, whatever the length of its damaged file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3619)
-- ge: [copies and swaps data without reading blobs](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L356)
+- ge: [copies and swaps data without reading blobs](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L305)
 - Not checked: Only `mg` is tried with a file that is missing. `split` is unchecked.
 
 <b>Then every write resolves the conflict.</b>

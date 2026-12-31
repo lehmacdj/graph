@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-1950 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+1944 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -119,43 +119,34 @@
 
 </details>
 
-<details><summary>cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs: 17 of 29</summary>
+<details><summary>cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs: 11 of 23</summary>
 
 
 **against in memory**
 
-- [read and leave the same graph, in one transaction](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L234)
-- [read and leave the same graph, in several](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L239)
-
-**read edges against in memory**
-
-- [are those with the label, and none in the other direction](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L253)
-- [are none of a node that has edges only in the other direction](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L266)
-- [are nothing of a node that isn't there](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L274)
-- [are what is there after a change](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L276)
+- [read and leave the same graph, in one transaction](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L233)
+- [read and leave the same graph, in several](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L238)
 
 **dualized on SQ lite**
 
-- [reads a dualized node's edges in a direction as the reversed graph has them](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L288)
+- [reads a dualized node's edges in a direction as the reversed graph has them](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L248)
 
 **transactions**
 
-- [deletes a node's edges and data with it](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L320)
-- [stores a blob between two runs of the transaction](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L346)
-- [says that a node's data is damaged when its blob doesn't hold it](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L394)
-- [imports a folder in work that grows linearly](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L432)
-- [makes no change in a transaction that only reads](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L453)
+- [stores a blob between two runs of the transaction](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L295)
+- [says that a node's data is damaged when its blob doesn't hold it](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L343)
+- [imports a folder in work that grows linearly](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L381)
+- [makes no change in a transaction that only reads](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L402)
 
 **labels on SQ lite**
 
-- [creates a plain label once, and counts those that it created](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L462)
-- [asks the database for many labels at once](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L471)
-- [knows when a node was created and changed](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L503)
+- [creates a plain label once, and counts those that it created](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L411)
+- [asks the database for many labels at once](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L420)
 
 **damaged rows**
 
-- [is refused by a damaged row that it reads, and changes nothing](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L536)
-- [isn't stopped by a damaged edge with another label](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L540)
+- [is refused by a damaged row that it reads, and changes nothing](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L471)
+- [isn't stopped by a damaged edge with another label](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L475)
 
 </details>
 
@@ -242,7 +233,7 @@
 
 </details>
 
-<details><summary>cli/src/DAL/Log/StoreSpec.hs: 11 of 46</summary>
+<details><summary>cli/src/DAL/Log/StoreSpec.hs: 11 of 45</summary>
 
 - [doesn't take a damaged edge as proof that a node is there](../../cli/src/DAL/Log/StoreSpec.hs#L155)
 - [knows when nodes were created and changed](../../cli/src/DAL/Log/StoreSpec.hs#L236)
@@ -253,8 +244,8 @@
 - [changes nothing in a transaction that only reads](../../cli/src/DAL/Log/StoreSpec.hs#L427)
 - [says what a dry run would change, and changes nothing](../../cli/src/DAL/Log/StoreSpec.hs#L432)
 - [stores blobs in batches limited by their number and size](../../cli/src/DAL/Log/StoreSpec.hs#L458)
-- [leaves the database first when creating a graph is cut short](../../cli/src/DAL/Log/StoreSpec.hs#L613)
-- [keeps one prepared statement for a text, also if it failed or the tables changed](../../cli/src/DAL/Log/StoreSpec.hs#L651)
+- [leaves the database first when creating a graph is cut short](../../cli/src/DAL/Log/StoreSpec.hs#L582)
+- [keeps one prepared statement for a text, also if it failed or the tables changed](../../cli/src/DAL/Log/StoreSpec.hs#L620)
 
 </details>
 
@@ -679,11 +670,11 @@
 
 **unreached nodes**
 
-- [refuses a graph of node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4044)
+- [refuses a graph of node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4026)
 
 **goldens on SQ lite**
 
-- [named only while it runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4074)
+- [named only while it runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4056)
 
 </details>
 
@@ -2608,38 +2599,38 @@
 
 <details><summary>Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift: 19 of 51</summary>
 
-- [stopped download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L343)
-- [replaced during a download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L377)
-- [small ones pass large ones](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L466)
-- [lost and then refused](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L621)
-- [lost and then missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L642)
-- [only clients were tried](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L660)
-- [one of two is no longer wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L700)
-- [due while another is under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L722)
-- [client file that is pinned](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L755)
-- [lost while many are under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L773)
-- [counts a file once that a client wants too](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L897)
-- [takes out a file without looking at the others](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L918)
-- [when pinned ones are tried again](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L977)
-- [few wait for a slow disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L991)
-- [full disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1026)
-- [keeps space free](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1059)
-- [file that does not fit](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1084)
-- [space that goes during a download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1105)
-- [many missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1122)
+- [stopped download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L344)
+- [replaced during a download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L378)
+- [small ones pass large ones](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L467)
+- [lost and then refused](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L622)
+- [lost and then missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L643)
+- [only clients were tried](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L661)
+- [one of two is no longer wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L701)
+- [due while another is under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L723)
+- [client file that is pinned](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L756)
+- [lost while many are under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L774)
+- [counts a file once that a client wants too](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L898)
+- [takes out a file without looking at the others](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L919)
+- [when pinned ones are tried again](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L978)
+- [few wait for a slow disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L992)
+- [full disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1027)
+- [keeps space free](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1060)
+- [file that does not fit](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1085)
+- [space that goes during a download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1106)
+- [many missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1123)
 
 </details>
 
 <details><summary>Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift: 8 of 18</summary>
 
-- [ends if a file fails for another reason each time](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L80)
-- [says that a file failed in the last round](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L254)
-- [keeps the notices of the engine before](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L334)
-- [says why a change was not announced](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L349)
-- [sends all after it rejoined](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L367)
-- [throws if cancelled](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L450)
-- [sends after another wrote the status](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L477)
-- [ends the notice of a file that is back](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L501)
+- [ends if a file fails for another reason each time](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L81)
+- [says that a file failed in the last round](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L255)
+- [keeps the notices of the engine before](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L335)
+- [says why a change was not announced](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L350)
+- [sends all after it rejoined](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L368)
+- [throws if cancelled](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L451)
+- [sends after another wrote the status](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L478)
+- [ends the notice of a file that is back](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L502)
 
 </details>
 
@@ -2993,10 +2984,10 @@
 
 <details><summary>Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift: 4 of 10</summary>
 
-- [logs what the status cannot say](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L199)
-- [ends downloads](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L251)
-- [late hurry](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L337)
-- [damaged graph stays stopped](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L392)
+- [logs what the status cannot say](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L187)
+- [ends downloads](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L239)
+- [late hurry](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L325)
+- [damaged graph stays stopped](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L380)
 
 </details>
 
@@ -3023,11 +3014,11 @@
 
 <details><summary>Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift: 5 of 12</summary>
 
-- [finds the graphs under the prefix](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L44)
-- [takes the key code](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L139)
-- [leaves what is there](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L163)
-- [given up](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L285)
-- [goes on after a crash](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L314)
+- [finds the graphs under the prefix](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L45)
+- [takes the key code](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L140)
+- [leaves what is there](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L164)
+- [given up](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L286)
+- [goes on after a crash](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L315)
 
 </details>
 
@@ -3059,10 +3050,10 @@
 
 <details><summary>Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift: 4 of 8</summary>
 
-- [a look takes what arrives](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L142)
-- [joins nothing if a bucket cannot be asked](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L287)
-- [region of a known bucket](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L316)
-- [tries credentials with the region](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L333)
+- [a look takes what arrives](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L122)
+- [joins nothing if a bucket cannot be asked](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L267)
+- [region of a known bucket](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L296)
+- [tries credentials with the region](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L313)
 
 </details>
 

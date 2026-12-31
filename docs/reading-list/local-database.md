@@ -96,30 +96,30 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 <b>The database is in WAL mode, with `foreign_keys` off</b> and `synchronous = NORMAL`, except for transactions that write changes of this …
 
-- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L619)
+- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L588)
 - app: [every connection flushes fully](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L252) – SQLite's own defaults would flush nothing fully, so each kind of connection sets it: one that creates a graph, opens it, or only reads, and each before it commits.
 - Not checked: For GraphKit, only that `foreign_keys` is off.
 
 <b>Every connection that can write sets `PRAGMA checkpoint_fullfsync = 1`</b>, so that a checkpoint that any process runs moves commits into `graph.sqlite3` with `F_FULLFSYNC`.
 
-- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L619)
+- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L588)
 - app: [connection settings](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L206)
 - app: [every connection flushes fully](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L252)
 
 <b>Both flush settings come before the first statement that reads the database, since that one can already recover what an interrupted program left.</b>
 
-- ge: [sets both flushes before the first statement that reads the database](../../cli/src/DAL/Log/StoreSpec.hs#L642) – That statement can already recover what an interrupted program left. It fails here, and ends the script.
+- ge: [sets both flushes before the first statement that reads the database](../../cli/src/DAL/Log/StoreSpec.hs#L611) – That statement can already recover what an interrupted program left. It fails here, and ends the script.
 - app: [flushes fully before the first read](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L218) – The first statement that reads the database can already recover what an interrupted program left, so both are set by then. It fails here, and ends the script.
 
 <b>Every connection sets a busy timeout of 5 seconds for what doesn't wait by the rules of Waiting writers, and every one that can write also `PRAGMA journal_size_limit = 67108864` (64 MiB).</b>
 
-- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L619)
+- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L588)
 - app: [connection settings](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L206)
 - Not checked: No test of the app looks at the busy timeout. What the limit does to the WAL is for SQLite to test.
 
 <b>No connection changes SQLite's checkpoint threshold of 1,000 pages.</b>
 
-- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L619)
+- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L588)
 - app: [journals](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L399) – Only the table of what is listed does without a journal in a file.
 
 <b>Concurrent writers therefore wait, and none fails while upgrading a read lock.</b>
@@ -130,13 +130,13 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 <b>It refuses to write, with a readable message, if the version is newer than it knows or if maintenance is in progress.</b>
 
-- ge: [refuses to write once a newer program has raised the version](../../cli/src/DAL/Log/StoreSpec.hs#L702)
+- ge: [refuses to write once a newer program has raised the version](../../cli/src/DAL/Log/StoreSpec.hs#L671)
 - ge: [reads a graph that the sync service maintains, saying it may be incomplete](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1367)
 - app: [refuses newer schema and maintenance](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L384)
 
 <b>A transaction that only reads checks `user_version` in the same way</b>, so that a program that has been open for long doesn't misread what a newer one wrote.
 
-- ge: [refuses to write once a newer program has raised the version](../../cli/src/DAL/Log/StoreSpec.hs#L702)
+- ge: [refuses to write once a newer program has raised the version](../../cli/src/DAL/Log/StoreSpec.hs#L671)
 - app: [reading checks the version too](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L191) – A program that has been open for long must not misread it.
 
 <b>The writer also reads the device id, the clock and its previous change inside the transaction</b>, since another process may have changed them.
@@ -157,7 +157,7 @@ So <b>a program may read tags in one transaction and write them in a later one</
 
 <b>A program refuses to open a database whose `user_version` is newer than it knows.</b>
 
-- ge: [refuses databases of the prototypes and of newer programs](../../cli/src/DAL/Log/StoreSpec.hs#L690)
+- ge: [refuses databases of the prototypes and of newer programs](../../cli/src/DAL/Log/StoreSpec.hs#L659)
 - app: [refuses newer schema and maintenance](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L384)
 
 <a name="no-test-2"></a><b>A program raises `user_version` before older ones would misread its edits.</b> It does so in the transaction in which it first writes a change that programs …
@@ -202,7 +202,7 @@ The one exception is the index of the changes that aren't sent: <b>the service m
 
 <b>Each transaction that writes a change of this device commits with `synchronous = FULL` and `fullfsync = 1`, in local and in synced graphs.</b>
 
-- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L619)
+- ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L588)
 - app: [own changes are flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L509) – Own changes are on stable storage when `write` returns.
 
 <b>The device's other commits use `synchronous = NORMAL` and can roll back, which costs only work</b>: what came from the bucket is read again, and what was sent is sent again.
@@ -218,7 +218,7 @@ The one exception is the index of the changes that aren't sent: <b>the service m
 
 In the other direction, <b>it flushes a changed configuration file before it commits anything that relies on it</b>, such as that step, or a new graph that `ge sync join` creates.
 
-- app: [entry is flushed first](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L271) – The database would outlast an entry that a power failure takes.
+- app: [entry is flushed first](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L272) – The database would outlast an entry that a power failure takes.
 - app: [file that can not be flushed](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L202) – Without a request on stable storage, a power failure could take the database to a place that no entry names. So no engine starts, and nothing has happened.
 
 ## [Schema](../../docs/storage-sync-next/local-database.md#schema)
@@ -239,8 +239,8 @@ In the other direction, <b>it flushes a changed configuration file before it com
 
 <b>Creating a graph there goes on with it, in one transaction that writes all tables and `user_version`.</b>
 
-- ge: [goes on with a creation that was interrupted](../../cli/src/DAL/Log/StoreSpec.hs#L597)
-- ge: [creates a graph once, when several programs do it at once](../../cli/src/DAL/Log/StoreSpec.hs#L589)
+- ge: [goes on with a creation that was interrupted](../../cli/src/DAL/Log/StoreSpec.hs#L566)
+- ge: [creates a graph once, when several programs do it at once](../../cli/src/DAL/Log/StoreSpec.hs#L558)
 - app: [interrupted creation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L61)
 - app: [simultaneous creations](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L161) – One of several programs creates the graph, and the others say so.
 
@@ -357,7 +357,7 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 
 <b>`ge` can't read the bucket, so it takes every device's name from this table.</b>
 
-- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L565)
+- ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L543)
 
 ### [Sync state](../../docs/storage-sync-next/local-database.md#sync-state)
 
@@ -431,7 +431,7 @@ TEXT: <b>the changes that the last complete listing showed as missing, without t
 <b>The engine adds one when it sends a change whose file neither it nor the bucket has, or when a wanted file turns out to be missing in the bucket. It removes one once the bucket has it</b>, which it checks at each complete listing.
 
 - app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L515) – One notice for all, also for changes of other devices, until the bucket has the files. It is made again after a restart.
-- app: [retries later](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L282)
+- app: [retries later](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L283)
 
 At each discovery, and before this device retires, <b>it looks whether it holds one of them by now, and uploads it</b>.
 
@@ -522,7 +522,7 @@ So <b>any device, and any copy of its directory, can bring back what the bucket 
 
 <b>Every write makes a change in both modes, and the writer posts the change notification in both</b>, since another program may have the graph open.
 
-- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L754) – (any other program that changes a graph posts it too, so this tells nothing while one does) (needs change notifications)
+- ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L709) – (any other program that changes a graph posts it too, so this tells nothing while one does) (needs change notifications)
 - app: [changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1178)
 - Not checked: The notification is tried only in local graphs.
 

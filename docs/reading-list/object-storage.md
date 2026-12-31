@@ -54,7 +54,7 @@ The prefix is chosen in the sync configuration, <b>has no leading or trailing `/
 
 … <b>may be empty (then keys start with the graph id)</b>.
 
-- app: [takes only graphs](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L56) – Others can keep something there too, and a page can be empty before the last one.
+- app: [takes only graphs](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L57) – Others can keep something there too, and a page can be empty before the last one.
 
 <b>All hex is lowercase.</b>
 
@@ -338,7 +338,7 @@ So the first sync can write its first objects before <b>the next listing refuses
 
 <b>The devices of one Apple Account share one credential</b> (see Credentials).
 
-- app: [joins with nothing typed](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L234) – The other device has the key and the credentials from iCloud Keychain.
+- app: [joins with nothing typed](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L214) – The other device has the key and the credentials from iCloud Keychain.
 
 A service SAS for the container, <b>bound to a stored access policy of its own</b>, with the rights to read, create, write and list, and none to delete.
 

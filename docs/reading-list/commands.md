@@ -275,7 +275,7 @@ The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`
 
 <b>On a SQLite graph neither needs the data (it refers to the blob by its hash)</b>, so they work on data that is not on the device, and there setting the data a …
 
-- ge: [copies and swaps data without reading blobs](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L356)
+- ge: [copies and swaps data without reading blobs](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L305)
 
 … <b>there setting the data a node already has writes nothing</b>.
 
