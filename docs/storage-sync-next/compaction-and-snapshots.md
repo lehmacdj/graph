@@ -10,6 +10,6 @@ Compaction would merge small segments, so that devices list and fetch fewer obje
 
 A version-1 program never needs anything from `merged/` or `snapshots/` to be complete **(permanent)**, since the programs in use go on ignoring both:
 
-- **`merged/`.** Version 1 ignores the directory and reads every segment under `ops/v1/` itself. So a fault in a program that merges can't hide an edit from a version-1 device, and can be corrected later.
+- **`merged/`.** Version 1 ignores the directory and reads every segment under `ops/v1/` itself. So a fault in a program that merges can't hide an edit from a version-1 device, and can be corrected later. [AGENT CHOICE: rollout]
 - **`snapshots/`.** Version-1 programs ignore this directory too. Envelope kind 7 is reserved for a snapshot (see Encryption: Object kinds).
 - **A segment that holds the changes of others.** Version-1 readers read a segment under `ops/v1/` that holds the changes of other segments like any other, skip the changes that they have, and list again when a listed segment is gone.
