@@ -363,12 +363,13 @@ If the clock was behind, <b>the creation time of the nodes that the edit added i
 The engine and the CLI <b>warn when the offset exceeds half of `maxDrift`</b>.
 
 - ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3072)
-- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L284)
-- app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L53)
+- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L331)
+- app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L54)
 
 <b>Only a time before or after the whole request counts as an offset</b>, since the body of an answer can take minutes to come after its `Date`, and a …
 
 - app: [clock offset of a slow request](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L358)
+- app: [clock that was corrected](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L396) – Also if the first request after that is slow.
 
 <b>The last offset stays as long as it fits the request</b>, since a request that is longer than the offset can't tell it, and the warning would come and go.
 
@@ -383,7 +384,7 @@ The engine and the CLI <b>warn when the offset exceeds half of `maxDrift`</b>.
 It says that this device's <b>edits will show a time that is wrong by about that much</b>.
 
 - ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3072)
-- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L284)
+- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L331)
 - app: [new credentials reach the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L727) – The service has no credentials at first, and gets others later. It also records how far the clock is off.
 
 <b>It is never used to stamp changes.</b>

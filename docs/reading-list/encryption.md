@@ -358,12 +358,12 @@ A reader opens an envelope against the kind that its name implies, and <b>checks
 <b>A writer checks the sealed size before it uploads one.</b>
 
 - app: [writes](../../Nodal/GraphKit/Tests/SyncServiceTests/RecordSizeTests.swift#L53) – Nothing is written that readers would take for junk, and what is there stays.
-- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1166) – A status that no reader would take: it isn't uploaded, and the user learns why.
+- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1190) – A status that no reader would take: it isn't uploaded, and the user learns why.
 
 If it is over the limit, it <b>uploads nothing, leaves the object in the bucket as it is, and reports `object-too-large`</b>.
 
 - app: [writes](../../Nodal/GraphKit/Tests/SyncServiceTests/RecordSizeTests.swift#L53)
-- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1166)
+- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1190)
 - Not checked: The directory case starts with no prior object.
 
 <b>The envelope version is `1`. Otherwise it is junk</b>, not a sign that an upgrade is needed.
@@ -559,18 +559,18 @@ The segment counts as received <b>only after the last chunk has opened, the padd
 
 When an engine starts, <b>holding the engine lock, it deletes its own temporary files in its cache</b>.
 
-- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1340) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
+- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1364) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
 - Not checked: The test checks cleanup without observing lock ownership.
 
 In `blobs/`, <b>it deletes those of downloads, which only the engine makes, and other temporary files that are more than a day old</b>, since another program may be writing a newer one.
 
-- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1340)
+- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1364)
 - Not checked: Fresh and 90000-second-old files leave the exact cutoff open.
 
 An object is fetched with one `GET`, or with <b>ranged `GET`s that all carry `If-Match` with the first response's ETag</b>, as a resumed download does.
 
 - app: [replaced during every download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L356) – An object that changes again and again ends the attempt.
-- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L457)
+- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L463)
 
 A download that delivers <b>fewer or more bytes than the object's length is a failed download, not junk</b>, and doesn't use up the second fetch.
 
@@ -613,7 +613,7 @@ An engine needs the graph's key from the Keychain (see Keys on devices) <b>befor
 While it lacks the key, it also reads its Keychain again <b>whenever the app comes to the foreground</b> and when a discovery falls due, before testing whether it holds the key.
 
 - app: [key that an early look finds](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L383) – The graph then doesn't wait for the time of the next look.
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L163) – The app goes to the background and comes back. What it sent at last is announced.
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L164) – The app goes to the background and comes back. What it sent at last is announced.
 - Not checked: That the app starts the service in the foreground is not tested with a key that arrives.
 
 … <b>when a discovery falls due, before testing whether it holds the key</b>.
@@ -1011,7 +1011,7 @@ Because an item's data is a function of its account, <b>two devices never write 
 Engines read them: <b>the app's engine on iOS, and `graph-syncd` on a Mac</b>.
 
 - app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L911)
-- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L289) – In the background, the app sends what waits and looks for what others have sent, and ends.
+- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L304) – In the background, the app sends what waits and looks for what others have sent, and ends.
 - Not checked: Both take keys from a file or from memory.
 
 <b>The program that makes a key writes it</b>: `graph-syncd` for `ge sync`, or the app.

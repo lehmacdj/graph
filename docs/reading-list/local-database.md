@@ -364,7 +364,7 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 INTEGER: <b>when the engine last finished a complete listing and had read every segment in it</b>.
 
 - app: [listing that fails](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L830) – Any step of a listing fails, and nothing is recorded or reported wrongly.
-- app: [segment that cannot be fetched](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1179) – A segment that can't be fetched at all: nothing is reported as missing, and the error stays until it can.
+- app: [segment that cannot be fetched](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1203) – A segment that can't be fetched at all: nothing is reported as missing, and the error stays until it can.
 
 INTEGER: <b>when the last complete look into the bucket began, by this device's clock. The beginning, since what came into the bucket after it can be missing here. A device that finds itself retired doesn't write it.</b>
 
@@ -374,13 +374,13 @@ INTEGER: <b>when the last complete look into the bucket began, by this device's 
 INTEGER: <b>the number of the last request for a look before the next one is due. A client raises it, and nothing deletes it</b>
 
 - app: [looks when it is asked](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L487) – Another program asks. Nothing else becomes due by that.
-- app: [asks again only after a while](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L600) – Somebody who opens the app again and again asks for one look.
+- app: [asks again only after a while](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L624) – Somebody who opens the app again and again asks for one look.
 
 TEXT: <b>the request that the engine had read before its last look began, and why that look isn't complete, if so. It answers that request and all before it.</b>
 
 - app: [looks when it is asked](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L487)
-- app: [answers what was asked during the cycle](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L558) – Each look answers what was asked before it began, also the first of an engine, and the one after an upload.
-- app: [answers if it may not look](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L588) – The configuration names another bucket, so this engine doesn't look.
+- app: [answers what was asked during the cycle](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L582) – Each look answers what was asked before it began, also the first of an engine, and the one after an upload.
+- app: [answers if it may not look](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L612) – The configuration names another bucket, so this engine doesn't look.
 
 <b>While files are under way it is written at most every 10 seconds</b>, since each write wakes the programs that show it.
 
@@ -444,11 +444,11 @@ After each complete listing, <b>the engine takes out those that are no longer mi
 
 <b>It stays while any error lasts, and is deleted when `last_error` is</b>.
 
-- app: [failing since](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L120) – The first error says since when, however it changes, until there is none.
+- app: [failing since](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L123) – The first error says since when, however it changes, until there is none.
 
 <b>It isn't set while the only errors are of `downloads`.</b>
 
-- app: [failing since](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L120)
+- app: [failing since](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L123)
 
 INTEGER: <b>when the engine last got a part of an upload or a page of a complete listing through, written at most every 30 seconds</b>.
 

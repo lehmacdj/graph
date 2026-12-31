@@ -161,7 +161,7 @@ After it, in both modes, <b>the writer posts the Darwin notification `io.github.
 
 <b>The engine also scans when it starts.</b>
 
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L163) – The app goes to the background and comes back. What it sent at last is announced.
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L164) – The app goes to the background and comes back. What it sent at last is announced.
 
 ## [Applying a change](../../docs/storage-sync-next/writing-and-applying-changes.md#applying-a-change)
 
@@ -313,7 +313,7 @@ After an upgrade, the engine <b>classifies the changes in state 2 again and appl
 <b>It says which devices' waiting changes applied.</b>
 
 - app: [after an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1093)
-- app: [update during maintenance](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1140) – Changes that waited for an update apply once the graph can be written.
+- app: [update during maintenance](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1164) – Changes that waited for an update apply once the graph can be written.
 
 <b>If `sync_state.repair_unread` is set and no change waits any more, it adds the notice `repair again`</b>, which asks for another repair, since the earlier one couldn't tell which …
 
@@ -392,7 +392,7 @@ If not, <b>it records a readable error</b>, such as "applying a change of 540 MB
 
 <b>If the session ends before the transaction commits, the change rolls back</b>, and the engine applies it again from the start in a later session.
 
-- app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1580) – The engine is stopped after every single request and transaction, also between a request and its answer, and another one goes on.
+- app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1604) – The engine is stopped after every single request and transaction, also between a request and its answer, and another one goes on.
 
 … <b>the engine applies it again from the start in a later session</b>.
 

@@ -173,7 +173,7 @@ A retried upload may put different bytes with the same plaintext there, because 
 
 … <b>with a start position and a delimiter</b>.
 
-- app: [requests and responses](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L399)
+- app: [requests and responses](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L405)
 - app: [lists page by page](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L62)
 
 They <b>return each key's ETag, size and `LastModified`</b>.
@@ -200,7 +200,7 @@ A client takes an answer as a page of a listing <b>only if it has the expected r
 
 Conditional writes: <b>`If-Match` with an ETag and `If-None-Match: *`, checked atomically</b> against the committed object.
 
-- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L457)
+- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L463)
 - app: [conditional writes](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L94)
 - app: [racing writers](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L121) – Of writers that all read the same version, one gets through each time.
 
@@ -211,7 +211,7 @@ Conditional writes: <b>`If-Match` with an ETag and `If-None-Match: *`, checked a
 
 Conditional reads: <b>a `GET` with `If-None-Match` and an ETag, which answers 304</b> when the object has not changed.
 
-- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L457)
+- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L463)
 - app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L62)
 
 <b>Readers also use the object's `LastModified` from responses.</b>
@@ -221,7 +221,7 @@ Conditional reads: <b>a `GET` with `If-None-Match` and an ETag, which answers 30
 
 <b>Ranged reads that carry `If-Match`.</b>
 
-- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L457)
+- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L463)
 - app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L62)
 
 <b>A `Date` header on responses</b>, which the engine uses to notice clock skew (see Identifiers and clocks).
@@ -378,7 +378,7 @@ So <b>the message for a refused SAS names all three</b>, and the engine tries ag
 
 … <b>the engine tries again with backoff</b>.
 
-- app: [backoff](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1205) – Failures are retried less and less often, until the bucket answers again.
+- app: [backoff](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1229) – Failures are retried less and less often, until the bucket answers again.
 
 <b>What waits is sent once the SAS works.</b>
 
@@ -421,11 +421,11 @@ It <b>checks and performs each conditional write under a lock</b>.
 It carries <b>`If-Match` with the ETag of the version that the writer last read or wrote</b>, or `If-None-Match: *` when it knows of none.
 
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
-- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L457)
+- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L463)
 
 … <b>`If-None-Match: *` when it knows of none</b>.
 
-- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L457)
+- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L463)
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
 - model: [controls](../../formalization/test_first_sync.py#L238)
 
@@ -435,7 +435,7 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 
 <b>412 means that the condition failed</b> (on Azure, only with the codes named above).
 
-- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L457)
+- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L463)
 - app: [refusals](../../Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#L23)
 
 <b>The writer reads the object again and decides by what it finds.</b>
@@ -446,7 +446,7 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 
 <b>409, 429 and server errors alone establish neither success nor a competing write.</b>
 
-- app: [failed writes](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L496)
+- app: [failed writes](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L502)
 - app: [other reasons](../../Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#L50)
 
 <b>A lost response can also hide a successful write.</b>
@@ -478,7 +478,7 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 
 If the engine finds its own status absent, <b>it creates one with `If-None-Match: *` at once</b>, unless its `device` row says that the id is retired (see Who writes a status).
 
-- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1029) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
+- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1053) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
 - Not checked: Recreation and the create condition are tested separately.
 
@@ -592,7 +592,7 @@ It <b>opens a segment larger than 4 MiB into a temporary file in the engine's ca
 
 <b>An abandoned fetch leaves only a cache file.</b>
 
-- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1340) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
+- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1364) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
 
 ### [How readers check a segment](../../docs/storage-sync-next/object-storage.md#how-readers-check-a-segment)
 

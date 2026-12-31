@@ -49,7 +49,7 @@ If two programs create a graph in one place at once, <b>the first one's graph is
 
 <b>It hashes every file of data each time</b>, not only with an option, since damage is otherwise noticed only when a …
 
-- ge: [a file that is missing or damaged, which a copy of it cures](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L835)
+- ge: [a file that is missing or damaged, which a copy of it cures](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L848)
 
 It can't notice <b>a mistake in `ge`'s own merge rules, a last change that vanished without a trace, or a wrong sync state</b>.
 
@@ -89,7 +89,7 @@ A graph that is being removed (`removing`) is the exception: <b>nothing opens it
 - ge: [doesn't open a graph that is being removed](../../cli/src/DAL/Log/StoreSpec.hs#L697)
 - ge: [refuses a graph that a newer program removes from this device, also to read it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1448)
 - ge: [copies a graph that the app removes, without the mark that says so](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L390)
-- ge: [a graph in maintenance: , in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L852)
+- ge: [a graph in maintenance: , in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L865)
 - app: [refuses a graph that is being removed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L404) – Nor can it be read.
 - app: [opens no graph that is being removed](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L941) – The store was open already when the removal began. Other maintenance only keeps from writing.
 - app: [runs no engine on a graph that is removed](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2460) – The app marks it while it has the lock, for which the service waits.
@@ -101,13 +101,13 @@ A graph that is being removed (`removing`) is the exception: <b>nothing opens it
 
 <b>Their cases, order and words are in `shared/sync-problems.json`</b>, which the tests of both programs read.
 
-- ge: [warns as in the shared case: …](../../cli/src/DAL/Log/SyncWarningsSpec.hs#L59)
-- app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L53)
+- ge: [warns as in the shared case: …](../../cli/src/DAL/Log/SyncWarningsSpec.hs#L63)
+- app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L54)
 
 <b>With no unsent changes, the warning that no engine runs says nothing of them.</b>
 
-- ge: [warns as in the shared case: …](../../cli/src/DAL/Log/SyncWarningsSpec.hs#L59)
-- app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L53)
+- ge: [warns as in the shared case: …](../../cli/src/DAL/Log/SyncWarningsSpec.hs#L63)
+- app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L54)
 
 To say why nothing syncs, <b>`ge` reads the service's configuration file, only when no engine runs, and never writes it</b>.
 
@@ -252,7 +252,7 @@ While a move or a merge waits, <b>`add` removes the entry's origin only as the u
 - app: [stops waiting for a look](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2317) – An older engine doesn't know of requests. Whatever else goes on doesn't prolong the wait.
 - app: [stops waiting to ask for a look](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2340)
 - app: [a pause ends the wait for a look](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2421) – The engine stops, and the next one looks anyway.
-- app: [answers what was asked during the cycle](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L558) – Each look answers what was asked before it began, also the first of an engine, and the one after an upload.
+- app: [answers what was asked during the cycle](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L582) – Each look answers what was asked before it began, also the first of an engine, and the one after an upload.
 
 <b>If the look hasn't ended by then, it says so (`look-not-ended`), and sync goes on by itself.</b>
 
@@ -387,11 +387,11 @@ An entry that can't be read <b>doesn't affect the others</b>.
 
 <b>An entry there names its graph relative to that directory</b>, since the path of the app's container can change.
 
-- app: [container moves](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L138) – The file has no path of the app's container, which can be another one after an update.
+- app: [container moves](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L139) – The file has no path of the app's container, which can be another one after an update.
 
 So a mark that is there when the app starts belongs to a recovery that was interrupted: <b>the app removes the marks by itself, and a pause of the user's stays</b>.
 
-- app: [finishes interrupted recoveries](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L345) – Whatever has a mark when the app starts was interrupted. The user's pause stays.
+- app: [finishes interrupted recoveries](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L360) – Whatever has a mark when the app starts was interrupted. The user's pause stays.
 
 A program that changes the file <b>holds a lock on it from reading to saving, so that no change is lost between two programs</b>.
 
@@ -497,31 +497,31 @@ On a device that has the credentials of a bucket, <b>the app offers that bucket 
 
 Red <b>is for what someone has to do something about, and grey for what passes by itself or was chosen</b>, such as a lost connection, a pause or a running repair.
 
-- app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L53)
+- app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L54)
 - Not checked: The kinds are checked, but not the colours that the app gives them.
 
 If there are several problems, <b>a red one comes first</b>.
 
-- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L284)
+- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L331)
 
 If no engine runs for more than a few seconds, <b>or syncing isn't set up here, it is red</b>, since the edits then reach no other device.
 
-- app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L53)
+- app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L54)
 - app: [notices that the engine stops](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L80) – An engine that stops writes nothing.
 - Not checked: The colour itself and the few seconds are not checked.
 
 After a day of failures <b>it is red for whatever reason, since a mistyped address looks like a lost connection too</b>.
 
-- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L284)
-- app: [failing since](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L120) – The first error says since when, however it changes, until there is none.
+- app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L331)
+- app: [failing since](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L123) – The first error says since when, however it changes, until there is none.
 
 <b>The time during which the graph was paused or stopped by a mark doesn't count.</b>
 
-- app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L53)
+- app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L54)
 
 Files that alone get no answer, <b>while discovery works, stay grey</b>.
 
-- app: [files that do not come](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L918) – Discovery works, and no request for a file gets an answer. The status says so until one comes, also that of the next engine.
+- app: [files that do not come](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L942) – Discovery works, and no request for a file gets an answer. The status says so until one comes, also that of the next engine.
 
 <b>The line and the symbol follow the same state, so the symbol never shows a graph as up to date when the line doesn't.</b>
 
@@ -529,17 +529,17 @@ Files that alone get no answer, <b>while discovery works, stay grey</b>.
 
 "Up to date, 1 minute ago" speaks of what this device knows: <b>nothing waits to be sent, and the time is that of the last complete look</b>.
 
-- app: [says what goes on in one line](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L182)
+- app: [says what goes on in one line](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L185)
 - app: [says when it looked last](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L449) – The status in the bucket is as old as the last change, which may be long ago.
 - app: [a look that finds out is not complete](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L471) – It reads no further then, so nobody may take that for a complete look.
 
 <b>If the last complete listing lacked changes that this device holds, the line says so, also after the notice was dismissed</b>: dismissing hides the notice, not the state.
 
-- app: [says what goes on in one line](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L182)
+- app: [says what goes on in one line](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L185)
 
 <b>While a pause or a recovery lasts, the line names it.</b>
 
-- app: [says what is in the way in one line](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L231)
+- app: [says what is in the way in one line](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L234)
 - Not checked: Only the pause is tried.
 
 <b>Files are named by a link to their node, since they have no names.</b>

@@ -176,12 +176,12 @@ While changes wait, <b>`ge sync status` and the app show "N changes wait for an 
 
 After the upgrade, <b>the engine adds an `applied after update` notice, which says which devices' changes then applied</b>.
 
-- app: [update during maintenance](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1140) – Changes that waited for an update apply once the graph can be written.
+- app: [update during maintenance](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1164) – Changes that waited for an update apply once the graph can be written.
 - app: [after an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1093)
 
 <b>It stays until the user dismisses it.</b>
 
-- app: [update during maintenance](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1140)
+- app: [update during maintenance](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1164)
 - Not checked: One additional cycle checks persistence without dismissal.
 
 ## [Changing the format later](../../docs/storage-sync-next/unknown-and-invalid-operations.md#changing-the-format-later)

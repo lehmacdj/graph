@@ -23,7 +23,7 @@
 <b>Retiring shows a device as gone and stops it from syncing under that id.</b>
 
 - app: [retires another](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L196) – Only element 7 changes, also in a status with elements that nobody knows yet.
-- app: [retired device](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1257)
+- app: [retired device](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1281)
 
 <b>Silent devices are shown as inactive</b> and are never retired automatically.
 
@@ -383,14 +383,14 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 <b>It stops syncing. The engine neither uploads nor downloads, and runs only to watch for a request to rejoin.</b>
 
-- app: [retired device](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1257)
+- app: [retired device](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1281)
 - app: [uploads end after retirement](../../Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#L315) – An upload that began although the device was retired already ends with the next cycle.
 - app: [runs](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1673)
 
 <b>It records `device-retired` in `sync_state.last_error`, and the notice `retired: this device was retired from the graph on <date> from <device label>; its <n> changes that weren't sent are kept here until it rejoins`.</b>
 
 - app: [own retirement](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1087)
-- app: [retired device](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1257)
+- app: [retired device](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1281)
 - Not checked: The persisted error, date and retiring device label are unchecked.
 
 <b>What is here already still applies. Received changes that wait for an update apply when they can, since that needs no bucket.</b>

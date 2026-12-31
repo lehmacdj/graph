@@ -255,11 +255,11 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>If a device's own retired status disappears before it has read it, the device goes on as a live one.</b>
 
-- app: [retirement that it never read](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1282) – Nobody told the device, and nobody else keeps a record of it.
+- app: [retirement that it never read](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1306) – Nobody told the device, and nobody else keeps a record of it.
 
 <b>A device that still syncs writes its own again: a discovery that finds it missing or junk makes a status write due at once.</b>
 
-- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1029) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
+- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1053) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
 
 ## [The directory](../../docs/storage-sync-next/devices-and-the-directory.md#the-directory)
 
