@@ -261,11 +261,12 @@ actor FileUploads {
         return files.next(at: now) == nil ? retry.map { max($0, end) } : end
     }
 
-    /// The bucket has taken something else, so one file may be tried.
+    /// The bucket has taken a segment, so one file may be tried.
     func endPause() { brake.end = nil }
 
     /// Begins with one file although a pause or its own wait isn't over, since a person asks, who
     /// may have corrected the bucket. If it fails, both go on as they were. Otherwise all may go.
+    /// One that is there already doesn't tell, so another one follows.
     func tryOne() {
         let now = options.now()
         if isStopped || isTrying || files.inFlight.count >= options.filesInFlight { return }
@@ -396,18 +397,20 @@ actor FileUploads {
         let sent = FilesToUpload.SentBytes()
         files[hash]?.sent = sent
         files[hash]?.upload = Task {
-            let result: Result<Outcome, any Error>
+            let result: Result<(outcome: Outcome, isSent: Bool), any Error>
             do {
                 result = .success(try await upload(hash, sent))
             } catch {
                 result = .failure(error)
             }
             finish(hash, result, isExtra: isExtra)
+            if isExtra, case .success((.inBucket, isSent: false)) = result { tryOne() }
         }
     }
 
     private func finish(
-        _ hash: ContentHash, _ result: Result<Outcome, any Error>, isExtra: Bool
+        _ hash: ContentHash, _ result: Result<(outcome: Outcome, isSent: Bool), any Error>,
+        isExtra: Bool
     ) {
         let wasTry = brake.tries.remove(hash) != nil
         guard var file = files[hash] else { return }
@@ -417,11 +420,12 @@ actor FileUploads {
         }
         (file.upload, file.sent) = (nil, nil)
         switch result {
-        case .success(let outcome):
+        case .success((let outcome, let isSent)):
             (file.outcome, file.failure, file.retry) = (outcome, nil, nil)
             progress += 1
-            if outcome == .inBucket {
-                arrived.insert(hash)
+            if outcome == .inBucket { arrived.insert(hash) }
+            // To find one there takes only the permission to read.
+            if isSent {
                 brake = Brake()
                 if isExtra { retryNow() }
             }
@@ -453,28 +457,28 @@ actor FileUploads {
 
     private func upload(
         _ hash: ContentHash, _ sent: FilesToUpload.SentBytes
-    ) async throws -> Outcome {
+    ) async throws -> (outcome: Outcome, isSent: Bool) {
         let isListed = try await store.hasListedBlob(tag(hash))
-        if isListed == true { return .inBucket }
+        if isListed == true { return (.inBucket, false) }
         // A large one isn't sealed before the bucket has answered. Without a connection, each try
         // would write it to the disk again.
         if isListed == nil || size(of: hash) > Self.smallSize, try await remote.has(hash) {
             try await store.addUploadedBlob(tag(hash))
-            return .inBucket
+            return (.inBucket, false)
         }
         if try await remote.upload(hash, from: blobs, cache: options.cache, onSent: sent.set) {
             try await store.addUploadedBlob(tag(hash))
-            return .inBucket
+            return (.inBucket, true)
         }
         // Another device may have uploaded it since the listing.
         if isListed == false, try await remote.has(hash) {
             try await store.addUploadedBlob(tag(hash))
-            return .inBucket
+            return (.inBucket, false)
         }
         // If the user moved the graph, as when they put a backup in its place, the file is
         // with it, and the change must not go out as if nobody had the file.
         try await store.checkInPlace()
-        return .missing
+        return (.missing, false)
     }
 
     private func failure(of hash: ContentHash, _ error: any Error) -> Failure {

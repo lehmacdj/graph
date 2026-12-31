@@ -453,6 +453,34 @@ import Testing
         #expect(tried.value == [0, 1, 2, 4, 3].map { blobKey(hashes[$0]) })
     }
 
+    /// A credential that only reads finds files there too.
+    @Test(.timeLimit(.minutes(1))) func filesThatAreThereEndNoPause() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 1)
+        let hashes = try await add(Array(repeating: 2_000, count: 12), to: uploads, of: device)
+        for hash in hashes[3...5] + [hashes[7]] {
+            try await bucket.put(blobKey(hash), .data(Data([1])))
+        }
+        let tries = Shared(0)
+        front.before { request, _ in
+            guard request == .put else { return }
+            tries.change { $0 += 1 }
+            throw Self.refusal
+        }
+        await uploads.serve()
+        clock.advance(by: .seconds(30))
+        await uploads.serve()
+        #expect(tries.value == 4)
+        #expect(await uploads.snapshot().settled == Set(hashes[3...5]))
+        #expect(await uploads.nextRetry == clock.now + .seconds(60))
+        // Whoever asks learns whether the bucket takes one.
+        front.before(nil)
+        await uploads.tryOne()
+        await uploads.serve()
+        #expect(await uploads.snapshot().settled == Set(hashes))
+    }
+
+
     /// A flush tries no more files than it takes to see that the bucket takes none, and the next
     /// one begins with others.
     @Test(.timeLimit(.minutes(1))) func flushDuringAPause() async throws {
