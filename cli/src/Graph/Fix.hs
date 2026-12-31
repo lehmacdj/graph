@@ -57,6 +57,7 @@ import System.Directory
     pathIsSymbolicLink,
     writable,
   )
+import System.FileCoordination (defaultReadingOptions)
 
 data Repair
   = -- | Keep a copy of the file of the node, which can't be read as a node,
@@ -614,7 +615,7 @@ repair mode scope scan = do
     -- The plan is for the files as they were scanned: the ones it relies on
     -- are read again, as the directory lists them now, and nothing is
     -- written if any of them is not as it was.
-    again <- readNodeFiles (Just relied) scan
+    again <- readNodeFiles defaultReadingOptions (Just relied) scan
     for_
       ( find
           ( \nid ->

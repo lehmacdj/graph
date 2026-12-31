@@ -5,10 +5,12 @@ module System.Directory.ICloud
   ( isInICloud,
     isEvicted,
     isOutdated,
+    forbidDownloads,
     conflictVersions,
     spec_isInICloud,
     spec_isEvicted,
     spec_isOutdated,
+    spec_forbidDownloads,
     spec_conflictVersions,
   )
 where
@@ -19,7 +21,7 @@ import Utils.Testing hiding ((.&.))
 #ifdef darwin_HOST_OS
 import Data.Bits ((.&.))
 import Data.ByteString (useAsCString)
-import Foreign.C.Error (throwErrnoPathIfMinus1_)
+import Foreign.C.Error (throwErrnoIfMinus1_, throwErrnoPathIfMinus1_)
 import Foreign.C.String (CString)
 import Foreign.C.Types (CInt (..), CUInt (..))
 import Foreign.Marshal.Alloc (allocaBytes)
@@ -81,6 +83,29 @@ isOutdated path =
 isOutdated _ = pure False
 #endif
 
+-- | From now on, reading a file that 'isEvicted' fails with EDEADLK, also in the
+-- programs that this one starts. setiopolicy_np(3) says that of files that the
+-- process accesses. It doesn't say it of a coordinated read, for which another
+-- process may do the download. Nothing on other systems than macOS.
+forbidDownloads :: IO ()
+#ifdef darwin_HOST_OS
+forbidDownloads = setDownloads c_OFF
+
+setDownloads :: CInt -> IO ()
+setDownloads = throwErrnoIfMinus1_ "setiopolicy_np" . c_setiopolicy_np c_DATALESS_FILES c_PROCESS
+
+foreign import capi unsafe "sys/resource.h setiopolicy_np"
+  c_setiopolicy_np :: CInt -> CInt -> CInt -> IO CInt
+
+foreign import capi unsafe "sys/resource.h value IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES" c_DATALESS_FILES :: CInt
+
+foreign import capi unsafe "sys/resource.h value IOPOL_SCOPE_PROCESS" c_PROCESS :: CInt
+
+foreign import capi unsafe "sys/resource.h value IOPOL_MATERIALIZE_DATALESS_FILES_OFF" c_OFF :: CInt
+#else
+forbidDownloads = pure ()
+#endif
+
 -- | How many other versions of the file iCloud keeps since it was changed on
 -- several devices at once. They aren't in the directory, and stay until a
 -- program says that the conflict is resolved. None on other systems than macOS.
@@ -125,6 +150,24 @@ spec_isOutdated =
     withSystemTempDirectory "outdated" \dir -> do
       writeFile (dir </> "é") ("x" :: ByteString)
       isOutdated (dir </> "é") `shouldReturn` False
+
+-- | Whether the system keeps to it shows only with a file that iCloud evicted
+spec_forbidDownloads :: Spec
+spec_forbidDownloads =
+  it "tells the system to download no files" do
+#ifdef darwin_HOST_OS
+    -- (other tests forbid them too, and none allows them)
+    setDownloads c_ON
+    forbidDownloads
+    c_getiopolicy_np c_DATALESS_FILES c_PROCESS `shouldReturn` c_OFF
+
+foreign import capi unsafe "sys/resource.h getiopolicy_np"
+  c_getiopolicy_np :: CInt -> CInt -> IO CInt
+
+foreign import capi unsafe "sys/resource.h value IOPOL_MATERIALIZE_DATALESS_FILES_ON" c_ON :: CInt
+#else
+    forbidDownloads
+#endif
 
 -- | Only iCloud can make such a version
 spec_conflictVersions :: Spec

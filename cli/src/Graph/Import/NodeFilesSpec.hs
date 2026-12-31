@@ -256,6 +256,41 @@ spec_importNodeFiles = do
     listDirectory dir `shouldReturn` ["source.g"]
     -- it isn't asked elsewhere, where the answer is always the same
     importing' False (\_ -> pure ()) "new.g"
+  it "asks about a file that iCloud takes away while it is imported" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+        isAbout question = "newest version" `isInfixOf` question
+    -- the label is asked about, so that there is a last question too
+    write source [Edge nilNID "a\0" (n 1)] [(n 1, "text")]
+    -- the node file before it is read, and the data at the last question
+    for_ [(metadataFile source (n 1), 0), (legacyNodeDataFile source (n 1), 2)] \(file, before) -> do
+      forbidden <- newIORef False
+      evicted <- newIORef False
+      asked <- newIORef []
+      let -- the system then lets nobody read it
+          evict = setFileMode file 0 *> writeIORef evicted True
+          download = setFileMode file 0o600 *> writeIORef evicted False
+          system =
+            theSystem
+              { forbidDownloads = writeIORef forbidden True,
+                isEvicted = \looked -> do
+                  readIORef forbidden `shouldReturn` True
+                  (&& looked == file) <$> readIORef evicted
+              }
+          stage s = do
+            count <- length <$> readIORef asked
+            when (s == SourceNoted && (before, count) == (0, 0)) evict
+          ask question = do
+            modifyIORef' asked (<> [question])
+            count <- length <$> readIORef asked
+            when (count == before) evict
+            when (isAbout question) download
+            pure (Just "")
+      void (importNodeFilesWith system stage (Just ask) "ge test" False source target)
+      questions <- readIORef asked
+      [i | (i, question) <- zip [0 :: Int ..] questions, isAbout question] `shouldBe` [before]
+      contents <- sqliteContents target
+      lookup (n 1) contents.nodeData `shouldBe` Just "text"
+      removePathForcibly target
   it "takes it for no change if iCloud takes the content of a file away or brings it" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
     simple source

@@ -51,6 +51,7 @@ import Models.Node
 import MyPrelude hiding (ask)
 import System.Directory (doesDirectoryExist, findExecutable, makeAbsolute)
 import System.Directory.ICloud qualified as ICloud
+import System.FileCoordination (ReadingOptions (..), defaultReadingOptions)
 import System.FilePath (dropTrailingPathSeparator, takeFileName)
 import System.Posix.Files (fileAccess)
 import System.Random (getStdRandom, newStdGen, uniform)
@@ -73,6 +74,8 @@ data System = System
     clock :: IO POSIXTime,
     -- | whether iCloud syncs the directory
     isInICloud :: FilePath -> IO Bool,
+    -- | have the system download no file for this program
+    forbidDownloads :: IO (),
     -- | whether iCloud has taken the content of the file off this device
     isEvicted :: FilePath -> IO Bool,
     -- | whether iCloud has a newer version of the file
@@ -87,6 +90,7 @@ theSystem =
   System
     { clock = getPOSIXTime,
       isInICloud = ICloud.isInICloud,
+      forbidDownloads = ICloud.forbidDownloads,
       isEvicted = ICloud.isEvicted,
       isOutdated = ICloud.isOutdated,
       conflictVersions = ICloud.conflictVersions,
@@ -114,8 +118,12 @@ data Session = Session
     toRepair :: Maybe (Set Damage, Maybe Repairs)
   }
 
--- | These files of the source changed while it was imported
-newtype SourceChanged = SourceChanged [Text]
+-- | Why an import has to look at the source again
+data SourceChanged
+  = -- | these files changed while it was imported
+    SourceChanged [Text]
+  | -- | something failed, and by then iCloud had taken away the content of a file
+    ContentTaken
   deriving stock (Show)
   deriving anyclass (Exception)
 
@@ -124,6 +132,8 @@ newtype SourceChanged = SourceChanged [Text]
 importNodeFilesWith ::
   System -> (Stage -> IO ()) -> Maybe Ask -> Text -> Bool -> FilePath -> FilePath -> IO [Edge Text]
 importNodeFilesWith system reached ask program cutFutureTimes source' target' = readably Import do
+  -- what isn't on this device is asked about, also if iCloud takes it away later
+  system.forbidDownloads
   source <- dropTrailingPathSeparator <$> makeAbsolute source'
   target <- dropTrailingPathSeparator <$> makeAbsolute target'
   -- (this fails without permission to look, and the next takes that for absence)
@@ -147,6 +157,7 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
   let attempt =
         try once >>= \case
           Right lost -> pure lost
+          Left ContentTaken -> lookAgain
           Left (SourceChanged changes) -> case ask of
             Just ask' -> askOfChanges ask' changes *> lookAgain
             Nothing ->
@@ -171,23 +182,34 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
           True -> pure (Just Evicted)
           False | isSynced -> (`justIfTrue` Outdated) <$> system.isOutdated path
           False -> pure Nothing
+      unchangedSince noted = do
+        now <- filesNow
+        let changes = changesBetween noted now
+        unless (null changes) $ throwIO (SourceChanged changes)
+        pure now
+      -- what is wrong may only come from a change, or from what isn't here
+      checkReadable noted = do
+        now <- unchangedSince noted
+        unless (null (awayAmong now `difference` awayAmong noted)) $ throwIO ContentTaken
+      awayAmong = Map.keysSet . Map.filter (isAway . (.kind))
+      orLookAgain :: SourceFiles -> IO a -> IO a
+      orLookAgain noted action =
+        readably Import action `catch` \(e :: UserError) -> checkReadable noted *> throwIO e
       importNoted noted = do
-        let checkUnchanged = do
-              changes <- changesBetween noted <$> filesNow
-              unless (null changes) $ throwIO (SourceChanged changes)
+        let checkUnchanged = void (unchangedSince noted)
         now <- system.clock
-        scan <- unlessChanged checkUnchanged (readSource source noted)
+        scan <- orLookAgain noted (readSource source noted)
         reached NodeFilesRead
         case scan of
           Left problems -> do
-            checkUnchanged
+            checkReadable noted
             _ <- askOfDamage ask source problems (besideMissingNodeFiles source noted) Nothing
             lookAgain
           Right (files, nodeFiles) -> do
             let damage = scanDamage files
                 mended = repairOf files
                 proceed = do
-                  found <- unlessChanged checkUnchanged (contentsOf source noted (applyPlan (planFix AllDamage files) files) nodeFiles)
+                  found <- orLookAgain noted (contentsOf source noted (applyPlan (planFix AllDamage files) files) nodeFiles)
                   settleAndBuild now noted checkUnchanged (guard (not (null damage)) *> mended) $
                     found {latest = justIfTrue (not cutFutureTimes) (floor (now * 1000)), random}
             toRepair <- (.toRepair) <$> readIORef session
@@ -219,7 +241,7 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
               confirm ask' settled ((.inShort) <$> mended) (length plan.nodes)
             copies <- describeConflictCopies source noted
             (kept, unknown) <- otherFiles source
-            attributes <- unlessChanged checkUnchanged . for (mapToList settled.dataFiles) $ \(n, path) -> (n,) <$> userAttributes path
+            attributes <- orLookAgain noted . for (mapToList settled.dataFiles) $ \(n, path) -> (n,) <$> userAttributes path
             sayErr $
               "importing "
                 <> counted (length plan.nodes) "node"
@@ -231,7 +253,7 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
                 naming path e = e {ioe_filename = ioe_filename e <|> Just path}
                 buildUnchanged new = do
                   -- (not every failure to write says where)
-                  typesGiven <- unlessChanged checkUnchanged . noticingFullDisk new . modifyIOError (naming new) $ build reached program new plan settled
+                  typesGiven <- orLookAgain noted . noticingFullDisk new . modifyIOError (naming new) $ build reached program new plan settled
                   reached GraphBuilt
                   checkUnchanged
                   pure typesGiven
@@ -267,12 +289,6 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
       refuseMissingDatabase source
       failWith $ "there is no graph of node files at " <> pack source <> " (no-graph-directory)"
 
--- | If this action fails, first run the other, which fails if the source has
--- changed: what seems to be wrong may only come from that
-unlessChanged :: IO () -> IO a -> IO a
-unlessChanged checkUnchanged action =
-  readably Import action `catch` \(e :: UserError) -> checkUnchanged >> throwIO e
-
 failWith :: Text -> IO a
 failWith = throwIO . OtherError
 
@@ -286,7 +302,7 @@ readSource source noted
   | not (null waiting) = pure (Left [pack name <> " is a pipe, a socket or a device" | name <- waiting])
   | otherwise = do
       scan <-
-        runEff (runErrorNoCallStack @UserError (runRawGraphWithPath source scanGraph))
+        runEff (runErrorNoCallStack @UserError (runRawGraphWithPath source (scanGraphReading options)))
           >>= either throwIO pure
       pure
         if null scan.failures
@@ -294,6 +310,9 @@ readSource source noted
           else Left (map (pack . describeDamage) (toList (scanDamage scan.files)))
   where
     waiting = [name | (name, f) <- mapToList noted, isNodeFile name, f.kind == Waiting]
+    -- otherwise it is iCloud's program that downloads a file, which
+    -- 'forbidDownloads' may not stop
+    options = defaultReadingOptions {immediatelyAvailableMetadataOnly = True}
 
 -- | What the repairs of `fix` do to the graph
 data Repairs = Repairs

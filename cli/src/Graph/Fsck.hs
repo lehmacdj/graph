@@ -137,8 +137,13 @@ data GraphScan = GraphScan
 -- | Read every node file of the graph once. A file that can't be read is
 -- noted as such and the scan goes on.
 scanGraph :: (Members [RawGraph, IOE, Error UserError] es) => Eff es GraphScan
-scanGraph =
+scanGraph = scanGraphReading defaultReadingOptions
+
+-- | 'scanGraph', given how the files are read
+scanGraphReading :: (Members [RawGraph, IOE, Error UserError] es) => ReadingOptions -> Eff es GraphScan
+scanGraphReading options =
   readNodeFiles
+    options
     Nothing
     (GraphScan (GraphFiles mempty mempty mempty mempty) mempty mempty)
 
@@ -159,10 +164,11 @@ scanGraph =
 -- node without a file.
 readNodeFiles ::
   (Members [RawGraph, IOE, Error UserError] es) =>
+  ReadingOptions ->
   Maybe (Set NID) ->
   GraphScan ->
   Eff es GraphScan
-readNodeFiles which scan = do
+readNodeFiles options which scan = do
   directory <- getGraphFilePath
   names <- embedCatchingErrors $ listDirectory directory
   let wanted nid = maybe True (member nid) which
@@ -185,7 +191,7 @@ readNodeFiles which scan = do
           (<>)
           [(nid, singletonSet name) | (nid, name) <- notNodeFiles]
   read' <- for [(nid, name) | (nid, True, name) <- named] \(nid, name) ->
-    (nid,) <$> embedCatchingErrors (readNodeFile (directory </> name))
+    (nid,) <$> embedCatchingErrors (readNodeFile options (directory </> name))
   let kept :: Map NID a -> Map NID a
       kept = Map.filterWithKey (\nid _ -> not (wanted nid))
       failures = mapFromList [(nid, e) | (nid, Left e) <- read']
@@ -217,9 +223,9 @@ nodeRead :: Either IOError ByteString -> Either String (Node Text ())
 nodeRead = either (Left . readFailure) parseNodeFile
 
 -- | The bytes of a node file, or why it couldn't be read.
-readNodeFile :: FilePath -> IO (Either IOError ByteString)
-readNodeFile path =
-  coordinateReading path False defaultReadingOptions (try @IO @IOError . B.readFile)
+readNodeFile :: ReadingOptions -> FilePath -> IO (Either IOError ByteString)
+readNodeFile options path =
+  coordinateReading path False options (try @IO @IOError . B.readFile)
 
 -- | How often 'settle' reads the files of its findings again at most.
 maxReadings :: Int
@@ -281,7 +287,7 @@ settle before = go (1 :: Int) False
     readInvolved fresh scan
       | null stale = pure scan
       | otherwise =
-          readNodeFiles (Just stale) scan >>= readInvolved (fresh <> stale)
+          readNodeFiles defaultReadingOptions (Just stale) scan >>= readInvolved (fresh <> stale)
       where
         stale = involved (scanDamage scan.files) `difference` fresh
 
