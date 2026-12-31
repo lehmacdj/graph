@@ -149,21 +149,19 @@ final class DamagedLog: @unchecked Sendable {
 
         /// - Returns: the numbers, and whether they are all. What is before and after a damaged
         ///   page is found from both ends.
-        func all(_ from: String, by order: String) throws -> (RangeSet<Int64>, Bool) {
+        func all(_ scans: [String]) throws -> (RangeSet<Int64>, Bool) {
             var (found, isAll): ([Int64], Bool) = ([], false)
-            for direction in ["ASC", "DESC"] where !isAll {
+            for scan in scans where !isAll {
                 isAll = try Self.unlessDamaged {
-                    try db.forEach("SELECT n FROM change \(from) ORDER BY \(order) \(direction)") {
-                        found.append($0.int(0))
-                    }
+                    try db.forEach("SELECT n FROM change \(scan)") { found.append($0.int(0)) }
                 } != nil
             }
             var numbers = RangeSet<Int64>()
             for n in found.sorted() { numbers.insert(number: n) }
             return (numbers, isAll)
         }
-        unsent = try all("INDEXED BY change_not_sent WHERE not_sent = 1", by: "n").0
-        indexed = try all("INDEXED BY \(Self.idIndex) WHERE id IS NOT NULL", by: "id")
+        unsent = try all(Self.unsentScans).0
+        indexed = try all(Self.idScans)
         keepsNumbers = try value { try tables.keepsNumbers() } ?? true
         func number(_ sql: String) throws -> Int64? { try value { try db.row(sql)?[0].int64 } }
         givenUp = try max(0, number("SELECT value FROM meta WHERE key = 'given_up'") ?? 0)
@@ -177,6 +175,23 @@ final class DamagedLog: @unchecked Sendable {
     }
 
     private static let idIndex = "sqlite_autoindex_change_1"
+    /// The rows of the index of the ids in its order. See `idScans`.
+    private static let ids = """
+        INDEXED BY \(idIndex)
+        WHERE id IS NOT NULL AND id < x'\(String(repeating: "ff", count: 17))'
+        """
+
+    // Through an index, from both ends. Each scan has a bound that no row reaches, at the end where
+    // it stops: only when SQLite compares a row with a bound does it call a damaged length of 2 GiB
+    // or more damage. Otherwise it says that memory is lacking (SQLITE_NOMEM), which must never
+    // count as damage, since it can be true. A bound where a scan begins would make SQLite search
+    // for the first row, and find none if the damage is on the way.
+    private static let idScans = [
+        "\(ids) ORDER BY id ASC", "INDEXED BY \(idIndex) WHERE id IS NOT NULL ORDER BY id DESC",
+    ]
+    private static let unsentScans = [("<= \(Int64.max)", "ASC"), (">= \(Int64.min)", "DESC")].map {
+        "INDEXED BY change_not_sent WHERE not_sent = 1 AND n \($0) ORDER BY n \($1)"
+    }
 
     /// SQLite's locks are those of the process, and closing the file would drop them, so nothing
     /// else opens it.
@@ -214,7 +229,7 @@ final class DamagedLog: @unchecked Sendable {
     func previous() throws -> ChangeID? {
         let number = try Self.unlessDamaged { try tables.previous() } ?? nil
         guard let number else { return nil }
-        for from in ["INDEXED BY \(Self.idIndex) WHERE id IS NOT NULL AND", "NOT INDEXED WHERE"] {
+        for from in ["\(Self.ids) AND", "NOT INDEXED WHERE"] {
             let row = try Self.unlessDamaged {
                 try db.row("SELECT id FROM change \(from) n = ?", [number])
             }
@@ -370,14 +385,9 @@ final class DamagedLog: @unchecked Sendable {
         // The ids for which no change was found, and the numbers that they had
         var lost: [Int64: ChangeID?] = [:]
         let explained = given.union(onlyNamed)
-        for direction in ["ASC", "DESC"] {
+        for scan in Self.idScans {
             _ = try Self.unlessDamaged {
-                try db.forEach(
-                    """
-                    SELECT n, id FROM change INDEXED BY \(Self.idIndex)
-                    WHERE id IS NOT NULL ORDER BY id \(direction)
-                    """
-                ) {
+                try db.forEach("SELECT n, id FROM change \(scan)") {
                     let number = $0.int(0)
                     if possible.contains(number), !explained.contains(number),
                         let id = ChangeID(bytes: $0.blob(1)), try !isFound(id)
@@ -514,13 +524,16 @@ final class DamagedLog: @unchecked Sendable {
     }
 
     /// Nil if damage keeps this from being read. SQLite says so in these ways, also of an index
-    /// that is gone and of a page that the disk doesn't give back.
+    /// that is gone, of a page that the disk doesn't give back, and of a value that is longer than
+    /// any that it stores.
     private static func unlessDamaged<T>(_ read: () throws -> T) throws -> T? {
         do {
             return try read()
         } catch GraphStoreError.sqlite(let code, _, _)
-            where [1 /* SQLITE_ERROR */, 10 /* SQLITE_IOERR */, 11 /* SQLITE_CORRUPT */]
-            .contains(code & 0xff)
+            where [
+                1 /* SQLITE_ERROR */, 10 /* SQLITE_IOERR */, 11 /* SQLITE_CORRUPT */,
+                18 /* SQLITE_TOOBIG */,
+            ].contains(code & 0xff)
         {
             return nil
         } catch LogStoreError.damagedChange {

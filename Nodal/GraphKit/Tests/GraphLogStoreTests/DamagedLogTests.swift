@@ -29,14 +29,18 @@ import Testing
             pages.tree(from: roots[tree]!).filter { !pages.isInner($0) }
         }
 
+        /// Where the rows on this leaf begin, in their order.
+        func cells(on leaf: Int) -> [Int] {
+            let start = (leaf - 1) * pages.size
+            return (0..<pages.number(at: start + 3, length: 2)).map {
+                start + pages.number(at: start + 8 + 2 * $0, length: 2)
+            }
+        }
+
         /// Where the rows on this page of the log's table begin, by their numbers.
         func rows(on page: Int) -> [Int64: Int] {
             if pages.isInner(page) { return [:] }
-            let start = (page - 1) * pages.size
-            let cells = (0..<pages.number(at: start + 3, length: 2)).map {
-                start + pages.number(at: start + 8 + 2 * $0, length: 2)
-            }
-            return Dictionary(uniqueKeysWithValues: cells.map { cell in
+            return Dictionary(uniqueKeysWithValues: cells(on: page).map { cell in
                 // The length of the row is before its number, both 7 bits to a byte.
                 let isLast = { (place: Int) in pages.bytes[place] < 128 }
                 let number = (cell...).first(where: isLast)! + 1
@@ -64,6 +68,9 @@ import Testing
 
     /// In place of an id.
     static let otherID = [UInt8](repeating: 0xA5, count: 16)
+
+    /// As the length of a row, 7 bits to a byte.
+    static let twoGiB: [UInt8] = [0x88, 0x80, 0x80, 0x80, 0x00]
 
     static let table = "change", index = "sqlite_autoindex_change_1"
 
@@ -251,6 +258,27 @@ import Testing
             for page in pages { original.pages.zero(page) }
             original.pages.zero(original.roots[index]!)
             return lost
+        },
+        // SQLite calls such a length a lack of memory (SQLITE_NOMEM) if it reads the row before it
+        // compares it. No search for the first row passes the last one of the first leaf.
+        Damage("the length of a row of the index") {
+            $0.pages.set(twoGiB, at: $0.cells(on: $0.leaves(index)[0]).last!)
+            return []
+        },
+        Damage("the length of a row of the index of what isn't sent") {
+            $0.pages.set(twoGiB, at: $0.cells(on: $0.leaves("change_not_sent")[0]).last!)
+            return []
+        },
+        // As long as SQLite allows no value to be (SQLITE_TOOBIG)
+        Damage("the length of the bytes in a row") { original in
+            let row = original.leaves(table).compactMap { original.rows(on: $0)[100] }.first!
+            // The length of the row, its number, the length of the header, and the types of all
+            // columns and of one more
+            original.pages.set(
+                [0x8F, 0xFF, 0xFF, 0xFF, 0x7F] + [100]
+                    + [16, 0, 44, 9, 9, 0, 0, 0, 0, 0] + [0x8F, 0xFF, 0xFF, 0xFF, 0x7C] + [0],
+                at: row)
+            return [100]
         },
         // Its parts are in another table, and the index names it.
         Damage("the page with the row of the large change") { original in
