@@ -9,7 +9,7 @@ cd "$top"
 echo "in $top"
 REAL_JJ=$(command -v jj)
 export REAL_JJ PATH=$top/bin:$PATH JJ_CONFIG=$top/jj.toml TLA2TOOLS=/dev/null
-export RUNS=$top/runs IN_SUITE='' WHEN_LISTED='' WHEN_PREPARING='' WHEN_LANDING='' repo=''
+export RUNS=$top/runs IN_LINE='' IN_SUITE='' WHEN_LISTED='' WHEN_PREPARING='' WHEN_LANDING='' repo=''
 printf '[user]\nname = "Test"\nemail = "test@example.com"\n' > jj.toml
 mkdir bin
 for tool in lean java timeout; do ln -s /usr/bin/true "bin/$tool"; done
@@ -53,6 +53,11 @@ log() { jj log --ignore-working-copy --no-graph --reversed "$@"; }
 titles() { log -T 'description.first_line() ++ ","' -r "$1"; }
 runs() { is "$(wc -l < "$RUNS" | tr -d ' ')" "$1" "runs of the suite"; }
 
+no_place() { # is held any more, a moment later
+  for _ in 1 2 3 4 5 6; do pgrep -f "$repo/.*/has-place" > /dev/null || return 0; sleep 0.5; done
+  fail "a place is still held"
+}
+
 # Starts a test in a repository of its own, whose workspace w has a commit.
 new() { # <name> [private]
   echo "$1"
@@ -61,7 +66,7 @@ new() { # <name> [private]
   cd "$repo"
   : > "$RUNS"
   cp "$merge_sh" scripts/
-  printf '#!/bin/sh\nshift; exec "$@"\n' > scripts/slot.py
+  printf '#!/bin/sh\neval "$IN_LINE"\nshift; exec "$@"\n' > scripts/slot.py
   chmod +x scripts/slot.py
   cp "$top/check.sh" "$top/reading_list.py" formalization/
   touch formalization/check_rules.py docs/check-docs.py
@@ -122,6 +127,9 @@ runs 1
 new failures private
 IN_SUITE='exit 1' merge 1
 IN_SUITE='exit 0' merge 1 # ran no test
+no_place
+IN_LINE='echo "no line"; exit 1' merge 1
+grep -q "no place: no line" "$top/out" || fail "another reason"
 main_is base, "priv: mine,,"
 merge 0
 runs 3
@@ -149,6 +157,20 @@ grep -q "other workspaces are above" "$top/out" || fail "another reason"
 new interrupted-in-a-suite private
 IN_SUITE='kill -TERM $PPID; sleep 60; touch "$RUNS.on"' merge 1
 main_is base, "priv: mine,,"
+merge 0
+
+new interrupted-in-line private
+IN_LINE='kill -TERM $PPID; sleep 60' merge 1
+runs 0
+no_place
+merge 0
+
+new killed-in-a-suite private
+IN_SUITE='pgrep -f "$repo/.*/has-place" > "$RUNS.held"; kill -KILL $PPID; sleep 1
+  pgrep -f "$repo/.*/has-place" | cmp - "$RUNS.held" && touch "$RUNS.kept"' merge 137
+sleep 3
+[[ -s $RUNS.held && -e $RUNS.kept ]] || fail "the suite went on without its place"
+no_place
 merge 0
 
 new interrupted-while-landing private

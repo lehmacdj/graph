@@ -34,8 +34,8 @@ needs() {
 
 # jj in the default workspace, and in the one for tests: it prints and takes
 # paths relative to the directory. What it starts must not keep the locks.
-j() (cd "$repo" && exec jj --no-pager --color never "$@" 8>&- 9>&-)
-w() (cd "$ws" && exec jj --quiet --no-pager --color never "$@" 8>&- 9>&-)
+j() (cd "$repo" && exec jj --no-pager --color never "$@" 7>&- 8>&- 9>&-)
+w() (cd "$ws" && exec jj --quiet --no-pager --color never "$@" 7>&- 8>&- 9>&-)
 # A failure of jj ends the script only from an assignment. Inside [[ ]] it
 # would look like "none", so only comparisons with a commit are made there.
 ids() { j log --ignore-working-copy --no-graph -T 'commit_id ++ "\n"' -r "$@"; }
@@ -192,10 +192,33 @@ passed() { # <suite> <what>
   echo "$2, $took in $logs" > "$state/passed/$tree.$1"
   results+="$1: passed, $2, $took"$'\n'
 }
-suite() { # like run, in a place for suites
+# Takes one place for all suites, since a landing that asks for one after the other
+# goes to the end of the line each time. What holds it reads from fd 7, which the
+# suites have too: so it ends after them, also if only this script is killed.
+take_place() {
+  say "waiting for a place"
+  mkfifo "$logs/place"
+  set -m
+  "$here/slot.py" "$place" sh -c 'echo > "$0" && read -r _' "$logs/has-place" \
+    < "$logs/place" > "$logs/place.log" 2>&1 &
+  set +m
+  holder=$!
+  exec 7> "$logs/place"
+  until [[ -e $logs/has-place ]]; do
+    kill -0 "$holder" 2> /dev/null || stop "no place: $(tail -n 1 "$logs/place.log")"
+    sleep 1 &
+    wait $!
+  done
+}
+leave_place() {
+  exec 7>&-
+  kill -TERM -- "-$holder" 2> /dev/null || true
+  wait "$holder" || true
+}
+suite() { # like run, but counts the tests
   local count
   has "$missing" "$1" || return 0
-  run "$1" "$2" "$here/slot.py" "$place" "${@:3}"
+  run "$1" "$2" "${@:3}"
   count=$({ grep -aoE 'All [0-9]+ tests passed|Test run with [0-9]+ test|Ran [0-9]+ test' \
     "$logs/$1.log" || true; } | awk '{ gsub(/[^0-9]/, ""); n += $0 } END { print n + 0 }')
   if (( code == 0 && count > 0 )); then passed "$1" "$count tests"; return; fi
@@ -224,7 +247,7 @@ check_quickly() {
 }
 
 test_copies() {
-  local each called='' missing='' failed='' syncd ge ios \
+  local each called='' missing='' failed='' holder='' syncd ge ios \
     swift_flags=(-Xswiftc -warnings-as-errors) build=("$here/slot.py" build)
   # The same for Xcode, but not for packages of others, whose warnings it silences.
   local xcode_flags=('SWIFT_TREAT_WARNINGS_AS_ERRORS=$(AS_ERRORS_$(SWIFT_SUPPRESS_WARNINGS))'
@@ -283,6 +306,7 @@ test_copies() {
     passed catalyst built
   fi
 
+  [[ -z ${missing/ catalyst/} ]] || take_place
   suite formalization '' bash formalization/check.sh
   if has "$missing" ge; then
     must examples cli docs/check-examples.py --bin "$ge" \
@@ -295,6 +319,7 @@ test_copies() {
   suite nodal Nodal xcodebuild test-without-building "${ios[@]:-}" \
     -parallel-testing-enabled NO -resultBundlePath "$logs/nodal.xcresult" \
     -only-testing:NodalTests
+  [[ -z $holder ]] || leave_place
   [[ -z $failed ]] || stop "failed:$failed"
 }
 
