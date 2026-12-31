@@ -8,8 +8,8 @@ module Graph.Import.FileSystem where
 
 import Crypto.Hash (hashFinalize, hashInit, hashUpdate)
 import DAL.Interpreters.SQLiteGraphEditing (storingFor)
-import DAL.Log.Blobs (maximumBlobSize, readingFile, smallOr)
-import DAL.Log.ContentHash (contentHash, hashPieces)
+import DAL.Log.Blobs (dataDigest, maximumBlobSize, readingFile, smallOr)
+import DAL.Log.ContentHash (hashPieces)
 import DAL.Log.Database (LogGraph (..), filesToImport)
 import DAL.RawGraph
 import Data.Foldable qualified as Foldable
@@ -133,7 +133,7 @@ readFiles base files =
             Left e -> (found, Left e)
             Right content ->
               ( drop 1 found,
-                Right (Imported content (either contentHash (.digest) content) (join (headMay found)))
+                Right (Imported content (dataDigest content) (join (headMay found)))
               )
       pure . snd $ mapAccumL withEvidence evidence contents
 

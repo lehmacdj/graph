@@ -143,24 +143,24 @@ runGraphEditingSQLite g access action = do
                 versions <- Store.dataVersions conn n
                 pure (SeenVersions [(change, i) | Tag change i <- map (.tag) versions])
               ReadContent n digest ->
-                db (Versions.versionContent tx n digest >>= Versions.bytesOf tx n)
+                db (Versions.versionContent tx n digest >>= Versions.bytesOrFileOf tx n)
               ContentsHere n -> db (Versions.contentsHere tx n)
               CopyContent n digest target -> db do
                 checkData target
                 Versions.versionContent tx n digest >>= Store.setData tx target
-              WriteDataOver n (SeenVersions seen) bytes -> db do
+              WriteDataOver n (SeenVersions seen) new -> db do
                 checkData n
                 let tags = map (uncurry Tag) seen
                 maybe
                   (Store.setDataReplacing tx n tags Deleted)
-                  (Store.setBytesReplacing tx n tags)
-                  bytes
+                  (Store.setBytesOrFileReplacing tx n tags)
+                  new
               PlanMerge merging -> db (Merge.planMerge tx merging)
               MergeAsPlanned plan -> db (Merge.mergeNodes tx plan)
           )
         & interpret
           ( \_ -> \case
-              GetRawData n -> db (Versions.nodeBytes tx n)
+              GetRawData n -> db (Versions.nodeBytesOrFile tx n)
               WriteRawData n d -> db (checkData n >> Store.setBytes tx n d)
               WriteHashedData n digest d ->
                 db (checkData n >> Store.setHashedBytes tx n digest d)

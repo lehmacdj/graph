@@ -4,7 +4,8 @@
 module DAL.Log.Versions
   ( nodeContent,
     nodeBytes,
-    bytesOf,
+    nodeBytesOrFile,
+    bytesOrFileOf,
     dataContents,
     quotedContents,
     versionContent,
@@ -37,14 +38,21 @@ import MyPrelude
 -- | The node's data, if it has data. This fails with 'BlobNotDownloaded' if
 -- that is not on this device, and if the data is in conflict.
 nodeBytes :: Transaction -> NID -> IO (Maybe ByteString)
-nodeBytes tx n = nodeContent tx n >>= bytesOf tx n
+nodeBytes tx n =
+  nodeBytesOrFile tx n >>= traverse (either pure (readFile . (.path)))
 
--- | The bytes of one content of the node's data
-bytesOf :: Transaction -> NID -> Content -> IO (Maybe ByteString)
-bytesOf tx n = \case
+-- | 'nodeBytes', but the file of a blob, which is intact
+nodeBytesOrFile :: Transaction -> NID -> IO (Maybe (Either ByteString FileData))
+nodeBytesOrFile tx n = nodeContent tx n >>= bytesOrFileOf tx n
+
+-- | 'nodeBytesOrFile' for one content of the node's data
+bytesOrFileOf ::
+  Transaction -> NID -> Content -> IO (Maybe (Either ByteString FileData))
+bytesOrFileOf tx n = \case
   Deleted -> pure Nothing
   content@(Content digest _ _) ->
-    contentBytes tx content >>= maybe (throwIO (BlobNotDownloaded n digest)) (pure . Just)
+    tryContent bytesOrFile tx content
+      >>= either throwIO (maybe (throwIO (BlobNotDownloaded n digest)) (pure . Just))
 
 -- | What the node's data is, which may not be on this device. This fails if
 -- the data is in conflict.
@@ -136,13 +144,16 @@ contentsHere tx n = do
   versions <- dataVersions (connection tx) n
   mapFromList <$> for (ordNub (mapMaybe (contentDigest . (.content)) versions)) \digest ->
     (digest,) <$> (versionContent tx n (Just digest) >>= contentHere bytesOrFile tx n)
-  where
-    bytesOrFile =
-      ContentReader
-        { ofBytes = Left,
-          ofBlob = \dir digest ->
-            fmap (fmap Right) <$> tryStreamBlob dir digest (\_ -> pure ())
-        }
+
+-- | The bytes, or the file of a blob, once it has been read to see that it is
+-- intact
+bytesOrFile :: ContentReader (Either ByteString FileData)
+bytesOrFile =
+  ContentReader
+    { ofBytes = Left,
+      ofBlob = \dir digest ->
+        fmap (fmap Right) <$> tryStreamBlob dir digest (\_ -> pure ())
+    }
 
 -- | How many different contents the node's data is in conflict between, 0 if it
 -- is not in conflict

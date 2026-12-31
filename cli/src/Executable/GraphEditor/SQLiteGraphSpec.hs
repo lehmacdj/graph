@@ -50,6 +50,7 @@ import Graph.SystemNodes.Shared
   )
 import Models.Command.Parse (parseCommand)
 import Models.Edge
+import Models.FileData
 import Models.Label
 import Models.NID
 import MyPrelude hiding (at, first, from, has, index, indexed, is, keys, left, link, second, set, to)
@@ -1556,6 +1557,126 @@ spec_sqliteGraph = againIfGeIsKilled do
     fileNow `shouldReturn` before
     map snd <$> dataIn dir `shouldReturn` [big "one" <> "two"]
     readBlob dir (contentHash (big "one" <> "two")) `shouldReturn` Just (big "one" <> "two")
+  it "shows and edits data that is larger than its memory" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+        image = scratch </> "files" </> "image"
+        size = 64 * 1024 * 1024 :: Int64
+        output = scratch </> "out"
+        shown = scratch </> "shown"
+        within variables command =
+          runningGe
+            -- the heap may have fewer bytes than the file
+            (("GHCRTS", "-M48m") : variables)
+            (proc "sh" ["-c", "exec ge \"$0\" -e \"$1\" > \"$2\"", dir, command, output])
+            `shouldReturn` (0, "", "")
+        contentIn path =
+          hashFile path >>= \case
+            Right (Right found) -> pure (found.size, found.digest)
+            other -> fail (show other)
+        dataIs path node = do
+          within [] ("at " <> node <> " cat")
+          given <- contentIn path
+          contentIn output `shouldReturn` given
+    for_ ["files", "bin"] (createDirectory . (scratch </>))
+    writeFile image ("\137PNG\r\n\SUB\n\0\0\0\rIHDR\0\0\0\1\0\0\0\1\8\2\0\0\0" :: ByteString)
+    -- (sparse, so it takes no space)
+    setFileSize image (fromIntegral size)
+    writeFile (scratch </> "bin" </> "kitten") . encodeUtf8 . unlines $
+      ["#!/bin/sh" :: Text, "exec cat > '" <> pack shown <> "'"]
+    setFileMode (scratch </> "bin" </> "kitten") 0o755
+    (0, _, "") <- geNew ["--new", "--sqlite", dir, "-e", "mk a; :i " <> scratch </> "files"]
+    dataIs image "files/image"
+    Just programs <- fmap takeDirectory <$> findExecutable "ge"
+    within [("PATH", (scratch </> "bin") <> ":" <> programs <> ":/usr/bin:/bin")] "at files/image si"
+    given <- contentIn image
+    contentIn shown `shouldReturn` given
+    -- without kitten, in base64
+    within [("PATH", programs <> ":/usr/bin:/bin")] "at files/image si"
+    fst <$> contentIn output >>= (`shouldSatisfy` (> size * 4 `div` 3))
+    within [("EDITOR", "cp '" <> image <> "'")] "at a vi"
+    dataIs image "a"
+    within [("EDITOR", "sh -c 'printf x >> $0'")] "at files/image vi"
+    B.appendFile image "x"
+    dataIs image "files/image"
+  it "shows nothing of damaged data, and gives it to no other program" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+        ran = scratch </> "ran"
+        variables = [("EDITOR", "touch '" <> ran <> "'"), ("VISUAL", "")]
+    writeFile (scratch </> "one") (big "one")
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
+    _ <- geWith [("EDITOR", "cp '" <> (scratch </> "one") <> "'")] dir ["-e", "at a vi"]
+    -- only its end is wrong
+    B.appendFile (blobPath dir (contentHash (big "one"))) "x"
+    for_ ["cat", "si", "vi"] \command -> do
+      (code, out, err) <- geWith variables dir ["-e", "at a " <> command]
+      (command, code, out) `shouldBe` (command, 1, "")
+      decodeUtf8 err `shouldSatisfy` (("(blob-damaged " :: Text) `isInfixOf`)
+    doesPathExist ran `shouldReturn` False
+  it "stores nothing in a graph that takes the place of the one that vi edits" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+        dataHome = scratch </> "data"
+        editor = scratch </> "editor"
+    writeFile (scratch </> "one") (big "one")
+    writeFile editor . encodeUtf8 . unlines $
+      [ "#!/bin/sh" :: Text,
+        "cd '" <> pack scratch <> "' && mv g away && mv other g && cp one \"$1\""
+      ]
+    setFileMode editor 0o755
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
+    _ <- geNew ["--new", "--sqlite", scratch </> "other", "-e", "nid"]
+    (code, _, err) <- geWith [("EDITOR", editor), ("XDG_DATA_HOME", dataHome)] dir ["-e", "at a vi"]
+    code `shouldBe` 1
+    for_ ["(graph-moved)", "(vi-edit-kept)"] \part ->
+      decodeUtf8 err `shouldSatisfy` ((part :: Text) `isInfixOf`)
+    listDirectory (blobsDirectory dir) `shouldReturn` []
+    file <- editKeptIn dataHome
+    readFile file `shouldReturn` big "one"
+  it "says that the graph moved also if vi would look at the old data to store the edit" $ inScratch \scratch ->
+    for_ [("typed", []), ("noeol", ["-e", "tag " <> show mimeTypesNID <> "/text/noeol a"])] \(name, tagging) -> do
+      let dir = scratch </> name
+          dataHome = scratch </> name <> "-data"
+          editor = scratch </> name <> "-editor"
+      writeFile (scratch </> "one") (big "one")
+      writeFile editor . encodeUtf8 . unlines $
+        ["#!/bin/sh" :: Text, "mv '" <> pack dir <> "' '" <> pack dir <> "-away' && echo edited > \"$1\""]
+      setFileMode editor 0o755
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
+      _ <- geWith [("EDITOR", "cp '" <> (scratch </> "one") <> "'")] dir (["-e", "at a vi"] <> tagging)
+      (code, _, err) <- geWith [("EDITOR", editor), ("XDG_DATA_HOME", dataHome)] dir ["-e", "at a vi"]
+      code `shouldBe` 1
+      for_ ["(graph-moved)", "(vi-edit-kept)"] \part ->
+        decodeUtf8 err `shouldSatisfy` ((part :: Text) `isInfixOf`)
+      file <- editKeptIn dataHome
+      readFile file `shouldReturn` ("edited\n" :: ByteString)
+  it "stores one save, whatever happens to the file while vi looks whether that is text" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+        at name = "'" <> pack (scratch </> name) <> "'"
+        script name commands = do
+          writeFile (scratch </> name) . encodeUtf8 . unlines $ ("#!/bin/sh" :: Text) : commands
+          setFileMode (scratch </> name) 0o755
+        waitFor name = untilThere (scratch </> name) "sleep 0.01"
+    createDirectory (scratch </> "bin")
+    script
+      ("bin" </> "file")
+      [ "if [ -e " <> at "ended" <> " ]; then touch " <> at "looking" <> "; " <> waitFor "changed" <> "; fi",
+        "exec /usr/bin/file \"$@\""
+      ]
+    path <- fromMaybe "" . List.lookup "PATH" <$> getEnvironment
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a; tag " <> show mimeTypesNID <> "/text/noeol a"]
+    let changes = ["mv \"$1\" \"$1~\"", "cp " <> at "longer" <> " \"$1\"", ": > \"$1\""]
+    for_ ((,) <$> [("small", id), ("large", big)] <*> changes) \((size, padded), change) -> do
+      let saved = padded (encodeUtf8 (size <> " " <> tshow (length change)))
+      writeFile (scratch </> "one") (saved <> "\n")
+      writeFile (scratch </> "longer") (saved <> " and\nmore text\n")
+      for_ ["ended", "looking", "changed"] $ removePathForcibly . (scratch </>)
+      script
+        "editor"
+        [ "cp " <> at "one" <> " \"$1\"; touch " <> at "ended",
+          "( " <> waitFor "looking" <> "; " <> change <> "; touch " <> at "changed" <> " ) > /dev/null 2>&1 &"
+        ]
+      geWith [("EDITOR", scratch </> "editor"), ("PATH", scratch </> "bin" <> ":" <> path)] dir ["-e", "at a vi"]
+        `shouldReturn` (0, "", "")
+      map snd <$> dataIn dir `shouldReturn` [saved]
   it "stores what vi's editor saved, but for the newline after a label's text" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
@@ -1573,6 +1694,11 @@ spec_sqliteGraph = againIfGeIsKilled do
       vi (show plainLabelsNID <> "/a") "b\\012"
       (code, out, _) <- ge dir ["-e", "ls b"]
       (code, "b" `B.isInfixOf` out) `shouldBe` (0, True)
+      -- one that is a file
+      writeFile (scratch </> "long") (big "b" <> "\n")
+      geWith [("EDITOR", "cp '" <> (scratch </> "long") <> "'")] dir ["-e", "at " <> show plainLabelsNID <> "/b vi"]
+        `shouldReturn` (0, "", "")
+      blobFiles dir `shouldReturn` [unpack (hashHex (contentHash (big "b")))]
       -- the node that holds the name of a semantic label
       _ <- ge dir ["-e", "mk s/name/n"]
       vi "s/name" "Author\\012"
@@ -1704,6 +1830,43 @@ spec_sqliteGraph = againIfGeIsKilled do
         readFile file `shouldReturn` ("edited\n" :: ByteString)
         said <- saidBy scratch
         said `shouldSatisfy` ((pack file <> " (vi-edit-kept)") `isInfixOf`)
+  it "leaves alone what vi's editor saved beside its file" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+        dataHome = scratch </> "data"
+        precious = scratch </> "precious"
+    writeFile (scratch </> "one") (big "one")
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
+    for_ [("echo mine > \"$beside\"", "mine\n"), ("ln -s '" <> pack precious <> "' \"$beside\"", "precious")] \(command, expected) -> do
+      writeFile precious ("precious" :: ByteString)
+      editor <-
+        editorThat scratch ["cp '" <> pack (scratch </> "one") <> "' \"$1\"", "beside=\"$(dirname \"$1\")/copy\"", command, "exit 3"]
+      (code, _, err) <- geWith [("EDITOR", editor), ("XDG_DATA_HOME", dataHome)] dir ["-e", "at a vi"]
+      code `shouldBe` 1
+      decodeUtf8 err `shouldSatisfy` ("(vi-files-left)" `isInfixOf`)
+      map snd <$> dataIn dir `shouldReturn` [big "one"]
+      [folder] <- listDirectory (dataHome </> "ge" </> "unsaved")
+      let left = dataHome </> "ge" </> "unsaved" </> folder
+      (length <$> listDirectory left) `shouldReturn` 2
+      readFile (left </> "copy") `shouldReturn` (expected :: ByteString)
+      readFile precious `shouldReturn` ("precious" :: ByteString)
+      removePathForcibly left
+  it "keeps the edit if there is no space for vi's copy of it" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+        dataHome = scratch </> "data"
+    writeFile (scratch </> "one") (B.replicate 3000000 7)
+    -- only the editor may write a file this large
+    editor <- editorThat scratch ["ulimit -S -f \"$(ulimit -H -f)\"", "cp '" <> pack (scratch </> "one") <> "' \"$1\""]
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
+    (code, _, err) <-
+      runningGe
+        [("EDITOR", editor), ("XDG_DATA_HOME", dataHome)]
+        (proc "sh" ["-c", "trap '' XFSZ; ulimit -S -f 2000; exec ge \"$0\" -e 'at a vi'", dir])
+    code `shouldBe` 1
+    for_ ["ge-copy-possibly-incomplete", "(errno 27)", "(vi-edit-kept)"] \part ->
+      decodeUtf8 err `shouldSatisfy` ((part :: Text) `isInfixOf`)
+    map snd <$> dataIn dir `shouldReturn` ["hello"]
+    file <- editKeptIn dataHome
+    readFile file `shouldReturn` B.replicate 3000000 7
   it "names the folder that it can't put the editor's copy into" $ inScratch \scratch -> do
     let dir = scratch </> "g"
         unsaved = scratch </> "data" </> "ge" </> "unsaved"

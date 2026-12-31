@@ -6,18 +6,20 @@ import DAL.FileSystemOperations.Metadata
   ( GraphMetadataFilesystemOperations,
     onlyDescribesWrites,
   )
-import DAL.Interpreters.SQLiteGraphEditing (inOneTransaction, storingBlobs)
+import DAL.Interpreters.SQLiteGraphEditing (inOneTransaction, storingBlobs, storingFor)
+import DAL.Log.Blobs (copyOfFile, dataDigest, readingData, withoutLastByte)
 import DAL.Log.Check (checkSQLiteGraph)
-import DAL.Log.Database (Access (..), LogGraph (..), checkCanWrite, inTransaction)
+import DAL.Log.Database (Access (..), LogGraph (..), checkCanWrite, checkNotMoved, filesToImport, inTransaction)
 import DAL.Log.Labels (whyNoLabelText)
-import DAL.Log.Operation (contentHash)
 import DAL.Log.Wants (wantIfFree)
 import DAL.RawGraph
 import DAL.SQLite.Database (catchingDatabaseErrors)
 import DAL.Serialization (doesNodeExist)
 import Data.ByteString qualified as B
+import Data.ByteString.Lazy qualified as L
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Sequence qualified as Seq
+import Data.Text.Encoding (startUtf8State, validateUtf8More)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Effect.IOWrapper.DisplayImage
 import Effect.IOWrapper.Echo
@@ -29,8 +31,8 @@ import Effect.IOWrapper.Web
 import Effectful.Provider.List
 import Effectful.Readline
 import Effectful.State.Dynamic hiding (state)
-import Error.Catching (embedCatchingErrors)
-import Error.Interrupt (notingWhatInterruptLeaves)
+import Error.Catching (exceptionAsUserError)
+import Error.Interrupt (fromExceptionVia, notingWhatInterruptLeaves)
 import Error.Missing
 import Error.UserError
 import Error.Warn
@@ -549,12 +551,12 @@ fetching uri = do
   case store of
     NodeFiles -> pure $! importedToNodeFiles content
     SQLiteStore _ -> do
-      evidence <- examineContent [httpUrlText uri] content
+      evidence <- examineContent [httpUrlText uri] (Left content)
       pure $! (imported content) {evidence}
 
 -- | What data that a command writes shows of its type, for a SQLite graph
 examineNew ::
-  (Members [RawGraph, FileTypeOracle] effs) => ByteString -> Eff effs (Maybe Evidence)
+  (Members [RawGraph, FileTypeOracle] effs) => Either ByteString FilePath -> Eff effs (Maybe Evidence)
 examineNew content =
   getGraphStore >>= \case
     NodeFiles -> pure Nothing
@@ -2280,8 +2282,10 @@ editingCopyOfData g n version = do
   found <- case (types, original) of
     ([], Just content) -> do
       names <- readingGraph (namesOf n)
-      map (fst . findType tree) . toList <$> examineContent names content
+      map (fst . findType tree) . toList <$> examineContent names ((.path) <$> content)
     _ -> pure (map Right types)
+  -- nothing reads the old data after the editor: the graph can be gone by then
+  knownBefore <- if null types then pure mempty else examined (toList original)
   -- one can have arrived since the user listed them; 'seen' is of the same read
   when (length contents > 1) do
     now <- currentLocalTime
@@ -2298,16 +2302,28 @@ editingCopyOfData g n version = do
         removeCopy = liftIO $ removePathForcibly dir `catch` \(_ :: IOException) -> pure ()
         -- as old as no file that an editor saves, to see whether it did
         untouched = posixSecondsToUTCTime 1000000000
-    for_ original (\bytes -> writeFile file bytes >> liftIO (setModificationTime file untouched))
-      `onException` removeCopy
+    endedInNewline <-
+      liftIO (maybe (pure False) (\content -> readingData content (L.writeFile file) >> setModificationTime file untouched >> endsInNewline file) original)
+        `onException` removeCopy
+    ownCopy <- liftIO (newIORef Nothing)
     let saveEdit hasSucceeded = do
           -- (that of an editor that failed can come back while this waits)
           isGone <- liftIO $ not <$> doesFileExist file
           unless (isGone && not hasSucceeded) $
             noting stillInFolder readSettled >>= saveSettled hasSucceeded
           when (isGone && not hasSucceeded && isJust original) $ throwError filesLeft
+        -- the editor can still be saving, so all that follows is about one copy
+        removeEditCopy = do
+          readIORef ownCopy >>= traverse_ \path -> removeFile path `catch` \(_ :: IOException) -> pure ()
+          writeIORef ownCopy Nothing
+        reading modified = do
+          -- of a reading during which the file changed
+          removeEditCopy
+          copied <- copyOfFile file dir
+          writeIORef ownCopy (either (const Nothing) (Just . (.path)) copied)
+          pure (modified == untouched, copied)
         readSettled =
-          embedCatchingErrors (readingSettled file \modified -> (modified == untouched,) <$> readFile file) >>= \case
+          fromExceptionVia exceptionAsUserError (readingSettled file reading) >>= \case
             Settled saved -> pure (Just saved)
             Absent -> pure Nothing
             Unsettled ->
@@ -2320,22 +2336,30 @@ editingCopyOfData g n version = do
           let isStored = (/= changed) <$> graphFilesChanged
           notingUnless isStored (if isJust saved then editKept else notDeleted) $
             do
-              -- the text of a label has this type without an edge
-              let endsWithout = isLabel || any (hasKind tree (MimeType "text" "noeol")) types
-              isText <-
-                if endsWithout && saved /= original
-                  then maybe False ((`elem` [Bookmark, OtherText]) . (.shown)) . join <$> restore (traverse examineNew saved)
-                  else pure False
-              let edited = (if isText then withoutAddedNewline original else id) <$> saved
-                  -- saving one of several versions chooses it, also unchanged
+              edited <- restore (traverse withoutAddedNewline saved)
+              let -- saving one of several versions chooses it, also unchanged
                   isChoice = length contents > 1 && not isUntouched
-              when (edited /= original || isChoice) do
+              when ((dataDigest <$> edited) /= (dataDigest <$> original) || isChoice) do
                 restore (setEdited edited)
                 -- (the data is deleted by now, also if nobody can be told)
                 when (isNothing edited && isNothing g.dryRun) $
                   warn (OtherError ("Note: the data of " <> tshow n <> " was deleted, since the editor removed its file"))
                     `catch` \(_ :: IOException) -> pure ()
               `onException` whenM ((hasSucceeded &&) <$> isStored) removeCopy
+        -- text of the type text/noeol without the newline that the editor put at its
+        -- end, with which it would be another text. A file that isn't text can have
+        -- a newline for its last byte that belongs to it.
+        withoutAddedNewline content
+          -- (the text of a label has this type without an edge)
+          | (isLabel || any (hasKind tree (MimeType "text" "noeol")) types)
+              && not endedInNewline
+              && Just (dataDigest content) /= (dataDigest <$> original) = do
+              evidence <- examineNew ((.path) <$> content)
+              hasNewline <- liftIO $ readingData content (evaluate . isTextWithNewline)
+              if hasNewline && maybe False ((`elem` [Bookmark, OtherText]) . (.shown)) evidence
+                then liftIO $ withoutLastByte content
+                else pure content
+          | otherwise = pure content
         noting :: Eff effs UserError -> Eff effs a -> Eff effs a
         noting = notingUnless (pure False)
         -- what fails other than with a user error (an interrupt) is passed
@@ -2362,14 +2386,23 @@ editingCopyOfData g n version = do
             "Note: the editor's file and what is beside it stay in "
               <> pack dir
               <> "; what is saved there from now on isn't put into the graph (vi-files-left)"
-        setEdited edited = do
-          known <- examined (map Left (toList edited <> (guard (not (null types)) *> toList original)))
+        setEdited copied = do
+          edited <- for copied \case
+            Left bytes -> pure (Left bytes)
+            Right blob -> do
+              -- as the transaction would be: in a directory that has taken the
+              -- place of the graph, nothing may be stored
+              checkingWritable
+              catchingDatabaseErrors (checkNotMoved g)
+              stored <- storingFor "the data" g (filesToImport g [blob.path])
+              liftIO $ either throwIO pure (headEx stored)
+          known <- examined (toList edited)
           -- (a node that had data keeps the types it had)
           let firstEvidence = do
                 guard (all (isNothing . (.hash)) contents)
                 new <- edited
-                lookup (contentHash new) known
-          editing . correctingTypes (if null types then mempty else known) [(n, Nothing)] $ do
+                lookup (dataDigest new) known
+          editing . correctingTypes (if null types then mempty else known <> knownBefore) [(n, Nothing)] $ do
             replaceSeen edited
             traverse_ (givingType n) firstEvidence
         -- what another device wrote since then stays, in conflict with it
@@ -2377,7 +2410,7 @@ editingCopyOfData g n version = do
           writeDataOver n seen edited
           traverse_ (warnOfNoLabelText n) edited
           now <- getDataContents n
-          let others = filter ((/= (contentHash <$> edited)) . (.hash)) now
+          let others = filter ((/= (dataDigest <$> edited)) . (.hash)) now
           unless (null others) . warnText $
             "the data of "
               <> tshow n
@@ -2428,7 +2461,7 @@ editingCopyOfData g n version = do
     asGiven <- isAsGiven
     saved <-
       either (Just . snd) (const Nothing)
-        <$> tryError @UserError (saveEdit (either (const False) isNothing ended))
+        <$> tryError @UserError (saveEdit (either (const False) isNothing ended) `finally` liftIO removeEditCopy)
     case ended of
       Left (interrupt :: SomeException) -> do
         warn (fromMaybe folderStays saved)
@@ -2438,6 +2471,13 @@ editingCopyOfData g n version = do
         | asGiven && not failure.bySignal -> removeCopy >> throwError (failedAfterSaving failure)
         | otherwise -> throwError (failedAfterSaving failure <> folderStays)
       Right Nothing -> maybe removeCopy throwError saved
+
+-- | Whether a file's last byte is a newline
+endsInNewline :: FilePath -> IO Bool
+endsInNewline file = withBinaryFile file ReadMode \h ->
+  hFileSize h >>= \case
+    0 -> pure False
+    size -> (== "\n") <$> (hSeek h AbsoluteSeek (size - 1) >> B.hGet h 1)
 
 -- | A new folder for what an editor saves, in ge's data directory
 newUnsavedFolder :: IO FilePath
@@ -2471,24 +2511,27 @@ unfinishedMerge stub survivors =
 -- | Say so if the user has given a label this data for its text, and no typed text
 -- finds the label by it
 warnOfNoLabelText ::
-  (LabelledReading effs, Warn UserError :> effs) =>
-  NID -> ByteString -> Eff effs ()
-warnOfNoLabelText n bytes =
-  for_ (whyNoLabelText bytes) \why ->
-    whenM (labelsAreNodes <&&> holdsTextOfLabel n) . warnText $
-      "warning: the data of "
-        <> tshow n
-        <> " was stored as it is, but it is the text of a label, and "
-        <> why
-        <> ", so no typed text finds the label by it, and lists may show the label's id"
-        <> " instead; "
-        <> commandAt n "vi"
-        <> " edits it again (label-not-text)"
+  (LabelledReading effs, Members [Warn UserError, IOE] effs) =>
+  NID -> Either ByteString FileData -> Eff effs ()
+warnOfNoLabelText n content =
+  whenM (labelsAreNodes <&&> holdsTextOfLabel n) do
+    -- (this holds all of the text, which 'whyNoLabelText' normalizes)
+    problem <- liftIO $ readingData content (evaluate . whyNoLabelText . toStrict)
+    for_ problem \why ->
+      warnText $
+        "warning: the data of "
+          <> tshow n
+          <> " was stored as it is, but it is the text of a label, and "
+          <> why
+          <> ", so no typed text finds the label by it, and lists may show the label's id"
+          <> " instead; "
+          <> commandAt n "vi"
+          <> " edits it again (label-not-text)"
 
 -- | The current node's data, or a version of it, to show it. A deletion can't
 -- be shown.
 dataToShow ::
-  (CommandEffects effs) => Maybe VersionName -> Eff effs (Maybe ByteString)
+  (CommandEffects effs) => Maybe VersionName -> Eff effs (Maybe (Either ByteString FileData))
 dataToShow version = do
   n <- currentLocation
   sayingUnreadable . readingGraph $ do
@@ -2503,7 +2546,7 @@ dataToShow version = do
                 <> tshow n
                 <> " that has no data, so there is nothing to show"
                 <> " (deleted-version)"
-          content -> readContent n content
+          digest -> readContent n digest
   where
     -- nothing is written that this could harm, so at goes on to the other nodes
     sayingUnreadable reading =
@@ -2677,31 +2720,29 @@ splitNode n version = do
           insertEdge (Edge (moved e.source) e.transition (moved e.sink))
       pure new
 
--- | What an editor saved as text of the type text/noeol, which that of a label
--- has too, without the newline that it put at the end, since with it the text
--- would be another one: it ends in a newline only if it did before (given first)
--- or if the user left an empty last line. Other data is stored as the editor
--- saved it: in a file that isn't text, the last byte can be a newline that
--- belongs to it, and in text that isn't UTF-8, half of a character.
-withoutAddedNewline :: Maybe ByteString -> ByteString -> ByteString
-withoutAddedNewline original saved
-  | maybe False ("\n" `isSuffixOf`) original = saved
-  | not (B.isValidUtf8 saved) || 0 `elem` saved = saved
-  | otherwise = fromMaybe saved (stripSuffix "\n" saved)
+-- | Whether this is text that ends in a newline: UTF-8 without U+0000. In other
+-- text, that byte can be half of a character.
+isTextWithNewline :: LByteString -> Bool
+isTextWithNewline = go startUtf8State False . L.toChunks
+  where
+    go !state !hasNewline = \case
+      [] -> hasNewline && state == startUtf8State
+      piece : later
+        | 0 `notElem` piece,
+          Just state' <- snd (validateUtf8More state piece) ->
+            go state' (B.last piece == newline) later
+        | otherwise -> False
+    newline = 10
 
-spec_withoutAddedNewline :: Spec
-spec_withoutAddedNewline = do
-  it "drops the newline that the editor added" do
-    withoutAddedNewline Nothing "a\n" `shouldBe` "a"
-    withoutAddedNewline (Just "a") "ab\n" `shouldBe` "ab"
-  it "keeps a newline that was there, and an empty last line" do
-    withoutAddedNewline (Just "a\n") "ab\n" `shouldBe` "ab\n"
-    withoutAddedNewline Nothing "a\n\n" `shouldBe` "a\n"
-    withoutAddedNewline (Just "a\n") "a" `shouldBe` "a"
-  it "keeps the last byte of what isn't UTF-8, or has U+0000" do
-    for_ ["\255\n", "\0a\0\n"] \saved ->
-      withoutAddedNewline Nothing saved `shouldBe` saved
-    withoutAddedNewline Nothing "\195\169\n" `shouldBe` "\195\169"
+spec_isTextWithNewline :: Spec
+spec_isTextWithNewline =
+  it "says whether UTF-8 without U+0000 ends in a newline, however it is read" do
+    for_ [("a\n", True), ("\n", True), ("\195\169\n", True), ("a", False), ("", False)] says
+    for_ ["\255\n", "\195\n", "\0a\0\n", "\n\195"] \other -> says (other, False)
+  where
+    says (bytes :: ByteString, expected) =
+      for_ [[bytes | not (null bytes)], map B.singleton (B.unpack bytes)] \pieces ->
+        isTextWithNewline (L.fromChunks pieces) `shouldBe` expected
 
 -- | Whether an error is how @fsck@ or @fix@ says that it found or left
 -- damage. They fail for the exit code, having done all they do.
@@ -2849,7 +2890,7 @@ runCommand' open = \case
   Text t s -> do
     nid <- currentLocation
     let bytes = encodeUtf8 s
-    evidence <- examineNew bytes
+    evidence <- examineNew (Left bytes)
     -- text always adds a fresh data node, even if the label already exists
     editing do
       label <- Paths.labelFromTyped nid t
@@ -2857,7 +2898,7 @@ runCommand' open = \case
         (subsumeUserError @Missing . taggingFreshNodesWithTime)
           (transitionsFreshVia nid label)
       writeRawData vNid bytes
-      warnOfNoLabelText vNid bytes
+      warnOfNoLabelText vNid (Left bytes)
       traverse_ (givingType vNid) evidence
   Describe d -> runCommand' open (Text (ById Nothing descriptionLabelNID) d)
   At p0 c -> do
@@ -2936,14 +2977,14 @@ runCommand' open = \case
         -- also those that are there, as for any edge that a command moves
         traverse_ insertEdge renamed
   Cat version -> do
-    bytes <- dataToShow version
+    content <- dataToShow version
     -- unchanged, so not as a line; once the transaction has ended
-    for_ bytes \b -> liftIO (hPut stdout b >> hFlush stdout)
+    for_ content \c -> liftIO (readingData c (L.hPut stdout) >> hFlush stdout)
   ShowImage version -> do
     n <- currentLocation
-    bytes <- dataToShow version
-    forM_ bytes \content -> do
-      evidence <- examineContent [] content
+    shown <- dataToShow version
+    for_ shown \content -> do
+      evidence <- examineContent [] ((.path) <$> content)
       for_ (evidence <&> fst . findType emptyTree) \found ->
         unless (either ((== "image") . (.type')) (const False) found) . throwText $
           "the data of "
@@ -2951,7 +2992,8 @@ runCommand' open = \case
             <> " is "
             <> either tshow tshow found
             <> ", which si can't show as an image (not-an-image)"
-      subsumeUserError @Missing . displayImage $ fromStrict content
+      withRunInIO \run ->
+        readingData content (run . subsumeUserError @Missing . displayImage)
   -- it probably would make sense to factor these commands out into separate
   -- layers of commands that can be handled at different levels
   Import fp -> do

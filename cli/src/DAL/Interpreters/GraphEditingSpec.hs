@@ -115,14 +115,14 @@ spec_runGraphEditingTransactionally = do
       result <- runOnDisk dir $ (,) <$> getNodeMetadata @Text n1 <*> getRawData n2
       fmap (.outgoing) (fst result)
         `shouldBe` Just (singletonSet (Connect "x" n2))
-      snd result `shouldBe` Just "hello"
+      snd result `shouldBe` Just (Left "hello")
   it "reads its own writes before they are written" do
     withEmptyTempGraph \dir -> do
       result <- runOnDisk dir do
         writeRawData n1 "pending"
         touchNode @Text n2
         (,) <$> getRawData n1 <*> listNodes @Text
-      result `shouldBe` (Just "pending", setFromList [nilNID, n2])
+      result `shouldBe` (Just (Left "pending"), setFromList [nilNID, n2])
   it "copies data only to a node that is there, as every store does" do
     withEmptyTempGraph \dir -> do
       _ <- runOnDisk dir do
@@ -132,18 +132,18 @@ spec_runGraphEditingTransactionally = do
       doesFileExist (legacyNodeDataFile dir n2) `shouldReturn` False
       runOnDisk dir (listNodes @Text) `shouldReturn` setFromList [nilNID, n1]
       _ <- runOnDisk dir $ touchNode @Text n2 >> copyRawData n1 n2
-      runOnDisk dir (getRawData n2) `shouldReturn` Just "data"
+      runOnDisk dir (getRawData n2) `shouldReturn` Just (Left "data")
   it "swaps data only between nodes that are there, as every store does" do
     withEmptyTempGraph \dir -> do
       _ <- runOnDisk dir do
         touchNode @Text n1
         writeRawData n1 "data"
       _ <- runOnDisk dir $ swapRawData n1 n2
-      runOnDisk dir (getRawData n1) `shouldReturn` Just "data"
+      runOnDisk dir (getRawData n1) `shouldReturn` Just (Left "data")
       doesFileExist (legacyNodeDataFile dir n2) `shouldReturn` False
       _ <- runOnDisk dir $ touchNode @Text n2 >> swapRawData n1 n2
       runOnDisk dir ((,) <$> getRawData n1 <*> getRawData n2)
-        `shouldReturn` (Nothing, Just "data")
+        `shouldReturn` (Nothing, Just (Left "data"))
   it "deletes a node's data with the node" do
     withEmptyTempGraph \dir -> do
       _ <- runOnDisk dir do
@@ -497,7 +497,7 @@ spec_runGraphEditingTransactionally = do
           _ -> expectationFailure ("failed with " <> show e)
         -- the node is deleted, and the other node's data is written
         doesFileExist (metadataFile dir n1) `shouldReturn` False
-        runOnDisk dir (getRawData n2) `shouldReturn` Just "two"
+        runOnDisk dir (getRawData n2) `shouldReturn` Just (Left "two")
   describe "data that a change has for another node" do
     let n3 = smallNID 3
         -- n1 and n2 with data, n3 without
@@ -601,7 +601,7 @@ spec_runGraphEditingTransactionally = do
           -- twice, as of two files with the same content
           for_ [n1, n1, n2, n2] (`writeDataOfFile` new)
           traverse getRawData [n1, n2]
-        copied `shouldBe` [Just "new", Just "new"]
+        copied `shouldBe` [Just (Left "new"), Just (Left "new")]
         runOnDisk dir (traverse getRawData [n1, n2]) `shouldReturn` copied
         -- that it is there already is seen without the file
         removeFile new.path

@@ -25,8 +25,8 @@ module DAL.Log.Store
     nodeData,
     contentDigest,
     nodeTimes,
-    contentBytes,
     ContentReader (..),
+    tryContent,
     contentHere,
     bestFirst,
     withLengthOfIntactFile,
@@ -51,7 +51,7 @@ module DAL.Log.Store
     restateData,
     setDataReplacing,
     setBytes,
-    setBytesReplacing,
+    setBytesOrFileReplacing,
     setHashedBytes,
     setStoredFile,
 
@@ -60,7 +60,7 @@ module DAL.Log.Store
   )
 where
 
-import DAL.Log.Blobs (BlobNotDownloaded (..), blobDamaged, blobGone, blobLength, fileContent, hashHex, tryReadBlob, tryStreamBlob)
+import DAL.Log.Blobs (BlobNotDownloaded (..), blobDamaged, blobGone, blobLength, fileContent, hashHex, tryStreamBlob)
 import DAL.Log.Database
 import DAL.Log.Operation
 import DAL.SQLite.CBOR (CBOR (CText))
@@ -313,7 +313,7 @@ valueOf versions
       _ -> NoData
 
 -- | One version of a content may have it inline and another not, and the bytes of
--- one may be damaged ('tryContentBytes'). Damaged ones come before a file, which
+-- one may be damaged ('tryContent'). Damaged ones come before a file, which
 -- may be missing: a rebuild brings back the bytes, unless a version without them
 -- replaced theirs.
 bestFirst :: [Content] -> [Content]
@@ -350,15 +350,6 @@ nodeTimes conn n =
     time SQLNull SQLNull = pure Nothing
     time a b = unexpected [a, b]
 
--- | The content, unless it is a blob that is not on this device
-contentBytes :: Transaction -> Content -> IO (Maybe ByteString)
-contentBytes tx content = tryContentBytes tx content >>= either throwIO pure
-
--- | 'contentBytes', giving the error of a file that can't be read
--- ('tryReadBlob'), or of bytes in the database that aren't the content
-tryContentBytes :: Transaction -> Content -> IO (Either UserError (Maybe ByteString))
-tryContentBytes = tryContent ContentReader {ofBytes = id, ofBlob = tryReadBlob}
-
 -- | What to make of a content that is on this device
 data ContentReader a = ContentReader
   { ofBytes :: ByteString -> a,
@@ -366,6 +357,8 @@ data ContentReader a = ContentReader
     ofBlob :: FilePath -> ByteString -> IO (Either UserError (Maybe a))
   }
 
+-- | The content, unless it is a blob that is not on this device, or the error of
+-- a file that can't be read or of bytes in the database that aren't the content
 tryContent :: ContentReader a -> Transaction -> Content -> IO (Either UserError (Maybe a))
 tryContent reader tx = \case
   Deleted -> pure (Right Nothing)
@@ -647,17 +640,23 @@ setHashedBytes tx n digest bytes = contentOfBytes tx digest bytes >>= setData tx
 
 -- | 'setData' to a blob that was stored before the transaction ('filesToImport')
 setStoredFile :: Transaction -> NID -> FileData -> IO ()
-setStoredFile tx n file = do
+setStoredFile tx n file = contentOfStoredFile tx file >>= setData tx n
+
+contentOfStoredFile :: Transaction -> FileData -> IO Content
+contentOfStoredFile tx file = do
   isStored <- isStoredBlob tx file.digest
   unless (isStored || isDryRun tx)
     . throwIO
     $ blobGone (graphDirectory tx) file.digest
-  setData tx n (fileContent file)
+  pure (fileContent file)
 
--- | 'setBytes', but replacing only these versions, as 'setDataReplacing' does
-setBytesReplacing :: Transaction -> NID -> [Tag] -> ByteString -> IO ()
-setBytesReplacing tx n seen bytes =
-  contentOfBytes tx (contentHash bytes) bytes >>= setDataReplacing tx n seen
+-- | 'setBytes' or 'setStoredFile', but replacing only these versions, as
+-- 'setDataReplacing' does
+setBytesOrFileReplacing ::
+  Transaction -> NID -> [Tag] -> Either ByteString FileData -> IO ()
+setBytesOrFileReplacing tx n seen new =
+  either (\bytes -> contentOfBytes tx (contentHash bytes) bytes) (contentOfStoredFile tx) new
+    >>= setDataReplacing tx n seen
 
 -- | Content for the transaction to set, of which it keeps the bytes if they are
 -- a blob

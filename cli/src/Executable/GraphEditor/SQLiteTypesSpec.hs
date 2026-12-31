@@ -262,7 +262,7 @@ spec_typesOfData = do
     writeFile (files </> "a") ("hello" :: ByteString)
     done "text a hello" dir
     [(n, _)] <- typed dir "hello"
-    changing dir \tx -> Store.setBytesReplacing tx n [] "other"
+    changing dir \tx -> Store.setBytesOrFileReplacing tx n [] (Left "other")
     done (":import " <> files) dir
     found <- typed dir "hello"
     [t | (m, t) <- found, m /= n] `shouldBe` [["text/plain"]]
@@ -648,6 +648,12 @@ spec_typesOfData = do
     -- the last byte of what isn't text can belong to it
     _ <- vi dir "printf \"\\000\\n\" > $0" "at a vi"
     length <$> typed dir "\0\n" `shouldReturn` 1
+  it "keeps a newline that text/noeol ended in before, and an empty last line" $ inGraph \_ dir -> do
+    done "text a hello" dir
+    done ("tag " <> show mimeTypesNID <> "/text/noeol a") dir
+    for_ [("one\\n\\n", "one\n"), ("two\\n", "two\n"), ("three", "three")] \(saved, expected) -> do
+      vi dir ("printf \"" <> saved <> "\" > $0") "at a vi" `shouldReturn` (0, "", "")
+      (saved,) . length <$> typed dir expected `shouldReturn` (saved, 1)
   it "does so for the name of a label too, unless the new content isn't text" $ inGraph \_ dir -> do
     done "mk s/name/n" dir
     -- (file(1) takes the last two for JSON and for data)

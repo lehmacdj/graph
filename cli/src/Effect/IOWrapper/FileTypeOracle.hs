@@ -36,9 +36,10 @@ data FileTypeOracle :: Effect where
 
 makeEffect ''FileTypeOracle
 
-examineContent :: (FileTypeOracle :> r) => [Text] -> ByteString -> Eff r (Maybe Evidence)
+examineContent ::
+  (FileTypeOracle :> r) => [Text] -> Either ByteString FilePath -> Eff r (Maybe Evidence)
 examineContent names content =
-  join . headMay <$> examineContents [(names, Left content)]
+  join . headMay <$> examineContents [(names, content)]
 
 examineIO :: [Text] -> Either ByteString FilePath -> IO (Maybe Evidence)
 examineIO names source =

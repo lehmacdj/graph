@@ -80,8 +80,8 @@ data Labels :: Effect where
   -- | The writes that the node's data is from
   GetSeenVersions :: NID -> Labels m SeenVersions
   -- | One of the contents of the node's data, which its hash names (none is the
-  -- deletion)
-  ReadContent :: NID -> Maybe ByteString -> Labels m (Maybe ByteString)
+  -- deletion), a blob as its file
+  ReadContent :: NID -> Maybe ByteString -> Labels m (Maybe (Either ByteString FileData))
   -- | Each of the contents of the node's data that isn't a deletion, by its
   -- hash, if it is on this device, a large one as the graph's file: this asks
   -- for no download. Nothing in other graphs.
@@ -89,8 +89,9 @@ data Labels :: Effect where
   -- | Make one of the contents of the first node the data of the second, which
   -- settles a conflict there
   CopyContent :: NID -> Maybe ByteString -> NID -> Labels m ()
-  -- | Set or delete the node's data, replacing only what these writes wrote
-  WriteDataOver :: NID -> SeenVersions -> Maybe ByteString -> Labels m ()
+  -- | Set or delete the node's data, replacing only what these writes wrote. A
+  -- file is a blob that was stored before the transaction.
+  WriteDataOver :: NID -> SeenVersions -> Maybe (Either ByteString FileData) -> Labels m ()
   -- | What merging nodes would do, or why they can't be merged. Only of a graph
   -- whose labels are nodes, as is 'MergeAsPlanned'.
   PlanMerge :: Merging -> Labels m MergePlan

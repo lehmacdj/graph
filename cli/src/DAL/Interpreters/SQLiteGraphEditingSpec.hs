@@ -31,6 +31,7 @@ import Graph.Types (withTypeTree)
 import Graph.Versions
 import Models.Connect
 import Models.Edge
+import Models.FileData
 import Models.FileDates
 import Models.Graph (Graph, Graph' (..), emptyGraph, insertNode)
 import Models.Label
@@ -97,6 +98,10 @@ refusedWith g action code = do
   either (pack . show) (const "nothing") result
     `shouldSatisfy` (("(" <> code <> ")") `isSuffixOf`)
 
+-- | The node's data, also from its blob
+dataOf :: NID -> Eff OnSQLite (Maybe ByteString)
+dataOf n = getRawData n >>= traverse (either pure (readFile . (.path)))
+
 -- | How many operations the log has
 operations :: LogGraph -> IO Int
 operations g =
@@ -106,7 +111,7 @@ operations g =
 
 -- | The nodes 0 to 5 with their edges and data, as the effects read them
 type GraphState =
-  Map NID (Set (Connect LabelRef), Set (Connect LabelRef), Maybe ByteString)
+  Map NID (Set (Connect LabelRef), Set (Connect LabelRef), Maybe (Either ByteString FileData))
 
 graphState :: (Members [GraphMetadataEditing, GraphDataEditing] es) => Eff es GraphState
 graphState = do
@@ -300,7 +305,7 @@ spec_transactions = do
       writeRawData n1 big
       liftIO stored >>= \s -> modifyIORef runs (s :)
     reverse <$> readIORef runs `shouldReturn` [False, True]
-    runOnSQLite g (getRawData n1) `shouldReturn` Just big
+    runOnSQLite g (dataOf n1) `shouldReturn` Just big
     runOnSQLite g (getRawDataSize n1) `shouldReturn` Just 2000
   it "copies and swaps data without reading blobs" $ withGraph \g -> do
     let big = Char8.replicate 2000 'b'
@@ -311,7 +316,7 @@ spec_transactions = do
       touchNode @LabelRef n3
       copyRawData n1 n3
       swapRawData n1 n2
-    runOnSQLite g (traverse getRawData [n1, n2, n3])
+    runOnSQLite g (traverse dataOf [n1, n2, n3])
       `shouldReturn` [Just "two", Just big, Just big]
   it "tells the contents of data apart without reading blobs" $ withGraph \g -> do
     let size = 20 * 1000 * 1000
@@ -345,18 +350,18 @@ spec_transactions = do
         digest = contentHash big
     runOnSQLite g (writeRawData n1 big)
     writeFile (blobPath g.directory digest) ("wrong" :: ByteString)
-    refusedWith g (getRawData n1) ("blob-damaged " <> hashHex digest)
+    refusedWith g (dataOf n1) ("blob-damaged " <> hashHex digest)
     -- setting it again, by another run of the program, repairs the file
     withLogGraph "ge test" (pure ()) g.directory \again -> runOnSQLite again (writeRawData n1 big)
-    runOnSQLite g (getRawData n1) `shouldReturn` Just big
+    runOnSQLite g (dataOf n1) `shouldReturn` Just big
   it "says that a node's data is damaged when the database has other bytes" $ withGraph \g -> do
     let digest = contentHash "right"
         bytesAre bytes = execute g.database "UPDATE data SET inline = ? WHERE hash = ?" [SQLBlob bytes, SQLBlob digest]
     runOnSQLite g (writeRawData n1 "right")
     bytesAre "wrong"
-    refusedWith g (getRawData n1) ("inline-data-damaged " <> hashHex digest)
+    refusedWith g (dataOf n1) ("inline-data-damaged " <> hashHex digest)
     bytesAre "right"
-    runOnSQLite g (getRawData n1) `shouldReturn` Just "right"
+    runOnSQLite g (dataOf n1) `shouldReturn` Just "right"
   it "reads and copies a good version of a content when another one is damaged" $ withGraph \g -> do
     let digest = contentHash "right"
         addVersion inline = withTransaction g Writing id \tx -> do
@@ -366,7 +371,7 @@ spec_transactions = do
     execute g.database "UPDATE data SET inline = ? WHERE n = ?" [SQLBlob "wrong", nidValue n1]
     addVersion (Just "right")
     runOnSQLite g (touchNode @LabelRef n2 >> copyRawData n1 n2)
-    runOnSQLite g (traverse getRawData [n1, n2]) `shouldReturn` [Just "right", Just "right"]
+    runOnSQLite g (traverse dataOf [n1, n2]) `shouldReturn` [Just "right", Just "right"]
   it "doesn't take a file for damaged data, since the file may be missing" $ withGraph \g -> do
     let digest = contentHash "right"
     withTransaction g Writing id \tx -> do

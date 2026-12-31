@@ -232,8 +232,7 @@ section = "text-without-a-final-newline"
 text = "For data of this type, `vi` drops the newline that an editor adds at the end. It never does so if the data ended in one before"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#drops the newline that an editor adds to text/noeol",
-  "cli/src/Graph/Command.hs#drops the newline that the editor added",
-  "cli/src/Graph/Command.hs#keeps a newline that was there, and an empty last line",
+  "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#keeps a newline that text/noeol ended in before, and an empty last line",
 ]
 app = "-"
 

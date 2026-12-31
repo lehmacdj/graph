@@ -23,6 +23,7 @@ module DAL.Log.Database
     withTransaction,
     inTransaction,
     checkCanWrite,
+    checkNotMoved,
     writing,
     writingIfFree,
     connection,

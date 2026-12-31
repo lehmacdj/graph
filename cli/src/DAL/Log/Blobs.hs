@@ -9,6 +9,10 @@ module DAL.Log.Blobs
     storeFiles,
     hashFile,
     readingFile,
+    copyOfFile,
+    withoutLastByte,
+    readingData,
+    dataDigest,
     smallOr,
     fileContent,
     contentOfNewGraph,
@@ -39,6 +43,9 @@ module DAL.Log.Blobs
   )
 where
 
+import Control.Concurrent (forkIO, myThreadId, yield)
+import Control.Exception (AsyncException (UserInterrupt), allowInterrupt)
+import Control.Exception qualified as E
 import DAL.Log.ContentHash
 import DAL.Log.Operation
 import Data.ByteArray.Encoding (Base (Base16), convertFromBase)
@@ -49,6 +56,7 @@ import Error.SystemFailure (systemReason)
 import Error.UserError
 import Foreign.C.Error (throwErrnoIfMinus1Retry_)
 import Foreign.C.Types (CInt (..))
+import GHC.Conc (BlockReason (BlockedOnException), ThreadStatus (ThreadBlocked), threadStatus)
 import GHC.IO.Exception (IOException (ioe_filename))
 import Models.FileData
 import Models.NID
@@ -182,6 +190,38 @@ readingFile file action =
   (Right <$> withBinaryFile file ReadMode (readPieces >=> action)) `catch` \e ->
     if ioe_filename e == Just file then pure (Left e) else throwIO e
 
+-- | What a file holds that another program can still write to: its bytes, or a new
+-- file in the directory if it is a blob, so that all who read that read the same. If
+-- the program is killed meanwhile, that stays, so its name says what it is. An
+-- interrupt ends this also where interrupts are masked, since it can take seconds.
+copyOfFile :: FilePath -> FilePath -> IO (Either ByteString FileData)
+copyOfFile file directory = withBinaryFile file ReadMode \h -> do
+  -- before any of it is copied
+  hFileSize h >>= refuseTooLarge
+  readPieces h >>= smallOr \bytes ->
+    bracketOnError (openBinaryTempFile directory "ge-copy-possibly-incomplete-.tmp") removeTemporary \(copy, target) -> do
+      (digest, size) <-
+        hashPieces (\size piece -> allowInterrupt >> refuseTooLarge size >> hPut target piece) bytes
+      hClose target
+      pure (FileData copy digest size)
+
+-- | Take the last byte off data, a file's in that file
+withoutLastByte :: Either ByteString FileData -> IO (Either ByteString FileData)
+withoutLastByte = \case
+  Left bytes -> pure (Left (B.dropEnd 1 bytes))
+  Right file -> do
+    setFileSize file.path (fromIntegral file.size - 1)
+    hashFile file.path >>= either throwIO pure
+
+-- | Give the action the data, a file's as the action uses it
+readingData :: Either ByteString FileData -> (LByteString -> IO a) -> IO a
+readingData content action = case content of
+  Left bytes -> action (fromStrict bytes)
+  Right file -> withBinaryFile file.path ReadMode (readPieces >=> action)
+
+dataDigest :: Either ByteString FileData -> ByteString
+dataDigest = either contentHash (.digest)
+
 -- | Run each action with what stores a blob, and have all blobs in place when
 -- this returns ('storeBlobs')
 storeTogether ::
@@ -215,7 +255,7 @@ storeTogether graphDir actions = do
 writeBlob ::
   FilePath -> (Fd -> IO ()) -> LByteString -> (FilePath -> ByteString -> IO ()) -> IO FileData
 writeBlob graphDir flush bytes place =
-  bracketOnError create undo \(temporary, h) -> do
+  bracketOnError create removeTemporary \(temporary, h) -> do
     -- (a file can have grown since its size was read)
     (digest, size) <- hashPieces (\size piece -> refuseTooLarge size >> hPut h piece) bytes
     fd <- handleToFd h
@@ -226,7 +266,9 @@ writeBlob graphDir flush bytes place =
     pure (FileData (blobPath graphDir digest) digest size)
   where
     create = openBinaryTempFile (blobsDirectory graphDir) "blob.tmp"
-    undo (temporary, h) = hClose h `finally` removeIfThere temporary
+
+removeTemporary :: (FilePath, Handle) -> IO ()
+removeTemporary (temporary, h) = hClose h `finally` removeIfThere temporary
 
 removeIfThere :: FilePath -> IO ()
 removeIfThere path =
@@ -489,6 +531,19 @@ spec_logBlobs = do
     names <- listDirectory (blobsDirectory dir)
     filter ((/= 2) . length) names `shouldBe` []
     storeBlobs dir [] `shouldReturn` []
+  it "ends a copy for an interrupt also while those are masked, and leaves nothing of it" $ inGraph \dir -> do
+    let file = dir </> "file"
+        copies = dir </> "copies"
+    writeFile file (replicate 5000000 7)
+    createDirectoryIfMissing True copies
+    copying <- myThreadId
+    copied <- E.try . mask_ $ do
+      interrupting <- forkIO (throwTo copying UserInterrupt)
+      let untilItWaits = threadStatus interrupting >>= \s -> unless (s == ThreadBlocked BlockedOnException) (yield >> untilItWaits)
+      untilItWaits
+      void $ copyOfFile file copies
+    copied `shouldBe` Left UserInterrupt
+    listDirectory copies `shouldReturn` []
   it "stores the files that can be read, and says why another can't be" $ inGraph \dir -> do
     let named name = dir </> name
     writeFile (named "large") large

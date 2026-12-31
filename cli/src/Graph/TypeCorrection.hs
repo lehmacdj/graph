@@ -12,7 +12,7 @@ module Graph.TypeCorrection
   )
 where
 
-import DAL.Log.Operation (contentHash)
+import DAL.Log.Blobs (dataDigest)
 import Data.Map.Strict qualified as Map
 import Effect.IOWrapper.Echo
 import Effect.IOWrapper.FileTypeOracle
@@ -51,7 +51,7 @@ examined :: (FileTypeOracle :> r) => [Either ByteString FileData] -> Eff r Exami
 examined contents = do
   -- without names, since only the content counts
   found <- examineContents (map (([],) . fmap (.path)) contents)
-  pure $ mapFromList [(either contentHash (.digest) content, e) | (content, Just e) <- zip contents found]
+  pure $ mapFromList [(dataDigest content, e) | (content, Just e) <- zip contents found]
 
 -- | Run what sets the data of these nodes, in a transaction, and correct the
 -- types that fitted the old data and that the new data contradicts. If the data

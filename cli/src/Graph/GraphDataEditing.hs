@@ -15,7 +15,9 @@ import Models.Node
 import MyPrelude
 
 data GraphDataEditing :: Effect where
-  GetRawData :: NID -> GraphDataEditing m (Maybe ByteString)
+  -- | The node's data, a blob of a SQLite graph as its file, which was compared
+  -- with its hash
+  GetRawData :: NID -> GraphDataEditing m (Maybe (Either ByteString FileData))
   WriteRawData :: NID -> ByteString -> GraphDataEditing m ()
   -- | 'WriteRawData', given the hash that a SQLite graph names the data's
   -- blob by (its SHA-256 hash, "DAL.Log.Blobs"), computed before the
@@ -27,8 +29,7 @@ data GraphDataEditing :: Effect where
   -- SQLite graph it is a blob that was stored before the transaction.
   WriteDataOfFile :: NID -> FileData -> GraphDataEditing m ()
   DeleteRawData :: NID -> GraphDataEditing m ()
-  -- | The size of the node's data in bytes, if it has data: what
-  -- 'GetRawData' would give the length of, without reading the data where
+  -- | The size of the node's data in bytes, if it has data, without reading the data where
   -- the store knows the size (a SQLite graph, where it may not be on this
   -- device)
   GetRawDataSize :: NID -> GraphDataEditing m (Maybe Int)
@@ -60,7 +61,8 @@ runInMemoryGraphDataEditing ::
   Eff r a
 runInMemoryGraphDataEditing = interpret \_ -> \case
   GetRawData nid ->
-    gets @(Graph t (Maybe ByteString)) $ view (at nid . _Just . #augmentation)
+    gets @(Graph t (Maybe ByteString)) $
+      fmap Left . view (at nid . _Just . #augmentation)
   WriteRawData nid bs ->
     modify @(Graph t (Maybe ByteString)) $ at nid . _Just . #augmentation ?~ bs
   WriteHashedData nid _ bs ->

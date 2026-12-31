@@ -94,7 +94,7 @@ runningWithCopies copies action = do
                   Just (MovingCopy other) | other.digest == file.digest -> pure ()
                   Just _ -> bytesOfFile file >>= give nid . Just
            in \case
-                GetRawData nid -> current nid
+                GetRawData nid -> fmap Left <$> current nid
                 GetRawDataSize nid -> fmap length <$> current nid
                 CopyRawData source target -> current source >>= give target
                 SwapRawData a b -> do

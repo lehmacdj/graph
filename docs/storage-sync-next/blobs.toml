@@ -166,8 +166,9 @@ text = "They never hold a whole blob of more than 1 MiB in memory."
 ge = [
   "cli/src/Executable/GraphEditor/GoldenSpec.hs#imports files that are larger than its memory, on a graph of ",
   "cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#tells the contents of data apart without reading blobs",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#shows and edits data that is larger than its memory",
 ]
-gap = "Only for imports and lists of versions, with files of 20 MB and more, and not for the app."
+gap = "Not for every command of ge, and not for the app."
 
 [[rule]]
 section = "the-local-store"
