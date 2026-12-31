@@ -118,8 +118,6 @@ private struct RecordingDependencyManager: DependencyManager {
         switch dataNeed {
         case .dataNotNeeded:
             .dataNotChecked
-        case .needsAvailabilityOnly:
-            .availabilityOnly(localData.availability)
         case .wantDataIfLocal:
             .dataIfLocal(localData)
         case .needDataEvenIfRemote:
@@ -129,16 +127,5 @@ private struct RecordingDependencyManager: DependencyManager {
 
     private func node<A>(nid: NID, augmentation: A) -> Node<A> {
         Node(id: nid, outgoing: [:], incoming: [:], facts: nil, augmentation: augmentation)
-    }
-}
-
-private extension LocalDataValue {
-    var availability: DataAvailability {
-        switch self {
-        case .noData: .noData
-        case .localData(let dataWithURL): .availableLocally(dataWithURL.url)
-        case .unavailable(let url, _): .availableLocally(url)
-        case .remoteDataExists(let url): .availableRemotely(url)
-        }
     }
 }

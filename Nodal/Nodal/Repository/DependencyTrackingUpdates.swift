@@ -303,8 +303,6 @@ actor DependencyTrackingIterator<T: Sendable>: AsyncIteratorProtocol {
                 return mostRecentValue.withAugmentation(.dataNotChecked)
             case (_, .none):
                 throw IncompleteValueReason.needDataAvailability
-            case (.needsAvailabilityOnly, let .some(availability)):
-                return mostRecentValue.withAugmentation(.availabilityOnly(availability))
             case (.wantDataIfLocal, .noData):
                 return mostRecentValue.withAugmentation(.dataIfLocal(.noData))
             case (.wantDataIfLocal, .availableLocally(let url)):

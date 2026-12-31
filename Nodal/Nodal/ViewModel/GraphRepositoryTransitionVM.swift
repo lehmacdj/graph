@@ -153,7 +153,7 @@ final class GraphRepositoryTransitionVM: TransitionVM {
             for try await update in updatesSequence where update != last {
                 last = update
                 switch update {
-                case .dataNotChecked, .availabilityOnly(_):
+                case .dataNotChecked:
                     fatalError("we always request at least .wantDataIfLocal")
                 case .data(.loaded(let dataWithURL)), .dataIfLocal(.localData(let dataWithURL)):
                     hasData = true

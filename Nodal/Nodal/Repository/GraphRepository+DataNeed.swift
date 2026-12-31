@@ -79,7 +79,6 @@ enum NeededData: Equatable, Sendable {
 
 enum DataNeed: Comparable {
     case dataNotNeeded
-    case needsAvailabilityOnly
     case wantDataIfLocal
     case needDataEvenIfRemote
 }
@@ -97,7 +96,6 @@ enum LocalDataValue: Equatable {
 
 enum UntypedDataValue: Equatable {
     case dataNotChecked
-    case availabilityOnly(DataAvailability)
     case dataIfLocal(LocalDataValue)
     case data(NeededData)
 

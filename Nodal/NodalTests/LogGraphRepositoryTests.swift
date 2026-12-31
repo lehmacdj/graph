@@ -669,26 +669,27 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         return store.blobs.url(for: try #require(content.hash))
     }
 
-    private func availability() async -> Recorder<UntypedDataValue> {
-        await Recorder(repository) { [a] in
-            try $0.fetch(nid: a, untypedDataNeed: .needsAvailabilityOnly).data
-        }
+    private func wait(
+        for expected: DataAvailability, in updates: NodeUpdates<DataAvailability>
+    ) async throws {
+        for try await availability in updates.values where availability == expected { return }
+        Issue.record("the updates ended without \(expected)")
     }
 
-    @Test func damagedDataIsNotAvailableLocally() async throws {
+    @Test(.timeLimit(.minutes(1))) func damagedDataIsNotAvailableLocally() async throws {
         let url = try await setBlob(Data(repeating: 1, count: 2_000))
         try Data("damaged".utf8).write(to: url)
-        _ = try await availability().value("the data remotely") {
-            if case .availabilityOnly(.availableRemotely(url)) = $0 { true } else { false }
-        }
+        try await wait(
+            for: .availableRemotely(url), in: repository.dataAvailabilityUpdates(for: a))
     }
 
     /// The file is hashed only once, so reading it can still fail.
-    @Test func unreadableDataCountsAsRemote() async throws {
+    @Test(.timeLimit(.minutes(1))) func unreadableDataCountsAsRemote() async throws {
         let url = try await setBlob(Data(repeating: 1, count: 2_000))
-        _ = try await availability().value("the data locally") {
-            if case .availabilityOnly(.availableLocally(url)) = $0 { true } else { false }
-        }
+        // Kept to the end, since the check counts only as long as somebody follows the node.
+        let updates = try await repository.dataAvailabilityUpdates(for: a)
+        defer { withExtendedLifetime(updates) {} }
+        try await wait(for: .availableLocally(url), in: updates)
         try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: url.path)
         defer { try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: url.path) }
         let local = await Recorder(repository) { [a] in
