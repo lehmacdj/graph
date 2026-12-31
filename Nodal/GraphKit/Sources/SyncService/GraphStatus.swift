@@ -59,6 +59,7 @@ public enum GraphStatus {
         let status = if let status { status } else { try await store.syncStatus() }
         // The app's own count can miss changes that wait.
         short.unsent = status.unsent
+        short.hasLostChanges = status.hasLost
         let problems = short.problems(of: store.directory, advice: advice)
         let isServiceMissing = problems.contains { $0.code == "sync-service-not-running" }
         if isWhole {
@@ -115,11 +116,6 @@ public enum GraphStatus {
                 : "repair: sending what the bucket lacks")
         }
         if isWhole, let unsent = unsent(status) { lines.append("not sent: \(unsent)") }
-        if isWhole, status.hasLost {
-            lines.append("damage took changes out of the log. "
-                + "\(shellCommand("ge sync rebuild", shellQuoted(store.directory.path))) gets back "
-                + "what the bucket has of them, or says what helps (log-incomplete)")
-        }
         if status.pending > 0 {
             let verb = status.pending == 1 ? "isn't" : "aren't"
             lines.append("\(count(status.pending, "change")) \(verb) applied yet"

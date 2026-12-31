@@ -29,6 +29,7 @@ syncState = withObject "state" \o -> do
   isSynced <- o .:? "isSynced" .!= True
   runs <- flag "runs"
   isRetired <- flag "isRetired"
+  hasLostChanges <- flag "hasLostChanges"
   origin <- o .:? "origin"
   place <- o .:? "place"
   configuredPlace <- o .:? "configured"

@@ -1391,6 +1391,31 @@ spec_sqliteGraph = againIfGeIsKilled do
       decodeUtf8 err `shouldNotSatisfy` (("only fsck and fix" :: Text) `isInfixOf`)
       withLogGraph "ge test" (pure ()) dir \g ->
         query g.database "SELECT count(*) FROM node" [] `shouldReturn` [[SQLInteger 0]]
+  it "warns of changes that damage took out of the log, also of a local graph" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          sql statement = withLogGraph "ge test" (pure ()) dir \g -> executeScript g.database statement
+          warning helps =
+            "warning: damage took changes out of the log. `ge sync rebuild "
+              <> encodeUtf8 (pack dir)
+              <> "` "
+              <> helps
+              <> " (log-incomplete)\n"
+          opening = (\(_, _, err) -> err) <$> ge dir ["-e", "ls"]
+      createLogGraph dir
+      ge dir ["-e", "mk a; mk b"] >>= \(code, _, _) -> code `shouldBe` 0
+      opening `shouldReturn` ""
+      sql "DELETE FROM change WHERE n = (SELECT max(n) FROM change)"
+      opening
+        `shouldReturn` warning "goes on without them if nothing of them shows in the graph, or says what helps"
+      -- as a rebuild notes it
+      sql "INSERT INTO meta VALUES ('given_up', 1)"
+      opening `shouldReturn` ""
+      sql "DELETE FROM meta WHERE key = 'given_up'; UPDATE meta SET value = 'synced' WHERE key = 'mode'"
+      opening
+        >>= ( `shouldSatisfy`
+                (warning "gets back what the bucket has of them, or says what helps" `isSuffixOf`)
+            )
   it "refuses a graph that a newer program removes from this device, also to read it" $
     inScratch \scratch -> do
       let dir = scratch </> "g"

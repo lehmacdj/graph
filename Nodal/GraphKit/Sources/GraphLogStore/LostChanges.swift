@@ -27,9 +27,8 @@ extension LogTables {
     }
 
     /// How many of the numbers that changes were given have no row.
-    private func countNumbersWithoutChange() throws -> Int64 {
-        try highestNumber(of: "change")
-            - db.row("SELECT count(*) FROM change NOT INDEXED")!.int(0)
+    private func countNumbersWithoutChange(in changes: String = "change NOT INDEXED") throws -> Int64 {
+        try highestNumber(of: "change") - db.row("SELECT count(*) FROM \(changes)")!.int(0)
     }
 
     private static let givenUp = "given_up"
@@ -37,8 +36,20 @@ extension LogTables {
     /// Whether the log has lost changes since a rebuild last gave some up.
     func lacksNumbers() throws -> Bool {
         guard try keepsNumbers() else { return false }
-        let givenUp = try db.row("SELECT value FROM meta WHERE key = ?", [Self.givenUp])?[0]
-        return try (givenUp.map(\.int64) ?? 0) != countNumbersWithoutChange()
+        return try givenUp() != countNumbersWithoutChange()
+    }
+
+    /// The same without reading the whole log if nothing is lost. SQLite counts by the index of the
+    /// changes' names then, which can still have a change that its table has lost.
+    func showsLostNumbers() throws -> Bool {
+        guard try keepsNumbers(), try givenUp() != countNumbersWithoutChange(in: "change") else {
+            return false
+        }
+        return try lacksNumbers()
+    }
+
+    private func givenUp() throws -> Int64 {
+        try db.row("SELECT value FROM meta WHERE key = ?", [Self.givenUp])?[0].int64 ?? 0
     }
 
     /// Whether a rebuild has given up changes, and the bucket hasn't been read since.

@@ -174,8 +174,17 @@ extension GraphSyncState {
                     GraphSyncState.addCommand(directory.path, isBucketKnown: isBucketKnown)
                         + " replaces it", of: directory))
         }
+        let lost = {
+            guard hasLostChanges else { return }
+            add("log-incomplete", .repair, "Damage took changes out of the log",
+                "damage took changes out of the log. "
+                + todo("rebuild", isSynced
+                    ? "gets back what the bucket has of them, or says what helps"
+                    : "goes on without them if nothing of them shows in the graph, or says what helps"))
+        }
         guard isSynced else {
             unreadable()
+            lost()
             return problems
         }
         // A rejoin is refused until the graph is where its configuration names it.
@@ -211,6 +220,7 @@ extension GraphSyncState {
                     + (advice == .ge ? ". " + todo("status", "says more") : ""))
             }
         }
+        lost()
         if let offset = clockOffset, SyncStatus.isClockWrong(by: offset) {
             let seconds = "\(offset.magnitude / 1_000) s"
             add("clock-offset", .repair,

@@ -31,6 +31,8 @@ data SyncState = SyncState
     -- | whether an engine syncs the graph
     runs :: Bool,
     isRetired :: Bool,
+    -- | whether damage took changes out of the log
+    hasLostChanges :: Bool,
     -- | a move or a merge that waits for the next engine
     origin :: Maybe Origin,
     -- | where the graph is by its database, and by its configuration, which
@@ -67,8 +69,8 @@ data SyncState = SyncState
 -- checks both.
 warningsOf :: Text -> UTCTime -> SyncState -> [Text]
 warningsOf dir now s
-  | not s.isSynced = places "" <> map (unreadable ". ") (toList s.unreadableEntry)
-  | otherwise = concat [notRunning, clock, failed, map notice s.notices]
+  | not s.isSynced = places "" <> map (unreadable ". ") (toList s.unreadableEntry) <> lost
+  | otherwise = concat [notRunning, lost, clock, failed, map notice s.notices]
   where
     notRunning
       -- a rejoin is refused until the graph is where its configuration names it
@@ -100,6 +102,16 @@ warningsOf dir now s
         <> map paused (toList s.pausedSince)
         <> map unfinished s.recoveries
         <> map (unreadable waiting) (toList s.unreadableEntry)
+    lost =
+      [ "damage took changes out of the log. "
+          <> command "rebuild"
+          <> ( if s.isSynced
+                 then " gets back what the bucket has of them, or says what helps"
+                 else " goes on without them if nothing of them shows in the graph, or says what helps"
+             )
+          <> " (log-incomplete)"
+      | s.hasLostChanges
+      ]
     unreadable end reason =
       "the sync configuration has an entry for this graph that can't be read, since "
         <> reason
@@ -328,6 +340,11 @@ syncState g = handle (throwIO . databaseFailure) do
             <> tshow mostUnsentCounted
             <> ")"
         )
+  -- By the index of the changes' names first, for the same reason, which can still
+  -- have a change that its table has lost. ge sync status finds that too.
+  hasLostChanges <-
+    let lacks = fmap isJust . lostNumbers g.database
+     in keepsNumbers g.database <&&> lacks "change" <&&> lacks "change NOT INDEXED"
   graph <- rows "SELECT lower(hex(value)) FROM meta WHERE key = 'graph_id'"
   remote <- state "remote"
   firstSync <- state "first_sync_pending"
@@ -354,6 +371,7 @@ syncState g = handle (throwIO . databaseFailure) do
       { isRetired = not (null retired),
         origin = entry >>= (.origin),
         configuredPlace = (.place) <$> entry,
+        hasLostChanges,
         isJoining = maintenance == Just "joining",
         isFirstSyncPending = not (null firstSync),
         isBucketKnown = isJust (place >>= (.remote)),

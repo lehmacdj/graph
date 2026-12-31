@@ -604,13 +604,6 @@ checkPending report copy =
         table <> " t JOIN change c ON c.n = t.change WHERE c.state = 1"
       )
 
--- | Whether the numbers of changes are never given twice, so that one that is gone shows.
--- The definition in older graphs doesn't say so, and nothing can be compared there. Once
--- no such graph is left, this can go, and with it what 'checkSchema' leaves out.
-keepsNumbers :: Connection -> IO Bool
-keepsNumbers copy =
-  (not . null) <$> query copy "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'change' AND sql LIKE '%AUTOINCREMENT%'" []
-
 -- | What the log has lost, and what a rebuild does about it
 data Losses = Losses
   { hasLost :: Bool,
@@ -667,14 +660,7 @@ placeOf copy = do
 checkLosses :: Report -> Connection -> Bool -> Bool -> IO BucketReading -> IO Losses
 checkLosses report copy isCured isRebuilding getReading = do
   isKept <- keepsNumbers copy
-  gone <-
-    if isKept
-      then
-        integers $
-          "SELECT gone FROM (SELECT max(coalesce((SELECT max(CAST(seq AS INTEGER)) FROM sqlite_sequence WHERE name = 'change'), 0),\
-          \ coalesce(max(n), 0)) - count(*) - coalesce((SELECT value FROM meta WHERE key = 'given_up'), 0) AS gone\
-          \ FROM change NOT INDEXED) WHERE gone <> 0"
-      else pure []
+  gone <- if isKept then toList <$> lostNumbers copy "change NOT INDEXED" else pure []
   hasBadPrevious <- (not . null) <$> query copy ("SELECT 1 FROM meta WHERE key = 'previous' AND (typeof(value) <> 'integer' OR " <> isLost "value" <> ")") []
   own <- integers ("SELECT value FROM meta WHERE key = 'previous' AND " <> isLost "value")
   previous <-

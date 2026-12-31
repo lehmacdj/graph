@@ -74,6 +74,9 @@ extension LogStore {
     /// See `SyncStatus.hasLost`.
     public func hasLostChanges() throws -> Bool { try read { try tables.lacksNumbers() } }
 
+    /// The same, cheap enough to ask after every change, but it doesn't find every loss.
+    public func showsLostChanges() throws -> Bool { try read { try tables.showsLostNumbers() } }
+
     public func invalidChanges() throws -> Int {
         try read {
             Int(try db.row(

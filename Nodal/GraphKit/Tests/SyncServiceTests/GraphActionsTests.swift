@@ -501,6 +501,14 @@ extension LogStore {
         #expect(try await lines(.ge).contains("engine: not running" + SyncAdvice.ge.serviceStart))
         let synced = try await lines(.app)
         #expect(synced.map { $0.prefix { $0 != ":" } } == ["repair", "log"], "\(synced)")
+
+        // The app shows the problems by themselves.
+        try await store.run("DELETE FROM change WHERE n = (SELECT max(n) FROM change)")
+        let isLoss = { (line: String) in line.hasSuffix("(log-incomplete)") }
+        let losses = try await lines(.ge).filter(isLoss)
+        #expect(losses.count == 1)
+        #expect(losses[0].hasPrefix("problem: damage took changes out of the log. `ge sync rebuild "))
+        #expect(try await !lines(.app).contains(where: isLoss))
     }
 
     // MARK: Credentials

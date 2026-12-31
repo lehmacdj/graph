@@ -34,6 +34,8 @@ module DAL.Log.Database
     rememberedMode,
     nodesWithNewData,
     storedOperation,
+    keepsNumbers,
+    lostNumbers,
 
     -- * Blobs that a transaction needs
     storeBlobsFor,
@@ -889,6 +891,29 @@ finish tx = do
   pure (isJust written)
   where
     conn = connection tx
+
+-- | Whether the numbers of changes are never given twice, so that one that is gone shows.
+-- The definition in older graphs doesn't say so, and nothing can be compared there. Once
+-- no such graph is left, this can go, and with it what 'DAL.Log.Check' leaves out.
+keepsNumbers :: Connection -> IO Bool
+keepsNumbers conn =
+  (not . null) <$> query conn "SELECT 1 FROM sqlite_schema WHERE type = 'table' AND name = 'change' AND sql LIKE '%AUTOINCREMENT%'" []
+
+-- | By how much the changes in the log (the second argument is their table, and
+-- can say by which index to count them) differ from the numbers that were given
+-- to changes, without those that a rebuild has given up, if they do
+lostNumbers :: Connection -> Text -> IO (Maybe Int64)
+lostNumbers conn changes =
+  query
+    conn
+    -- the count by itself, since SQLite then counts whole pages
+    ( "SELECT gone FROM (SELECT max(coalesce((SELECT max(CAST(seq AS INTEGER)) FROM sqlite_sequence WHERE name = 'change'), 0),\
+      \ coalesce((SELECT max(n) FROM change), 0)) - (SELECT count(*) FROM "
+        <> changes
+        <> ") - coalesce((SELECT value FROM meta WHERE key = 'given_up'), 0) AS gone) WHERE gone <> 0"
+    )
+    []
+    <&> \rows -> headMay [gone | [SQLInteger gone] <- rows]
 
 -- | The bytes of the change with this number, unless it is only named here. A
 -- large one is read as it is needed, which must be before the transaction ends.

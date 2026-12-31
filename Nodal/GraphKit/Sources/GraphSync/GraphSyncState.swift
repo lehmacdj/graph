@@ -61,6 +61,9 @@ public struct GraphSyncState: Sendable, Equatable {
     /// Why the sync service may not reach the graph.
     public var placeWarning: String?
     public var isRetired = false
+    /// Whether damage took changes out of the log, by `LogStore.showsLostChanges`.
+    /// `SyncStatus.hasLost` is exact.
+    public var hasLostChanges = false
     /// How far this device's clock is ahead of the object storage's, in milliseconds.
     public var clockOffset: Int64?
     /// Why the engine doesn't get on. Each stays until the same work succeeds.
@@ -100,6 +103,7 @@ public struct GraphSyncState: Sendable, Equatable {
         lastErrors = state.lastErrors
         failingSince = state.failingSince.map { Date(timeIntervalSince1970: Double($0) / 1_000) }
         notices = try await store.notices()
+        hasLostChanges = try await store.showsLostChanges()
         guard isSynced else { return }
         isRunning = try entry?.isStopped != true && EngineLock.isHeld(graph: store.directory)
         if isRunning { activity = try await store.activity() }

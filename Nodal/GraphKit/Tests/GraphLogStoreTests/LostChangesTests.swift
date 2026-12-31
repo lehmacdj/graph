@@ -33,6 +33,19 @@ import Testing
         #expect(try await !store.rebuildFromLog())
     }
 
+    @Test func showsUntilARebuildGivesItUp() async throws {
+        let store = try scratch.store("g")
+        for n in 1...3 { try await store.write { try $0.addNode(node(n)) } }
+        #expect(try await !store.showsLostChanges())
+        try await store.run("DELETE FROM change WHERE n = 3")
+        #expect(try await store.showsLostChanges())
+        try await store.run(Self.interrupted)
+        #expect(try await store.rebuildFromLog())
+        #expect(try await !store.showsLostChanges())
+        try await store.run("DELETE FROM change WHERE n = 2; \(Self.older)")
+        #expect(try await !store.showsLostChanges())
+    }
+
     /// Applying the removal once has used up its tombstone.
     @Test func ofARemovedNode() async throws {
         let store = try scratch.store("g")

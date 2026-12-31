@@ -1023,6 +1023,71 @@
       ]
     },
     {
+      "name": "changes that damage took out of the log",
+      "state": {
+        "runs": true,
+        "isConfigured": true,
+        "hasLostChanges": true,
+        "clockOffset": 45900,
+        "unsent": 0
+      },
+      "warnings": [
+        {
+          "code": "log-incomplete",
+          "kind": "repair",
+          "ge": "damage took changes out of the log. `ge sync rebuild '/graphs/my notes'` gets back what the bucket has of them, or says what helps (log-incomplete)",
+          "app": "damage took changes out of the log. “Rebuild this graph” in the sync settings gets back what the bucket has of them, or says what helps (log-incomplete)"
+        },
+        {
+          "code": "clock-offset",
+          "kind": "repair",
+          "ge": "this device's clock is 45 s ahead of the object storage's, so edits made here will show a wrong time (clock-offset)",
+          "app": "this device's clock is 45 s ahead of the object storage's, so edits made here will show a wrong time (clock-offset)"
+        }
+      ]
+    },
+    {
+      "name": "changes that damage took out of the log, while the graph is paused",
+      "state": {
+        "runs": false,
+        "isConfigured": true,
+        "hasLostChanges": true,
+        "pausedSince": "2026-12-20T10:05:00Z",
+        "unsent": 1
+      },
+      "warnings": [
+        {
+          "code": "graph-paused",
+          "kind": "notSyncing",
+          "ge": "syncing this graph is paused since 2026-12-20 10:05; 1 unsynced change. `ge sync resume '/graphs/my notes'` starts it again (graph-paused)",
+          "app": "syncing this graph is paused since 2026-12-20 10:05; 1 unsynced change. “Resume” in the sync settings starts it again (graph-paused)"
+        },
+        {
+          "code": "log-incomplete",
+          "kind": "repair",
+          "ge": "damage took changes out of the log. `ge sync rebuild '/graphs/my notes'` gets back what the bucket has of them, or says what helps (log-incomplete)",
+          "app": "damage took changes out of the log. “Rebuild this graph” in the sync settings gets back what the bucket has of them, or says what helps (log-incomplete)"
+        }
+      ]
+    },
+    {
+      "name": "changes that damage took out of the log of a local graph",
+      "state": {
+        "isSynced": false,
+        "runs": false,
+        "hasLostChanges": true,
+        "unsent": 1
+      },
+      "warnings": [
+        {
+          "code": "log-incomplete",
+          "kind": "repair",
+          "ge": "damage took changes out of the log. `ge sync rebuild '/graphs/my notes'` goes on without them if nothing of them shows in the graph, or says what helps (log-incomplete)",
+          "app": "damage took changes out of the log. “Rebuild this graph” in the sync settings goes on without them if nothing of them shows in the graph, or says what helps (log-incomplete)"
+        }
+      ]
+    },
+    {
       "name": "notices",
       "state": {
         "runs": true,

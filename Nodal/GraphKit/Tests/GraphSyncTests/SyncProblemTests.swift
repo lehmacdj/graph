@@ -34,7 +34,7 @@ import Testing
                 }
             }
         }
-        var isSynced, runs, isRetired, isConfigured, isBucketKnown: Bool?
+        var isSynced, runs, isRetired, isConfigured, isBucketKnown, hasLostChanges: Bool?
         var isJoining, isFirstSyncPending: Bool?
         var place, configured: Place?
         var origin: GraphOrigin?
@@ -64,6 +64,7 @@ import Testing
             state.isRunning = given.runs ?? false
             state.isRetired = given.isRetired ?? false
             state.origin = given.origin
+            state.hasLostChanges = given.hasLostChanges ?? false
             let isRefused = given.isFirstSyncPending == true
                 && given.lastErrors?.contains { $0.contains("graph-already-exists") } == true
             if let recorded = try given.place?.place, let configured = try given.configured?.place {

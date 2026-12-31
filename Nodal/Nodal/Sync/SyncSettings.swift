@@ -100,7 +100,10 @@ final class SyncSettings: Identifiable {
     }
 
     var problems: [SyncProblem] {
-        status.state?.problems(of: store.directory, advice: .app) ?? []
+        guard var state = status.state else { return [] }
+        // what was read from the whole log knows more
+        if details.loaded?.status.hasLost == true { state.hasLostChanges = true }
+        return state.problems(of: store.directory, advice: .app)
     }
 
     /// Whether to rejoin helps: a retired device, and one whose problem is that it needs a new id.
