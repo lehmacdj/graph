@@ -2166,7 +2166,7 @@ spec_changesOfCommands = do
       -- another program merges b into c while mk waits for it to end
       p <- withTransaction g Writing id \tx -> do
         p <- startProcess config
-        threadDelay 2000000
+        eventuallyWithin 20 (doesFileExist (waitingEditLockFile dir)) `shouldReturn` True
         Store.insertEdge tx (Edge b mergedIntoNID c)
         pure p
       waitExitCode p `shouldReturn` ExitSuccess
