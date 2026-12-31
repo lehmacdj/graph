@@ -171,8 +171,8 @@ extension LogStore {
     }
 
     /// Asks the engine for a look into the bucket before the next one is due, because a person wants
-    /// it, who may have corrected something there. So one file is tried too, also if uploads pause.
-    /// Nothing else becomes due.
+    /// it, who may have corrected something there. So the changes whose upload failed are tried once
+    /// too, and one file.
     /// - Parameter end: until when it tries while the database isn't free. No edit waits behind it.
     /// - Returns: the number of the request, for `lookAnswer`.
     @discardableResult

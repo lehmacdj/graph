@@ -100,11 +100,20 @@ actor Uploader {
     /// stops it in between, the changes are still marked as not sent, and the
     /// next call sends them again after the count that the status has then. What
     /// is in the bucket already stays there, which does no harm.
-    func send() async throws -> Report {
+    /// - Parameter isAsked: whether a person asks, so that those that failed are tried once more
+    ///   although their waits aren't over.
+    func send(isAsked: Bool = false) async throws -> Report {
         let newest = try await store.unsentChanges().newest
         await files.willSend(through: newest)
-        return try await whileStatusChanges { try await sendOnce(through: newest) }
+        var isAsked = isAsked
+        return try await whileStatusChanges {
+            defer { isAsked = false }
+            return try await sendOnce(through: newest, isAsked: isAsked)
+        }
     }
+
+    /// Whether changes wait since they failed.
+    var hasFailures: Bool { !failed.isEmpty }
 
     /// Forgets the waits after failures.
     func retryNow() {
@@ -119,15 +128,19 @@ actor Uploader {
     private func keepBack(
         _ change: Int64, _ name: String, _ reason: String, isTemporary: Bool = false
     ) {
-        // 30 seconds, doubling up to an hour.
-        let failures = failed[change]?.failures ?? 0
-        let delay = min(30 * (1 << min(failures, 7)), 3_600)
+        let now = options.now()
+        var (failures, retry) = failed[change].map { ($0.failures, $0.retry) } ?? (0, now)
+        // One that was tried before its time, since a person asks, keeps its wait.
+        if retry <= now {
+            // 30 seconds, doubling up to an hour.
+            retry = now + .seconds(min(30 * (1 << min(failures, 7)), 3_600))
+            failures += 1
+        }
         failed[change] = FailedChange(
-            name: name, reason: reason, isTemporary: isTemporary, failures: failures + 1,
-            retry: options.now() + .seconds(delay))
+            name: name, reason: reason, isTemporary: isTemporary, failures: failures, retry: retry)
     }
 
-    private func sendOnce(through newest: Int64) async throws -> Report {
+    private func sendOnce(through newest: Int64, isAsked: Bool) async throws -> Report {
         var report = Report()
         guard try await store.syncState().mayUpload else { return report }
         var position = try await statusToReplace().count
@@ -139,7 +152,7 @@ actor Uploader {
         var known = await files.snapshot()
         var waiting = known.waiting
         let now = options.now()
-        var heldBack = Set(failed.filter { $0.value.retry > now }.keys)
+        var heldBack = isAsked ? [] : Set(failed.filter { $0.value.retry > now }.keys)
         var skipped = waiting.union(heldBack)
         var sent: [SentSegment] = []
         var missing: Set<ContentHash> = []

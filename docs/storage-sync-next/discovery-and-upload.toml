@@ -1016,3 +1016,21 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#looksWhenItIsAsked",
 ]
 ge = "-"
+
+[[rule]]
+section = "when-discovery-runs"
+text = "So the changes whose upload failed are tried once, and one waiting blob"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#aPersonAsks",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#aPersonAsks",
+]
+ge = "-"
+
+[[rule]]
+section = "when-discovery-runs"
+text = "If that fails, no wait gets longer"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#aPersonAsks",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#aPersonAsks",
+]
+ge = "-"

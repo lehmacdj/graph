@@ -134,6 +134,68 @@ import Testing
         #expect(try await device.store.notices() == [])
     }
 
+    enum Refusal: CaseIterable {
+        /// Of each segment, for a reason that isn't about its changes. Of more than three, not all
+        /// are tried.
+        case ofOne, ofFive
+        case tooLarge
+        /// The segment is there, and the status that announces it isn't.
+        case ofTheStatus
+    }
+
+    /// A person may have corrected the bucket just before. So what the bucket refused is tried when
+    /// they ask, and a failure makes no wait longer. The look of a program makes nothing due.
+    @Test(arguments: Refusal.allCases) func aPersonAsks(_ refusal: Refusal) async throws {
+        let device = try await TestDevice(front, clock), store = device.store
+        _ = try await device.engine.completeCycle()
+        let count = refusal == .ofFive ? 5 : 1
+        // Each has a segment of its own.
+        for _ in 0..<count { try await addLargeChange(device, withFile: false) }
+        let tries = Shared(0)
+        front.before { request, key in
+            let place = refusal == .ofTheStatus ? "/devices/" : "/ops/v1/"
+            guard request == .put, key.contains(place) else { return }
+            tries.change { $0 += 1 }
+            if refusal == .tooLarge { throw UploaderTests.tooLarge }
+            throw ObjectStoreError.http(
+                status: 403, code: "AccessDenied", message: nil, request: "PUT")
+        }
+        let once = min(count, 3), end = clock.now + .seconds(30)
+        _ = await device.engine.cycle(.now)
+        #expect(tries.value == once)
+        clock.advance(by: .seconds(10))
+        #expect(try await store.requestLookInPassing(unlessWithin: .zero))
+        #expect(await device.engine.cycle().hasDiscovered)
+        #expect(tries.value == once)
+
+        for number in 2...3 {
+            try await store.requestLook()
+            for _ in 1...3 { _ = await device.engine.cycle() }
+            #expect(tries.value == number * once)
+            clock.advance(by: .seconds(1))
+        }
+        clock.advance(by: end - clock.now - .seconds(1))
+        _ = await device.engine.cycle()
+        #expect(tries.value == 3 * once)
+        clock.advance(by: .seconds(1))
+        _ = await device.engine.cycle()
+        #expect(tries.value == 4 * once)
+        // It was the second failure that counts, so the next wait is twice as long.
+        clock.advance(by: .seconds(59))
+        if count == 1 {
+            _ = await device.engine.cycle()
+            #expect(tries.value == 4)
+        }
+
+        front.before(nil)
+        try await store.requestLook()
+        #expect(await device.engine.cycle().sent == count)
+        #expect(try await store.unsentChanges().count == 0)
+        // Nothing is left of that for the next change.
+        try await device.addNode()
+        #expect(await device.engine.cycle().sent == 0)
+    }
+
     func addLargeChange(_ device: TestDevice, withFile: Bool) async throws {
         let file = try device.store.content(Data(repeating: 1, count: 3_000))
         try await device.store.write { change in

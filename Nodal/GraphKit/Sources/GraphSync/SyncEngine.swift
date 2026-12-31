@@ -142,6 +142,8 @@ public actor SyncEngine {
     /// After a failure, nothing is uploaded before this.
     private var nextUpload: ContinuousClock.Instant?
     private var failures = 0
+    /// Whether what failed is to be tried once before that, since a person asks.
+    private var isUploadAsked = false
 
     /// After a failure to find the files that the bucket lacks, they aren't looked
     /// for before this.
@@ -689,7 +691,11 @@ public actor SyncEngine {
             }
             (discoveryFailed, wrongKey) = (false, nil)
             cycle.hasDiscovered = true
-            if state.isLookOfPerson, try await filesToServe() != nil { await parts.files.tryOne() }
+            if state.isLookOfPerson {
+                let hasFailures = await parts.uploader.hasFailures
+                isUploadAsked = hasFailures || nextUpload != nil
+                if try await filesToServe() != nil { await parts.files.tryOne() }
+            }
             if try await store.syncState().isRetired {
                 // It has found that out, and has read no further.
                 problem = "\(DeviceIsRetired())"
@@ -754,15 +760,22 @@ public actor SyncEngine {
                 ? options.now()
                 : min(pending.last + Self.quietTime, pending.since + Self.longestWait)
         } else {
-            time = heldBack == nil ? nil : nextHeldBack
+            if heldBack == nil { return nil }
+            time = nextHeldBack
         }
+        if isUploadAsked { return options.now() }
         return time.map { max($0, nextUpload ?? $0) }
     }
 
     private func upload(_ parts: Parts, _ cycle: inout Cycle) async throws {
+        let (isAsked, wait) = (isUploadAsked, (nextUpload, failures))
+        isUploadAsked = false
+        // If what a person asks for fails, the wait goes on as it was.
+        let isEarly = isAsked && !isDue(nextUpload)
+        defer { if isEarly, nextUpload != nil { (nextUpload, failures) = wait } }
         do {
             let files = await parts.files.progress
-            let report = try await parts.uploader.send()
+            let report = try await parts.uploader.send(isAsked: isAsked)
             cycle.sent += report.sent
             if report.sent > 0 { await parts.files.endPause() }
             // Changes that came meanwhile wait for their own quiet time.

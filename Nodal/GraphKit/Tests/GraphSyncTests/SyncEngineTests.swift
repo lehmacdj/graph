@@ -483,7 +483,7 @@ extension LogStore {
         #expect(try await device.store.syncState().lastLook == began)
     }
 
-    /// Another program asks. Nothing else becomes due by that.
+    /// Another program asks.
     @Test func looksWhenItIsAsked() async throws {
         let (device, other) = (try await TestDevice(front, clock), try await TestDevice(front, clock))
         let client = try LogStore(
@@ -526,7 +526,8 @@ extension LogStore {
             #expect(try await client.lookAnswer(to: asked) == LookAnswer(request: second))
         }
 
-        // An upload that failed waits for its own time. A look that fails is tried once.
+        // An upload that failed waits for its own time, unless a person asks. A look that fails is
+        // tried once.
         try await device.addNode()
         let puts = Shared(0), all = Shared(0), isLost = Shared(false)
         front.before { request, _ in
@@ -538,7 +539,7 @@ extension LogStore {
         let before = puts.value
         #expect(before > 0)
         clock.advance(by: .seconds(1))
-        try await client.requestLook()
+        #expect(try await client.requestLookInPassing(unlessWithin: .zero))
         #expect(await device.engine.cycle().hasDiscovered)
         #expect(puts.value == before)
         isLost.change { $0 = true }
@@ -569,7 +570,7 @@ extension LogStore {
         #expect(before > 0)
         // A new change would be sent by now.
         clock.advance(by: .seconds(4))
-        try await device.store.requestLook()
+        #expect(try await device.store.requestLookInPassing(unlessWithin: .zero))
         #expect(await device.engine.cycle().hasDiscovered)
         #expect(puts.value == before)
         clock.advance(by: .seconds(26))
