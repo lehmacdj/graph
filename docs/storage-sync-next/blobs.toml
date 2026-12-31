@@ -523,7 +523,6 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#triesASmallFileFirst",
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#oneHangsDuringAPause",
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#pausesWhileTheBucketTakesNoFiles",
-  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#smallFilesPassALargeOneAfterAPause",
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#pauseEndsMeanwhile",
 ]
 ge = "-"
