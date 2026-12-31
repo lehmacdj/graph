@@ -1,6 +1,7 @@
 {-# LANGUAGE BlockArguments #-}
 {-# LANGUAGE LambdaCase #-}
 {-# LANGUAGE OverloadedStrings #-}
+{-# LANGUAGE PackageImports #-}
 
 -- | What the modules of ge make of changes and of a log. See drivers.py.
 --
@@ -21,11 +22,12 @@ import DAL.SQLite.Database
     openConnection,
     query,
   )
-import Data.ByteArray.Encoding (Base (Base16), convertFromBase, convertToBase)
 import Data.ByteString qualified as B
 import Data.ByteString.Char8 qualified as C
 import Data.ByteString.Lazy qualified as L
 import System.Environment (getArgs)
+-- The package memory, which others need, has this module too.
+import "ram" Data.ByteArray.Encoding (Base (Base16), convertFromBase, convertToBase)
 
 main :: IO ()
 main =
