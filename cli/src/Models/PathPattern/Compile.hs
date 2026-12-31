@@ -136,7 +136,7 @@ structures path = ordNub . mapMaybe normal . toList $ go 0 path
         let sides =
               filter
                 (not . null)
-                [toList (go pos' side) | (pos', side) <- placed pos (unionSides p)]
+                [toList (go pos' side) | (pos', side) <- placed pos (unionSides Relational p)]
          in setFromList (mapMaybe (unionOf (named pos p)) (sequence sides))
       p@(_ :& _) ->
         let choices = map (toList . uncurry go) (groupMembers pos p)
@@ -170,11 +170,13 @@ leaves = \case
   Union _ p q -> leaves p + leaves q
   _ -> 1
 
--- | The sides of a relational union, through nested ones.
-unionSides :: Path -> [Path]
-unionSides = \case
-  p :|| q -> unionSides p ++ unionSides q
-  p -> [p]
+-- | The sides of a union of this kind, through nested ones. A @%targets@ can
+-- give thousands, associated to the left, so none is copied more than once.
+unionSides :: UnionKind -> Path -> [Path]
+unionSides kind p = collect p []
+  where
+    collect (Union k l r) rest | k == kind = collect l (collect r rest)
+    collect q rest = q : rest
 
 -- Adjacent & form one group. In a %all expansion each left operand
 -- contains all the preceding matches, so counting its leaves at each
@@ -844,7 +846,7 @@ resolveStretch ending chain
     combine ::
       [([(Int, [Choices])], [[[RSeg]]])] ->
       [[RSeg]] ->
-      Map (Int, Int) [[RSeg]] ->
+      IntMap (IntMap [[RSeg]]) ->
       Map (Int, [Choices]) Int ->
       [[[Item Int]]]
     combine [] routes _ _ =
@@ -897,24 +899,26 @@ resolveStretch ending chain
               combine
                 rest
                 (reverse way <> routes)
-                ( foldl'
-                    (\acc (r, picks') -> foldl' (\acc' k -> Map.insertWith (<>) k [r] acc') acc picks')
-                    bySide
-                    picked
-                )
+                (foldl' remember bySide picked)
                 (settledBy way)
                 <> go more
           | otherwise = go more
           where
             picked = [(r, mapToList (sidesOn r)) | r <- way]
+        -- Look only at sides a previous route took. Enumerating every
+        -- possible side for each choice is quadratic even for one route.
+        remember acc (r, picks') = foldl' add acc picks'
+          where
+            add m (name, i) =
+              IntMap.insertWith (IntMap.unionWith (<>)) name (IntMap.singleton i [r]) m
         fitsIn (route', picks') =
           all
             (gluesWith ending route')
             [ other
             | (name, i) <- picks',
-              (i', _) <- zip [0 ..] (sidesOf name),
+              (i', others) <- IntMap.toAscList (IntMap.findWithDefault mempty name bySide),
               i' /= i,
-              other <- findWithDefault [] (name, i') bySide
+              other <- others
             ]
     -- whether a segment is a side with a group that a route chose
     chooses = \case
@@ -1376,7 +1380,7 @@ scopeChain path = go 0 path >>= settle
               Relational -> named pos p
               Shared -> negate (named pos p) - 1
          in oneOf name $
-              mapMaybe (uncurry go) (placed pos (sidesOfKind kind p))
+              mapMaybe (uncurry go) (placed pos (unionSides kind p))
       p@(_ :& _) -> do
         cs <- traverse (uncurry go) (groupMembers pos p)
         Just [SGroup (named pos p) (concatMap conjuncts cs)]
@@ -1384,9 +1388,6 @@ scopeChain path = go 0 path >>= settle
         a <- go pos p
         b <- go (pos + leaves p) q
         sequenced a b
-    sidesOfKind kind = \case
-      Union kind' p q | kind' == kind -> sidesOfKind kind p <> sidesOfKind kind q
-      p -> [p]
     -- every side that is written is a side of its own, as for the
     -- compiler ('norm'): a union of two sides written the same is also
     -- read as one step

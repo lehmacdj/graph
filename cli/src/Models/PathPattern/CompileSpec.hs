@@ -416,23 +416,32 @@ spec_compileRootJoin = describe "a leading @ before an @N conjunct" do
     alternativesUpToOrder [path| ((@/c | c) & g)/(@000000000001 & d) |]
       `shouldBe` alternativesUpToOrder [path| (c & g)/(@000000000001 & d) |]
 
--- A %all(note) expands to a left-associated & of the matches.
-spec_compileManyConjuncts :: Spec
-spec_compileManyConjuncts = describe "a group of many conjuncts" do
-  let paths n =
-        foldl1Ex'
-          (P.:&)
-          [[path| note |] P.:/ P.Absolute (smallNID i) | i <- [1 .. n]]
-          P.:/ [path| open/@ |]
-      grows :: (P.Path -> IO ()) -> IO ()
-      grows run = do
-        lesser <- allocatedBy (run (paths 50))
-        greater <- allocatedBy (run (paths 400))
-        greater `shouldSatisfy` (< 20 * lesser)
-  it "checks for copied joins with roughly linear allocation" $
-    grows \p -> checkCopies p `shouldBe` Right []
-  it "compiles with roughly linear allocation" $
-    grows \p -> void (evaluate (force (compilePath p)))
+-- %all and %targets can give even a short query thousands of
+-- left-associated conjuncts or union sides.
+spec_compileLargeExpansions :: Spec
+spec_compileLargeExpansions = do
+  describe "a group of many conjuncts" $
+    growsWith 50 \n ->
+      foldl1Ex'
+        (P.:&)
+        [[path| note |] P.:/ P.Absolute (smallNID i) | i <- [1 .. n]]
+        P.:/ [path| open/@ |]
+  describe "a union of many targets" $
+    growsWith 100 \n ->
+      foldl' (P.:||) P.Zero [P.Absolute (smallNID i) | i <- [1 .. n]]
+        P.:/ [path| due/@ |]
+  where
+    growsWith :: Int -> (Int -> P.Path) -> Spec
+    growsWith small paths = do
+      let grows :: (P.Path -> IO ()) -> IO ()
+          grows run = do
+            lesser <- allocatedBy (run (paths small))
+            greater <- allocatedBy (run (paths (8 * small)))
+            greater `shouldSatisfy` (< 20 * lesser)
+      it "checks for copied joins with roughly linear allocation" $
+        grows \p -> checkCopies p `shouldBe` Right []
+      it "compiles with roughly linear allocation" $
+        grows \p -> void (evaluate (force (compilePath p)))
 
 -- | A union of many joined sides costs what its alternatives cost, not a
 -- reading for each subset of its sides.
