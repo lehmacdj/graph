@@ -833,6 +833,18 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         }
     }
 
+    /// The screen of a label shows only the links from and to it.
+    @MainActor @Test func theQuestionBeforeDeletingALabel() async throws {
+        for _ in 1...3 { try await insertEdge(from: NID.random(), to: b, via: "label") }
+        let label = try #require(try await store.view(of: node(b)).incoming.first?.label.id)
+        let vm = GraphRepositoryNodeVM(nid: NID(representation: label.text)!, graphRepository: repository)
+        let warning = try await vm.edgesDeleted().warning
+        for part in ["on every device", "the 1 link from and to it", "the label of 3 links between other nodes"] {
+            #expect(warning.contains(part), "\(warning)")
+        }
+        #expect(!DeletedEdges(ofNode: 2, labelled: 0).warning.contains("label"))
+    }
+
     @MainActor @Test func aRefusedDeletionIsReported() async throws {
         let node = try await store.edit { try $0.createNode() }
         let created = try #require(NID(representation: node.text))

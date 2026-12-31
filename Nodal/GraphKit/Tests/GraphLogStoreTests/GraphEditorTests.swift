@@ -610,6 +610,31 @@ import Testing
         }
     }
 
+    /// Each edge counts once, whichever places the node has in it.
+    @Test func edgesDeletedWithANode() async throws {
+        try await store.edit { graph in
+            for (source, sink) in [(1, 2), (3, 4), (9, 9), (9, 5), (5, 9)] {
+                try graph.insertEdge(from: node(source), .text("label"), to: node(sink))
+            }
+        }
+        let label = try await plainLabels("label")[0]
+        try await store.edit {
+            for (source, sink) in [(label, node(1)), (node(1), label)] {
+                try $0.insertEdge(from: source, .node(label), to: sink)
+            }
+        }
+        #expect(try await store.edgesDeleted(with: node(9)) == DeletedEdges(ofNode: 3, labelled: 0))
+        // the edge that makes it a plain label, and the last two
+        let deleted = DeletedEdges(ofNode: 3, labelled: 5)
+        #expect(try await store.edgesDeleted(with: label) == deleted)
+        let before = try await store.count("edge")
+        try await store.edit { try $0.deleteNode(label) }
+        #expect(try await store.count("edge") == before - 8)
+        await #expect(throws: GraphEditError.systemNode(SystemNodes.tags)) {
+            try await store.edgesDeleted(with: SystemNodes.tags)
+        }
+    }
+
     /// The app shows a label in conflict in a row of its own. Removing that edge, or one with
     /// a text of it, must not take the other rows along.
     @Test func removalWithALabelInConflict() async throws {

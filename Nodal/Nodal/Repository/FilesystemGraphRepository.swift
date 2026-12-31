@@ -74,6 +74,10 @@ actor FilesystemGraphRepository: GraphRepository, NodeUpdatesSource {
         throw ReadOnly()
     }
 
+    func edgesDeleted(with nid: NID) async throws -> DeletedEdges {
+        throw ReadOnly()
+    }
+
     nonisolated var isEditable: Bool { false }
 
     func deleteEdge(from: NID, to: NID, via transition: EdgeLabel, evenIfLost: Bool) async throws {

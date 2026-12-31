@@ -7,6 +7,7 @@
 
 @testable import Nodal
 import Foundation
+import GraphLogStore
 
 /// A ``GraphRepository`` that serves a single node with test-controlled data.
 ///
@@ -55,6 +56,7 @@ actor MockGraphRepository: GraphRepository {
     // MARK: unused by these tests
 
     func deleteNode(withId id: NID) async throws {}
+    func edgesDeleted(with nid: NID) async throws -> DeletedEdges { DeletedEdges(ofNode: 0, labelled: 0) }
     nonisolated var isEditable: Bool { false }
     func deleteEdge(from: NID, to: NID, via transition: EdgeLabel, evenIfLost: Bool) async throws {}
     func set(_ child: NID, of parent: NID, in list: ChildList, included: Bool) async throws {}

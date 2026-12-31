@@ -113,6 +113,10 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         try await store.edit { try $0.deleteNode(id.node) }
     }
 
+    func edgesDeleted(with nid: NID) async throws -> DeletedEdges {
+        try await store.edgesDeleted(with: nid.node)
+    }
+
     nonisolated var isEditable: Bool { true }
 
     func deleteEdge(from: NID, to: NID, via transition: EdgeLabel, evenIfLost: Bool) async throws {

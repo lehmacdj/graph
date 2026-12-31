@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import GraphLogStore
 
 class MockNodeVM: NodeVM {
     let nid: NID
@@ -54,6 +55,7 @@ class MockNodeVM: NodeVM {
     func dataUpdates(
         of version: DataConflict.Version, downloading: Bool
     ) async -> AsyncStream<Loading<LocalData>> { .noVersions }
+    func edgesDeleted() async throws -> DeletedEdges { DeletedEdges(ofNode: 2, labelled: 0) }
     func forceRemove() async throws {}
 }
 

@@ -393,6 +393,18 @@ public struct NodeSummary: Hashable, Sendable {
     public let isReappearedStub: Bool
 }
 
+/// The edges that go with a node that is deleted.
+public struct DeletedEdges: Hashable, Sendable {
+    /// Those from or to the node.
+    public let ofNode: Int
+    /// Those between other nodes that the node labels.
+    public let labelled: Int
+
+    public init(ofNode: Int, labelled: Int) {
+        (self.ofNode, self.labelled) = (ofNode, labelled)
+    }
+}
+
 extension LogStore {
     var labelReader: LabelReader { LabelReader(tables: tables, blobs: blobs) }
 
@@ -458,6 +470,16 @@ extension LogStore {
                 tags: Set(try reader.labels(Set(names.map { NodeID($0.text(0))! })).values),
                 isInConflict: isInConflict,
                 isReappearedStub: try reader.isReappearedStub(node))
+        }
+    }
+
+    /// What `GraphEditor.deleteNode` would delete along with the node now. Throws if it would refuse.
+    public func edgesDeleted(with node: NodeID) throws -> DeletedEdges {
+        if SystemNodes.fixedIDs.contains(node) { throw GraphEditError.systemNode(node) }
+        return try read {
+            let ofNode = Set(try tables.edges(.source, node) + tables.edges(.sink, node))
+            let labelled = Set(try tables.edges(.label, node)).subtracting(ofNode)
+            return DeletedEdges(ofNode: ofNode.count, labelled: labelled.count)
         }
     }
 

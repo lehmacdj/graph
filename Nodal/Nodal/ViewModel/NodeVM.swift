@@ -6,6 +6,7 @@
 //
 
 import Foundation
+import GraphLogStore
 import Observation
 
 struct NodeState {
@@ -146,6 +147,9 @@ protocol NodeVM: Observable {
 
     /// See ``GraphRepository/dataUpdates(of:downloading:)``.
     func dataUpdates(of version: DataConflict.Version, downloading: Bool) async -> AsyncStream<Loading<LocalData>>
+
+    /// See ``GraphRepository/edgesDeleted(with:)``.
+    func edgesDeleted() async throws -> DeletedEdges
 
     /// Throws if the graph refused the deletion or it failed.
     func forceRemove() async throws

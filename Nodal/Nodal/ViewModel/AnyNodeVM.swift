@@ -7,6 +7,7 @@
 
 import Combine
 import Foundation
+import GraphLogStore
 
 @Observable final class AnyNodeVM: NodeVM {
     init(erasing underlying: NodeVM) {
@@ -66,6 +67,10 @@ import Foundation
         of version: DataConflict.Version, downloading: Bool
     ) async -> AsyncStream<Loading<LocalData>> {
         await underlying.dataUpdates(of: version, downloading: downloading)
+    }
+
+    func edgesDeleted() async throws -> DeletedEdges {
+        try await underlying.edgesDeleted()
     }
 
     func forceRemove() async throws {

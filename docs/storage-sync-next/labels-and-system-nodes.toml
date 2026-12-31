@@ -595,6 +595,15 @@ app = [
 
 [[rule]]
 section = "membership-tags-descriptions-and-lists"
+text = "The question says both numbers, and that they go on every device."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#edgesDeletedWithANode",
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#theQuestionBeforeDeletingALabel",
+]
+
+[[rule]]
+section = "membership-tags-descriptions-and-lists"
 text = 'The member label is shown as a symbol and the word "member", not as `.`.'
 ge = "-"
 app = [

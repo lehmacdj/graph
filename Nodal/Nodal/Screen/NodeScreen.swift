@@ -5,8 +5,30 @@
 //  Created by Devin Lehmacher on 10/15/22.
 //
 
+import GraphLogStore
 import SwiftUI
 import UniformTypeIdentifiers
+
+extension DeletedEdges {
+    /// What the user must know before deleting the node. Its screen shows only the links from and to
+    /// it, so of a label it would look as if few links went.
+    var warning: String {
+        func links(_ count: Int) -> String { "\(count.formatted()) \(count == 1 ? "link" : "links")" }
+        var sentences = [
+            "This deletes the node and its data on every device that has this graph, with the "
+                + "\(links(ofNode)) from and to it."
+        ]
+        if labelled > 0 {
+            sentences.append(
+                "The node is also the label of \(links(labelled)) between other nodes, which will be "
+                    + "deleted too.")
+        }
+        sentences.append(
+            "Nodes that only this one leads to are kept, but you can find them only with gc in ge. "
+                + "This can't be undone.")
+        return sentences.joined(separator: " ")
+    }
+}
 
 @MainActor
 struct NodeScreen: View {
@@ -17,7 +39,8 @@ struct NodeScreen: View {
     }
 
     @State var showingLinks: Bool = false
-    @State var showingForceDeleteNodeConfirmation: Bool = false
+    /// What deleting the node would delete too, while the user is asked.
+    @State var deletion: DeletedEdges?
     @State var addingTag = false
     /// Of data that isn't shown, if the graph says anything of it.
     @State var dataDescription: DataDescription?
@@ -163,7 +186,7 @@ struct NodeScreen: View {
                     Label("Add tag…", systemImage: "tag")
                 }
                 Button("Force delete node", role: .destructive) {
-                    showingForceDeleteNodeConfirmation = true
+                    perform({ deletion = try await vm.edgesDeleted() }, as: "Can't delete the node")
                 }
                 // TODO: "smart" actions that lists some common actions on nodes that can be done quickly
                 // e.g. apply specific tags
@@ -210,16 +233,15 @@ struct NodeScreen: View {
             .toolbar { toolbarContent(for: state) }
             .alert(
                 "Really force delete node?",
-                isPresented: $showingForceDeleteNodeConfirmation,
-                actions: {
+                isPresented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
+                presenting: deletion,
+                actions: { _ in
                     Button("Delete", role: .destructive) {
                         // TODO: make state a state machine that transitions to a deleted state
                         perform(vm.forceRemove, as: "Can't delete the node")
                     }
                 },
-                message: {
-                    Text("Force deleting a node is not reversible.")
-                }
+                message: { Text($0.warning) }
             )
             .addTagAlert(isPresented: $addingTag, addTag: vm.addTag)
     }

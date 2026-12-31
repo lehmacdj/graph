@@ -7,6 +7,7 @@
 
 import Foundation
 import AsyncAlgorithms
+import GraphLogStore
 
 @Observable
 final class GraphRepositoryNodeVM: NodeVM {
@@ -173,6 +174,10 @@ final class GraphRepositoryNodeVM: NodeVM {
         of version: DataConflict.Version, downloading: Bool
     ) async -> AsyncStream<Loading<LocalData>> {
         await graphRepository.dataUpdates(of: version, downloading: downloading)
+    }
+
+    func edgesDeleted() async throws -> DeletedEdges {
+        try await graphRepository.edgesDeleted(with: nid)
     }
 
     /// Deletes the node with all of its edges and its data.

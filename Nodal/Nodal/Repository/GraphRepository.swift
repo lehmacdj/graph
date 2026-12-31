@@ -59,6 +59,10 @@ protocol GraphRepository: Actor {
 
     func deleteNode(withId id: NID) async throws
 
+    /// What ``deleteNode(withId:)`` would delete along with the node, for the user to know before.
+    /// Throws if it would refuse.
+    func edgesDeleted(with nid: NID) async throws -> DeletedEdges
+
     /// Whether the app can edit this kind of graph. If not, other programs edit its files, and
     /// ``dataFile(of:)`` is the node's own one.
     nonisolated var isEditable: Bool { get }
