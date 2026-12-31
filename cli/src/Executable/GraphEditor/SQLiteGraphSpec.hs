@@ -2386,8 +2386,11 @@ spec_labelsInCommands = do
         `shouldBe` 1
   it "describes nodes whatever the user calls the label for that" $
     withAuthors \dir _ -> do
+      ge dir "at author desc earlier" >>= \(code, _, err) -> (code, err) `shouldBe` (0, "")
       withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx ->
         for_ (lookup "description" hierarchyLabels) \own -> Store.setBytes tx own "note"
+      -- one that was written before stays one
+      ge dir "at author/note cat" `shouldReturn` (0, "earlier", "")
       ge dir "at author desc hello" >>= \(code, _, err) -> (code, err) `shouldBe` (0, "")
       (_, out, _) <- ge dir "ls author/note"
       decodeUtf8 out `shouldSatisfy` (("note" :: Text) `isInfixOf`)

@@ -330,6 +330,15 @@ app = "-"
 
 [[rule]]
 section = "system-nodes"
+text = "Every description stays one, and `desc` goes on working."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#describes nodes whatever the user calls the label for that",
+]
+app = "-"
+gap = "That the app shows a description from before stays unchecked."
+
+[[rule]]
+section = "system-nodes"
 text = "No program finds a system node or a system label by its name or by a label's text"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#describes nodes whatever the user calls the label for that",
