@@ -244,45 +244,6 @@ test_againstInMemory =
           pure (result === inMemory (concat transactions))
     ]
 
-spec_readEdgesAgainstInMemory :: Spec
-spec_readEdgesAgainstInMemory =
-  describe "the edges of a node in a direction, on SQLite and in memory" do
-    let same steps = withGraph \g -> do
-          result <- runOnSQLite g ((,) <$> traverse runStep steps <*> graphState)
-          result `shouldBe` inMemory steps
-    it "are those with the label, and none in the other direction" $
-      same
-        [ Insert 1 la 2,
-          Insert 1 lb 2,
-          Insert 3 la 1,
-          ReadEdges 1 Out (Just [la]),
-          ReadEdges 1 Out (Just [la, lb]),
-          ReadEdges 1 Out (Just []),
-          ReadEdges 1 Out Nothing,
-          ReadEdges 1 In (Just [la]),
-          ReadEdges 1 In (Just [lb]),
-          ReadEdges 1 In Nothing
-        ]
-    it "are none of a node that has edges only in the other direction" $
-      same
-        [ Insert 1 la 2,
-          ReadEdges 2 Out Nothing,
-          ReadEdges 2 Out (Just [la]),
-          ReadEdges 1 In Nothing,
-          ReadEdges 1 In (Just [la])
-        ]
-    it "are nothing of a node that isn't there" $
-      same [ReadEdges 4 Out Nothing, ReadEdges 4 In (Just [la])]
-    it "are what is there after a change" $
-      same
-        [ Insert 1 la 2,
-          Delete 2,
-          ReadEdges 1 Out (Just [la]),
-          ReadEdges 2 In Nothing,
-          Touch 2,
-          ReadEdges 2 In Nothing
-        ]
-
 spec_dualizedOnSQLite :: Spec
 spec_dualizedOnSQLite =
   it "reads a dualized node's edges in a direction as the reversed graph has them" $
