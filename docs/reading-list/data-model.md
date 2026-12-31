@@ -83,7 +83,7 @@ A graph is the set of its operations, and <b>every graph keeps its log, local gr
 <b>Node ids, and texts whose content is present, are compared exactly, as sequences of code points</b> (equivalently, as UTF-8 bytes).
 
 - ge: [orders labels as their texts](../../cli/src/Graph/TextLabels.hs#L152)
-- app: [text sorts by code points](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L811) – `String`'s `<` finds these equal.
+- app: [text sorts by code points](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L849) – `String`'s `<` finds these equal.
 - app: [listing order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L683)
 - Not checked: Only the order of labels is checked, and not every place that compares texts.
 

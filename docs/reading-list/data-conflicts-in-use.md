@@ -45,8 +45,8 @@ It is not part of the format: <b>every device stores all the current versions, a
 <b>A conflict is always shown with every content. No rule, such as taking the latest, resolves it silently.</b>
 
 - ge: [refuses to choose between versions, and lists them](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3180)
-- app: [data in conflict](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L281)
-- app: [keeping all versions](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L336)
+- app: [data in conflict](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L320)
+- app: [keeping all versions](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L375)
 
 ## [Naming and showing a version](../../docs/storage-sync-next/data-conflicts-in-use.md#naming-and-showing-a-version)
 
@@ -70,7 +70,7 @@ It is not part of the format: <b>every device stores all the current versions, a
 What is shown with a version: <b>the device's name, the time it was written, and its size</b>.
 
 - ge: [lists the contents in columns](../../cli/src/Graph/Versions.hs#L235)
-- app: [keeping a version leaves what arrived since](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L320)
+- app: [keeping a version leaves what arrived since](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L359)
 - Not checked: No test of the app looks at the size. The time isn't checked.
 
 <b>`ge` adds `(this device)` after its own device's name.</b>
@@ -81,7 +81,7 @@ What is shown with a version: <b>the device's name, the time it was written, and
 <b>The time is that of the version's operation, in local time.</b>
 
 - ge: [shows when each version was written by the offset of that time](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3193)
-- app: [times of versions](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L407)
+- app: [times of versions](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L446)
 - Not checked: The app's test gives the zone itself.
 
 A version that restates another, when a conflict is resolved by choosing a version or in `split`, <b>shows the device and time of the operation that restates it</b>.
@@ -93,7 +93,7 @@ A version that restates another, when a conflict is resolved by choosing a versi
 <b>If a time is ambiguous in the list, seconds are shown too, and the year is shown if it isn't the current one.</b>
 
 - ge: [lists the contents in columns](../../cli/src/Graph/Versions.hs#L235)
-- app: [times of versions](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L407)
+- app: [times of versions](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L446)
 
 <b>`ge` reads names from its local table</b> (see Local database), since it has neither credentials nor keys.
 
@@ -214,7 +214,7 @@ Resolving <b>writes a version with the chosen content, or a deletion, that repla
 - ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3212)
 - ge: [removes the data in conflict](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3261)
 - ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3217)
-- app: [keeping a version leaves what arrived since](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L320)
+- app: [keeping a version leaves what arrived since](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L359)
 - shared case: [conflict resolved](../../docs/storage-sync-vectors/merge.json#L1606)
 
 <b>It must not only kill the other versions</b>: if two devices then chose differently, each would kill the other's choice, …
@@ -232,8 +232,8 @@ Resolving <b>writes a version with the chosen content, or a deletion, that repla
 
 <b>Each content has a row with its device, time and size, and a preview</b>: the first lines of a text, or a thumbnail of an image that is on the device.
 
-- app: [keeping a version leaves what arrived since](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L320)
-- app: [times of versions](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L407)
+- app: [keeping a version leaves what arrived since](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L359)
+- app: [times of versions](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L446)
 - Not checked: Nothing checks the screen itself, with the sizes, the previews and the words for a deletion.
 
 <b>A tap shows the whole version, and downloads it if needed.</b>
@@ -242,14 +242,14 @@ Resolving <b>writes a version with the chosen content, or a deletion, that repla
 
 Keep both, or Keep all if there are more than two, <b>when at least two contents are not deletions</b>.
 
-- app: [a content and a deletion are not split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L799)
-- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L696)
+- app: [a content and a deletion are not split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L837)
+- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L734)
 
 <b>This is `split`, with the oldest content that is not a deletion kept.</b>
 
-- app: [keeping all versions](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L336)
-- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L696)
-- app: [split keeps no deletion](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L783) – The node must not lose its data because a deletion is the oldest version.
+- app: [keeping all versions](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L375)
+- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L734)
+- app: [split keeps no deletion](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L821) – The node must not lose its data because a deletion is the oldest version.
 
 <a name="no-test-2"></a><b>A child whose data is in conflict has a badge on its row.</b>
 
@@ -258,11 +258,11 @@ Keep both, or Keep all if there are more than two, <b>when at least two contents
 
 <b>If a label's name is in conflict, it also has a badge, and its screen shows the versions of the name node with the same actions.</b>
 
-- app: [names in conflict](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L353) – A label is marked where it is on an edge, and its own screen shows the conflict.
+- app: [names in conflict](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L392) – A label is marked where it is on an edge, and its own screen shows the conflict.
 
 <b>Keeping a version replaces exactly the versions that the screen showed.</b>
 
-- app: [keeping a version leaves what arrived since](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L320)
+- app: [keeping a version leaves what arrived since](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L359)
 
 <b>Deleting a node whose data is in conflict goes ahead, as `rmnf` does.</b>
 
@@ -292,13 +292,13 @@ Keep both, or Keep all if there are more than two, <b>when at least two contents
 
 - ge: [lists the nodes that nothing or only system nodes lead to](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3724)
 - ge: [lists those that tags lead to when asked](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3726)
-- app: [unreached nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L973) – The graph of `spec_unreachedNodes` in `ge`, where `gc` lists 2, 3, 9 and 8.
+- app: [unreached nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1011) – The graph of `spec_unreachedNodes` in `ge`, where `gc` lists 2, 3, 9 and 8.
 - Not checked: The app has no list. It only asks before the last way to a node goes.
 
 <b>A node counts as reached if a path of any length leads to it.</b>
 
 - ge: [lists the nodes that nothing or only system nodes lead to](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3724)
-- app: [unreached nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L973)
+- app: [unreached nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1011)
 - Not checked: No path in the tests is longer than one edge from the origin.
 
 <b>The walk from the origin stops at `tags`</b>, which the hierarchy links to.
@@ -312,7 +312,7 @@ Keep both, or Keep all if there are more than two, <b>when at least two contents
 <b>It leaves out system nodes, labels (every node that labels an edge) with their names and descriptions, and the nodes that make up the trees of tags, types, extensions and import URLs.</b>
 
 - ge: [lists the nodes that nothing or only system nodes lead to](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3724)
-- app: [unreached nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L973)
+- app: [unreached nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1011)
 - Not checked: No test has a description, an extension or the domain of an import URL.
 
 It also leaves out the stubs of merges, <b>if they have one redirect and no other live edge or data</b>, since those are unreachable on purpose.

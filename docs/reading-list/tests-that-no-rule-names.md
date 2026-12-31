@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-1899 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+1903 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -1424,129 +1424,129 @@
 - [sides that differ in a leading @ before a fork are two sides, and neither jumps](../../cli/src/Models/PathPattern/CompileSpec.hs#L402)
 - [a leading @ before a side that does not fork changes nothing](../../cli/src/Models/PathPattern/CompileSpec.hs#L415)
 
-**compile many conjuncts**
+**compile large expansions**
 
-- [checks for copied joins with roughly linear allocation](../../cli/src/Models/PathPattern/CompileSpec.hs#L432)
-- [compiles with roughly linear allocation](../../cli/src/Models/PathPattern/CompileSpec.hs#L434)
-- [compile many joined sides](../../cli/src/Models/PathPattern/CompileSpec.hs#L439)
+- [checks for copied joins with roughly linear allocation](../../cli/src/Models/PathPattern/CompileSpec.hs#L441)
+- [compiles with roughly linear allocation](../../cli/src/Models/PathPattern/CompileSpec.hs#L443)
+- [compile many joined sides](../../cli/src/Models/PathPattern/CompileSpec.hs#L448)
 
 **compile independent unions**
 
-- [a union chooses once for each copy it has in the end](../../cli/src/Models/PathPattern/CompileSpec.hs#L488)
+- [a union chooses once for each copy it has in the end](../../cli/src/Models/PathPattern/CompileSpec.hs#L497)
 
 **compile sub unions**
 
-- [a side that absorbs a prefix left out](../../cli/src/Models/PathPattern/CompileSpec.hs#L546)
-- [a side with several outputs left out](../../cli/src/Models/PathPattern/CompileSpec.hs#L549)
-- [random unions of three to six sides](../../cli/src/Models/PathPattern/CompileSpec.hs#L552)
+- [a side that absorbs a prefix left out](../../cli/src/Models/PathPattern/CompileSpec.hs#L555)
+- [a side with several outputs left out](../../cli/src/Models/PathPattern/CompileSpec.hs#L558)
+- [random unions of three to six sides](../../cli/src/Models/PathPattern/CompileSpec.hs#L561)
 
 **compile choices written out**
 
-- [an @ conjunct that chooses an @N side tests the current node](../../cli/src/Models/PathPattern/CompileSpec.hs#L788)
-- [where every copy chose it, a side is as it is written alone](../../cli/src/Models/PathPattern/CompileSpec.hs#L800)
-- [a leading @ in a side at the root is no side of its own](../../cli/src/Models/PathPattern/CompileSpec.hs#L806)
+- [an @ conjunct that chooses an @N side tests the current node](../../cli/src/Models/PathPattern/CompileSpec.hs#L797)
+- [where every copy chose it, a side is as it is written alone](../../cli/src/Models/PathPattern/CompileSpec.hs#L809)
+- [a leading @ in a side at the root is no side of its own](../../cli/src/Models/PathPattern/CompileSpec.hs#L815)
 
 **compile root joins**
 
-- [a leading @ in a root conjunct, alone or as a side of a union](../../cli/src/Models/PathPattern/CompileSpec.hs#L861)
-- [@N and !{…} at the root, and a conjunction nested in another](../../cli/src/Models/PathPattern/CompileSpec.hs#L872)
+- [a leading @ in a root conjunct, alone or as a side of a union](../../cli/src/Models/PathPattern/CompileSpec.hs#L870)
+- [@N and !{…} at the root, and a conjunction nested in another](../../cli/src/Models/PathPattern/CompileSpec.hs#L881)
 
 **compile interchangeable prefixes**
 
-- [random prefixes rewritten at one place](../../cli/src/Models/PathPattern/CompileSpec.hs#L928)
-- [a lone @ conjunct is no exception any more](../../cli/src/Models/PathPattern/CompileSpec.hs#L945)
+- [random prefixes rewritten at one place](../../cli/src/Models/PathPattern/CompileSpec.hs#L937)
+- [a lone @ conjunct is no exception any more](../../cli/src/Models/PathPattern/CompileSpec.hs#L954)
 
 **compile contradictions**
 
-- [one alternative of many choices that contradict a join](../../cli/src/Models/PathPattern/CompileSpec.hs#L1190)
-- [a conjunct that cannot be satisfied leaves nothing, wherever it is written](../../cli/src/Models/PathPattern/CompileSpec.hs#L1196)
-- [a route that can only choose one side settles it for the others](../../cli/src/Models/PathPattern/CompileSpec.hs#L1205)
-- [a union of targets after a join has its targets for alternatives](../../cli/src/Models/PathPattern/CompileSpec.hs#L1214)
+- [one alternative of many choices that contradict a join](../../cli/src/Models/PathPattern/CompileSpec.hs#L1199)
+- [a conjunct that cannot be satisfied leaves nothing, wherever it is written](../../cli/src/Models/PathPattern/CompileSpec.hs#L1205)
+- [a route that can only choose one side settles it for the others](../../cli/src/Models/PathPattern/CompileSpec.hs#L1214)
+- [a union of targets after a join has its targets for alternatives](../../cli/src/Models/PathPattern/CompileSpec.hs#L1223)
 
 **compile wild is union**
 
-- [… \~ …](../../cli/src/Models/PathPattern/CompileSpec.hs#L1452)
+- [… \~ …](../../cli/src/Models/PathPattern/CompileSpec.hs#L1461)
 
 **compile examples**
 
-- [(a & b)/@ & c](../../cli/src/Models/PathPattern/CompileSpec.hs#L1533)
-- [appending /@ to (a & b)/@ & c joins every output](../../cli/src/Models/PathPattern/CompileSpec.hs#L1541)
-- [x/@/(@ & a)/@ shares x, so a is a loop](../../cli/src/Models/PathPattern/CompileSpec.hs#L1563)
-- [(@ & a)/@ is a loop on current](../../cli/src/Models/PathPattern/CompileSpec.hs#L1570)
-- [\*/@/(b & c) shares the wildcard edge](../../cli/src/Models/PathPattern/CompileSpec.hs#L1576)
-- [an @ alternative joins, so (@ + a)/@N tests current](../../cli/src/Models/PathPattern/CompileSpec.hs#L1598)
-- [an @ alternative on the right joins the prefix](../../cli/src/Models/PathPattern/CompileSpec.hs#L1603)
-- [Show prints the helper syntax (a node spec joins, sharing a)](../../cli/src/Models/PathPattern/CompileSpec.hs#L1637)
+- [(a & b)/@ & c](../../cli/src/Models/PathPattern/CompileSpec.hs#L1542)
+- [appending /@ to (a & b)/@ & c joins every output](../../cli/src/Models/PathPattern/CompileSpec.hs#L1550)
+- [x/@/(@ & a)/@ shares x, so a is a loop](../../cli/src/Models/PathPattern/CompileSpec.hs#L1572)
+- [(@ & a)/@ is a loop on current](../../cli/src/Models/PathPattern/CompileSpec.hs#L1579)
+- [\*/@/(b & c) shares the wildcard edge](../../cli/src/Models/PathPattern/CompileSpec.hs#L1585)
+- [an @ alternative joins, so (@ + a)/@N tests current](../../cli/src/Models/PathPattern/CompileSpec.hs#L1607)
+- [an @ alternative on the right joins the prefix](../../cli/src/Models/PathPattern/CompileSpec.hs#L1612)
+- [Show prints the helper syntax (a node spec joins, sharing a)](../../cli/src/Models/PathPattern/CompileSpec.hs#L1646)
 
 **compile oracle**
 
-- [named only while it runs](../../cli/src/Models/PathPattern/CompileSpec.hs#L1976)
-- [an alternative in which the routes chose different sides](../../cli/src/Models/PathPattern/CompileSpec.hs#L1986)
-- [an alternative that is no path without unions](../../cli/src/Models/PathPattern/CompileSpec.hs#L1990)
+- [named only while it runs](../../cli/src/Models/PathPattern/CompileSpec.hs#L1985)
+- [an alternative in which the routes chose different sides](../../cli/src/Models/PathPattern/CompileSpec.hs#L1995)
+- [an alternative that is no path without unions](../../cli/src/Models/PathPattern/CompileSpec.hs#L1999)
 
 **compile union free**
 
-- [outside the two classes exactly as before](../../cli/src/Models/PathPattern/CompileSpec.hs#L2065)
-- [route 0 has the steps it had](../../cli/src/Models/PathPattern/CompileSpec.hs#L2073)
-- [the class is met, and changes what a path compiles to](../../cli/src/Models/PathPattern/CompileSpec.hs#L2081)
+- [outside the two classes exactly as before](../../cli/src/Models/PathPattern/CompileSpec.hs#L2074)
+- [route 0 has the steps it had](../../cli/src/Models/PathPattern/CompileSpec.hs#L2082)
+- [the class is met, and changes what a path compiles to](../../cli/src/Models/PathPattern/CompileSpec.hs#L2090)
 
 **compile product**
 
-- [random conjunctions with joins, unions and conjuncts without a step](../../cli/src/Models/PathPattern/CompileSpec.hs#L2264)
-- [with the routes in the same order when no conjunct forks or chooses](../../cli/src/Models/PathPattern/CompileSpec.hs#L2270)
-- [a shared union is chosen before](../../cli/src/Models/PathPattern/CompileSpec.hs#L2305)
+- [random conjunctions with joins, unions and conjuncts without a step](../../cli/src/Models/PathPattern/CompileSpec.hs#L2273)
+- [with the routes in the same order when no conjunct forks or chooses](../../cli/src/Models/PathPattern/CompileSpec.hs#L2279)
+- [a shared union is chosen before](../../cli/src/Models/PathPattern/CompileSpec.hs#L2314)
 
 **compile reversal**
 
-- [between two groups such a conjunct is refused, as is its reverse](../../cli/src/Models/PathPattern/CompileSpec.hs#L2437)
+- [between two groups such a conjunct is refused, as is its reverse](../../cli/src/Models/PathPattern/CompileSpec.hs#L2446)
 
 **compile union is its choices**
 
-- [the routes that all chose p are C\[p\]](../../cli/src/Models/PathPattern/CompileSpec.hs#L2557)
-- [the routes are in the order of C\[p\] also where a conjunct has a join](../../cli/src/Models/PathPattern/CompileSpec.hs#L2565)
-- [a side written alone is no further alternative](../../cli/src/Models/PathPattern/CompileSpec.hs#L2578)
+- [the routes that all chose p are C\[p\]](../../cli/src/Models/PathPattern/CompileSpec.hs#L2566)
+- [the routes are in the order of C\[p\] also where a conjunct has a join](../../cli/src/Models/PathPattern/CompileSpec.hs#L2574)
+- [a side written alone is no further alternative](../../cli/src/Models/PathPattern/CompileSpec.hs#L2587)
 
 **compile repeated conjunct**
 
-- [(b & @)/@1 and (b & @)/(@1 & @1)](../../cli/src/Models/PathPattern/CompileSpec.hs#L2700)
+- [(b & @)/@1 and (b & @)/(@1 & @1)](../../cli/src/Models/PathPattern/CompileSpec.hs#L2709)
 
 **compile chain scoped**
 
-- [a leading @ is a join: the forks of its conjunct meet at the next](../../cli/src/Models/PathPattern/CompileSpec.hs#L2769)
-- [conjuncts in another order are another side](../../cli/src/Models/PathPattern/CompileSpec.hs#L2798)
-- [one walk for a route inside a joined conjunct and one outside it](../../cli/src/Models/PathPattern/CompileSpec.hs#L2809)
-- [the routes of an alternative are listed as its spelling lists them](../../cli/src/Models/PathPattern/CompileSpec.hs#L2825)
-- [an alternative that starts with a side that is only @ is spelled without it](../../cli/src/Models/PathPattern/CompileSpec.hs#L2836)
-- [routes that cross over at a shared join end where a route ends](../../cli/src/Models/PathPattern/CompileSpec.hs#L2843)
-- [nesting a joined conjunction after a union changes nothing](../../cli/src/Models/PathPattern/CompileSpec.hs#L2861)
-- [a side's conjunction keeps its own joins, copy by copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L2915)
+- [a leading @ is a join: the forks of its conjunct meet at the next](../../cli/src/Models/PathPattern/CompileSpec.hs#L2778)
+- [conjuncts in another order are another side](../../cli/src/Models/PathPattern/CompileSpec.hs#L2807)
+- [one walk for a route inside a joined conjunct and one outside it](../../cli/src/Models/PathPattern/CompileSpec.hs#L2818)
+- [the routes of an alternative are listed as its spelling lists them](../../cli/src/Models/PathPattern/CompileSpec.hs#L2834)
+- [an alternative that starts with a side that is only @ is spelled without it](../../cli/src/Models/PathPattern/CompileSpec.hs#L2845)
+- [routes that cross over at a shared join end where a route ends](../../cli/src/Models/PathPattern/CompileSpec.hs#L2852)
+- [nesting a joined conjunction after a union changes nothing](../../cli/src/Models/PathPattern/CompileSpec.hs#L2870)
+- [a side's conjunction keeps its own joins, copy by copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L2924)
 
 **compile copies**
 
-- [a copy is chosen once only when no other union can tell its routes apart](../../cli/src/Models/PathPattern/CompileSpec.hs#L2988)
-- [the routes of a joined conjunct in a joined conjunct are listed as written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L2996)
-- [two unions with conjunctions copy each other](../../cli/src/Models/PathPattern/CompileSpec.hs#L3013)
-- [three unions with conjunctions, each route choosing in any order](../../cli/src/Models/PathPattern/CompileSpec.hs#L3018)
-- [each copy in its own order](../../cli/src/Models/PathPattern/CompileSpec.hs#L3054)
-- [a copy of a conjunct is apart from the other whatever follows](../../cli/src/Models/PathPattern/CompileSpec.hs#L3080)
-- [routes that chose different sides do not meet at a later conjunct's join](../../cli/src/Models/PathPattern/CompileSpec.hs#L3099)
-- [two unions are not each other's only reason for two copies](../../cli/src/Models/PathPattern/CompileSpec.hs#L3114)
+- [a copy is chosen once only when no other union can tell its routes apart](../../cli/src/Models/PathPattern/CompileSpec.hs#L2997)
+- [the routes of a joined conjunct in a joined conjunct are listed as written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L3005)
+- [two unions with conjunctions copy each other](../../cli/src/Models/PathPattern/CompileSpec.hs#L3022)
+- [three unions with conjunctions, each route choosing in any order](../../cli/src/Models/PathPattern/CompileSpec.hs#L3027)
+- [each copy in its own order](../../cli/src/Models/PathPattern/CompileSpec.hs#L3063)
+- [a copy of a conjunct is apart from the other whatever follows](../../cli/src/Models/PathPattern/CompileSpec.hs#L3089)
+- [routes that chose different sides do not meet at a later conjunct's join](../../cli/src/Models/PathPattern/CompileSpec.hs#L3108)
+- [two unions are not each other's only reason for two copies](../../cli/src/Models/PathPattern/CompileSpec.hs#L3123)
 
 **compile grid oracle**
 
-- [on random sides with joins, node tests and shared unions](../../cli/src/Models/PathPattern/CompileSpec.hs#L3164)
-- [the routes that chose a joined side share its walk](../../cli/src/Models/PathPattern/CompileSpec.hs#L3177)
+- [on random sides with joins, node tests and shared unions](../../cli/src/Models/PathPattern/CompileSpec.hs#L3173)
+- [the routes that chose a joined side share its walk](../../cli/src/Models/PathPattern/CompileSpec.hs#L3186)
 
 **compile copied meeting points**
 
-- [gives each union it reads with its place in the path](../../cli/src/Models/PathPattern/CompileSpec.hs#L3426)
-- [refuses a \| of two joined sides before walks that an @N holds, though nothing is copied](../../cli/src/Models/PathPattern/CompileSpec.hs#L3716)
-- [the results that made the rule: an @ on one walk that is no no-op](../../cli/src/Models/PathPattern/CompileSpec.hs#L3741)
-- [does bounded work, however much the path would compile to](../../cli/src/Models/PathPattern/CompileSpec.hs#L3870)
+- [gives each union it reads with its place in the path](../../cli/src/Models/PathPattern/CompileSpec.hs#L3435)
+- [refuses a \| of two joined sides before walks that an @N holds, though nothing is copied](../../cli/src/Models/PathPattern/CompileSpec.hs#L3725)
+- [the results that made the rule: an @ on one walk that is no no-op](../../cli/src/Models/PathPattern/CompileSpec.hs#L3750)
+- [does bounded work, however much the path would compile to](../../cli/src/Models/PathPattern/CompileSpec.hs#L3879)
 
 **compile every side**
 
-- [the review's examples give one result in every order and grouping of their sides](../../cli/src/Models/PathPattern/CompileSpec.hs#L4579)
+- [the review's examples give one result in every order and grouping of their sides](../../cli/src/Models/PathPattern/CompileSpec.hs#L4588)
 
 </details>
 
@@ -2372,13 +2372,14 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift: 5 of 52</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift: 6 of 53</summary>
 
 - [times of neighbors](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L32)
 - [edges without a text name no type](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L270)
 - [damaged index of data](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L373)
 - [labels of a view](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L479)
 - [a view reads its plain labels together](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L505)
+- [summaries](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L695)
 
 </details>
 
@@ -2862,6 +2863,12 @@
 
 </details>
 
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/SQLiteWithoutTotalsTests.swift: 1 of 1</summary>
+
+- [no total of SQ lites memory is kept](../../Nodal/GraphKit/Tests/GraphSyncTests/SQLiteWithoutTotalsTests.swift#L5)
+
+</details>
+
 <details><summary>Nodal/GraphKit/Tests/GraphSyncTests/SegmentGroupsTests.swift: 4 of 6</summary>
 
 - [groups grow](../../Nodal/GraphKit/Tests/GraphSyncTests/SegmentGroupsTests.swift#L55)
@@ -3151,22 +3158,24 @@
 
 </details>
 
-<details><summary>Nodal/NodalTests/LogGraphRepositoryTests.swift: 14 of 37</summary>
+<details><summary>Nodal/NodalTests/LogGraphRepositoryTests.swift: 16 of 39</summary>
 
-- [later watchers of a node](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L123)
-- [a watched node is not read for each watcher](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L142)
-- [follows the texts of labels](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L167)
-- [data that is not shown is described](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L259)
-- [what counts as text](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L275)
-- [notices](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L373)
-- [failures of edits](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L396)
-- [the row of a tag removes only that tag](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L563)
-- [damaged data is not available locally](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L679)
-- [unreadable data counts as remote](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L687)
-- [new data is not shown with the old content](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L703)
-- [the node shows without its data](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L721)
-- [a refused deletion is reported](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L801)
-- [sort orders](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L819)
+- [later watchers of a node](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L130)
+- [a watched node is not read for each watcher](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L148)
+- [a row does not read the edges of its node](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L163)
+- [who comes back sees nothing old](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L178)
+- [follows the texts of labels](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L206)
+- [data that is not shown is described](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L298)
+- [what counts as text](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L314)
+- [notices](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L412)
+- [failures of edits](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L435)
+- [the row of a tag removes only that tag](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L602)
+- [damaged data is not available locally](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L718)
+- [unreadable data counts as remote](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L726)
+- [new data is not shown with the old content](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L742)
+- [the node shows without its data](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L760)
+- [a refused deletion is reported](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L839)
+- [sort orders](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L857)
 
 </details>
 

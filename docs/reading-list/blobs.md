@@ -129,13 +129,13 @@
 
 - ge: **no test**
 - app: [wrong sizes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L420) – The hash alone decides whether a file is right.
-- app: [restates the length of the file](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L811) – A new change gives the length of the file, whatever the old one said.
+- app: [restates the length of the file](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L849) – A new change gives the length of the file, whatever the old one said.
 
 <b>A file whose content doesn't match its name counts as absent, for uploads, wants and readers alike, and is replaced.</b>
 
 - ge: [takes a damaged file for none, and replaces it](../../cli/src/DAL/Log/Blobs.hs#L535)
 - app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L743)
-- app: [writes no length of a damaged file](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L831) – Other devices would take the wrong length from the log for good.
+- app: [writes no length of a damaged file](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L869) – Other devices would take the wrong length from the log for good.
 - app: [replaces a damaged file](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1054)
 - app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1140) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
 
@@ -185,14 +185,14 @@
 - ge: [says that a node's data is damaged when the database has other bytes](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L403)
 - ge: [takes no text from bytes that aren't what their hash says](../../cli/src/DAL/Log/LabelsSpec.hs#L117)
 - app: [damaged data in the database](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#L49)
-- app: [damaged versions are not kept](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L735) – Whoever keeps a version of a conflict hears that it is damaged, and nothing changes.
-- app: [data that is damaged in the database](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L209) – It is never shown as the data.
+- app: [damaged versions are not kept](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L773) – Whoever keeps a version of a conflict hears that it is damaged, and nothing changes.
+- app: [data that is damaged in the database](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L248) – It is never shown as the data.
 - Not checked: In ge, reading and copying are tried, not keeping.
 
 <b>If several current versions have the same content, clients use one whose inline bytes are intact.</b>
 
 - ge: [reads and copies a good version of a content when another one is damaged](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L411)
-- app: [an intact version is used](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L759) – Two devices can have set the same data, and the database can have wrong bytes for one.
+- app: [an intact version is used](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L797) – Two devices can have set the same data, and the database can have wrong bytes for one.
 
 <b>If all of them are damaged, a blob file with the hash isn't used instead: it may be missing, and a copy that has only the hash would replace bytes that a rebuild brings back.</b>
 
@@ -218,7 +218,7 @@
 <b>Writers refer to a hash only if they hold its blob or if the hash is current.</b>
 
 - ge: **no test**
-- app: [keeps no version that is gone](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L856) – Only a file that is here or that the bucket has may be named.
+- app: [keeps no version that is gone](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L894) – Only a file that is here or that the bucket has may be named.
 
 ## [Uploading](../../docs/storage-sync-next/blobs.md#uploading)
 

@@ -76,7 +76,7 @@
 
 … <b>one user action in the app</b>.
 
-- app: [an action is one change](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L476) – Whatever ends the app, and on every other device, an action is there whole or not at all.
+- app: [an action is one change](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L515) – Whatever ends the app, and on every other device, an action is there whole or not at all.
 
 <b>Each command of a `;` sequence is its own change.</b>
 
@@ -350,7 +350,7 @@ While the programs have no version numbers that anyone raises, the version is <b
 <b>The apps on iOS and the Mac are called `nodal`</b>, and the service `graph-syncd`, if it ever writes a change.
 
 - ge: **no test**
-- app: [changes name the build](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L157) – The app has the commit if it was built in the repository, and its version otherwise.
+- app: [changes name the build](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L196) – The app has the commit if it was built in the repository, and its version otherwise.
 
 <a name="no-test-3"></a>… <b>the service `graph-syncd`, if it ever writes a change</b>.
 

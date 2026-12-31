@@ -83,14 +83,14 @@
 <b>stay: the node the walk is at; where several walks arrive, one node for all</b> (2.5)
 
 - ge: [reads as the grammar does: …](../../cli/src/Models/Command/SyntaxSpec.hs#L29)
-- ge: [a/@/(b & c) shares the joined prefix and its edge](../../cli/src/Models/PathPattern/CompileSpec.hs#L1523)
+- ge: [a/@/(b & c) shares the joined prefix and its edge](../../cli/src/Models/PathPattern/CompileSpec.hs#L1532)
 - other check: [stay, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L104)
 
 <b>the node with NID `N`: a root at the start of a walk, a test of the node reached elsewhere</b> (2.6)
 
 - ge: [reads as the grammar does: …](../../cli/src/Models/Command/SyntaxSpec.hs#L29)
-- ge: [@N at the root is a fixed vertex and every @N is one vertex](../../cli/src/Models/PathPattern/CompileSpec.hs#L1586)
-- ge: [joining current with @N tests current](../../cli/src/Models/PathPattern/CompileSpec.hs#L1592)
+- ge: [@N at the root is a fixed vertex and every @N is one vertex](../../cli/src/Models/PathPattern/CompileSpec.hs#L1595)
+- ge: [joining current with @N tests current](../../cli/src/Models/PathPattern/CompileSpec.hs#L1601)
 - other check: [node, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L102)
 
 two nodes that every graph has: <b>short for `@000000000000`, the origin, and `@0daCJjMrQel8`, the root of the system nodes</b> (2.6)
@@ -103,19 +103,19 @@ two nodes that every graph has: <b>short for `@000000000000`, the origin, and `@
 <b>any node but these (a trailing comma is allowed, an empty list is not)</b> (2.7)
 
 - ge: [reads as the grammar does: …](../../cli/src/Models/Command/SyntaxSpec.hs#L29)
-- ge: [!{...} tests a variable](../../cli/src/Models/PathPattern/CompileSpec.hs#L1614)
+- ge: [!{...} tests a variable](../../cli/src/Models/PathPattern/CompileSpec.hs#L1623)
 - other check: [excluded, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L110)
 
 <b>matches nothing</b> (2.9)
 
 - ge: [reads as the grammar does: …](../../cli/src/Models/Command/SyntaxSpec.hs#L29)
-- ge: [%never compiles to no alternatives](../../cli/src/Models/PathPattern/CompileSpec.hs#L1635)
+- ge: [%never compiles to no alternatives](../../cli/src/Models/PathPattern/CompileSpec.hs#L1644)
 - other check: [never, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L107)
 
 <b>the reverse of `p`: every step against its edge, in the opposite order (binds tightest; `~~a` is a parse error)</b>
 
 - ge: [reads as the grammar does: …](../../cli/src/Models/Command/SyntaxSpec.hs#L29)
-- ge: [\~(a/b) reverses the sequence and flips each step](../../cli/src/Models/PathPattern/CompileSpec.hs#L1629)
+- ge: [\~(a/b) reverses the sequence and flips each step](../../cli/src/Models/PathPattern/CompileSpec.hs#L1638)
 - other check: [reverse, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L97)
 
 <b>sequence: `q` from where `p` ends (left associative)</b>
@@ -127,13 +127,13 @@ two nodes that every graph has: <b>short for `@000000000000`, the origin, and `@
 <b>fork: both, from the same node (left associative; `(p & q) & r` is one fork of three)</b>
 
 - ge: [reads as the grammar does: …](../../cli/src/Models/Command/SyntaxSpec.hs#L29)
-- ge: [nested conjunctions are one conjunction first](../../cli/src/Models/PathPattern/CompileSpec.hs#L2284)
+- ge: [nested conjunctions are one conjunction first](../../cli/src/Models/PathPattern/CompileSpec.hs#L2293)
 - other check: [fork, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L94)
 
 <b>union: every walk that goes through it takes one side, each on its own</b> (2.9)
 
 - ge: [reads as the grammar does: …](../../cli/src/Models/Command/SyntaxSpec.hs#L29)
-- ge: [(a \| b)/(c & d) chooses a side for each copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L1513)
+- ge: [(a \| b)/(c & d) chooses a side for each copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L1522)
 - other check: [either, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L91)
 
 <b>union: one side is taken, the same for the whole path</b> (2.9)
@@ -217,14 +217,14 @@ So <b>`~a/b & c | d` is `((~a)/b & c) | d`</b>.
 <b>`p` with these settings changed inside it</b>: `plus = shared` or `plus = relational`, how `+` is read, and \`label-texts = …
 
 - ge: [reads as the grammar does: …](../../cli/src/Models/Command/SyntaxSpec.hs#L29)
-- ge: [the innermost override wins, and \| and ++ are unaffected](../../cli/src/Models/PathPattern/CompileSpec.hs#L1240)
+- ge: [the innermost override wins, and \| and ++ are unaffected](../../cli/src/Models/PathPattern/CompileSpec.hs#L1249)
 - other check: [override, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L119)
 - other check: [settings, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L120)
 
 … <b>`plus = shared` or `plus = relational`, how `+` is read</b> …
 
-- ge: [lowers + to \|](../../cli/src/Models/PathPattern/CompileSpec.hs#L1234)
-- ge: [lowers + to ++](../../cli/src/Models/PathPattern/CompileSpec.hs#L1237)
+- ge: [lowers + to \|](../../cli/src/Models/PathPattern/CompileSpec.hs#L1243)
+- ge: [lowers + to ++](../../cli/src/Models/PathPattern/CompileSpec.hs#L1246)
 - ge: [cli/test/golden/ge/path/union-query-per-copy.golden](../../cli/test/golden/ge/path/union-query-per-copy.golden)
 
 … <b>`label-texts = wait` or `label-texts = skip`, what a regex does with a label whose text it can't read</b> …
@@ -436,19 +436,19 @@ So <b>the nodes tagged `t` are `#t/.`, and `~.` leads from a node to its tags</b
 <b>`~a` walks an `a` edge backwards, from its target to its source</b>.
 
 - ge: [(\~c & \~d)/(\~a \| \~b) from 3 reaches 0 along both](../../cli/src/Models/PathPattern/CompileSpec.hs#L172)
-- ge: [\~(a/b) reverses the sequence and flips each step](../../cli/src/Models/PathPattern/CompileSpec.hs#L1629)
+- ge: [\~(a/b) reverses the sequence and flips each step](../../cli/src/Models/PathPattern/CompileSpec.hs#L1638)
 
 <b>`~` reverses a whole path: `~(a/b/c)` is `~c/~b/~a`, `~(p & q)` is `~p & ~q`, and `~(p | q)` is `~p | ~q`, for the other unions too</b>.
 
-- ge: [\~(a/b) reverses the sequence and flips each step](../../cli/src/Models/PathPattern/CompileSpec.hs#L1629)
+- ge: [\~(a/b) reverses the sequence and flips each step](../../cli/src/Models/PathPattern/CompileSpec.hs#L1638)
 - ge: [\~((@ \| \~c)/@/(\~b & \~a))](../../cli/src/Models/PathPattern/CompileSpec.hs#L248)
-- ge: [on random paths and graphs](../../cli/src/Models/PathPattern/CompileSpec.hs#L2381)
+- ge: [on random paths and graphs](../../cli/src/Models/PathPattern/CompileSpec.hs#L2390)
 - ge: [at @9 ls \~(a/b/c), in cli/docs/path-language.md](../../cli/docs/path-language.md#L158)
 - ge: [tag \~(\~g & \~h)/m/%all(\*) t, in cli/docs/path-language.md](../../cli/docs/path-language.md#L580)
 
 <b>A node test (`@`, `@N`, `!{…}`) is not changed by `~`, but takes its place in the reversed sequence</b>: `~(a/@1/b)` is `~b/@1/~a`.
 
-- ge: [\~ keeps node specs in place](../../cli/src/Models/PathPattern/CompileSpec.hs#L1632)
+- ge: [\~ keeps node specs in place](../../cli/src/Models/PathPattern/CompileSpec.hs#L1641)
 
 So <b>an `@N` that ended a path starts its reverse, where it is a root (2.6), and one that started a path ends its reverse, where it is a test</b>.
 
@@ -468,12 +468,12 @@ So <b>an `@N` that ended a path starts its reverse, where it is a root (2.6), an
 
 `&` regroups: <b>`(a & b) & c`, `a & (b & c)` and `a & b & c` are one fork of three walks</b>, so a fork is a flat list of \*conjuncts\*, which this document calls a \*group\*.
 
-- ge: [nested conjunctions are one conjunction first](../../cli/src/Models/PathPattern/CompileSpec.hs#L2284)
+- ge: [nested conjunctions are one conjunction first](../../cli/src/Models/PathPattern/CompileSpec.hs#L2293)
 
 <b>The order of the conjuncts is the order of the walks</b>, and the first walk is the one the edge commands act on (commands.md).
 
-- ge: [x/(@ & a)/@ copies x and keeps the zero-hop route first](../../cli/src/Models/PathPattern/CompileSpec.hs#L1549)
-- ge: [x/(a & @)/@ puts the a route first](../../cli/src/Models/PathPattern/CompileSpec.hs#L1556)
+- ge: [x/(@ & a)/@ copies x and keeps the zero-hop route first](../../cli/src/Models/PathPattern/CompileSpec.hs#L1558)
+- ge: [x/(a & @)/@ puts the a route first](../../cli/src/Models/PathPattern/CompileSpec.hs#L1565)
 
 … <b>the first walk is the one the edge commands act on</b> …
 
@@ -493,59 +493,59 @@ So <b>an `@N` that ended a path starts its reverse, where it is a root (2.6), an
 
 <b>`(a & b)/(c & d)` is the four walks `a/c & a/d & b/c & b/d`</b>.
 
-- ge: [(a & b)/(c & d) distributes prefix-major](../../cli/src/Models/PathPattern/CompileSpec.hs#L1530)
+- ge: [(a & b)/(c & d) distributes prefix-major](../../cli/src/Models/PathPattern/CompileSpec.hs#L1539)
 
 The one `a` that was written stands in two of them, and <b>each of the two is a \*copy\* of it, walked independently, so they may take different `a` edges</b>.
 
-- ge: [a/(b & c) copies the unjoined prefix](../../cli/src/Models/PathPattern/CompileSpec.hs#L1506)
-- ge: [a & a has independent occurrences](../../cli/src/Models/PathPattern/CompileSpec.hs#L1583)
+- ge: [a/(b & c) copies the unjoined prefix](../../cli/src/Models/PathPattern/CompileSpec.hs#L1515)
+- ge: [a & a has independent occurrences](../../cli/src/Models/PathPattern/CompileSpec.hs#L1592)
 
 This is the \*product rule\*: <b>a group followed by a group, with only steps between them, is every conjunct of the one continued by every conjunct of the other, each pair a separately written walk</b>.
 
 - ge: [across steps and \| unions whose sides have no join, & or ++](../../cli/src/Models/PathPattern/LawsSpec.hs#L1492)
-- ge: [everywhere as the product written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L2070)
+- ge: [everywhere as the product written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L2079)
 
 <b>A `|` union between the two groups is copied into each walk as a step is, and each copy takes a side on its own</b>; 4.6 says when the walks are then still written apart.
 
 - ge: [across steps and \| unions whose sides have no join, & or ++](../../cli/src/Models/PathPattern/LawsSpec.hs#L1492)
-- ge: [(a \| b)/(c & d) chooses a side for each copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L1513)
+- ge: [(a \| b)/(c & d) chooses a side for each copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L1522)
 
 <b>A fork inside a conjunct is multiplied out the same way when the conjunct has no `@`, `@N` or `!{…}` of its own</b>: `a/(b & c) & d` is `a/b & a/c & d`, with two independent `a`.
 
-- ge: [nested conjunctions are one conjunction first](../../cli/src/Models/PathPattern/CompileSpec.hs#L2284)
+- ge: [nested conjunctions are one conjunction first](../../cli/src/Models/PathPattern/CompileSpec.hs#L2293)
 - ge: [not for a conjunct that forks without a join, which is multiplied out first](../../cli/src/Models/PathPattern/LawsSpec.hs#L1549)
 
 So, <b>without joins, a path is the list of walks it multiplies out to, each independent of the others</b>.
 
-- ge: [everywhere as the product written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L2070)
+- ge: [everywhere as the product written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L2079)
 
 ### [2.5 Joins](../../cli/docs/path-language.md#25-joins)
 
 `@` is a \*join\*: <b>the walks that arrive at it along its sequence must be at one node there, and everything that follows leaves from that one node</b>.
 
-- ge: [a/@/(b & c) shares the joined prefix and its edge](../../cli/src/Models/PathPattern/CompileSpec.hs#L1523)
+- ge: [a/@/(b & c) shares the joined prefix and its edge](../../cli/src/Models/PathPattern/CompileSpec.hs#L1532)
 - ge: [not where C has a join of its chain](../../cli/src/Models/PathPattern/LawsSpec.hs#L1969)
 - ge: [matching agrees with brute force, in cli/src/Models/PathPattern/MatchSpec.hs](../../cli/src/Models/PathPattern/MatchSpec.hs#L115)
 
 Its most common use is to pin a node for several continuations: <b>`x/@/(c & d)` is one `x` edge whose target has both a `c` and a `d`, where `x/(c & d)` is `x/c & x/d`, two `x` edges</b>.
 
-- ge: [a/@/(b & c) shares the joined prefix and its edge](../../cli/src/Models/PathPattern/CompileSpec.hs#L1523)
-- ge: [a/(b & c) copies the unjoined prefix](../../cli/src/Models/PathPattern/CompileSpec.hs#L1506)
+- ge: [a/@/(b & c) shares the joined prefix and its edge](../../cli/src/Models/PathPattern/CompileSpec.hs#L1532)
+- ge: [a/(b & c) copies the unjoined prefix](../../cli/src/Models/PathPattern/CompileSpec.hs#L1515)
 - ge: [not where R has a join of its chain, at its end or earlier](../../cli/src/Models/PathPattern/LawsSpec.hs#L2006)
 
 <b>A join governs the sequence it is written in.</b> Call a sequence at one level of nesting a \*chain\*: `x/@/w/(c & d)` is one …
 
-- ge: [a join stops the copying of what is before it in its chain](../../cli/src/Models/PathPattern/CompileSpec.hs#L2767)
-- ge: [a join in a conjunct merges only within that copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L2884)
+- ge: [a join stops the copying of what is before it in its chain](../../cli/src/Models/PathPattern/CompileSpec.hs#L2776)
+- ge: [a join in a conjunct merges only within that copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L2893)
 
 … is one chain of the segments `x`, `@`, `w` and the group `(c & d)`; each conjunct of a group is a chain of its own; <b>parentheses without `&` make no chain</b> (`a/(b/c)` is the chain `a/b/c`).
 
-- ge: [union laws on random paths with joins](../../cli/src/Models/PathPattern/CompileSpec.hs#L1301)
+- ge: [union laws on random paths with joins](../../cli/src/Models/PathPattern/CompileSpec.hs#L1310)
 
 <b>Forks multiply out within a stretch, and not across its ends</b>.
 
 - ge: [not where R has a join of its chain, at its end or earlier](../../cli/src/Models/PathPattern/LawsSpec.hs#L2006)
-- ge: [a join stops the copying of what is before it in its chain](../../cli/src/Models/PathPattern/CompileSpec.hs#L2767)
+- ge: [a join stops the copying of what is before it in its chain](../../cli/src/Models/PathPattern/CompileSpec.hs#L2776)
 
 <b>After `x/@`, every continuation in the chain leaves from the one `x` target, however far away the fork is</b>.
 
@@ -553,12 +553,12 @@ Its most common use is to pin a node for several continuations: <b>`x/@/(c & d)`
 
 <b>`x/@/w/(c & d)` has one `x` and two `w`, since the `w` is after the join and the fork copies it</b>:
 
-- ge: [what follows the join of a shared side is still copied](../../cli/src/Models/PathPattern/CompileSpec.hs#L2922)
+- ge: [what follows the join of a shared side is still copied](../../cli/src/Models/PathPattern/CompileSpec.hs#L2931)
 - ge: [ls x/@/w/(c & d), in cli/docs/path-language.md](../../cli/docs/path-language.md#L238)
 
 <b>The product rule copies the conjunct whole, with its join, so each copy has a join of its own</b>: `(p & q)/(x/@/w & y)` is `p/x/@/w & p/y & q/x/@/w & q/y`, with one `x` target …
 
-- ge: [a join in a conjunct merges only within that copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L2884)
+- ge: [a join in a conjunct merges only within that copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L2893)
 - ge: [not where R has an & and P a join of its chain](../../cli/src/Models/PathPattern/LawsSpec.hs#L2032)
 
 <b>In `(p & q)/x/@/w` the `x` is in the outer chain, and both must reach one `x` target</b>:
@@ -568,23 +568,23 @@ Its most common use is to pin a node for several continuations: <b>`x/@/(c & d)`
 
 So <b>a join in an earlier group does not stop the copying either</b>.
 
-- ge: [a join in a conjunct of a left group does not stop its copying](../../cli/src/Models/PathPattern/CompileSpec.hs#L2901)
-- ge: [the examples of the two classes](../../cli/src/Models/PathPattern/CompileSpec.hs#L2088)
+- ge: [a join in a conjunct of a left group does not stop its copying](../../cli/src/Models/PathPattern/CompileSpec.hs#L2910)
+- ge: [the examples of the two classes](../../cli/src/Models/PathPattern/CompileSpec.hs#L2097)
 
 <b>A join of the outer chain between the two groups, `(x/@/w & b)/@/(c & d)`, makes `x/@/w` and `b` meet first</b>.
 
 - ge: [not with a join between the groups, at which the walks meet](../../cli/src/Models/PathPattern/LawsSpec.hs#L1580)
-- ge: [runs a path with a join of the chain between the groups](../../cli/src/Models/PathPattern/CompileSpec.hs#L3472)
+- ge: [runs a path with a join of the chain between the groups](../../cli/src/Models/PathPattern/CompileSpec.hs#L3481)
 
 <b>Joins written one after another are one join.</b> `a/@/@` is `a/@`, `a/@/!{@N}` is one join that also excludes `N`, and `a/@/@N` …
 
-- ge: [a join right after another join](../../cli/src/Models/PathPattern/CompileSpec.hs#L885)
+- ge: [a join right after another join](../../cli/src/Models/PathPattern/CompileSpec.hs#L894)
 - ge: [equivalent paths, in cli/src/Models/PathPattern/CompileSpec.hs](../../cli/src/Models/PathPattern/CompileSpec.hs#L120)
 
 `a/@/@` is `a/@`, <b>`a/@/!{@N}` is one join that also excludes `N`</b>, and `a/@/@N` and `a/!{@M}/@N`, for `M` other than `N`, are one join that …
 
 - ge: [a test repeated after an @ side](../../cli/src/Models/PathPattern/CompileSpec.hs#L313)
-- ge: [exclusions meet](../../cli/src/Models/PathPattern/CompileSpec.hs#L1617)
+- ge: [exclusions meet](../../cli/src/Models/PathPattern/CompileSpec.hs#L1626)
 
 … <b>`a/@/@N` and `a/!{@M}/@N`, for `M` other than `N`, are one join that tests for node `N`</b> …
 
@@ -593,20 +593,20 @@ So <b>a join in an earlier group does not stop the copying either</b>.
 
 <b>Tests that contradict each other let nothing pass: `a/!{@N}/@N` finds nothing, and as a side of a union it is no side</b> (4.3).
 
-- ge: [contradictory fixed nodes drop the alternative](../../cli/src/Models/PathPattern/CompileSpec.hs#L1623)
-- ge: [a fixed node that is excluded drops the alternative](../../cli/src/Models/PathPattern/CompileSpec.hs#L1626)
-- ge: [joins that contradict each other where written leave no chain](../../cli/src/Models/PathPattern/CompileSpec.hs#L1222)
+- ge: [contradictory fixed nodes drop the alternative](../../cli/src/Models/PathPattern/CompileSpec.hs#L1632)
+- ge: [a fixed node that is excluded drops the alternative](../../cli/src/Models/PathPattern/CompileSpec.hs#L1635)
+- ge: [joins that contradict each other where written leave no chain](../../cli/src/Models/PathPattern/CompileSpec.hs#L1231)
 
 The product rule and joins together define what any path without unions means: <b>multiply out every group whose conjuncts have no join of their own, copy a conjunct with a join whole, and let every join hold together the walks of its chain that reach it</b>.
 
-- ge: [everywhere as the product written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L2070)
+- ge: [everywhere as the product written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L2079)
 
 ### [2.6 Fixed nodes](../../cli/docs/path-language.md#26-fixed-nodes)
 
 <b>At the start of a walk it is a \*root\*: the walk starts there instead of at the current node</b>.
 
-- ge: [@N at the root is a fixed vertex and every @N is one vertex](../../cli/src/Models/PathPattern/CompileSpec.hs#L1586)
-- ge: [@N & a are independent roots](../../cli/src/Models/PathPattern/CompileSpec.hs#L1589)
+- ge: [@N at the root is a fixed vertex and every @N is one vertex](../../cli/src/Models/PathPattern/CompileSpec.hs#L1595)
+- ge: [@N & a are independent roots](../../cli/src/Models/PathPattern/CompileSpec.hs#L1598)
 
 <b>After a step it is a \*test\*: the walk must have reached that node</b>.
 
@@ -615,27 +615,27 @@ The product rule and joins together define what any path without unions means: <
 
 <b>`@1 & a` is a walk of no steps that starts at `1`, and an `a` walk from the current node</b>.
 
-- ge: [@N & a are independent roots](../../cli/src/Models/PathPattern/CompileSpec.hs#L1589)
+- ge: [@N & a are independent roots](../../cli/src/Models/PathPattern/CompileSpec.hs#L1598)
 
 <b>`@/@1` tests that the node the walk is at is `1`</b>:
 
-- ge: [joining current with @N tests current](../../cli/src/Models/PathPattern/CompileSpec.hs#L1592)
+- ge: [joining current with @N tests current](../../cli/src/Models/PathPattern/CompileSpec.hs#L1601)
 - ge: [but @/@N, which tests the current node, is not the root @N](../../cli/src/Models/PathPattern/CompileSpec.hs#L332)
 
 <b>`(a & @)/(@7 & d)` is `a/@7 & a/d & @/@7 & @/d`, where `@/@7` tests the current node rather than jumping to `7`</b>, so from `0` it finds nothing.
 
-- ge: [an @N after a conjunct that is only @ tests the current node](../../cli/src/Models/PathPattern/CompileSpec.hs#L2928)
+- ge: [an @N after a conjunct that is only @ tests the current node](../../cli/src/Models/PathPattern/CompileSpec.hs#L2937)
 - ge: [cli/test/golden/ge/path/chain-scoped-queries.golden](../../cli/test/golden/ge/path/chain-scoped-queries.golden)
 
 <b>The `@` joins nothing here, but the path cannot be written without it, so no warning is given</b> (3.2).
 
-- ge: [does not warn unless the @ can be left out whatever is around it](../../cli/src/Models/PathPattern/CompileSpec.hs#L3544)
+- ge: [does not warn unless the @ can be left out whatever is around it](../../cli/src/Models/PathPattern/CompileSpec.hs#L3553)
 - ge: [cli/test/golden/ge/path/chain-scoped-queries.golden](../../cli/test/golden/ge/path/chain-scoped-queries.golden)
 
 <b>`@N` is a join like `@`: walks that arrive at it along its chain are at one node, `N`</b>.
 
 - ge: [a route through a fixed node spans two components](../../cli/src/Models/PathPattern/MatchSpec.hs#L643)
-- ge: [@N at the root is a fixed vertex and every @N is one vertex](../../cli/src/Models/PathPattern/CompileSpec.hs#L1586)
+- ge: [@N at the root is a fixed vertex and every @N is one vertex](../../cli/src/Models/PathPattern/CompileSpec.hs#L1595)
 
 <b>`tag #t p` links that node to the target of `p`, which must be one node, with a membership edge</b> (1.2, commands.md), so the nodes tagged `t` are `#t/.`:
 
@@ -660,7 +660,7 @@ The product rule and joins together define what any path without unions means: <
 
 <b>`!{@N, @M}` passes any node but those listed</b>.
 
-- ge: [!{...} tests a variable](../../cli/src/Models/PathPattern/CompileSpec.hs#L1614)
+- ge: [!{...} tests a variable](../../cli/src/Models/PathPattern/CompileSpec.hs#L1623)
 - ge: [matching agrees with brute force, in cli/src/Models/PathPattern/MatchSpec.hs](../../cli/src/Models/PathPattern/MatchSpec.hs#L115)
 
 On a single walk it is a filter; <b>at the start of a path it tests the current node</b>:
@@ -670,7 +670,7 @@ On a single walk it is a filter; <b>at the start of a path it tests the current 
 <b>Where several walks arrive at it along its chain it is a join with a test</b>: `(a & b)/!{@5}/c` needs `a` and `b` to meet, at a node other than `5`.
 
 - ge: [nor one into a node that is placed from where the step goes: mk (a/x & a)/!{@5}](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L509)
-- ge: [refuses a conjunct with a meeting point that a group copies](../../cli/src/Models/PathPattern/CompileSpec.hs#L3359)
+- ge: [refuses a conjunct with a meeting point that a group copies](../../cli/src/Models/PathPattern/CompileSpec.hs#L3368)
 - ge: [ls (a & b)/!{@5}/c, in cli/docs/path-language.md](../../cli/docs/path-language.md#L343)
 
 ### [2.8 Any label and regexes](../../cli/docs/path-language.md#28-any-label-and-regexes)
@@ -678,7 +678,7 @@ On a single walk it is a filter; <b>at the start of a path it tests the current 
 <b>`*` steps along an edge with any label and `regex:"…"` along one whose label matches</b> (1.1).
 
 - ge: [cli/test/golden/ge/path/resolve.golden](../../cli/test/golden/ge/path/resolve.golden)
-- ge: [\* is the union of the labels, in cli/src/Models/PathPattern/CompileSpec.hs](../../cli/src/Models/PathPattern/CompileSpec.hs#L1450)
+- ge: [\* is the union of the labels, in cli/src/Models/PathPattern/CompileSpec.hs](../../cli/src/Models/PathPattern/CompileSpec.hs#L1459)
 
 <b>`ls` shows a label that is not a plain word between quotes</b>.
 
@@ -687,21 +687,21 @@ On a single walk it is a filter; <b>at the start of a path it tests the current 
 
 <b>A fork copies such a step and each copy chooses its edge on its own</b>, so in a query `*` behaves as the `|` union of all labels (4.5).
 
-- ge: [(\* & \*)/@ has two independent edges](../../cli/src/Models/PathPattern/CompileSpec.hs#L1573)
+- ge: [(\* & \*)/@ has two independent edges](../../cli/src/Models/PathPattern/CompileSpec.hs#L1582)
 - ge: [(\* & \*)/@ chooses labels independently](../../cli/src/Models/PathPattern/MatchSpec.hs#L632)
 
 ### [2.9 Unions](../../cli/docs/path-language.md#29-unions)
 
 In `(a | b)/(c & d)` the fork copies the union into the `c` walk and the `d` walk, and <b>each copy picks a side on its own</b>.
 
-- ge: [(a \| b)/(c & d) chooses a side for each copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L1513)
+- ge: [(a \| b)/(c & d) chooses a side for each copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L1522)
 - ge: [each copy chooses its \| side, in cli/src/Models/PathPattern/CompileSpec.hs](../../cli/src/Models/PathPattern/CompileSpec.hs#L156)
 - ge: [cli/test/golden/ge/path/union-query-per-copy.golden](../../cli/test/golden/ge/path/union-query-per-copy.golden)
 
 Every way for the copies to pick is an \*alternative\* of the path, here `a/(c & d)`, `a/c & b/d`, `b/c & a/d` and `b/(c & d)`, and <b>a query finds what any alternative finds</b>.
 
-- ge: [a union side never removes targets, in cli/src/Models/PathPattern/CompileSpec.hs](../../cli/src/Models/PathPattern/CompileSpec.hs#L1248)
-- ge: [a union finds what its choices written out find, in cli/src/Models/PathPattern/CompileSpec.hs](../../cli/src/Models/PathPattern/CompileSpec.hs#L3152)
+- ge: [a union side never removes targets, in cli/src/Models/PathPattern/CompileSpec.hs](../../cli/src/Models/PathPattern/CompileSpec.hs#L1257)
+- ge: [a union finds what its choices written out find, in cli/src/Models/PathPattern/CompileSpec.hs](../../cli/src/Models/PathPattern/CompileSpec.hs#L3161)
 
 <b>`(a ++ b)/(c & d)` is `a/(c & d) ++ b/(c & d)`: both copies take the same side</b>.
 
@@ -720,8 +720,8 @@ In a query (`ls`, `preview`, `cd`, `rm`, `rmnf`, `mv`, `cp`, `rn`, `cl`, `at`, `
 
 <b>`%override({plus = shared}, p)` reads every `+` in `p` as `++`, and `plus = relational` as `|`, in any command</b>.
 
-- ge: [lowers + to \|](../../cli/src/Models/PathPattern/CompileSpec.hs#L1234)
-- ge: [lowers + to ++](../../cli/src/Models/PathPattern/CompileSpec.hs#L1237)
+- ge: [lowers + to \|](../../cli/src/Models/PathPattern/CompileSpec.hs#L1243)
+- ge: [lowers + to ++](../../cli/src/Models/PathPattern/CompileSpec.hs#L1246)
 - ge: [cli/test/golden/ge/path/copied-meeting-point.golden](../../cli/test/golden/ge/path/copied-meeting-point.golden)
 - Not checked: Run with `ls` and `mk` only.
 
@@ -739,34 +739,34 @@ In a query (`ls`, `preview`, `cd`, `rm`, `rmnf`, `mv`, `cp`, `rn`, `cl`, `at`, `
 <b>A side's steps continue the chain the union is in, and a join in a side is a join of that chain</b>.
 
 - ge: [not where R has a join of its chain, at its end or earlier](../../cli/src/Models/PathPattern/LawsSpec.hs#L2006)
-- ge: [the copies of a union that choose a joined side share its walk](../../cli/src/Models/PathPattern/CompileSpec.hs#L2792)
+- ge: [the copies of a union that choose a joined side share its walk](../../cli/src/Models/PathPattern/CompileSpec.hs#L2801)
 
 A side with a fork is copied like any other side; <b>its conjuncts are multiplied out with the rest of the chain by the product rule, and a fork in a side can make the path refused</b> (3.1).
 
 - ge: [not with an & in a side](../../cli/src/Models/PathPattern/LawsSpec.hs#L1512)
-- ge: [writing out the conjunctions of random paths](../../cli/src/Models/PathPattern/CompileSpec.hs#L707)
-- ge: [refuses when some way to take the sides of a \| copies one](../../cli/src/Models/PathPattern/CompileSpec.hs#L3415)
+- ge: [writing out the conjunctions of random paths](../../cli/src/Models/PathPattern/CompileSpec.hs#L716)
+- ge: [refuses when some way to take the sides of a \| copies one](../../cli/src/Models/PathPattern/CompileSpec.hs#L3424)
 
 <b>Every side that is written is a side of its own, for `|` and for `++`</b>.
 
-- ge: [routes that pick different sides share nothing of them](../../cli/src/Models/PathPattern/CompileSpec.hs#L4447)
+- ge: [routes that pick different sides share nothing of them](../../cli/src/Models/PathPattern/CompileSpec.hs#L4456)
 - ge: [a side written twice is two sides, in cli/src/Models/PathPattern/CompileSpec.hs](../../cli/src/Models/PathPattern/CompileSpec.hs#L260)
 - Not checked: The tests are about `|`. For `++` it makes no difference to what is found (4.2).
 
 <b>A union written as a side is its sides</b>: `p | (q | r)` has three, and `a/@ | (a/@ ++ a/@)` two, one of them a `++` that is chosen once.
 
-- ge: [a union written as a side is its sides, and %never is no side](../../cli/src/Models/PathPattern/CompileSpec.hs#L4480)
+- ge: [a union written as a side is its sides, and %never is no side](../../cli/src/Models/PathPattern/CompileSpec.hs#L4489)
 - ge: [the examples of the document](../../cli/src/Models/PathPattern/LawsSpec.hs#L1496)
 
 <b>The copies that take the same side share that side's joins, as they would with the side written in place of the union, and copies that take different sides share nothing of them</b>.
 
-- ge: [routes that pick the same side share its joins: n sides, at most n nodes](../../cli/src/Models/PathPattern/CompileSpec.hs#L4460)
-- ge: [routes that pick different sides share nothing of them](../../cli/src/Models/PathPattern/CompileSpec.hs#L4447)
+- ge: [routes that pick the same side share its joins: n sides, at most n nodes](../../cli/src/Models/PathPattern/CompileSpec.hs#L4469)
+- ge: [routes that pick different sides share nothing of them](../../cli/src/Models/PathPattern/CompileSpec.hs#L4456)
 
 So <b>for a join written once in the own chain of each side, a `|` of `n` sides gives at most `n` nodes, however many copies of that union take them</b>, and writing a joined side once more is how to ask for one node more.
 
 - ge: [in every alternative, however many routes take the sides](../../cli/src/Models/PathPattern/LawsSpec.hs#L2617)
-- ge: [routes that pick the same side share its joins: n sides, at most n nodes](../../cli/src/Models/PathPattern/CompileSpec.hs#L4460)
+- ge: [routes that pick the same side share its joins: n sides, at most n nodes](../../cli/src/Models/PathPattern/CompileSpec.hs#L4469)
 
 <b>A `++` gives one, since the whole path takes one side</b>.
 
@@ -778,18 +778,18 @@ So <b>for a join written once in the own chain of each side, a `|` of `n` sides 
 
 <b>A joined side holds together every copy that takes it, whatever those copies took before it, a side of another union or a conjunct of a fork</b>.
 
-- ge: [a joined side is one walk, in cli/src/Models/PathPattern/CompileSpec.hs](../../cli/src/Models/PathPattern/CompileSpec.hs#L651)
-- ge: [for copies made by two conjunctions](../../cli/src/Models/PathPattern/CompileSpec.hs#L657)
-- ge: [for copies a union with a conjunction makes](../../cli/src/Models/PathPattern/CompileSpec.hs#L685)
+- ge: [a joined side is one walk, in cli/src/Models/PathPattern/CompileSpec.hs](../../cli/src/Models/PathPattern/CompileSpec.hs#L660)
+- ge: [for copies made by two conjunctions](../../cli/src/Models/PathPattern/CompileSpec.hs#L666)
+- ge: [for copies a union with a conjunction makes](../../cli/src/Models/PathPattern/CompileSpec.hs#L694)
 
 <b>A group before or after the union in its stretch (2.5) copies it as it would copy a step written there</b>.
 
-- ge: [(p & q)/r is p/r & q/r, and r/(p & q) is r/p & r/q](../../cli/src/Models/PathPattern/CompileSpec.hs#L2973)
+- ge: [(p & q)/r is p/r & q/r, and r/(p & q) is r/p & r/q](../../cli/src/Models/PathPattern/CompileSpec.hs#L2982)
 - ge: [not where a fork stands in its stretch](../../cli/src/Models/PathPattern/LawsSpec.hs#L954)
 
 A union in a conjunct is copied with the conjunct, like a join there (2.5), and <b>each copy of the conjunct then has a union of its own, as if the conjunct had been written once for each</b>: the copies of the one choose apart from those of the other, and two that take …
 
-- ge: [the unions in the copies of a conjunct are different unions](../../cli/src/Models/PathPattern/CompileSpec.hs#L2273)
+- ge: [the unions in the copies of a conjunct are different unions](../../cli/src/Models/PathPattern/CompileSpec.hs#L2282)
 - ge: [nor over the copies of a conjunct that the union stands in](../../cli/src/Models/PathPattern/LawsSpec.hs#L2673)
 
 So <b>`n` sides are at most `n` nodes in each copy of the conjunct, not in all of them together</b>.
@@ -987,94 +987,94 @@ The path that a `%all(…)` leaves is \*written apart\*: <b>a `++` of the altern
 
 <b>Walks that an `@N` has already brought to one node count as one walk from there on</b>: in `(c & y)/@4/w/@/e` one walk comes into the `@` and one goes out.
 
-- ge: [looks at where the walks are, not at how the conjunct is written](../../cli/src/Models/PathPattern/CompileSpec.hs#L3685)
+- ge: [looks at where the walks are, not at how the conjunct is written](../../cli/src/Models/PathPattern/CompileSpec.hs#L3694)
 
 <b>A path is \*refused\* when some `@` or `!{…}` that is written once has two copies or more and at least one of them is a meeting point</b>.
 
-- ge: [is the hand rule, with every way to read the unions written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L3610)
-- ge: [refuses a conjunct with a meeting point that a group copies](../../cli/src/Models/PathPattern/CompileSpec.hs#L3359)
-- ge: [no alternative of a path that is run has a join in two copies with a fork at one](../../cli/src/Models/PathPattern/CompileSpec.hs#L3768)
+- ge: [is the hand rule, with every way to read the unions written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L3619)
+- ge: [refuses a conjunct with a meeting point that a group copies](../../cli/src/Models/PathPattern/CompileSpec.hs#L3368)
+- ge: [no alternative of a path that is run has a join in two copies with a fork at one](../../cli/src/Models/PathPattern/CompileSpec.hs#L3777)
 
 <b>An `@N` is never refused: all its copies are node `N`</b>.
 
-- ge: [runs a join that is no meeting point, though copied](../../cli/src/Models/PathPattern/CompileSpec.hs#L3485)
+- ge: [runs a join that is no meeting point, though copied](../../cli/src/Models/PathPattern/CompileSpec.hs#L3494)
 
 <b>Nor is an `@` or a `!{…}` written right next to an `@N` (`@/@N`, `@N/@`, `!{@M}/@N`), which is one join with it</b> (2.5).
 
-- ge: [is the hand rule, with every way to read the unions written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L3610)
+- ge: [is the hand rule, with every way to read the unions written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L3619)
 - ge: [ls (a & b)/((c & y)/@/@4/e & d), in cli/docs/path-language.md](../../cli/docs/path-language.md#L642)
 
 What to write instead, as the error says: <b>a join between the two groups, if the walks of the first should meet before the second; or the copies written out, each conjunct for each conjunct of the other group, which is what the compiler makes of the refused path</b>.
 
-- ge: [names the conjunct, the join, the copier and what to write](../../cli/src/Models/PathPattern/CompileSpec.hs#L3377)
+- ge: [names the conjunct, the join, the copier and what to write](../../cli/src/Models/PathPattern/CompileSpec.hs#L3386)
 - ge: [cli/test/golden/ge/path/copied-meeting-point.golden](../../cli/test/golden/ge/path/copied-meeting-point.golden)
 
 <b>the mirror image: `w` and `v` leave the `@`, which is copied for `c` and for `d`</b>
 
-- ge: [refuses a conjunct with a meeting point that a group copies](../../cli/src/Models/PathPattern/CompileSpec.hs#L3359)
+- ge: [refuses a conjunct with a meeting point that a group copies](../../cli/src/Models/PathPattern/CompileSpec.hs#L3368)
 - ge: [cli/test/golden/ge/path/copied-meeting-point.golden](../../cli/test/golden/ge/path/copied-meeting-point.golden)
 
 <b>two walks leave the leading `@`</b>
 
-- ge: [the leading @ of a conjunct that forks is refused where it is copied](../../cli/src/Models/PathPattern/CompileSpec.hs#L3497)
+- ge: [the leading @ of a conjunct that forks is refused where it is copied](../../cli/src/Models/PathPattern/CompileSpec.hs#L3506)
 - ge: [cli/test/golden/ge/path/copied-meeting-point.golden](../../cli/test/golden/ge/path/copied-meeting-point.golden)
 
 <b>a conjunct is copied with everything in it: the meeting point may lie past a join of that conjunct, and the `&` next to it in a side of a union</b>
 
-- ge: [refuses a meeting point in a side of a union, and one deep in a copied conjunct](../../cli/src/Models/PathPattern/CompileSpec.hs#L3628)
+- ge: [refuses a meeting point in a side of a union, and one deep in a copied conjunct](../../cli/src/Models/PathPattern/CompileSpec.hs#L3637)
 
 <b>`x/@/w` is one walk, but `@1/(c & e)` holds two walks together and brings both along</b>: in its copy `c/x` and `e/x` meet at the `@`
 
-- ge: [refuses a join that a neighbouring conjunct brings several walks to](../../cli/src/Models/PathPattern/CompileSpec.hs#L3635)
+- ge: [refuses a join that a neighbouring conjunct brings several walks to](../../cli/src/Models/PathPattern/CompileSpec.hs#L3644)
 - ge: [cli/test/golden/ge/path/copied-meeting-point.golden](../../cli/test/golden/ge/path/copied-meeting-point.golden)
 
 <b>a join of the chain stands between the groups: nothing is copied</b>
 
-- ge: [runs a path with a join of the chain between the groups](../../cli/src/Models/PathPattern/CompileSpec.hs#L3472)
+- ge: [runs a path with a join of the chain between the groups](../../cli/src/Models/PathPattern/CompileSpec.hs#L3481)
 - ge: [cli/test/golden/ge/path/copied-meeting-point.golden](../../cli/test/golden/ge/path/copied-meeting-point.golden)
 
 <b>one group: the meeting point is not copied</b>
 
-- ge: [runs a meeting point that nothing copies](../../cli/src/Models/PathPattern/CompileSpec.hs#L3477)
+- ge: [runs a meeting point that nothing copies](../../cli/src/Models/PathPattern/CompileSpec.hs#L3486)
 
 <b>`x/@/w` is one walk: its `@` does nothing, and there are two `x`</b>
 
-- ge: [runs a join that is no meeting point, though copied](../../cli/src/Models/PathPattern/CompileSpec.hs#L3485)
-- ge: [a join in a conjunct of a left group does not stop its copying](../../cli/src/Models/PathPattern/CompileSpec.hs#L2901)
+- ge: [runs a join that is no meeting point, though copied](../../cli/src/Models/PathPattern/CompileSpec.hs#L3494)
+- ge: [a join in a conjunct of a left group does not stop its copying](../../cli/src/Models/PathPattern/CompileSpec.hs#L2910)
 
 <b>a `!{…}` on one walk only filters; where walks meet at it, it is a meeting point like `@`</b>
 
-- ge: [runs a join that is no meeting point, though copied](../../cli/src/Models/PathPattern/CompileSpec.hs#L3485)
-- ge: [refuses a conjunct with a meeting point that a group copies](../../cli/src/Models/PathPattern/CompileSpec.hs#L3359)
-- ge: [refuses a join that a neighbouring conjunct brings several walks to](../../cli/src/Models/PathPattern/CompileSpec.hs#L3635)
+- ge: [runs a join that is no meeting point, though copied](../../cli/src/Models/PathPattern/CompileSpec.hs#L3494)
+- ge: [refuses a conjunct with a meeting point that a group copies](../../cli/src/Models/PathPattern/CompileSpec.hs#L3368)
+- ge: [refuses a join that a neighbouring conjunct brings several walks to](../../cli/src/Models/PathPattern/CompileSpec.hs#L3644)
 
 <b>A leading `@` keeps the conjunct it starts together: `q/(@/(a & b) & c)` is `q/@/(a & b) & q/c`, one `q` target for `a` and `b`</b>, where `q/(a & b & c)` has three independent `q`:
 
-- ge: [a leading @ keeps its conjunct together, as the product written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L2135)
+- ge: [a leading @ keeps its conjunct together, as the product written out](../../cli/src/Models/PathPattern/CompileSpec.hs#L2144)
 
 <b>A `|` union is read as each of its sides in its place, and also as a single step</b>: two walks that take different sides of it pass it as a step would be passed, …
 
-- ge: [refuses when some way to take the sides of a \| copies one](../../cli/src/Models/PathPattern/CompileSpec.hs#L3415)
-- ge: [a \| keeps no two groups apart, whatever joins its sides have](../../cli/src/Models/PathPattern/CompileSpec.hs#L3446)
-- ge: [reads a \| union as one step inside a conjunct too](../../cli/src/Models/PathPattern/CompileSpec.hs#L3696)
+- ge: [refuses when some way to take the sides of a \| copies one](../../cli/src/Models/PathPattern/CompileSpec.hs#L3424)
+- ge: [a \| keeps no two groups apart, whatever joins its sides have](../../cli/src/Models/PathPattern/CompileSpec.hs#L3455)
+- ge: [reads a \| union as one step inside a conjunct too](../../cli/src/Models/PathPattern/CompileSpec.hs#L3705)
 
 <b>The path is refused when any one of these readings is</b>.
 
-- ge: [refuses when some way to take the sides of a \| copies one](../../cli/src/Models/PathPattern/CompileSpec.hs#L3415)
+- ge: [refuses when some way to take the sides of a \| copies one](../../cli/src/Models/PathPattern/CompileSpec.hs#L3424)
 - ge: [cli/test/golden/ge/path/copied-meeting-point.golden](../../cli/test/golden/ge/path/copied-meeting-point.golden)
 
 <b>Equal conjuncts are not merged</b>: `((a & a) | z)/((c & y)/@/e & d)` is refused too.
 
-- ge: [refuses when some way to take the sides of a \| copies one](../../cli/src/Models/PathPattern/CompileSpec.hs#L3415)
+- ge: [refuses when some way to take the sides of a \| copies one](../../cli/src/Models/PathPattern/CompileSpec.hs#L3424)
 
 <b>A side written twice is two sides here as everywhere</b> (2.9): `(a & b)/x/@/((c & y)/@/e & d)` runs, since the `x/@` is a join of the …
 
-- ge: [a \| keeps no two groups apart, whatever joins its sides have](../../cli/src/Models/PathPattern/CompileSpec.hs#L3446)
+- ge: [a \| keeps no two groups apart, whatever joins its sides have](../../cli/src/Models/PathPattern/CompileSpec.hs#L3455)
 - ge: [cli/test/golden/ge/path/copied-meeting-point.golden](../../cli/test/golden/ge/path/copied-meeting-point.golden)
 
 <b>A `++` union is read as each of its choices; the path is refused when one choice is</b>, since otherwise that choice would vanish silently.
 
-- ge: [a ++ is its choices: refused when one of them is](../../cli/src/Models/PathPattern/CompileSpec.hs#L3466)
+- ge: [a ++ is its choices: refused when one of them is](../../cli/src/Models/PathPattern/CompileSpec.hs#L3475)
 - ge: [cli/test/golden/ge/path/copied-meeting-point.golden](../../cli/test/golden/ge/path/copied-meeting-point.golden)
 
 <b>A `+` is read as what the command makes of it: as `|` in a query and as `++` in `mk`</b> (which may still refuse a path for its size, commands.md).
@@ -1087,15 +1087,15 @@ What to write instead, as the error says: <b>a join between the two groups, if t
 
 … & d)`, where no group stands next to the group with the meeting point; `((a & b)/@ \| z)/((c & y)/@/e & d)\`, where <b>the side's own join stands between its `&` and the group, so the side is one walk from its join on</b>; and `(p & q)/(x/@ | s)/(m/@/e & d)`, where `m/@/e` is one walk.
 
-- ge: [the side with a join of its own is one walk, whatever is before the join](../../cli/src/Models/PathPattern/CompileSpec.hs#L3580)
+- ge: [the side with a join of its own is one walk, whatever is before the join](../../cli/src/Models/PathPattern/CompileSpec.hs#L3589)
 - ge: [cli/test/golden/ge/path/copied-meeting-point.golden](../../cli/test/golden/ge/path/copied-meeting-point.golden)
 
 ### [3.2 A join that does nothing (warning)](../../cli/docs/path-language.md#32-a-join-that-does-nothing-warning)
 
 <b>An `@` in a copied conjunct that is one walk is run and does nothing: each copy has its own walk through it</b>.
 
-- ge: [an @ that is warned about does nothing: without it the path compiles the same](../../cli/src/Models/PathPattern/CompileSpec.hs#L3825)
-- ge: [the examples of the two classes](../../cli/src/Models/PathPattern/CompileSpec.hs#L2088)
+- ge: [an @ that is warned about does nothing: without it the path compiles the same](../../cli/src/Models/PathPattern/CompileSpec.hs#L3834)
+- ge: [the examples of the two classes](../../cli/src/Models/PathPattern/CompileSpec.hs#L2097)
 
 Since an `@` that begins or ends such a conjunct looks like the pin it is in `x/@/(c & d)` or `(a & b)/@/c`, <b>the command warns, on stderr, before it runs (`JoinDoesNothing`)</b>.
 
@@ -1104,7 +1104,7 @@ Since an `@` that begins or ends such a conjunct looks like the pin it is in `x/
 
 The warning says that the `@` can be left out, so <b>it is given only where that is certain whatever is written around the conjunct</b>: better no warning than one that could be false.
 
-- ge: [does not warn unless the @ can be left out whatever is around it](../../cli/src/Models/PathPattern/CompileSpec.hs#L3544)
+- ge: [does not warn unless the @ can be left out whatever is around it](../../cli/src/Models/PathPattern/CompileSpec.hs#L3553)
 
 <b>The path is run, not refused (3.1)</b>.
 
@@ -1113,25 +1113,25 @@ The warning says that the `@` can be left out, so <b>it is given only where that
 
 <b>The `@` is the first or the last segment of a conjunct of a group, and that conjunct is a \*plain walk\*</b>: at its own level it has nothing but steps and `@`, and at least one step.
 
-- ge: [warns of an @ at an end of a copied conjunct that is a plain walk](../../cli/src/Models/PathPattern/CompileSpec.hs#L3502)
-- ge: [does not warn where the @ is inside, is not copied, or is a test](../../cli/src/Models/PathPattern/CompileSpec.hs#L3532)
+- ge: [warns of an @ at an end of a copied conjunct that is a plain walk](../../cli/src/Models/PathPattern/CompileSpec.hs#L3511)
+- ge: [does not warn where the @ is inside, is not copied, or is a test](../../cli/src/Models/PathPattern/CompileSpec.hs#L3541)
 
 <b>A product copies the conjunct: its group has another group, or a side of a union that is a group where it faces this one (3.1), next to it in the chain</b>, with only steps and unions between the two and no join of their chain, in …
 
-- ge: [warns of an @ at an end of a copied conjunct that is a plain walk](../../cli/src/Models/PathPattern/CompileSpec.hs#L3502)
-- ge: [does not warn where the @ is inside, is not copied, or is a test](../../cli/src/Models/PathPattern/CompileSpec.hs#L3532)
+- ge: [warns of an @ at an end of a copied conjunct that is a plain walk](../../cli/src/Models/PathPattern/CompileSpec.hs#L3511)
+- ge: [does not warn where the @ is inside, is not copied, or is a test](../../cli/src/Models/PathPattern/CompileSpec.hs#L3541)
 
 (<b>A group in a conjunct that has no join of its own counts as standing where that conjunct's group stands</b>, so the `@` of `(b & c)/(a/(@/x & b) & w)` is warned about.)
 
-- ge: [warns of an @ at an end of a copied conjunct that is a plain walk](../../cli/src/Models/PathPattern/CompileSpec.hs#L3502)
+- ge: [warns of an @ at an end of a copied conjunct that is a plain walk](../../cli/src/Models/PathPattern/CompileSpec.hs#L3511)
 
 <b>No `|` union anywhere in the path has a join (`@`, `@N` or `!{…}`) in a side</b>: written in the side's own chain, or in a side of a union, `|` or `++`, that …
 
-- ge: [does not warn unless the @ can be left out whatever is around it](../../cli/src/Models/PathPattern/CompileSpec.hs#L3544)
+- ge: [does not warn unless the @ can be left out whatever is around it](../../cli/src/Models/PathPattern/CompileSpec.hs#L3553)
 
 <b>These are no obstacle: a join inside a conjunct of a group in the side (`((m & n/@) | k)`); a `++` union with a join in a side, when it stands in no side of a `|` (`(m/@ ++ n/@)`); and a `|` whose other sides are `%never`, which is no union</b> (4.3).
 
-- ge: [warns of an @ at an end of a copied conjunct that is a plain walk](../../cli/src/Models/PathPattern/CompileSpec.hs#L3502)
+- ge: [warns of an @ at an end of a copied conjunct that is a plain walk](../../cli/src/Models/PathPattern/CompileSpec.hs#L3511)
 - ge: [cli/test/golden/ge/path/join-warned-or-not.golden](../../cli/test/golden/ge/path/join-warned-or-not.golden)
 
 <b>A `+` that the command reads as `|` counts, and so does a `%targets(…)` that finds two nodes or more in a query</b>.
@@ -1140,7 +1140,7 @@ The warning says that the `@` can be left out, so <b>it is given only where that
 
 <b>In a conjunct that is only `@` it cannot be left out</b> (`(a & @)/(@7 & d)`, 2.6).
 
-- ge: [does not warn unless the @ can be left out whatever is around it](../../cli/src/Models/PathPattern/CompileSpec.hs#L3544)
+- ge: [does not warn unless the @ can be left out whatever is around it](../../cli/src/Models/PathPattern/CompileSpec.hs#L3553)
 - ge: [cli/test/golden/ge/path/chain-scoped-queries.golden](../../cli/test/golden/ge/path/chain-scoped-queries.golden)
 
 <b>Every command gives the warning, and TAB completion does not</b>.
@@ -1200,7 +1200,7 @@ The warning says that the `@` can be left out, so <b>it is given only where that
 
 <b>A `|` union of `k` sides that a fork copies into `n` walks has up to `k^n` alternatives</b>, groups written one after the other multiply their walks, and a query compiles …
 
-- ge: [a union before a join in a left conjunct chooses in every copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L2938)
+- ge: [a union before a join in a left conjunct chooses in every copy](../../cli/src/Models/PathPattern/CompileSpec.hs#L2947)
 
 <b>`mk` and `tag` do have limits, on the estimated size of the path (`ExpansionTooLarge`</b>, commands.md) and on the number of ways to walk it (`TooManyRepairs`, commands.md).
 
@@ -1238,23 +1238,23 @@ A stretch (2.5) ends only at a join written in the chain itself: <b>a join in a 
 
 <b>`(p/q)/r` and `p/(q/r)` are `p/q/r`, with no condition</b>.
 
-- ge: [union laws on random paths with joins](../../cli/src/Models/PathPattern/CompileSpec.hs#L1301)
+- ge: [union laws on random paths with joins](../../cli/src/Models/PathPattern/CompileSpec.hs#L1310)
 
 <b>`&` regroups the same way</b> (2.3).
 
-- ge: [nested conjunctions are one conjunction first](../../cli/src/Models/PathPattern/CompileSpec.hs#L2284)
+- ge: [nested conjunctions are one conjunction first](../../cli/src/Models/PathPattern/CompileSpec.hs#L2293)
 
 ### [4.2 Side order never matters; a side written twice is two sides](../../cli/docs/path-language.md#42-side-order-never-matters-a-side-written-twice-is-two-sides)
 
 <b>`p | q` is `q | p`, and `p | (q | r)` is `(p | q) | r`, in every context and for every command</b>: they compile to the same thing, so the same edge is acted on, and `mk` does the same.
 
-- ge: [the order and the grouping of sides never matter](../../cli/src/Models/PathPattern/CompileSpec.hs#L4610)
-- ge: [union laws on random paths with joins](../../cli/src/Models/PathPattern/CompileSpec.hs#L1301)
+- ge: [the order and the grouping of sides never matter](../../cli/src/Models/PathPattern/CompileSpec.hs#L4619)
+- ge: [union laws on random paths with joins](../../cli/src/Models/PathPattern/CompileSpec.hs#L1310)
 - ge: [hold on random paths and graphs that mk builds](../../cli/src/Models/PathPattern/WalkSpec.hs#L242)
 
 <b>The same holds for `++`</b>.
 
-- ge: [the order and the grouping of sides never matter](../../cli/src/Models/PathPattern/CompileSpec.hs#L4610)
+- ge: [the order and the grouping of sides never matter](../../cli/src/Models/PathPattern/CompileSpec.hs#L4619)
 
 <b>`p ++ p` is `p`, whatever `p` is</b>: the side is chosen once for the whole path.
 
@@ -1266,7 +1266,7 @@ A stretch (2.5) ends only at a join written in the chain itself: <b>a join in a 
 
 <b>`p | p` finds everything that `p` finds (4.4) and may find more</b>, since every written side is a side of its own (2.9):
 
-- ge: [union laws on random paths with joins](../../cli/src/Models/PathPattern/CompileSpec.hs#L1301)
+- ge: [union laws on random paths with joins](../../cli/src/Models/PathPattern/CompileSpec.hs#L1310)
 - ge: [a side written twice is two sides, in cli/src/Models/PathPattern/CompileSpec.hs](../../cli/src/Models/PathPattern/CompileSpec.hs#L260)
 
 <b>\*Nothing copies the union.\* `p | p` finds what `p` finds, whatever `p` is</b> (not proved), as in `q/(a/@ | a/@)/c` and `(p & q)/@/(a/@ | a/@)/@/(d & e)`.
@@ -1280,8 +1280,8 @@ A stretch (2.5) ends only at a join written in the chain itself: <b>a join in a 
 
 <b>\*It is copied, and `p` has no join of its own chain and no `++`.\* No case is known in which the two find different targets</b> (not proved).
 
-- ge: [p \| p is p where p has no join of its chain, or one route goes through](../../cli/src/Models/PathPattern/CompileSpec.hs#L4492)
-- ge: [union laws on random paths with joins](../../cli/src/Models/PathPattern/CompileSpec.hs#L1301)
+- ge: [p \| p is p where p has no join of its chain, or one route goes through](../../cli/src/Models/PathPattern/CompileSpec.hs#L4501)
+- ge: [union laws on random paths with joins](../../cli/src/Models/PathPattern/CompileSpec.hs#L1310)
 
 <b>\*It is copied, and `p` has a join of its own chain or a `++`.\* The two may differ</b>: the example above, and `((x ++ y) | (x ++ y))/(d & e)` against \`(x ++ y)/(d & …
 
@@ -1297,7 +1297,7 @@ A stretch (2.5) ends only at a join written in the chain itself: <b>a join in a 
 <b>`p | %never` is `p`, and `p ++ %never` is `p`, with no condition</b>.
 
 - ge: [p ++ %never, %never ++ p, p \| %never and %never \| p compile to what p compiles to](../../cli/src/Models/PathPattern/LawsSpec.hs#L1021)
-- ge: [union laws on random paths with joins](../../cli/src/Models/PathPattern/CompileSpec.hs#L1301)
+- ge: [union laws on random paths with joins](../../cli/src/Models/PathPattern/CompileSpec.hs#L1310)
 
 <b>A `%targets(…)` that finds nothing is `%never`, so a union with it is the other sides</b>.
 
@@ -1308,14 +1308,14 @@ A stretch (2.5) ends only at a join written in the chain itself: <b>a join in a 
 
 <b>Everything that a path with a union `p | q` somewhere in it finds, it also finds with `p | q | r` there. The same holds for `++`</b>.
 
-- ge: [a union side never removes targets, in cli/src/Models/PathPattern/CompileSpec.hs](../../cli/src/Models/PathPattern/CompileSpec.hs#L1248)
-- ge: [union laws on random paths with joins](../../cli/src/Models/PathPattern/CompileSpec.hs#L1301)
+- ge: [a union side never removes targets, in cli/src/Models/PathPattern/CompileSpec.hs](../../cli/src/Models/PathPattern/CompileSpec.hs#L1257)
+- ge: [union laws on random paths with joins](../../cli/src/Models/PathPattern/CompileSpec.hs#L1310)
 - ge: [adding a \| side keeps results, in cli/src/Models/PathPattern/CompileSpec.hs](../../cli/src/Models/PathPattern/CompileSpec.hs#L185)
 
 There is one exception: <b>the path with the added side can be refused, because it would copy a meeting point</b> (3.1).
 
-- ge: [runs a meeting point that nothing copies](../../cli/src/Models/PathPattern/CompileSpec.hs#L3477)
-- ge: [refuses when some way to take the sides of a \| copies one](../../cli/src/Models/PathPattern/CompileSpec.hs#L3415)
+- ge: [runs a meeting point that nothing copies](../../cli/src/Models/PathPattern/CompileSpec.hs#L3486)
+- ge: [refuses when some way to take the sides of a \| copies one](../../cli/src/Models/PathPattern/CompileSpec.hs#L3424)
 
 ### [4.5 `*` is the `|` of all labels](../../cli/docs/path-language.md#45--is-the--of-all-labels)
 
@@ -1344,7 +1344,7 @@ Two groups with only steps between them are their product: <b>`(A & B)/(C & D)` 
 
 <b>For a conjunct with a meeting point the left side is refused, and the identity says what the right side means, which the error tells to write</b>.
 
-- ge: [names the conjunct, the join, the copier and what to write](../../cli/src/Models/PathPattern/CompileSpec.hs#L3377)
+- ge: [names the conjunct, the join, the copier and what to write](../../cli/src/Models/PathPattern/CompileSpec.hs#L3386)
 
 <b>A fork inside a conjunct of such a group does not count, since it is multiplied out inside that conjunct</b>.
 
@@ -1445,7 +1445,7 @@ A union that nothing copies (2.9: no fork in its stretch, and no other fork in t
 <b>For any relative `q` (2.10), `@/(q & q)/@` and `@/q/@` find the same as parts of any query, wherever both are run</b>.
 
 - ge: [sealed, q & q finds what q finds in every context, where both are run](../../cli/src/Models/PathPattern/LawsSpec.hs#L2285)
-- ge: [sealed, q & q finds what q finds, in every context](../../cli/src/Models/PathPattern/CompileSpec.hs#L2667)
+- ge: [sealed, q & q finds what q finds, in every context](../../cli/src/Models/PathPattern/CompileSpec.hs#L2676)
 
 A whole query is sealed already (2.10), so <b>`ls (q & q)` finds what `ls q` finds for every `q`</b>.
 
@@ -1461,8 +1461,8 @@ A whole query is sealed already (2.10), so <b>`ls (q & q)` finds what `ls q` fin
 
 As whole queries, <b>`ls P/(q & q)` finds what `ls P/q` finds when `q` has no such join, or when `P` ends in a join</b>, so that all its walks are at one node when `q` begins.
 
-- ge: [P/(q & q) reaches what P/q reaches](../../cli/src/Models/PathPattern/CompileSpec.hs#L2658)
-- ge: [but not when q joins the outputs of P](../../cli/src/Models/PathPattern/CompileSpec.hs#L2695)
+- ge: [P/(q & q) reaches what P/q reaches](../../cli/src/Models/PathPattern/CompileSpec.hs#L2667)
+- ge: [but not when q joins the outputs of P](../../cli/src/Models/PathPattern/CompileSpec.hs#L2704)
 
 <b>`(q & q)/S` copies `q` whole for each conjunct of `S`, and `q/S` lets all of `S` leave from `q`'s join</b>: `(a/@ & a/@)/(b & c)` against `a/@/(b & c)`.
 
@@ -1507,8 +1507,8 @@ This holds for every path `mk` accepts: <b>a path with `%never` in a walk cannot
 
 … it, nor anything that becomes one (`%origin`, `%system-nodes`, `#t`, a `%targets(…)`, `%history(n)`, `%last`, a URL): <b>node `t` is among the targets of `ls P` run at `c` exactly when `c` is among the targets of `ls ~P` run at `t`</b>.
 
-- ge: [on random paths and graphs](../../cli/src/Models/PathPattern/CompileSpec.hs#L2381)
-- ge: [the example that failed before chain-scoped joins](../../cli/src/Models/PathPattern/CompileSpec.hs#L2396)
+- ge: [on random paths and graphs](../../cli/src/Models/PathPattern/CompileSpec.hs#L2390)
+- ge: [the example that failed before chain-scoped joins](../../cli/src/Models/PathPattern/CompileSpec.hs#L2405)
 
 <b>It does not hold with an `@N`, which is a root one way and a test the other</b> (2.2):
 
@@ -1517,9 +1517,9 @@ This holds for every path `mk` accepts: <b>a path with `%never` in a walk cannot
 
 And <b>it is not a statement about pieces of a path with a leading `@` left out</b>: the reverse of `(a & b)/@`, a fork that then joins, is `@/(~a & ~b)`, a join …
 
-- ge: [a conjunct that forks and joins, and its reverse, which starts with @](../../cli/src/Models/PathPattern/CompileSpec.hs#L2416)
+- ge: [a conjunct that forks and joins, and its reverse, which starts with @](../../cli/src/Models/PathPattern/CompileSpec.hs#L2425)
 - ge: [cli/test/golden/ge/path/small-rules.golden](../../cli/test/golden/ge/path/small-rules.golden)
 
 <b>A path is refused (3.1) exactly when its reverse is</b>, so the law loses no path on one side only.
 
-- ge: [is the same for a path and its reverse](../../cli/src/Models/PathPattern/CompileSpec.hs#L3603)
+- ge: [is the same for a path and its reverse](../../cli/src/Models/PathPattern/CompileSpec.hs#L3612)

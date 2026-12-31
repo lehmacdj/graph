@@ -90,7 +90,7 @@ A graph that is being removed (`removing`) is the exception: <b>nothing opens it
 - ge: [copies a graph that the app removes, without the mark that says so](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L361)
 - ge: [a graph in maintenance: , in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L817)
 - app: [refuses a graph that is being removed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L404) – Nor can it be read.
-- app: [opens no graph that is being removed](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L790) – The store was open already when the removal began. Other maintenance only keeps from writing.
+- app: [opens no graph that is being removed](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L828) – The store was open already when the removal began. Other maintenance only keeps from writing.
 - app: [runs no engine on a graph that is removed](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2280) – The app marks it while it has the lock, for which the service waits.
 
 <a name="no-test-2"></a><b>A dry run keeps its request to download a blob</b> that the command needs, since that isn't an edit.

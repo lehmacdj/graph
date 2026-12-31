@@ -518,7 +518,7 @@ So <b>any device, and any copy of its directory, can bring back what the bucket 
 <b>Every write makes a change in both modes, and the writer posts the change notification in both</b>, since another program may have the graph open.
 
 - ge: [posts the notification also when it is interrupted as it commits](../../cli/src/DAL/Log/StoreSpec.hs#L738) – (any other program that changes a graph posts it too, so this tells nothing while one does) (needs change notifications)
-- app: [changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1089)
+- app: [changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1127)
 - Not checked: The notification is tried only in local graphs.
 
 Switching a local graph to synced (`ge sync add`) <b>sets `mode`, stores or reuses the graph's key in the Keychain, records `sync_state.key_id`</b>, and sets `first_sync_pending = 1`.

@@ -257,7 +257,7 @@ One sign of it alone would make Markdown of shell comments and of plain lists, <
 
 - ge: **no test**
 - app: [names have the extension of the type](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#L57)
-- app: [a row keeps its image](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L759) – A neighbor's change is news of the row's node, but not of its data. The image shows although the graph states another type.
+- app: [a row keeps its image](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L798) – A row that is scrolled away and back doesn't make its image again. The image shows although the graph states another type.
 
 <b>Opening a node in the app downloads its data only up to 20 MB, on every kind of connection.</b>
 
@@ -267,7 +267,7 @@ One sign of it alone would make Markdown of shell comments and of plain lists, <
 <b>Other programs never get a blob's path, only a copy, since a program that saves over the file destroys the data.</b>
 
 - app: [copies are not the graphs file](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#L29) – Whoever saves over the copy leaves the graph's file as it is.
-- app: [data in the database and in a file](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L179)
+- app: [data in the database and in a file](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L218)
 
 ### [When a file changes](../../docs/storage-sync-next/imports-types-and-migration.md#when-a-file-changes)
 

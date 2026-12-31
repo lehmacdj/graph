@@ -94,7 +94,7 @@
 <b>On receiving it, a process compares `PRAGMA data_version`, which changes only when another connection commits, and reads again whatever it watches.</b>
 
 - ge: **no test**
-- app: [follows changes of this store and others](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L96)
+- app: [follows changes of this store and others](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L103)
 - Not checked: The effect in the app, not the number itself.
 
 <b>Every process reads the database when it starts, so missing one loses nothing.</b>

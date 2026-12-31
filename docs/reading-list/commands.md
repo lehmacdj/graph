@@ -1692,11 +1692,11 @@ It is an option of `mk` and `tag` alone, since it limits what they do with the w
 
 `plus = shared` reads every `+` in `p` as `++`, `plus = relational` as `|`, in any command; <b>the innermost override wins</b>, `|` and `++` written in `p` are unaffected, and a `+` inside a `%targets(…)` …
 
-- ge: [the innermost override wins, and \| and ++ are unaffected](../../cli/src/Models/PathPattern/CompileSpec.hs#L1240)
+- ge: [the innermost override wins, and \| and ++ are unaffected](../../cli/src/Models/PathPattern/CompileSpec.hs#L1249)
 
 … <b>`|` and `++` written in `p` are unaffected</b> …
 
-- ge: [the innermost override wins, and \| and ++ are unaffected](../../cli/src/Models/PathPattern/CompileSpec.hs#L1240)
+- ge: [the innermost override wins, and \| and ++ are unaffected](../../cli/src/Models/PathPattern/CompileSpec.hs#L1249)
 - Not checked: Only a `++` is in the test, no `|`.
 
 ### [5.4 `%override({label-texts = …}, p)`](../../cli/docs/commands.md#54-overridelabel-texts---p)
