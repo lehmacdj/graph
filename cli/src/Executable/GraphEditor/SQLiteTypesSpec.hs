@@ -10,7 +10,7 @@ import DAL.Log.Store qualified as Store
 import DAL.Log.Versions (contentsHere)
 import DAL.SQLite.Database
 import Data.Text qualified as T
-import Executable.GraphEditor.SQLiteGraphSpec (geWith, link, servingHttp)
+import Executable.GraphEditor.SQLiteGraphSpec (changing, geWith, link, reading, servingHttp)
 import Graph.SystemNodes (fileExtensionsNID, memberLabelNID, mimeTypesNID)
 import Graph.SystemNodes.Shared (hierarchyLabels, kindOfNID, plainLabelsNID)
 import Graph.Versions (ifHere)
@@ -33,14 +33,12 @@ spec_typesOfData = do
         result <- action scratch dir
         logGivesTables dir
         pure result
-      changing dir action = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id action
       done line dir = ge dir line >>= \(code, _, err) -> (code, err) `shouldBe` (0, "")
       -- the nodes with this content, each with its types
       typed :: FilePath -> ByteString -> IO [(NID, [Text])]
       typed dir content = do
         contents <- contentsIn dir
-        edges <- withLogGraph "ge test" (pure ()) dir \g ->
-          withTransaction g Reading id (fmap toList . Store.allEdges . connection)
+        edges <- reading dir (fmap toList . Store.allEdges . connection)
         let text n = maybe "?" decodeUtf8 (lookup n contents)
             into n = [e | e <- edges, e.sink == n]
         pure
@@ -61,8 +59,7 @@ spec_typesOfData = do
       textEdgesIn :: FilePath -> IO [Edge Text]
       textEdgesIn dir = do
         contents <- contentsIn dir
-        edges <- withLogGraph "ge test" (pure ()) dir \g ->
-          withTransaction g Reading id (fmap toList . Store.allEdges . connection)
+        edges <- reading dir (fmap toList . Store.allEdges . connection)
         let systemTexts = [(memberLabelNID, "."), (kindOfNID, "kind-of")]
             text n = fromMaybe (maybe "?" decodeUtf8 (lookup n contents)) (lookup n systemTexts)
         pure [text e.transition <$ e | e <- edges]
@@ -72,7 +69,7 @@ spec_typesOfData = do
       changed n old new = "type changed: " <> old <> encodeUtf8 " → " <> new <> " (" <> encodeUtf8 (tshow n) <> ")\n"
       -- the contents of every node, also the labels
       contentsIn :: FilePath -> IO [(NID, ByteString)]
-      contentsIn dir = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
+      contentsIn dir = reading dir \tx -> do
         ids <- toList <$> Store.allNodes (connection tx)
         concat <$> for ids \n -> do
           found <- mapMaybe ifHere . toList <$> contentsHere tx n
@@ -271,8 +268,7 @@ spec_typesOfData = do
     [t | (m, t) <- found, m /= n] `shouldBe` [["text/plain"]]
   it "corrects a type that fitted the old data and contradicts the new, in one change" $ inGraph \scratch dir -> do
     let files = scratch </> "files"
-        changes = withLogGraph "ge test" (pure ()) dir \g ->
-          withTransaction g Reading id \tx -> query (connection tx) "SELECT count(*) FROM change" []
+        changes = reading dir \tx -> query (connection tx) "SELECT count(*) FROM change" []
     createDirectoryIfMissing True files
     writeFile (files </> "p.png") png
     writeFile (files </> "song") mp3
@@ -544,11 +540,10 @@ spec_typesOfData = do
     vi dir "echo new > $0" "at b vi" `shouldReturn` (0, "", "")
     map snd <$> typed dir "new\n" `shouldReturn` [["text/plain"]]
     map snd <$> typed dir "hello" `shouldReturn` [[]]
-    after <- withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id (Store.allEdges . connection)
+    after <- reading dir (Store.allEdges . connection)
     [e | e <- members, e `notElem` after] `shouldBe` []
   it "stores no type that it finds only to show the data" $ inGraph \_ dir -> do
-    let changes = withLogGraph "ge test" (pure ()) dir \g ->
-          withTransaction g Reading id \tx -> query (connection tx) "SELECT count(*) FROM change" []
+    let changes = reading dir \tx -> query (connection tx) "SELECT count(*) FROM change" []
     changing dir \tx -> do
       link tx nilNID "a" (smallNID 5)
       Store.setData tx (smallNID 5) (inlineContent "hello")

@@ -112,6 +112,11 @@ withoutColors = [Regex.regex|\x1b\[[0-9;]*m|] . Regex.match .~ ""
 fetched :: ByteString
 fetched = big "fetched"
 
+-- | Do this in one transaction on the graph in this directory, as another program
+changing, reading :: FilePath -> (Transaction -> IO a) -> IO a
+changing dir action = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id action
+reading dir action = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id action
+
 -- | Add an edge, creating the plain label for the text if there is none
 link :: Transaction -> NID -> Text -> NID -> IO ()
 link tx source label sink = do
@@ -202,13 +207,12 @@ spec_sqliteGraph = againIfGeIsKilled do
                   Just part <- readMay [m, m'] ->
                     pure ((if sign == '-' then negate else id) (60 * hours + part) :: Int)
               other -> fail other
-          written dir = withLogGraph "ge test" (pure ()) dir \g ->
-            withTransaction g Reading id \tx -> do
-              numbers <- query (connection tx) "SELECT n FROM change ORDER BY n" []
-              for [n | [SQLInteger n] <- numbers] \n ->
-                storedOperation (connection tx) n >>= \case
-                  Just bytes | Valid _ header <- checkOperation bytes -> pure header
-                  other -> fail (show other)
+          written dir = reading dir \tx -> do
+            numbers <- query (connection tx) "SELECT n FROM change ORDER BY n" []
+            for [n | [SQLInteger n] <- numbers] \n ->
+              storedOperation (connection tx) n >>= \case
+                Just bytes | Valid _ header <- checkOperation bytes -> pure header
+                other -> fail (show other)
       offsetNow "Asia/Tokyo" `shouldReturn` 540
       offsetNow "Pacific/Kiritimati" `shouldReturn` 840
       named <- for zones \zone -> (zone,) . pure <$> offsetNow zone
@@ -828,7 +832,7 @@ spec_sqliteGraph = againIfGeIsKilled do
     inScratch \scratch -> do
       let dir = scratch </> "g"
       createLogGraph dir
-      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+      changing dir \tx -> do
         ensureSystemNodes tx
         Store.insertEdge tx (Edge (smallNID 1) (smallNID 2) (smallNID 3))
       ge dir ["-e", "rmnf --dry-run @000000000002"]
@@ -854,7 +858,7 @@ spec_sqliteGraph = againIfGeIsKilled do
       let dir = scratch </> "g"
       -- what rm --dry-run lists, about 200 KB, fills a pipe that isn't read
       createLogGraph dir
-      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx ->
+      changing dir \tx ->
         for_ [1 .. 2000 :: Int] \i ->
           link tx nilNID (tshow i <> replicate 100 'l') nilNID
       _ <- ge dir ["-e", "nid"]
@@ -871,7 +875,7 @@ spec_sqliteGraph = againIfGeIsKilled do
       let dir = scratch </> "g"
       -- what ls lists, about 300 KB, fills a pipe that isn't read
       createLogGraph dir
-      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx ->
+      changing dir \tx ->
         for_ [1 .. 2000 :: Int] \i ->
           link tx nilNID (tshow i <> replicate 100 'l') (smallNID i)
       _ <- ge dir ["-e", "nid"]
@@ -1059,7 +1063,7 @@ spec_sqliteGraph = againIfGeIsKilled do
       folderCreated <- creationDate (files </> "sub")
       created <- creationDate (files </> "sub" </> "a.txt")
       ge dir ["-e", ":import " <> files] `shouldReturn` (0, "", "")
-      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+      changing dir \tx -> do
         let conn = connection tx
         [n] <- toList <$> Store.nodesWithContent conn (contentHash "one")
         times <- Store.nodeTimes conn n
@@ -1082,9 +1086,9 @@ spec_sqliteGraph = againIfGeIsKilled do
         for_ (zip [1 ..] ["sub", "a.txt"]) \(i, text) -> do
           Store.insertEdge tx (Edge plainLabelsNID (smallNID i) (smallNID i))
           Store.setBytes tx (smallNID i) text
-      graph <- withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id (Store.allNodes . connection)
+      graph <- reading dir (Store.allNodes . connection)
       ge dir ["-e", ":import " <> files] `shouldReturn` (0, "", "")
-      withLogGraph "ge test" (pure ()) dir (\g -> withTransaction g Reading id (Store.allNodes . connection))
+      reading dir (Store.allNodes . connection)
         `shouldReturn` graph
   it "lists when nodes were last changed, and with --created when they were created" $
     inScratch \scratch -> do
@@ -1093,7 +1097,7 @@ spec_sqliteGraph = againIfGeIsKilled do
             (code, out, err) <- geWith [("TZ", "UTC")] dir ["-e", "ls " <> options]
             pure (code, map (snd . T.breakOnEnd " @") . lines $ withoutColors (decodeUtf8 out), err)
       _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
-      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+      changing dir \tx -> do
         Store.addNode tx (smallNID 1) (Just (Hlc 984564000000 0))
         for_ [("a", 1), ("b", 2)] \(label, i) -> link tx nilNID label (smallNID i)
       let modified = ["000000000001 now", "000000000002 now"]
@@ -1157,7 +1161,7 @@ spec_sqliteGraph = againIfGeIsKilled do
           importing seconds paths = do
             for_ paths \path -> setModificationTime path (posixSecondsToUTCTime seconds)
             ge dir ["-e", ":import " <> files] `shouldReturn` (0, "", "")
-          created = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
+          created = reading dir \tx -> do
             let conn = connection tx
             [one] <- toList <$> Store.nodesWithContent conn (contentHash "one")
             nodes <- toList <$> Store.allNodes conn
@@ -1340,7 +1344,7 @@ spec_sqliteGraph = againIfGeIsKilled do
     inScratch \scratch -> do
       let dir = scratch </> "g"
       createLogGraph dir
-      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx ->
+      changing dir \tx ->
         for_
           [(0, "x", 1), (0, "x", 2), (1, "c", 9), (2, "d", 9), (0, "b", 3), (3, "c", 9), (3, "d", 9)]
           \(a, l, b) -> link tx (smallNID a) l (smallNID b)
@@ -1867,7 +1871,7 @@ spec_changesOfCommands = do
         [[SQLInteger before]] <- operationCount dir
         (code, _, err) <- ge dir ["-e", command]
         (command, code, err) `shouldSatisfy` \(_, c, _) -> c == 0
-        withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
+        reading dir \tx -> do
           let conn = connection tx
           [[SQLInteger after]] <- operationCount' conn
           taken <-
@@ -1918,7 +1922,7 @@ spec_changesOfCommands = do
           remote = Content (contentHash "remote") 2000 Nothing
           (a, b) = (smallNID 1, smallNID 2)
       createLogGraph dir
-      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+      changing dir \tx -> do
         ensureSystemNodes tx
         for_ [a, b] \n -> link tx nilNID (tshow n) n
         Store.setData tx b remote
@@ -1954,7 +1958,7 @@ spec_changesOfCommands = do
         let dir = scratch </> show withX
             url = "http://127.0.0.1:" <> show port <> "/data"
         createLogGraph dir
-        withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+        changing dir \tx -> do
           ensureSystemNodes tx
           for_ [(0, "p", 1), (0, "p", 2), (withX, "x", 3)] \(s, l, o) ->
             link tx (smallNID s) l (smallNID o)
@@ -1962,7 +1966,7 @@ spec_changesOfCommands = do
         (code, _, _) <- ge dir ["-e", "at p tag " <> url <> " x"]
         code `shouldBe` 1
         operationCount dir `shouldReturn` (if null expected then before else oneMore before)
-        imports <- withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
+        imports <- reading dir \tx -> do
           let conn = connection tx
           [[SQLInteger changes]] <- operationCount' conn
           for [1 .. changes] \n -> do
@@ -1996,7 +2000,7 @@ spec_changesOfCommands = do
           under = do
             edges <- edgesIn dir
             pure (sort [(e.source, e.transition) | e <- edges, e.source `elem` [first', second]])
-      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+      changing dir \tx -> do
         for_ [second, first'] $ link tx (systemNodeNamed "https") domain
         link tx second "old" old
         Store.setData tx old (inlineContent "fetched")
@@ -2017,7 +2021,7 @@ spec_changesOfCommands = do
         [[SQLInteger before]] <- operationCount dir
         (code, _, err) <- ge dir ["-e", line]
         (line, code, err) `shouldSatisfy` \(_, c, _) -> c == 0
-        withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
+        reading dir \tx -> do
           flags <- for [1 .. before + 1] \n ->
             storedOperation (connection tx) n <&> fmap checkOperation >>= \case
               Just (Valid _ header) -> pure header.isImport
@@ -2057,7 +2061,7 @@ spec_changesOfCommands = do
   it "makes a change of each command of a line and each target of at, up to one that fails" $
     inScratch \scratch -> do
       dir <- graphWith scratch [] "mk a"
-      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx ->
+      changing dir \tx ->
         for_ [(0, "p", 1), (0, "p", 2), (0, "p", 3), (1, "x", 4), (2, "x", 4)] \(s, l, o) ->
           link tx (smallNID s) l (smallNID o)
       let changesOf command = do
@@ -2193,7 +2197,7 @@ spec_changesOfCommands = do
         (a, b, c) = (smallNID 1, smallNID 2, smallNID 3)
         version = "^" <> unpack (take 6 (hashHex (contentHash "same")))
     createLogGraph dir
-    withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+    changing dir \tx -> do
       ensureSystemNodes tx
       for_ [("a", a), ("b", b), ("c", c)] \(l, n) -> link tx nilNID l n
       link tx b "n" (smallNID 4)
@@ -2338,7 +2342,7 @@ spec_labelsInCommands = do
       withAuthors action = withSystemTempDirectory "ge-labels" \scratch -> do
         let dir = scratch </> "g"
         createLogGraph dir
-        plain <- withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+        plain <- changing dir \tx -> do
           ensureSystemNodes tx
           link tx semantic "unused" nilNID
           (name, _) <- plainLabelFor tx (getStdRandom uniform) "a name"
@@ -2352,7 +2356,7 @@ spec_labelsInCommands = do
       index dir = ge dir ("mk %system-nodes/labels/author/" <> show semantic)
       -- the edges that aren't of labels, with new nodes and labels as such
       edgesIn :: FilePath -> IO (Set (NID, Text, Maybe NID))
-      edgesIn dir = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
+      edgesIn dir = reading dir \tx -> do
         edges <- filter ((/= plainLabelsNID) . (.source)) . toList <$> Store.allEdges (connection tx)
         setFromList <$> for edges \e -> do
           text <-
@@ -2384,26 +2388,23 @@ spec_labelsInCommands = do
           `shouldReturn` sort ["\"a", "author" <> tshow plain]
       -- a new edge gets the label that the index has
       _ <- ge dir "mk new/author"
-      edges <- withLogGraph "ge test" (pure ()) dir \g ->
-        withTransaction g Reading id (Store.allEdges . connection)
+      edges <- reading dir (Store.allEdges . connection)
       length [() | e <- toList edges, e.transition == semantic] `shouldBe` 2
   it "gives a new entry of the index a plain key, however its path gets to labels" $
     withAuthors \dir plain -> do
       let labels = show labelsNID
-          changing :: (Transaction -> IO a) -> IO a
-          changing action = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id action
           (one, two) = (smallNID 7, smallNID 8)
           entry = Edge labelsNID plain one
           -- what a line adds, which is then removed again
           adds line expected = do
-            before <- changing (Store.allEdges . connection)
+            before <- changing dir (Store.allEdges . connection)
             (code, _, err) <- ge dir line
             (line, code, err) `shouldBe` (line, 0, "")
-            after <- changing (Store.allEdges . connection)
+            after <- changing dir (Store.allEdges . connection)
             let added = filter (`notElem` before) (toList after)
             (line, added) `shouldBe` (line, expected)
-            changing \tx -> traverse_ (Store.removeEdge tx) added
-      changing \tx -> do
+            changing dir \tx -> traverse_ (Store.removeEdge tx) added
+      changing dir \tx -> do
         Store.insertEdge tx (Edge labelsNID plain semantic)
         link tx nilNID "x" one
         link tx nilNID "index" labelsNID
@@ -2425,10 +2426,10 @@ spec_labelsInCommands = do
       for_ ["mk b/author/" <> show one, "mk (b & " <> show one <> "/~author)/@", "at b mk author/" <> show one, "cl x b/author"] $
         (`adds` [Edge two semantic one])
       ge dir "at index text author new" >>= \(code, _, err) -> (code, err) `shouldBe` (0, "")
-      changing (\tx -> length . (.indexed) <$> labelsWithText (connection tx) "author") `shouldReturn` 2
+      changing dir (\tx -> length . (.indexed) <$> labelsWithText (connection tx) "author") `shouldReturn` 2
   it "says of a path to labels and to another node which label the edge would have" $
     withAuthors \dir plain -> do
-      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+      changing dir \tx -> do
         Store.insertEdge tx (Edge labelsNID plain semantic)
         for_ [labelsNID, smallNID 2] (link tx nilNID "both")
       (code, _, err) <- ge dir ("mk both/author/" <> show (smallNID 1))
@@ -2450,16 +2451,15 @@ spec_labelsInCommands = do
     withSystemTempDirectory "ge-labels" \scratch -> do
       let dir = scratch </> "g"
           (p1, p2) = (smallNID 60, smallNID 61)
-          edges = withLogGraph "ge test" (pure ()) dir \g ->
-            withTransaction g Reading id \tx -> Store.edgesOf (connection tx) Store.AsSource nilNID
-          restore = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+          edges = reading dir \tx -> Store.edgesOf (connection tx) Store.AsSource nilNID
+          restore = changing dir \tx -> do
             traverse_ (Store.removeEdge tx) =<< Store.edgesOf (connection tx) Store.AsSource nilNID
             for_ [p1, p2] \p -> Store.insertEdge tx (Edge nilNID p (smallNID 1))
           run line = do
             (code, _, err) <- ge dir line
             (line, code, err) `shouldBe` (line, 0, "")
       createLogGraph dir
-      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+      changing dir \tx -> do
         ensureSystemNodes tx
         for_ [p1, p2] \p -> do
           Store.insertEdge tx (Edge plainLabelsNID p p)
@@ -2480,10 +2480,10 @@ spec_labelsInCommands = do
       map (.sink) <$> edges `shouldReturn` [smallNID 1]
       listed dir "ls *" `shouldReturn` ["b"]
   it "leaves the text of a label when its edges get another one" $ withAuthors \dir _ -> do
-    let texts = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
+    let texts = reading dir \tx -> do
           labels <- filterM (isPlainLabel (connection tx)) . toList =<< Store.allNodes (connection tx)
           for labels \n -> (n,) <$> labelInfo tx n
-    withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx ->
+    changing dir \tx ->
       for_ [3, 4] \n -> link tx (smallNID 1) "author" (smallNID n)
     for_ ["rn author writer", "cl writer editor", "mv writer/author editor", "at editor {dd author}"] \line -> do
       before <- texts
@@ -2493,7 +2493,7 @@ spec_labelsInCommands = do
       (line, [t | t@(n, _) <- after, n `elem` map fst before]) `shouldBe` (line, before)
   it "leaves the twins of a label whose text vi changes" $ withAuthors \dir _ -> do
     let (p1, p2) = (smallNID 60, smallNID 61)
-    withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx ->
+    changing dir \tx ->
       for_ [(p1, 3), (p2, 4)] \(p, n) -> do
         Store.insertEdge tx (Edge plainLabelsNID p p)
         Store.setBytes tx p "old"
@@ -2509,26 +2509,24 @@ spec_labelsInCommands = do
   it "counts the twins of a key as one, and takes an entry from all of them" $
     withAuthors \dir plain -> do
       let twin = smallNID 60
-          changing :: (Transaction -> IO a) -> IO a
-          changing action = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id action
           run line = ge dir line >>= \(code, _, err) -> (line, code, err) `shouldBe` (line, 0, "")
           labelOf parent = do
             run ("mk " <> parent <> "/author")
-            changing \tx -> do
+            changing dir \tx -> do
               edges <- toList <$> Store.allEdges (connection tx)
               node <- Store.edgesOf (connection tx) Store.AsSource nilNID
               texts <- for node \e -> (,e.sink) . shownText . Label e.transition <$> labelInfo tx e.transition
               pure [e.transition | (Just t, n) <- texts, t == pack parent, e <- edges, e.source == n]
-          entries = changing \tx -> filter ((== semantic) . (.sink)) <$> Store.edgesOf (connection tx) Store.AsSource labelsNID
+          entries = changing dir \tx -> filter ((== semantic) . (.sink)) <$> Store.edgesOf (connection tx) Store.AsSource labelsNID
       -- the entry has the key that comes second
-      changing \tx -> do
+      changing dir \tx -> do
         Store.insertEdge tx (Edge plainLabelsNID twin twin)
         Store.setBytes tx twin "author"
         Store.insertEdge tx (Edge labelsNID plain semantic)
       labelOf "x" `shouldReturn` [semantic]
-      changing \tx -> Store.insertEdge tx (Edge labelsNID twin semantic)
+      changing dir \tx -> Store.insertEdge tx (Edge labelsNID twin semantic)
       labelOf "y" `shouldReturn` [semantic]
-      changing (`labelInfo` semantic) >>= \case
+      changing dir (`labelInfo` semantic) >>= \case
         OtherLabel {keys} -> keys `shouldBe` setFromList [LabelText "author"]
         other -> fail (show other)
       run ("rm %system-nodes/labels/author/" <> show semantic)
@@ -2567,14 +2565,13 @@ spec_labelsInCommands = do
       [e | e <- toList contents.edges, e.source `elem` [mimeTypesNID, fileExtensionsNID]] `shouldBe` []
   it "labels an edge with the first of several twins, not the hierarchy's own" $
     withAuthors \dir _ -> do
-      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+      changing dir \tx -> do
         Store.insertEdge tx (Edge plainLabelsNID (smallNID 60) (smallNID 60))
         Store.setBytes tx (smallNID 60) "tags"
       let own = lookup "tags" hierarchyLabels
       (code, _, err) <- ge dir "mk new/tags"
       (code, err) `shouldBe` (0, "")
-      edges <- withLogGraph "ge test" (pure ()) dir \g ->
-        withTransaction g Reading id (Store.allEdges . connection)
+      edges <- reading dir (Store.allEdges . connection)
       -- (the other one is the edge of the hierarchy itself)
       length [() | e <- toList edges, Just e.transition == own, e.source /= plainLabelsNID]
         `shouldBe` 1
@@ -2583,7 +2580,7 @@ spec_labelsInCommands = do
   it "describes nodes whatever the user calls the label for that" $
     withAuthors \dir _ -> do
       ge dir "at author desc earlier" >>= \(code, _, err) -> (code, err) `shouldBe` (0, "")
-      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx ->
+      changing dir \tx ->
         for_ (lookup "description" hierarchyLabels) \own -> Store.setBytes tx own "note"
       -- one that was written before stays one
       ge dir "at author/note cat" `shouldReturn` (0, "earlier", "")
@@ -2594,12 +2591,11 @@ spec_labelsInCommands = do
       none `shouldBe` "no targets\n"
   it "tags with the first of several nodes that are one tag" $
     withAuthors \dir _ -> do
-      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx ->
+      changing dir \tx ->
         for_ [71, 70] \n -> link tx tagsNID "t" (smallNID n)
       ge dir ("tag #t " <> show (smallNID 1)) `shouldReturn` (0, "", "")
-      edges <- withLogGraph "ge test" (pure ()) dir \g ->
-        withTransaction g Reading id \tx ->
-          Store.edgesOf (connection tx) Store.AsSink (smallNID 1)
+      edges <- reading dir \tx ->
+        Store.edgesOf (connection tx) Store.AsSink (smallNID 1)
       [e.source | e <- edges, e.transition == memberLabelNID] `shouldBe` [smallNID 70]
       listed dir ("ls #t/" <> show memberLabelNID) >>= \ls -> length ls `shouldBe` 1
   it "says how many labels have a text that isn't on this device" $
@@ -2636,8 +2632,7 @@ spec_labelsInCommands = do
           digest = contentHash (encodeUtf8 (pack long :: Text))
       (code, _, err) <- ge dir ("mk " <> long <> "; mk y")
       (code, err) `shouldBe` (0, "")
-      let labels = withLogGraph "ge test" (pure ()) dir \g ->
-            withTransaction g Reading id (fmap toList . (`Store.nodesWithContent` digest) . connection)
+      let labels = reading dir (fmap toList . (`Store.nodesWithContent` digest) . connection)
       [label] <- labels
       removeFile (blobPath dir digest)
       listed dir ("ls " <> long) `shouldReturn` ["*" <> tshow label]
@@ -2877,7 +2872,7 @@ spec_labelsInCommands = do
   it "finds a label whose text hasn't arrived by its id, and by no text" $
     withAuthors \dir _ -> do
       let unknown = smallNID 60
-      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+      changing dir \tx -> do
         Store.insertEdge tx (Edge plainLabelsNID unknown unknown)
         Store.insertEdge tx (Edge nilNID unknown (smallNID 3))
       for_ ["ls word", "ls ''", "ls \"\""] \line ->
@@ -2906,7 +2901,7 @@ spec_labelsInCommands = do
         for_ ["mk @000000000003/~back", "at @000000000003 {d ; mk dual}"] \line ->
           (line,) . isInfixOf "(label-text-unknown)" . (^. _3)
             <$> ge dir line `shouldReturn` (line, True)
-        withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx ->
+        changing dir \tx ->
           Store.insertEdge tx (Edge nilNID (smallNID 61) (smallNID 3))
         "mk more"
           `says` "2 labels on the edges of @000000000000 have no known texts (label-text-unknown).\
@@ -3214,7 +3209,6 @@ spec_mergingInCommands = do
       ge dir line = geWith [] dir ["-e", unpack (inFull (pack line))]
       inFull :: Text -> Text
       inFull = [Regex.regex|@\d(?![0-9A-Za-z])|] . Regex.match %~ \t -> "@00000000000" <> T.drop 1 t
-      changing dir action = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id action
       -- 0 -a-> 1, 0 -b-> 2 -x-> 3
       inGraph action = withSystemTempDirectory "ge-merging" \scratch -> do
         let dir = scratch </> "g"
@@ -3287,7 +3281,7 @@ spec_mergingInCommands = do
     printed <$> ge dir backlinks >>= (`shouldNotSatisfy` includes marker)
     printed <$> ge dir "ls @1/new" >>= (`shouldSatisfy` includes (tshow (n 4)))
   it "deletes a stub by its id, with what is new on it, and nothing else" $ inGraph \dir -> do
-    let stateOf node = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
+    let stateOf node = reading dir \tx -> do
           let conn = connection tx
           edges <- Store.allEdges conn
           (edges,,) <$> Store.nodeExists conn node <*> Store.nodeData conn (n 1)
@@ -3376,7 +3370,6 @@ spec_versionsInCommands = do
   let n1 = smallNID 1
       ge = geWith []
       editor script = [("EDITOR", "sh -c '" <> script <> "'"), ("VISUAL", "")]
-      changing dir action = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id action
       -- 0 -a-> 1 -x-> 2, with these versions of the data of 1
       withVersions versions action = withSystemTempDirectory "ge-versions" \scratch -> do
         let dir = scratch </> "g"
@@ -3392,8 +3385,7 @@ spec_versionsInCommands = do
       two = inlineContent "two"
       -- of the hashes of one and two
       (v1, v2) = ("^7692c3", "^3fc4cc")
-      versionsIn dir = withLogGraph "ge test" (pure ()) dir \g ->
-        withTransaction g Reading id \tx -> map (.content) <$> Store.dataVersions (connection tx) n1
+      versionsIn dir = reading dir \tx -> map (.content) <$> Store.dataVersions (connection tx) n1
       refusedWithCode code (exit, out, err) =
         exit == (1 :: Int) && null (out :: ByteString) && ("(" <> code <> ")") `isInfixOf` (decodeUtf8 err :: Text)
       printed (code, out, err) = (code :: Int, decodeUtf8 out :: Text, decodeUtf8 err :: Text)
@@ -3422,7 +3414,7 @@ spec_versionsInCommands = do
           (line, code) `shouldBe` (line, 1)
           pure [unpack command | (i, command) <- zip [0 :: Int ..] (T.splitOn "`" err), odd i]
         elsewhere = Store.setDataReplacing `flip` smallNID 2
-        others dir = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx ->
+        others dir = reading dir \tx ->
           for [nilNID, smallNID 2] (Store.dataVersions (connection tx))
         settles versions line number' = for_ [0 .. number' - 1] \i -> withVersions versions \dir -> do
           changing dir \tx -> elsewhere tx [] (inlineContent "other")
@@ -3475,7 +3467,7 @@ spec_versionsInCommands = do
         other = inlineContent "other"
         -- a version that saw no other, as concurrent ones do
         alone tx node content = Store.act tx (SetData node content [])
-        currentTags dir = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx ->
+        currentTags dir = reading dir \tx ->
           for [n1, n2, n3, n4] \node -> do
             versions <- Store.dataVersions (connection tx) node
             tags <- for (map (.tag) versions) \(Tag change i) ->
@@ -3508,8 +3500,7 @@ spec_versionsInCommands = do
         (command, code, err) `shouldSatisfy` \(_, done, _) -> done == 0
         [[SQLInteger final]] <- withLogGraph "ge test" (pure ()) dir \g ->
           query g.database "SELECT max(n) FROM change" []
-        bytes <- withLogGraph "ge test" (pure ()) dir \g ->
-          withTransaction g Reading id \tx -> storedOperation (connection tx) final >>= traverse (evaluate . force . BL.toStrict)
+        bytes <- reading dir \tx -> storedOperation (connection tx) final >>= traverse (evaluate . force . BL.toStrict)
         let actions = maybe [] (operationActions . BL.fromStrict) bytes
         (command, sortOn (view _1) [(node, content, sort replaced) | SetData node content replaced <- actions])
           `shouldBe` (command, [(node, content, tags) | (node, content) <- expected, (node', tags) <- seen, node == node'])
@@ -3589,8 +3580,7 @@ spec_versionsInCommands = do
               <> tshow n1
               <> " and has new changes; mg "
           )
-      saved <- withLogGraph "ge test" (pure ()) dir \g ->
-        withTransaction g Reading id \tx -> map (.content) <$> Store.dataVersions (connection tx) n2
+      saved <- reading dir \tx -> map (.content) <$> Store.dataVersions (connection tx) n2
       saved `shouldSatisfy` (inlineContent "mine" `elem`)
   it "doesn't take a node for deleted when the graph is dualized" $ withVersions [] \dir -> do
     geWith (editor "printf mine > $0") dir ["-e", "d; at ~a/~x vi"] `shouldReturn` (0, "", "")
@@ -3726,7 +3716,7 @@ spec_versionsInCommands = do
       >>= (`shouldSatisfy` \(code, _, _) -> code == 0)
     ge dir ["-e", "cd a; d; split; d; split"]
       >>= (`shouldSatisfy` \(code, _, _) -> code == 0)
-    (copies, entries) <- withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx ->
+    (copies, entries) <- reading dir \tx ->
       (,)
         <$> (filter ((/= mergedIntoNID) . (.transition)) <$> Store.edgesOf (connection tx) Store.AsSink (smallNID 2))
         <*> labelsWithText (connection tx) "key"
@@ -3765,7 +3755,7 @@ spec_listedTags =
               \tx -> link tx (smallNID 3) "note" (smallNID 5)
             ]
       createLogGraph dir
-      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+      changing dir \tx -> do
         ensureSystemNodes tx
         traverse_ ($ tx) edits
       (code, out, err) <- geWith [] dir ["-e", "ls"]
@@ -3815,7 +3805,7 @@ spec_memoryOfMatches =
           around n =
             [(nilNID, "a", n), (n, "u", n), (n, "v", n), (n, "b", nilNID)]
       createLogGraph dir
-      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+      changing dir \tx -> do
         ensureSystemNodes tx
         sequence_ [link tx source label sink | i <- [1 .. 300], (source, label, sink) <- around (smallNID i)]
       geWith [("GHCRTS", "-M100m")] dir ["-e", "cd a/@/(u & v)/@/b/a/@/(u & v)/@/b; nid"]
@@ -3828,7 +3818,7 @@ spec_factsOfOtherDevices = do
   let inGraph action = withSystemTempDirectory "ge-others" \scratch -> do
         let dir = scratch </> "g"
         createLogGraph dir
-        withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+        changing dir \tx -> do
           ensureSystemNodes tx
           link tx nilNID "a" (smallNID 1)
         () <- action dir
@@ -3842,7 +3832,6 @@ spec_factsOfOtherDevices = do
         (line, code, err) `shouldSatisfy` \(_, c, _) -> c == 0
         -- (not "no targets")
         pure (filter ("@" `isInfixOf`) (lines (decodeUtf8 out :: Text)))
-      changing dir action = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id action
       -- gives the second graph the changes of the first that it lacks
       sync from to = withLogGraph "ge test" (pure ()) from \f -> withLogGraph "ge test" (pure ()) to \t -> do
         rows <-
@@ -3915,10 +3904,10 @@ spec_factsOfOtherDevices = do
     _ <- ls dir "mk a/new/cites"
     length <$> changing dir (\tx -> Store.edgesOf (connection tx) Store.AsLabel cites) `shouldReturn` 2
   it "lists an edge that two devices added once" $ inGraph \dir -> do
-    [edge] <- withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx ->
+    [edge] <- reading dir \tx ->
       Store.edgesOf (connection tx) Store.AsSink (smallNID 1)
     receive dir [AddEdge edge]
-    withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Reading id \tx -> do
+    reading dir \tx -> do
       query (connection tx) "SELECT count(*) FROM edge WHERE o = ?" [SQLText (nidRepresentation (smallNID 1))]
         `shouldReturn` [[SQLInteger 2]]
       for_ [(Store.AsSource, edge.source), (Store.AsSink, edge.sink)] \(place, n) ->
@@ -3958,7 +3947,7 @@ spec_unreachedNodes = do
       inGraph action = withSystemTempDirectory "ge-gc" \scratch -> do
         let dir = scratch </> "g"
         createLogGraph dir
-        withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+        changing dir \tx -> do
           ensureSystemNodes tx
           -- reached from the origin
           link tx (n 0) "a" (n 1)
@@ -3978,8 +3967,7 @@ spec_unreachedNodes = do
           Store.insertEdge tx (Edge label nameLabelNID (n 10))
           Store.setData tx (n 10) (inlineContent "a name")
         -- deleted on another device, which did not see its edge
-        withLogGraph "ge test" (pure ()) dir \g ->
-          withTransaction g Writing id (`Store.removeNodeTags` n 9)
+        changing dir (`Store.removeNodeTags` n 9)
         action dir
       cutOff =
         [ "2 nodes that nothing leads to:",
@@ -3995,7 +3983,7 @@ spec_unreachedNodes = do
   it "lists those that tags lead to when asked" $ inGraph \dir ->
     listed <$> ge dir ["-e", "gc --tagged"] `shouldReturn` (0, cutOff <> indexed <> tagged, "")
   it "doesn't count what tags lead to as reached, also if the origin leads to tags" $ inGraph \dir -> do
-    withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx ->
+    changing dir \tx ->
       link tx (n 0) "my tags" (system "tags")
     listed <$> ge dir ["-e", "gc --tagged"] `shouldReturn` (0, cutOff <> indexed <> tagged, "")
   it "leaves out stubs" $ inGraph \dir -> do
@@ -4008,7 +3996,7 @@ spec_unreachedNodes = do
   it "lists a stub that another device used" $ inGraph \dir -> do
     (code, _, _) <- printed <$> ge dir ["-e", "mg @000000000002 @000000000003"]
     code `shouldBe` 0
-    withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+    changing dir \tx -> do
       Store.insertEdge tx (Edge (n 3) memberLabelNID (n 1))
       Store.removeNodeTags tx (n 3)
     listed
