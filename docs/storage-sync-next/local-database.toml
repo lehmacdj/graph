@@ -143,7 +143,7 @@ ge = ["cli/src/DAL/Log/StoreSpec.hs#sets on every connection what makes commits 
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#connectionSettings",
 ]
-gap = "No test of the app looks at the busy timeout."
+gap = "No test of the app looks at the busy timeout. What the limit does to the WAL is for SQLite to test."
 
 [[rule]]
 section = "connections-and-transactions"

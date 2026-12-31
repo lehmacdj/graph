@@ -694,7 +694,7 @@ Of 13 mistakes planted in the rules at `776e91ee`, 11 were noticed. The other tw
 | 1 | The sync service and `ge sync` keep the rules as separate processes | Repeat the [runs](#the-sync-service-as-separate-processes) with real object storage. |
 | 3 | Merging segments loses nothing | Only when a later version [merges](storage-sync-next/compaction-and-snapshots.md): run it with losses between listing again and deleting. |
 | 5 | Pending uploads eventually progress | Add blob files that can't be read, and junk, to the [runs with blobs](#blobs-with-whole-engines). |
-| 6 | Both stores agree with the models | Extend the [checks of both stores](#checking-both-stores) to uploads, crashes and pruning when implemented. Replay the counterexamples in the [implementation tests](storage-sync-next/implementation-plan.md#test-vectors-and-tests). |
+| 6 | Both stores agree with the models | Extend the [checks of both stores](#checking-both-stores) to uploads, crashes and pruning when implemented. Replay the counterexamples in the tests of both programs. |
 
 ## How to add evidence
 

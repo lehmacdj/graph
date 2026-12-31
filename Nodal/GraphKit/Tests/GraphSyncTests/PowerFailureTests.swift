@@ -5,9 +5,8 @@ import Testing
 @testable import GraphLogStore
 @testable import GraphSync
 
-/// The power fails after each commit of a device that edits, sends and reads
-/// (docs/storage-sync-next/implementation-plan.md). Commits that aren't flushed
-/// can then be lost, but no later one without those before it, since SQLite reads its
+/// The power fails after each commit of a device that edits, sends and
+/// reads. Commits that aren't flushed can then be lost, but no later one without those before it, since SQLite reads its
 /// log up to the first frame that isn't whole.
 ///
 /// Files count as flushed once they have their names. That they are is tested with

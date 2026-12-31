@@ -198,6 +198,7 @@ formal = [
   "merge.json#data-replaced",
 ]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#undoesOnlyTheChangeThatFails"]
+gap = "No program is killed in the middle of a large change: a kill leaves what was committed before, and a large change is one transaction too."
 
 [[rule]]
 section = "applying-a-change"
