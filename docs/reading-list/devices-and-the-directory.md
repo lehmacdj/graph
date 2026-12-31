@@ -105,21 +105,21 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 
 <b>So they are the ids of the changes that the device holds, that aren't marked `not_sent`, and that no other such change names as its previous one.</b>
 
-- app: [last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L631) – The ids of changes that this device lacks stay, and those that it has but others name go.
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
+- app: [last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L635) – The ids of changes that this device lacks stay, and those that it has but others name go.
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L569)
 
 <b>The changes that this very write announces count as sent.</b>
 
-- app: [last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L631)
+- app: [last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L635)
 
 <b>A change that the device holds and hasn't sent is never among them, since others would report a loss that isn't one.</b>
 
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L569)
 
 <b>The writer keeps every id that it doesn't hold from the status that this write replaces, which is the one that the write is conditional on.</b>
 
 - app: [copies](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L262)
-- app: [last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L631)
+- app: [last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L635)
 
 <b>The previous id of a change that is invalid or waits for an update isn't used, so the list can hold more ids than it needs, which is harmless.</b>
 
@@ -128,11 +128,11 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 
 <b>A writer names at most 50,000 ids, so that the status stays below 1 MiB.</b>
 
-- app: [most last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L645) – A status has room for so many. Those that this device lacks come first, since only they tell others of a loss.
+- app: [most last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L649) – A status has room for so many. Those that this device lacks come first, since only they tell others of a loss.
 
 <b>It prefers those that the device doesn't hold.</b>
 
-- app: [most last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L645)
+- app: [most last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L649)
 
 <b>The list is sorted all the same.</b>
 
@@ -377,12 +377,12 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>A device writes its id into the directory when it joins, before its first status.</b>
 
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L569)
 - app: [begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1199) – Nothing that the engine knew of the old id is used for the new one, also while it can't look into the bucket at first.
 
 <b>It adds its own id, if it is missing, before any other status write.</b>
 
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L569)
 - Not checked: Only for the first status.
 
 <b>The complete listing lists `devices/v1/` and adds every id it finds that is missing.</b>
@@ -421,7 +421,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 <b>It is not stored in changes, so a renamed device shows its new name on every version it ever wrote.</b>
 
 - ge: **no test**
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L569)
 - Not checked: The test has the new name in the status and the list. No test looks at a version from before.
 
 <a name="no-test-3"></a><b>macOS: the hostname, not the computer name.</b>
@@ -431,7 +431,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>The engine checks it when it starts and at each discovery, so a rename is announced soon.</b>
 
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L569)
 - Not checked: The uploader sees the new name but the discovery schedule is unchecked.
 
 <a name="no-test-4"></a><b>If two databases share a device id, the name is that of the last one to write the status.</b>
@@ -511,18 +511,18 @@ The short id of a device is <b>the first six hex digits of its device id</b>.
 
 <b>`ge` labels its own device with its name followed by `(this device)`.</b>
 
-- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3194)
+- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3212)
 - app: **no test**
 
 <b>A data version is labelled with its device's label and the time it was written</b> (see Data conflicts in use).
 
-- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3194)
+- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3212)
 - app: **no test**
 
 <b>The `device` table. The engine keeps what the bucket says about each device, its own included, in the local `device` table, and updates it at every discovery from the statuses it reads.</b>
 
 - app: [records statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L76)
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L569)
 
 <b>Clients read names, counts and retirements there.</b>
 

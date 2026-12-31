@@ -2,12 +2,10 @@
 
 [The document](../../docs/storage-sync-next/unknown-and-invalid-operations.md) · [All documents](README.md)
 
-<details><summary>4 of 40 rules have no test</summary>
+<details><summary>2 of 38 rules have no test</summary>
 
-- Version 1 has no repair for one that really is invalid. [↓](#no-test-1)
-- There is no list of affected nodes. [↓](#no-test-2)
-- Anything permanent can change only with a new format version, which older readers keep but don't apply until they are upgraded. [↓](#no-test-3)
-- For now, anything new in a change, a further detail included, comes with a new format version. [↓](#no-test-4)
+- Anything permanent can change only with a new format version, which older readers keep but don't apply until they are upgraded. [↓](#no-test-1)
+- For now, anything new in a change, a further detail included, comes with a new format version. [↓](#no-test-2)
 
 </details>
 
@@ -139,11 +137,6 @@ If the check was wrong, <b>the updated program uploads the change as it is</b>.
 
 - app: [changes held back by mistake](../../Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#L125) – A faulty program held back edits that are right, and may have taken them for invalid here too. If the updated one went by what that left behind, nobody else would ever get them.
 
-<a name="no-test-1"></a><b>Version 1 has no repair for one that really is invalid.</b>
-
-- **Nothing checks this.**
-- Not checked: Nothing to run: version 1 has no such thing.
-
 ## [Unknown operations wait](../../docs/storage-sync-next/unknown-and-invalid-operations.md#unknown-operations-wait)
 
 A change that a reader doesn't fully know is <b>kept as its bytes and applied whole after an upgrade</b>.
@@ -191,14 +184,9 @@ After the upgrade, <b>the engine adds an `applied after update` notice, which sa
 - app: [update during maintenance](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1121)
 - Not checked: One additional cycle checks persistence without dismissal.
 
-<a name="no-test-2"></a><b>There is no list of affected nodes.</b>
-
-- **Nothing checks this.**
-- Not checked: Nothing to run: version 1 has no such thing.
-
 ## [Changing the format later](../../docs/storage-sync-next/unknown-and-invalid-operations.md#changing-the-format-later)
 
-<a name="no-test-3"></a><b>Anything permanent can change only with a new format version</b>, which older readers keep but don't apply until they are upgraded.
+<a name="no-test-1"></a><b>Anything permanent can change only with a new format version</b>, which older readers keep but don't apply until they are upgraded.
 
 - **Nothing checks this.**
 - Not checked: Nothing to run: it decides about later versions.
@@ -209,7 +197,7 @@ After the upgrade, <b>the engine adds an `applied after update` notice, which sa
 - shared case: [random missing other version](../../docs/storage-sync-vectors/operations.json#L2973) – The permanent keys are needed in every version.
 - shared case: [unknown version with actions of other types](../../docs/storage-sync-vectors/change-ids.json#L179)
 
-<a name="no-test-4"></a>For now, <b>anything new in a change, a further detail included, comes with a new format version</b>.
+<a name="no-test-2"></a>For now, <b>anything new in a change, a further detail included, comes with a new format version</b>.
 
 - **Nothing checks this.**
 - Not checked: Nothing to run: it decides about later versions.

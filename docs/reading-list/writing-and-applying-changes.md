@@ -2,16 +2,15 @@
 
 [The document](../../docs/storage-sync-next/writing-and-applying-changes.md) · [All documents](README.md)
 
-<details><summary>8 of 108 rules have no test</summary>
+<details><summary>7 of 107 rules have no test</summary>
 
 - It encodes and hashes each action as it makes it, and buffers the encoded actions in rows of the transaction, each at most the item cap. [↓](#no-test-1)
 - Only the engine applies received changes and retries those that wait. Clients never do. [↓](#no-test-2)
 - The engine posts the change notification after it commits. [↓](#no-test-3)
-- Large changes need no confirmation beyond the one that `mg` asks for (see Commands that rearrange facts). [↓](#no-test-4)
-- A change that doesn't fit in a background session is applied when the app is in the foreground. [↓](#no-test-5)
-- The app adds that it has to stay open, since the latest edits may otherwise be lost: nothing keeps an edit on disk that isn't written yet. [↓](#no-test-6)
-- On iOS, the app asks for time in the background until it is. [↓](#no-test-7)
-- In the app, an edit that waits can't be cancelled. [↓](#no-test-8)
+- A change that doesn't fit in a background session is applied when the app is in the foreground. [↓](#no-test-4)
+- The app adds that it has to stay open, since the latest edits may otherwise be lost: nothing keeps an edit on disk that isn't written yet. [↓](#no-test-5)
+- On iOS, the app asks for time in the background until it is. [↓](#no-test-6)
+- In the app, an edit that waits can't be cancelled. [↓](#no-test-7)
 
 </details>
 
@@ -151,7 +150,7 @@ Before it applies an action with a list of tags, it checks each tag: it refuses 
 
 - ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L604)
 - app: [own changes are flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L509) – Own changes are on stable storage when `write` returns.
-- app: [after each commit](../../Nodal/GraphKit/Tests/GraphSyncTests/PowerFailureTests.swift#L16) – The power fails after each commit of a device that edits, sends and reads (docs/storage-sync-next/implementation-plan.md). Commits that aren't flushed can then be lost, but no later one without those before it, since SQLite reads its log up to the first frame that isn't whole. Files count as flushed once they have their names. That they are is tested with the store of files.
+- app: [after each commit](../../Nodal/GraphKit/Tests/GraphSyncTests/PowerFailureTests.swift#L15) – The power fails after each commit of a device that edits, sends and reads. Commits that aren't flushed can then be lost, but no later one without those before it, since SQLite reads its log up to the first frame that isn't whole. Files count as flushed once they have their names. That they are is tested with the store of files.
 - Not checked: Flush settings and simulated loss do not exercise real power failure.
 
 After it, in both modes, <b>the writer posts the Darwin notification `io.github.lehmacdj.graph.changed`</b>, so that the engine and other programs that have the graph open learn of the …
@@ -177,6 +176,7 @@ After it, in both modes, <b>the writer posts the Darwin notification `io.github.
 - proof: [convergence](../../formalization/lean/Graph.lean#L548) – Devices that hold the same changes show the same graph, also if one of them had to wait for a newer program first. The order of rows may differ.
 - shared case: [edge removed](../../docs/storage-sync-vectors/merge.json#L53) – Without node tags, nothing is left.
 - shared case: [data replaced](../../docs/storage-sync-vectors/merge.json#L1206) – The later version is the only one.
+- Not checked: No program is killed in the middle of a large change: a kill leaves what was committed before, and a large change is one transaction too.
 
 <b>Nothing waits for an earlier change of the same device</b>, so a removal may arrive before the add it removes, and the tables are the same in the end.
 
@@ -236,7 +236,7 @@ Otherwise <b>its bytes are stored, and it is classified</b> (see Unknown and inv
 The changes of a segment, <b>the rows of `segment_change` and the row of `segment` are saved together</b>, in one transaction.
 
 - app: [segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L878)
-- app: [after each commit](../../Nodal/GraphKit/Tests/GraphSyncTests/PowerFailureTests.swift#L16)
+- app: [after each commit](../../Nodal/GraphKit/Tests/GraphSyncTests/PowerFailureTests.swift#L15)
 - Not checked: The crash check assumes one entry per position in its generated segments.
 
 If a segment is too much for one transaction of about a second, <b>its changes go first, and its row and the last of them in the last transaction</b>.
@@ -317,12 +317,12 @@ After an upgrade, the engine <b>classifies the changes in state 2 again and appl
 
 <b>If `sync_state.repair_unread` is set and no change waits any more, it adds the notice `repair again`</b>, which asks for another repair, since the earlier one couldn't tell which …
 
-- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L750) – A change of a newer version may need files that this one can't tell.
+- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L752) – A change of a newer version may need files that this one can't tell.
 - Not checked: The last waiting change succeeds without another still pending.
 
 <b>The engine then clears the key.</b>
 
-- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L750)
+- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L752)
 
 ## [Long transactions](../../docs/storage-sync-next/writing-and-applying-changes.md#long-transactions)
 
@@ -352,7 +352,7 @@ After an upgrade, the engine <b>classifies the changes in state 2 again and appl
 
 An import of node files writes its graph <b>in a directory that no other process opens until the graph is complete</b>, so it blocks nobody.
 
-- ge: [leaves alone what appears at the target during the import](../../cli/src/Graph/Import/NodeFilesSpec.hs#L601)
+- ge: [leaves alone what appears at the target during the import](../../cli/src/Graph/Import/NodeFilesSpec.hs#L606)
 
 <b>Before the engine applies a large change, it checks that the volume has about that much free space.</b>
 
@@ -390,11 +390,6 @@ If not, <b>it records a readable error</b>, such as "applying a change of 540 MB
 - app: [warns of the whole size](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1585) – What the change has besides its actions counts too.
 - Not checked: Configured thresholds do not pin the default.
 
-<a name="no-test-4"></a><b>Large changes need no confirmation beyond the one that `mg` asks for</b> (see Commands that rearrange facts).
-
-- **Nothing checks this.**
-- Not checked: Nothing to run: version 1 has no such thing.
-
 <b>If the session ends before the transaction commits, the change rolls back</b>, and the engine applies it again from the start in a later session.
 
 - app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1561) – The engine is stopped after every single request and transaction, also between a request and its answer, and another one goes on.
@@ -403,7 +398,7 @@ If not, <b>it records a readable error</b>, such as "applying a change of 540 MB
 
 - app: [lack of space](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1227)
 
-<a name="no-test-5"></a><b>A change that doesn't fit in a background session is applied when the app is in the foreground.</b>
+<a name="no-test-4"></a><b>A change that doesn't fit in a background session is applied when the app is in the foreground.</b>
 
 - **Nothing checks this.**
 - Not checked: It needs the background of iOS, which no test has.
@@ -493,7 +488,7 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 <b>An edit says after 5 seconds that it waits, and fails after about 30 seconds with a readable error.</b>
 
 - ge: [waits for a large change of another program, and for no other](../../cli/src/DAL/Log/StoreSpec.hs#L290)
-- ge: [reads while another program writes, and says to try again a write that waited](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1371)
+- ge: [reads while another program writes, and says to try again a write that waited](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1384)
 - app: [waiting for a long write](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1463)
 - Not checked: The waits are counted at 10 ms each; no clock is read.
 
@@ -515,16 +510,16 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 
 <b>The message says that a lot is being written to the graph and that this can take minutes.</b>
 
-- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1606)
+- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1621)
 - app: **no test**
 - Not checked: Only the start of the message is checked in ge, and nothing in the app.
 
-<a name="no-test-6"></a><b>The app adds that it has to stay open, since the latest edits may otherwise be lost: nothing keeps an edit on disk that isn't written yet.</b>
+<a name="no-test-5"></a><b>The app adds that it has to stay open, since the latest edits may otherwise be lost: nothing keeps an edit on disk that isn't written yet.</b>
 
 - **Nothing checks this.**
 - Not checked: No test reads this text.
 
-<a name="no-test-7"></a><b>On iOS, the app asks for time in the background until it is.</b>
+<a name="no-test-6"></a><b>On iOS, the app asks for time in the background until it is.</b>
 
 - **Nothing checks this.**
 - Not checked: It needs the background of iOS, which no test has.
@@ -532,9 +527,9 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 <b>In `ge`, the user can interrupt it.</b>
 
 - ge: [says that it waits, so that the engine lets it write first](../../cli/src/DAL/Log/StoreSpec.hs#L327)
-- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1606)
+- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1621)
 
-<a name="no-test-8"></a><b>In the app, an edit that waits can't be cancelled.</b>
+<a name="no-test-7"></a><b>In the app, an edit that waits can't be cancelled.</b>
 
 - **Nothing checks this.**
 - Not checked: The app has no button for it.
@@ -562,7 +557,7 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 <b>The kernel releases a lock if its holder crashes, which is why they are files.</b>
 
 - ge: **no test**
-- app: [service is killed](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L314) – The service is killed while it sends, and another one goes on. A second service waits.
+- app: [service is killed](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L313) – The service is killed while it sends, and another one goes on. A second service waits.
 - Not checked: Only sync.lock is tested.
 
 `flock` locks belong to an open file description, <b>so every connection opens the files itself.</b>

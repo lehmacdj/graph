@@ -60,37 +60,37 @@ It can't notice <b>a mistake in `ge`'s own merge rules, a last change that vanis
 
 Each command is one transaction and one change, <b>in local and synced graphs alike. Each command in a `;` sequence is one, and so is each target of `at p cmd`</b> (see Operations).
 
-- ge: [runs tag, mg and a command with a URL in two paths, each as one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1968)
-- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1902)
+- ge: [runs tag, mg and a command with a URL in two paths, each as one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1983)
+- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1917)
 - ge: [is one operation, or none when it fails or only reads](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L331)
 - Not checked: Only checked on a local graph.
 
 So <b>questions, downloads, and reading, hashing and storing files come before it, and the output comes after it</b>.
 
-- ge: [fetches a URL before the transaction that imports it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L949)
-- ge: [stores what at imports from a URL before the transaction that imports it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1275)
-- ge: [leaves the blobs that an :import refused in its transaction stored](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1252)
-- ge: [asks about a dualized graph before a URL's transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L855)
-- ge: [prints what a command prints after its transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L818)
+- ge: [fetches a URL before the transaction that imports it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L962)
+- ge: [stores what at imports from a URL before the transaction that imports it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1288)
+- ge: [leaves the blobs that an :import refused in its transaction stored](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1265)
+- ge: [asks about a dualized graph before a URL's transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L868)
+- ge: [prints what a command prints after its transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L831)
 
 If a command runs again because a blob was missing, <b>only the output of the last run is printed</b>.
 
-- ge: [warns of a path once when the transaction of a command with URLs runs again](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1305)
+- ge: [warns of a path once when the transaction of a command with URLs runs again](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1318)
 - Not checked: The test looks at a warning, and not at the standard output. No blob has to be downloaded there.
 
 A command that may write checks that it may <b>before it reads files, asks a question, fetches a URL or starts an editor</b>.
 
-- ge: [refuses :import while the graph can't be written, before it reads a file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1142)
-- ge: [refuses ls and cd of a path with a URL while the graph is maintained, before it fetches](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1290)
+- ge: [refuses :import while the graph can't be written, before it reads a file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1155)
+- ge: [refuses ls and cd of a path with a URL while the graph is maintained, before it fetches](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1303)
 - Not checked: Questions and the editor are not tried.
 
 A graph that is being removed (`removing`) is the exception: <b>nothing opens it any more but `ge backup`, and `fsck` as the only command</b>.
 
-- ge: [refuses a graph that a newer program removes from this device, also to read it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1360)
+- ge: [refuses a graph that a newer program removes from this device, also to read it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1373)
 - ge: [copies a graph that the app removes, without the mark that says so](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L361)
 - ge: [a graph in maintenance: , in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L817)
 - app: [refuses a graph that is being removed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L404) – Nor can it be read.
-- app: [opens no graph that is being removed](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L789) – The store was open already when the removal began. Other maintenance only keeps from writing.
+- app: [opens no graph that is being removed](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L790) – The store was open already when the removal began. Other maintenance only keeps from writing.
 - app: [runs no engine on a graph that is removed](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2280) – The app marks it while it has the lock, for which the service waits.
 
 <a name="no-test-2"></a><b>A dry run keeps its request to download a blob</b> that the command needs, since that isn't an edit.
@@ -110,19 +110,19 @@ A graph that is being removed (`removing`) is the exception: <b>nothing opens it
 
 To say why nothing syncs, <b>`ge` reads the service's configuration file, only when no engine runs, and never writes it</b>.
 
-- ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2747)
+- ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2765)
 - Not checked: That it doesn't read the file while an engine runs isn't checked.
 
 ## [What `ge` and the app show](../../docs/storage-sync-next/commands-and-configuration.md#what-ge-and-the-app-show)
 
 <b>Lists show a node's modification time.</b>
 
-- ge: [lists when nodes were last changed, and with --created when they were created](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1055)
+- ge: [lists when nodes were last changed, and with --created when they were created](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1068)
 - other check: [check reading, in formalization/import/check.py](../../formalization/import/check.py#L347) – What ge lists at every node, in both graphs. A node has the tags that it had, and maybe more, and stays in the lists that it was in.
 
 They are `--created` and `--modified`, and each names a column: <b>`ls --created` shows only the creation time, `ls --created --modified` shows both, the creation time first, and `ls --modified` is the default.</b>
 
-- ge: [lists when nodes were last changed, and with --created when they were created](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1055)
+- ge: [lists when nodes were last changed, and with --created when they were created](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1068)
 
 <a name="no-test-3"></a><b>A node without a known time shows none.</b>
 
@@ -144,7 +144,7 @@ Plain labels with the same text <b>are one group in the app, also while the text
 
 <b>Interrupting a command that waits for a repair, a move or a merge stops only the waiting, and it says that the work goes on.</b>
 
-- app: [interruptions](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L374) – An interruption ends a wait, and leaves nothing stopped.
+- app: [interruptions](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L373) – An interruption ends a wait, and leaves nothing stopped.
 - Not checked: That the command says that the work goes on isn't checked.
 
 <b>After 100 seconds without progress, a command gives up waiting.</b>
@@ -161,8 +161,8 @@ Plain labels with the same text <b>are one group in the app, also while the text
 
 Without a terminal and without `--yes`, <b>a merge or a move is refused before the look at the old bucket</b>, since the look already asks the engine for a repair.
 
-- app: [moves and goes back](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L476)
-- app: [merges a local graph](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L399)
+- app: [moves and goes back](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L475)
+- app: [merges a local graph](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L398)
 - Not checked: The refusal is tested, but not that it comes before the look.
 
 <b>`--yes` also agrees to what a second look finds</b>, if something arrived between the look and the step.
@@ -322,8 +322,8 @@ A SAS is part of a request's URL, so <b>no error, log or status ever shows the q
 
 <b>Two paths name the same graph if they lead to the same directory, and one directory has only one entry</b>;
 
-- ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2747)
-- app: [several names](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L709) – A symbolic link, and other capitals on a volume that ignores them.
+- ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2765)
+- app: [several names](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L708) – A symbolic link, and other capitals on a volume that ignores them.
 - app: [symbolic links](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1667) – The same graph through a symbolic link has the same entry.
 
 <b>It is required</b>;
@@ -333,7 +333,7 @@ A SAS is part of a request's URL, so <b>no error, log or status ever shows the q
 
 <b>`origin`, only while a move or a merge waits</b>: the place that the database comes from, the place that it goes to, the …
 
-- app: [order](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L92) – The request is one write, and nothing else has happened then. The step begins with what the file says on stable storage, and ends before the request goes.
+- app: [order](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L98) – The request is one write, and nothing else has happened then. The step begins with what the file says on stable storage, and ends before the request goes.
 
 <b>The list is absent if it is empty.</b>
 
@@ -353,7 +353,7 @@ A SAS is part of a request's URL, so <b>no error, log or status ever shows the q
 
 An entry that can't be read <b>doesn't affect the others</b>.
 
-- ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2747)
+- ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2765)
 - app: [unreadable entries](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L423) – One that can't be read doesn't affect the others, and stays as it is.
 - app: [entry that cant be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L541) – The other graphs go on, and `add` replaces it.
 
@@ -395,7 +395,7 @@ So a mark that is there when the app starts belongs to a recovery that was inter
 
 A program that changes the file <b>holds a lock on it from reading to saving, so that no change is lost between two programs</b>.
 
-- app: [configuration changed at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L896) – Programs that change the configuration at once lose nothing.
+- app: [configuration changed at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L895) – Programs that change the configuration at once lose nothing.
 - app: [changes at once](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L203) – Several programs that change it at once lose nothing.
 
 <b>A command asks its questions, those for credentials included, before it takes the lock</b>, and looks again under it at what they rest on.

@@ -2,15 +2,13 @@
 
 [The document](../../docs/storage-sync-next/blobs.md) · [All documents](README.md)
 
-<details><summary>7 of 133 rules have no test</summary>
+<details><summary>5 of 131 rules have no test</summary>
 
 - An import into a new graph and a backup are the exception: they build a hidden directory that nothing else opens, and may flush all of it at the end, before it gets its own name. [↓](#no-test-1)
-- Version 1 doesn't chunk data. [↓](#no-test-2)
-- This applies to local graphs too, since they may be synced later. [↓](#no-test-3)
-- It must do this before it commits the want. [↓](#no-test-4)
-- `ge` registers with `notify_register_file_descriptor`, so it can wait in GHC's I/O manager. [↓](#no-test-5)
-- Label texts have no pin of their own. [↓](#no-test-6)
-- Version 1 keeps all data and all blobs. [↓](#no-test-7)
+- This applies to local graphs too, since they may be synced later. [↓](#no-test-2)
+- It must do this before it commits the want. [↓](#no-test-3)
+- `ge` registers with `notify_register_file_descriptor`, so it can wait in GHC's I/O manager. [↓](#no-test-4)
+- Version 1 keeps all data and all blobs. [↓](#no-test-5)
 
 </details>
 
@@ -73,7 +71,7 @@
 
 <b>`blobs/` is flushed even if `<aa>` was there already, since another program may have just created it without having flushed that yet.</b>
 
-- ge: [writes no change that names a blob before the directory of blobs is flushed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1922)
+- ge: [writes no change that names a blob before the directory of blobs is flushed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1937)
 - app: [flushes blobs if the folder is there](../../Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#L39) – Another program may have just created `<aa>` without having flushed that yet. After a power loss, the whole folder would be gone, and with it the file of a committed change.
 
 <b>Check, inside the transaction that refers to the blob, that the graph's path still leads to the database file that this program has open.</b>
@@ -119,12 +117,12 @@
 
 <b>Blob files are immutable.</b>
 
-- ge: [leaves the file of the data that vi edits as it was](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1418)
+- ge: [leaves the file of the data that vi edits as it was](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1431)
 - app: **no test**
 
 <b>To edit data, for example with `vi`, a program edits a copy and stores the result as a new blob.</b>
 
-- ge: [leaves the file of the data that vi edits as it was](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1418)
+- ge: [leaves the file of the data that vi edits as it was](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1431)
 - app: **no test**
 
 <b>If a version without inline content names a hash with the wrong size, readers accept the file and use its real length once they have it.</b>
@@ -156,13 +154,13 @@
 
 <b>The command must not delete it: the engine or the app may be about to refer to it, and GraphKit doesn't check the file again inside its write transaction.</b>
 
-- ge: [leaves the blobs that an :import refused in its transaction stored](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1252)
+- ge: [leaves the blobs that an :import refused in its transaction stored](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1265)
 - app: **no test**
 - Not checked: The failed import is checked, not every command.
 
 <b>`ge` checks whether it may write before it reads a file or fetches anything, which avoids most of them.</b>
 
-- ge: [refuses :import while the graph can't be written, before it reads a file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1142)
+- ge: [refuses :import while the graph can't be written, before it reads a file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1155)
 - Not checked: Only local file import is checked.
 
 ## [Inline content and references](../../docs/storage-sync-next/blobs.md#inline-content-and-references)
@@ -180,7 +178,7 @@
 <b>Clients read the content from `data.inline` if it is there, and from the blob otherwise.</b>
 
 - ge: [copies and swaps data without reading blobs](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L356)
-- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L954) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
+- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L953) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
 
 <b>They use inline content only if its bytes give the hash. If they don't, clients say that the data is damaged in the database and that a rebuild helps (`inline-data-damaged`), and neither show, copy nor keep it.</b>
 
@@ -275,11 +273,11 @@
 
 <b>A blob that a change names, that this device doesn't hold and that the bucket lacks doesn't stop the segment</b>.
 
-- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L507) – One notice for all, also for changes of other devices, until the bucket has the files. It is made again after a restart.
+- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L511) – One notice for all, also for changes of other devices, until the bucket has the files. It is made again after a restart.
 
 <b>Whoever wrote the change, the engine adds a `file missing` notice when it sends it: this device doesn't have the file, the bucket lacks it, and running `ge sync repair` on the other devices brings it back if one of them has it.</b>
 
-- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L507)
+- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L511)
 - model: [controls](../../formalization/test_files_of_changes.py#L188)
 - proof: [missing is said](../../formalization/lean/Files.lean#L101)
 - Not checked: The notice's repair advice is unchecked.
@@ -290,12 +288,12 @@
 
 <b>One notice covers all such files, with their number and the first nodes.</b>
 
-- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L507)
+- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L511)
 - Not checked: The node display limit is unchecked.
 
 <b>It goes when the bucket has them.</b>
 
-- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L507)
+- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L511)
 
 If one of them turns up here later, for example because the user added the same file again, the engine uploads it: <b>it looks for them here before it sends a segment that names them</b>, at each discovery, and before this device retires.
 
@@ -314,27 +312,27 @@ If one of them turns up here later, for example because the user added the same 
 
 <b>The upload fails and is retried with backoff, and an `upload blocked` notice names the file and the error.</b>
 
-- app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L420) – Only the change that needs an unreadable file waits.
+- app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L424) – Only the change that needs an unreadable file waits.
 - app: [failures](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L142) – Each file has waits of its own. One that the bucket refuses gets a notice, and a connection that fails is an error of the engine.
 - Not checked: Permission-specific retry timing is unchecked.
 
 <b>Only the changes that need this file wait, since uploading them without it would lose data on other devices although it still exists here.</b>
 
-- app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L420)
+- app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L424)
 - model: [controls](../../formalization/test_files_of_changes.py#L188)
 
 Only the changes that need this file wait, since uploading them without it would lose data on other devices <b>although it still exists here. Other changes go on.</b>
 
-- app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L420)
+- app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L424)
 
 <b>The notice says that deleting the file lets the changes go without it</b>.
 
-- app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L420)
+- app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L424)
 - Not checked: Only the opening of the advice is asserted.
 
 <b>Only a device that wants the blob notices it.</b>
 
-- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L705) – Junk, objects of a newer version and names of nothing are neither replaced nor deleted, and the repair ends.
+- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L707) – Junk, objects of a newer version and names of nothing are neither replaced nor deleted, and the repair ends.
 - Not checked: Only repair of a damaged remote file is checked.
 
 <b>The error names the object, and says to delete it in the bucket and then to run the repair on every device</b> (see Encryption: Sealing and opening in pieces).
@@ -372,7 +370,7 @@ Only the changes that need this file wait, since uploading them without it would
 
 <b>This includes files that only a change names which waits for an update: a repair after the update uploads them.</b>
 
-- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L750) – A change of a newer version may need files that this one can't tell.
+- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L752) – A change of a newer version may need files that this one can't tell.
 - Not checked: Only upload after the update is checked.
 
 <b>Uploading blobs doesn't delay discovery or other changes.</b>
@@ -397,11 +395,6 @@ Only the changes that need this file wait, since uploading them without it would
 
 ## [Large blobs](../../docs/storage-sync-next/blobs.md#large-blobs)
 
-<a name="no-test-2"></a><b>Version 1 doesn't chunk data.</b>
-
-- **Nothing checks this.**
-- Not checked: Nothing to run: version 1 has no such thing.
-
 <b>Both writers refuse content above 4 GiB (4,294,967,296 bytes) before they store it, with a readable error that keeps the code `blob-too-large`.</b>
 
 - ge: [refuses a file above the largest size before it copies any of it](../../cli/src/DAL/Log/Blobs.hs#L525)
@@ -410,9 +403,9 @@ Only the changes that need this file wait, since uploading them without it would
 
 <b>`:import` of a folder looks at the size of every file first, and refuses the whole import, naming each such file, before it stores anything.</b>
 
-- ge: [refuses :import of files above 4 GiB, and names them all, before it reads or stores one](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1157)
+- ge: [refuses :import of files above 4 GiB, and names them all, before it reads or stores one](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1170)
 
-<a name="no-test-3"></a><b>This applies to local graphs too, since they may be synced later.</b>
+<a name="no-test-2"></a><b>This applies to local graphs too, since they may be synced later.</b>
 
 - **Nothing checks this.**
 - Not checked: The writers have one limit for both kinds of graph, so no test tells them apart.
@@ -468,7 +461,7 @@ Only the changes that need this file wait, since uploading them without it would
 - app: [inline content is not pinned](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1105)
 - Not checked: Only pinning is tried.
 
-<a name="no-test-4"></a><b>It must do this before it commits the want.</b>
+<a name="no-test-3"></a><b>It must do this before it commits the want.</b>
 
 - **Nothing checks this.**
 - Not checked: Not tested: a mistake shows only if the engine answers between the two steps.
@@ -497,7 +490,7 @@ Only the changes that need this file wait, since uploading them without it would
 - app: **no test**
 - Not checked: Neither the initial check nor the default thirty seconds is isolated.
 
-<a name="no-test-5"></a><b>`ge` registers with `notify_register_file_descriptor`, so it can wait in GHC's I/O manager.</b>
+<a name="no-test-4"></a><b>`ge` registers with `notify_register_file_descriptor`, so it can wait in GHC's I/O manager.</b>
 
 - **Nothing checks this.**
 - Not checked: It says how, not what. The tests of waiting would fail without it.
@@ -545,11 +538,6 @@ Only the changes that need this file wait, since uploading them without it would
 
 - ge: **no test**
 - app: [downloads what the user looks at](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L82)
-
-<a name="no-test-6"></a><b>Label texts have no pin of their own.</b>
-
-- **Nothing checks this.**
-- Not checked: Nothing to run: version 1 has no such thing.
 
 <b>The engine serves rows with bit 4 first, newest first, whether or not they are pinned</b>.
 
@@ -727,10 +715,10 @@ If the bucket can't be reached, <b>a client's want records that at once, and the
 
 ## [Collection and eviction](../../docs/storage-sync-next/blobs.md#collection-and-eviction)
 
-<a name="no-test-7"></a><b>Version 1 keeps all data and all blobs.</b>
+<a name="no-test-5"></a><b>Version 1 keeps all data and all blobs.</b>
 
 - **Nothing checks this.**
-- Not checked: Nothing to run: version 1 has no such thing.
+- Not checked: No test looks for a deletion. The programs have no code for it.
 
 <b>Version 1 evicts nothing.</b>
 

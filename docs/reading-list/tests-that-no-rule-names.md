@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-1895 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+1892 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -191,20 +191,20 @@
 
 </details>
 
-<details><summary>cli/src/DAL/Log/EncryptionSpec.hs: 12 of 12</summary>
+<details><summary>cli/src/DAL/Log/EncryptionSpec.hs: 12 of 14</summary>
 
-- [derived keys](../../cli/src/DAL/Log/EncryptionSpec.hs#L373)
-- [padded lengths](../../cli/src/DAL/Log/EncryptionSpec.hs#L374)
-- [names](../../cli/src/DAL/Log/EncryptionSpec.hs#L377)
-- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L378)
-- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L436)
-- [of another shape](../../cli/src/DAL/Log/EncryptionSpec.hs#L475)
-- [only the version of a newer one is read](../../cli/src/DAL/Log/EncryptionSpec.hs#L497)
-- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L508)
-- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L535)
-- [of the key](../../cli/src/DAL/Log/EncryptionSpec.hs#L579)
-- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L580)
-- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L581)
+- [derived keys](../../cli/src/DAL/Log/EncryptionSpec.hs#L399)
+- [padded lengths](../../cli/src/DAL/Log/EncryptionSpec.hs#L400)
+- [names](../../cli/src/DAL/Log/EncryptionSpec.hs#L403)
+- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L404)
+- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L462)
+- [of another shape](../../cli/src/DAL/Log/EncryptionSpec.hs#L501)
+- [only the version of a newer one is read](../../cli/src/DAL/Log/EncryptionSpec.hs#L523)
+- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L534)
+- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L561)
+- [of the key](../../cli/src/DAL/Log/EncryptionSpec.hs#L605)
+- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L606)
+- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L607)
 
 </details>
 
@@ -612,68 +612,67 @@
 
 </details>
 
-<details><summary>cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs: 36 of 164</summary>
+<details><summary>cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs: 35 of 164</summary>
 
 
 **sqlite graph**
 
 - [opens a graph that is there with --new --sqlite, and changes nothing](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L166)
-- [writes its version and the time zone into every change](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L178)
-- [gives the program the name ge sync](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L261)
-- [imports node files with --import-node-files, and goes on with the graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L294)
-- [names the nodes that a repair rebuilt, and files that it doesn't know](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L357)
-- [lists every repair of a damaged graph, and the nodes that nothing leads to after it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L370)
-- [says what looks different after an import, and what a killed one left](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L381)
-- [names what a failed import can't remove](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L583)
-- [says that an import is complete if a signal ends it then](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L601)
-- [puts what is too long for the summary of an import into a file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L627)
-- [writes each line of what it says at once](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L652)
-- [refuses --new --sqlite where something is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L760)
-- [refuses a dry run that would create a SQLite graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L765)
-- [stores no blob in a dry run, of an import or a URL](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L875)
-- [keeps the creation time of a node that an :import uses again](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1118)
-- [removes the data when vi's editor removes the file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1409)
-- [keeps what the editor saved when vi can't set it, and says where](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1495)
-- [says where the edit is also when the editor failed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1578)
-- [says where the edit is also when the editor was interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1588)
-- [stores what the editor saved when it is interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1597)
+- [gives the program the name ge sync](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L274)
+- [imports node files with --import-node-files, and goes on with the graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L307)
+- [names the nodes that a repair rebuilt, and files that it doesn't know](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L370)
+- [lists every repair of a damaged graph, and the nodes that nothing leads to after it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L383)
+- [says what looks different after an import, and what a killed one left](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L394)
+- [names what a failed import can't remove](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L596)
+- [says that an import is complete if a signal ends it then](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L614)
+- [puts what is too long for the summary of an import into a file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L640)
+- [writes each line of what it says at once](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L665)
+- [refuses --new --sqlite where something is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L773)
+- [refuses a dry run that would create a SQLite graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L778)
+- [stores no blob in a dry run, of an import or a URL](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L888)
+- [keeps the creation time of a node that an :import uses again](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1131)
+- [removes the data when vi's editor removes the file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1422)
+- [keeps what the editor saved when vi can't set it, and says where](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1510)
+- [says where the edit is also when the editor failed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1593)
+- [says where the edit is also when the editor was interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1603)
+- [stores what the editor saved when it is interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1612)
 
 **changes of commands**
 
-- [imports a directory in one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1892)
-- [writes nothing to look at a URL that was imported](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1956)
-- [reads what its paths reach in the transaction that writes](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2000)
+- [imports a directory in one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1907)
+- [writes nothing to look at a URL that was imported](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1971)
+- [reads what its paths reach in the transaction that writes](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2015)
 
 **labels in commands**
 
-- [has no labels or plain-labels in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2328)
-- [writes no types in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2346)
-- [has the sync service bring only the label texts that it can](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2474)
-- [fails if too many files are open to read a label text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2488)
-- [finds a label by its id and a text that is too long to be read](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2534)
-- [changes and deletes edges only by what it knows of a label without its text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2544)
-- [waits for data that the sync service downloads](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2946)
+- [has no labels or plain-labels in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2343)
+- [writes no types in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2361)
+- [has the sync service bring only the label texts that it can](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2492)
+- [fails if too many files are open to read a label text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2506)
+- [finds a label by its id and a text that is too long to be read](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2552)
+- [changes and deletes edges only by what it knows of a label without its text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2562)
+- [waits for data that the sync service downloads](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2964)
 
 **versions in commands**
 
-- [keeps and gives away no content that is damaged, and says which one is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3299)
-- [merges nothing into a node whose data is damaged](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3334)
+- [keeps and gives away no content that is damaged, and says which one is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3317)
+- [merges nothing into a node whose data is damaged](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3352)
 
 **going to a hub**
 
-- [goes to a node and shows its data without reading its links](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3477)
+- [goes to a node and shows its data without reading its links](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3495)
 
 **memory of matches**
 
-- [keeps of the matches of a path only the walks of its first route](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3507)
+- [keeps of the matches of a path only the walks of its first route](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3525)
 
 **unreached nodes**
 
-- [refuses a graph of node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3739)
+- [refuses a graph of node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3757)
 
 **goldens on SQ lite**
 
-- [named only while it runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3769)
+- [named only while it runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3787)
 
 </details>
 
@@ -984,23 +983,23 @@
 
 **import node files**
 
-- [takes a node file that is no file for damage](../../cli/src/Graph/Import/NodeFilesSpec.hs#L240)
-- [asks nothing about a graph that it can import as it is](../../cli/src/Graph/Import/NodeFilesSpec.hs#L252)
-- [refuses an edge from system-nodes that has the name of another system node](../../cli/src/Graph/Import/NodeFilesSpec.hs#L425)
-- [takes a URL with a domain of any length](../../cli/src/Graph/Import/NodeFilesSpec.hs#L439)
-- [refuses data whose name differs from its node's only in capitals](../../cli/src/Graph/Import/NodeFilesSpec.hs#L456)
-- [gives a node no other data while its own isn't downloaded, and names what it doesn't import](../../cli/src/Graph/Import/NodeFilesSpec.hs#L465)
-- [calls a new node by what it stands for while it asks](../../cli/src/Graph/Import/NodeFilesSpec.hs#L484)
-- [refuses times that are later than the change since the clock was set back](../../cli/src/Graph/Import/NodeFilesSpec.hs#L528)
-- [says that the new graph failed, not the data, when that can't be written](../../cli/src/Graph/Import/NodeFilesSpec.hs#L645)
-- [names what a killed import left, and leaves it alone](../../cli/src/Graph/Import/NodeFilesSpec.hs#L659)
-- [uses the types given by hand, under any of several nodes](../../cli/src/Graph/Import/NodeFilesSpec.hs#L666)
-- [finds the extension of a name after NFC](../../cli/src/Graph/Import/NodeFilesSpec.hs#L697)
+- [takes a node file that is no file for damage](../../cli/src/Graph/Import/NodeFilesSpec.hs#L245)
+- [asks nothing about a graph that it can import as it is](../../cli/src/Graph/Import/NodeFilesSpec.hs#L257)
+- [refuses an edge from system-nodes that has the name of another system node](../../cli/src/Graph/Import/NodeFilesSpec.hs#L430)
+- [takes a URL with a domain of any length](../../cli/src/Graph/Import/NodeFilesSpec.hs#L444)
+- [refuses data whose name differs from its node's only in capitals](../../cli/src/Graph/Import/NodeFilesSpec.hs#L461)
+- [gives a node no other data while its own isn't downloaded, and names what it doesn't import](../../cli/src/Graph/Import/NodeFilesSpec.hs#L470)
+- [calls a new node by what it stands for while it asks](../../cli/src/Graph/Import/NodeFilesSpec.hs#L489)
+- [refuses times that are later than the change since the clock was set back](../../cli/src/Graph/Import/NodeFilesSpec.hs#L533)
+- [says that the new graph failed, not the data, when that can't be written](../../cli/src/Graph/Import/NodeFilesSpec.hs#L650)
+- [names what a killed import left, and leaves it alone](../../cli/src/Graph/Import/NodeFilesSpec.hs#L664)
+- [uses the types given by hand, under any of several nodes](../../cli/src/Graph/Import/NodeFilesSpec.hs#L671)
+- [finds the extension of a name after NFC](../../cli/src/Graph/Import/NodeFilesSpec.hs#L702)
 
 **imported tags**
 
-- [keep what the type that the import gives a file keeps](../../cli/src/Graph/Import/NodeFilesSpec.hs#L841)
-- [are tested in all of these cases](../../cli/src/Graph/Import/NodeFilesSpec.hs#L846)
+- [keep what the type that the import gives a file keeps](../../cli/src/Graph/Import/NodeFilesSpec.hs#L846)
+- [are tested in all of these cases](../../cli/src/Graph/Import/NodeFilesSpec.hs#L851)
 
 </details>
 
@@ -1271,10 +1270,7 @@
 
 </details>
 
-<details><summary>cli/src/Models/GraphSpec.hs: 16 of 16</summary>
-
-
-**at**
+<details><summary>cli/src/Models/GraphSpec.hs: 11 of 11</summary>
 
 - [fails to fetch a node not in the graph](../../cli/src/Models/GraphSpec.hs#L34)
 - [fetches a node](../../cli/src/Models/GraphSpec.hs#L36)
@@ -1284,20 +1280,9 @@
 - [adds incoming edges](../../cli/src/Models/GraphSpec.hs#L50)
 - [removes outgoing edges](../../cli/src/Models/GraphSpec.hs#L55)
 - [removes incoming edges](../../cli/src/Models/GraphSpec.hs#L57)
-- [replaces augmentation](../../cli/src/Models/GraphSpec.hs#L62)
-- [modifies augmentation](../../cli/src/Models/GraphSpec.hs#L65)
-- [overwrites augmentation](../../cli/src/Models/GraphSpec.hs#L72)
-
-**subtractive filter graph**
-
-- [filters out nodes](../../cli/src/Models/GraphSpec.hs#L82)
-- [filters out edges](../../cli/src/Models/GraphSpec.hs#L85)
-
-**additive filter graph**
-
-- [filters out nodes](../../cli/src/Models/GraphSpec.hs#L91)
-- [filters out irrelevant edges](../../cli/src/Models/GraphSpec.hs#L95)
-- [filters out only irrelevant edges](../../cli/src/Models/GraphSpec.hs#L100)
+- [replaces augmentation](../../cli/src/Models/GraphSpec.hs#L63)
+- [modifies augmentation](../../cli/src/Models/GraphSpec.hs#L66)
+- [overwrites augmentation](../../cli/src/Models/GraphSpec.hs#L73)
 
 </details>
 
@@ -1867,6 +1852,12 @@
 
 </details>
 
+<details><summary>cli/src/MyPrelude/FunctionSpec.hs: 1 of 1</summary>
+
+- [runs only what decides](../../cli/src/MyPrelude/FunctionSpec.hs#L12)
+
+</details>
+
 <details><summary>cli/src/MyPrelude/Regex.hs: 3 of 4</summary>
 
 - [takes ^ for the start of the text only](../../cli/src/MyPrelude/Regex.hs#L109)
@@ -2285,16 +2276,16 @@
 
 <details><summary>Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift: 10 of 28</summary>
 
-- [commands beside the service](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L348)
-- [merges a synced graph](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L441)
-- [directory is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L642)
-- [killed before it tells the service](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L661)
-- [pause during a rebuild](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L681)
-- [stopped during a pause](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L733)
-- [added twice at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L751)
-- [closed terminal or pipe](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L771)
-- [requests end with their command](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L854)
-- [bad arguments and files](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L916)
+- [commands beside the service](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L347)
+- [merges a synced graph](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L440)
+- [directory is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L641)
+- [killed before it tells the service](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L660)
+- [pause during a rebuild](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L680)
+- [stopped during a pause](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L732)
+- [added twice at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L750)
+- [closed terminal or pipe](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L770)
+- [requests end with their command](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L853)
+- [bad arguments and files](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L915)
 
 </details>
 
@@ -2337,25 +2328,28 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift: 17 of 23</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift: 20 of 26</summary>
 
-- [nothing to read](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L357)
-- [random damage](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L375)
-- [damaged keys of inner pages](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L450)
-- [damaged number of a row](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L472)
-- [damaged number of a row without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L482)
-- [damaged number in the index](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L496)
-- [number of a lost row](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L588)
-- [older graph](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L614)
-- [gap of an older graph](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L624)
-- [types of the values of a row](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L652)
-- [small damage](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L673)
-- [what was uploaded](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L720)
-- [whether a damaged change was uploaded](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L751)
-- [keeps its lock](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L764)
-- [what is in the WAL](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L781)
-- [goes on after the last change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L795)
-- [reads in parts](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L811)
+- [rebuild in place names a wrong length](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L366)
+- [uploads beside a wrong length](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L379)
+- [unsent index with a wrong length](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L388)
+- [nothing to read](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L405)
+- [random damage](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L423)
+- [damaged keys of inner pages](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L498)
+- [damaged number of a row](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L520)
+- [damaged number of a row without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L530)
+- [damaged number in the index](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L544)
+- [number of a lost row](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L636)
+- [older graph](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L662)
+- [gap of an older graph](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L672)
+- [types of the values of a row](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L700)
+- [small damage](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L721)
+- [what was uploaded](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L768)
+- [whether a damaged change was uploaded](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L799)
+- [keeps its lock](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L812)
+- [what is in the WAL](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L829)
+- [goes on after the last change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L843)
+- [reads in parts](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L859)
 
 </details>
 
@@ -2417,7 +2411,7 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift: 2 of 8</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift: 2 of 9</summary>
 
 - [of a removed node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L37)
 - [of a removal](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L50)
@@ -2492,12 +2486,11 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphLogTests/OperationVectorTests.swift: 4 of 5</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphLogTests/OperationVectorTests.swift: 3 of 5</summary>
 
 - [item cap](../../Nodal/GraphKit/Tests/GraphLogTests/OperationVectorTests.swift#L9)
 - [change ID](../../Nodal/GraphKit/Tests/GraphLogTests/OperationVectorTests.swift#L43)
 - [change IDs of a segment](../../Nodal/GraphKit/Tests/GraphLogTests/OperationVectorTests.swift#L53)
-- [segment](../../Nodal/GraphKit/Tests/GraphLogTests/OperationVectorTests.swift#L65)
 
 </details>
 
@@ -2756,9 +2749,9 @@
 
 <details><summary>Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift: 3 of 21</summary>
 
-- [database that is locked](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L212)
-- [two entries](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L542)
-- [engine from before](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L580)
+- [database that is locked](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L218)
+- [two entries](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L551)
+- [engine from before](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L589)
 
 </details>
 
@@ -2792,11 +2785,11 @@
 <details><summary>Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift: 6 of 18</summary>
 
 - [retired device with a damaged log](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L125)
-- [counts after a failed listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L229)
-- [counts only what was lacking](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L249)
-- [missing file that was uploaded](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L279)
-- [ends soon despite an old failure](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L302)
-- [failure after the end](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L441)
+- [counts after a failed listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L243)
+- [counts only what was lacking](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L263)
+- [missing file that was uploaded](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L293)
+- [ends soon despite an old failure](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L316)
+- [failure after the end](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#L455)
 
 </details>
 
@@ -2804,13 +2797,13 @@
 
 - [file that was there](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L544)
 - [file that comes back](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L555)
-- [many files](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L644)
-- [knows few files at a time](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L664)
-- [ends while edits go on](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L802)
-- [forgets failures](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L816)
-- [second engine of one store](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L897)
-- [want while the bucket is another](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L947)
-- [damaged report](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1156)
+- [many files](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L646)
+- [knows few files at a time](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L666)
+- [ends while edits go on](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L804)
+- [forgets failures](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L818)
+- [second engine of one store](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L899)
+- [want while the bucket is another](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L949)
+- [damaged report](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1158)
 
 </details>
 
@@ -2930,9 +2923,9 @@
 
 <details><summary>Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift: 3 of 24</summary>
 
-- [announces in between](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L402)
-- [missing cache folder](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L447)
-- [files of a graph that was moved](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L538)
+- [announces in between](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L406)
+- [missing cache folder](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L451)
+- [files of a graph that was moved](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L542)
 
 </details>
 
@@ -2946,10 +2939,10 @@
 
 <details><summary>Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift: 4 of 6</summary>
 
-- [in place](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L160)
-- [missing setting](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L261)
-- [no state of the engine](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L286)
-- [joining again beside it](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L295)
+- [in place](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L159)
+- [missing setting](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L260)
+- [no state of the engine](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L285)
+- [joining again beside it](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L294)
 
 </details>
 
@@ -3100,9 +3093,9 @@
 <details><summary>Nodal/NodalTests/GeometryTests.swift: 4 of 4</summary>
 
 - [unit point point conversion](../../Nodal/NodalTests/GeometryTests.swift#L37)
-- [vector arithmetic](../../Nodal/NodalTests/GeometryTests.swift#L43)
-- [rect center round trip](../../Nodal/NodalTests/GeometryTests.swift#L52)
-- [unit point relative to degenerate rect](../../Nodal/NodalTests/GeometryTests.swift#L61)
+- [vector arithmetic](../../Nodal/NodalTests/GeometryTests.swift#L42)
+- [rect center round trip](../../Nodal/NodalTests/GeometryTests.swift#L46)
+- [unit point relative to degenerate rect](../../Nodal/NodalTests/GeometryTests.swift#L54)
 
 </details>
 
@@ -3158,12 +3151,12 @@
 - [notices](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L373)
 - [failures of edits](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L396)
 - [the row of a tag removes only that tag](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L563)
-- [damaged data is not available locally](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L678)
+- [damaged data is not available locally](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L679)
 - [unreadable data counts as remote](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L687)
-- [new data is not shown with the old content](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L702)
-- [the node shows without its data](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L720)
-- [a refused deletion is reported](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L800)
-- [sort orders](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L818)
+- [new data is not shown with the old content](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L703)
+- [the node shows without its data](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L721)
+- [a refused deletion is reported](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L801)
+- [sort orders](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L819)
 
 </details>
 
@@ -3226,11 +3219,11 @@
 
 **UI image**
 
-- [zoomable view zooms to fit initially](../../Nodal/NodalTests/ZoomableViewTests.swift#L69)
+- [zoomable view zooms to fit initially](../../Nodal/NodalTests/ZoomableViewTests.swift#L65)
 
 **prevent sleeping host**
 
-- [toggling prevent sleeping preserves content identity](../../Nodal/NodalTests/ZoomableViewTests.swift#L127)
+- [toggling prevent sleeping preserves content identity](../../Nodal/NodalTests/ZoomableViewTests.swift#L123)
 
 </details>
 
@@ -3399,7 +3392,7 @@
 
 <details><summary>formalization/test_requests.py: 1 of 3</summary>
 
-- [renewing what is gone](../../formalization/test_requests.py#L191)
+- [renewing what is gone](../../formalization/test_requests.py#L169)
 
 </details>
 

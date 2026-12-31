@@ -71,17 +71,17 @@
 <b>Once one of them is synced, `ge sync add` refuses the other and names `ge sync join --merge`, which brings the edits of both together</b> (see Rebuilding and recovery: Merging graphs).
 
 - ge: **no test**
-- app: [copies added at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1169) – Copies of a local graph are added to one place, on devices with the same key or with one each, and neither `add` finds anything there, since no service has sent anything yet. The services then begin at once. One goes on, and the other stops and is merged.
+- app: [copies added at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1168) – Copies of a local graph are added to one place, on devices with the same key or with one each, and neither `add` finds anything there, since no service has sent anything yet. The services then begin at once. One goes on, and the other stops and is merged.
 - app: [merges](../../Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#L68)
 - app: [two copies](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L752) – Two copies are added at once, and one goes on at any request of the other. One syncs, and the other stops, with one key and with two. The step of a merge then brings everything together.
-- model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L244)
+- model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L223)
 - Not checked: The refusal's directions to the user are unchecked.
 
 <b>Each gets a device id of its own when it is added or merged, so they show as two devices.</b>
 
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
 - app: [merges](../../Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#L68)
-- model: [controls](../../formalization/test_first_sync.py#L253)
+- model: [controls](../../formalization/test_first_sync.py#L232)
 
 <b>One engine at a time still holds for one directory</b>, since the engine lock is a file in it (see Processes on one device).
 

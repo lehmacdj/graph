@@ -2,15 +2,13 @@
 
 [The document](../../docs/storage-sync-next/operations.md) · [All documents](README.md)
 
-<details><summary>7 of 153 rules have no test</summary>
+<details><summary>5 of 151 rules have no test</summary>
 
 - No program reads an item as a stream, and no declared count can reserve more elements than the window has bytes. [↓](#no-test-1)
 - A large change is checked in one pass, which also computes its id, and applied in a second. [↓](#no-test-2)
 - … the service `graph-syncd`, if it ever writes a change. [↓](#no-test-3)
-- No version-1 program writes an action of kind 0, and version 1 gives it no meaning. [↓](#no-test-4)
-- Only the import of a folder writes it. [↓](#no-test-5)
-- … no version-1 program shows it. [↓](#no-test-6)
-- If the top-level item of a change isn't a map, it counts as one item. [↓](#no-test-7)
+- Only the import of a folder writes it. [↓](#no-test-4)
+- If the top-level item of a change isn't a map, it counts as one item. [↓](#no-test-5)
 
 </details>
 
@@ -73,7 +71,7 @@
 
 <b>One command is one change</b>, and so is one user action in the app.
 
-- ge: [runs tag, mg and a command with a URL in two paths, each as one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1968)
+- ge: [runs tag, mg and a command with a URL in two paths, each as one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1983)
 - Not checked: Only selected commands are counted.
 
 … <b>one user action in the app</b>.
@@ -82,29 +80,29 @@
 
 <b>Each command of a `;` sequence is its own change.</b>
 
-- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1902)
+- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1917)
 
 `at p cmd` runs `cmd` at each target of `p`, <b>as a change of its own for each target</b>.
 
-- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1902)
+- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1917)
 
 <b>A URL import belongs to the change of the command that names the URL.</b>
 
-- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1773)
+- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1788)
 
 <b>Inside `at`, each target's import belongs to that target's change.</b>
 
-- ge: [imports the URL of sd and swd in their one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1983)
+- ge: [imports the URL of sd and swd in their one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1998)
 - Not checked: Only one target at a time is checked.
 
 <b>A URL in the path of `at` itself is imported in a change of its own, before the targets are run.</b>
 
-- ge: [stores what at imports from a URL before the transaction that imports it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1275)
+- ge: [stores what at imports from a URL before the transaction that imports it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1288)
 - Not checked: That it is a change of its own is unchecked.
 
 So <b>a failed command leaves nothing in the log</b>.
 
-- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1773)
+- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1788)
 
 ## [Encoding](../../docs/storage-sync-next/operations.md#encoding)
 
@@ -377,12 +375,12 @@ By convention, <b>programs choose a text of at most 64 bytes</b>.
 
 Zone is what the device's <b>local time was ahead of UTC at the moment when it wrote the change, in whole minutes</b>.
 
-- ge: **no test**
+- ge: [writes its version and the time zone into every change](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L178)
 - app: [zone of a change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1043)
 
 <b>Any seconds are dropped</b>, and for a negative offset a writer may round either way, since readers take the number as it is.
 
-- ge: **no test**
+- ge: [writes its version and the time zone into every change](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L178)
 - app: [zone of a change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1043)
 
 It must be <b>above −1,440 and below 1,440</b>, or the change is invalid.
@@ -521,16 +519,16 @@ The import flag says that <b>the change's clock counts for no node's times</b>.
 <b>Only the import of node files sets it.</b>
 
 - ge: [read, in formalization/import/result.py](../../formalization/import/result.py#L34)
-- ge: [carries over nodes, edges, data, times, types and URLs](../../cli/src/Graph/Import/NodeFilesSpec.hs#L75)
+- ge: [carries over nodes, edges, data, times, types and URLs](../../cli/src/Graph/Import/NodeFilesSpec.hs#L76)
 - Not checked: Node times expose missing import treatment, but other commands could set the flag.
 
 <b>`mg` does not.</b>
 
-- ge: [flags no change of a command as an import of node files, such as one of mg or :import](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1855)
+- ge: [flags no change of a command as an import of node files, such as one of mg or :import](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1870)
 
 <b>The import of an ordinary folder doesn't either.</b>
 
-- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1015)
+- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1028)
 - Not checked: The modification time indirectly checks that the folder import uses the change clock.
 
 <b>The change's timestamp still orders it.</b>
@@ -580,11 +578,6 @@ The import flag says that <b>the change's clock counts for no node's times</b>.
 
 - shared case: [edge source bytes](../../docs/storage-sync-vectors/operations.json#L2533) – A node id as a byte string.
 - shared case: [node not ascii](../../docs/storage-sync-vectors/operations.json#L2568) – A node id of 12 characters and 13 bytes.
-
-<a name="no-test-4"></a><b>No version-1 program writes an action of kind 0</b>, and version 1 gives it no meaning.
-
-- **Nothing checks this.**
-- Not checked: Nothing to run: version 1 has no such thing.
 
 <b>A version-1 reader treats it as a kind that it doesn't know.</b>
 
@@ -689,7 +682,7 @@ The field is <b>key 5, and its value is `[wall (int), counter (uint, below 2^32)
 
 <b>The writers of this field are the two imports</b> (see Imports, types and migration) and `mg` (see Commands that rearrange facts).
 
-- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1015)
+- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1028)
 - Not checked: Only folder import is checked, on systems with a creation date.
 
 <b>The writers of this field are the two imports (see Imports, types and migration) and `mg`</b> …
@@ -698,11 +691,11 @@ The field is <b>key 5, and its value is `[wall (int), counter (uint, below 2^32)
 
 <b>Key 6 is the modification date that an imported file or folder had</b>, as a wall time.
 
-- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1015)
+- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1028)
 - shared case: [add node file modified](../../docs/storage-sync-vectors/operations.json#L264) – An imported file with its creation and modification dates.
 - Not checked: Only the presence of a folder date is checked.
 
-<a name="no-test-5"></a><b>Only the import of a folder writes it.</b>
+<a name="no-test-4"></a><b>Only the import of a folder writes it.</b>
 
 - **Nothing checks this.**
 - Not checked: No test looks for it after other commands.
@@ -710,11 +703,6 @@ The field is <b>key 5, and its value is `[wall (int), counter (uint, below 2^32)
 <b>It counts for no node's times</b>, and no version-1 program shows it.
 
 - shared case: [folder date](../../docs/storage-sync-vectors/merge.json#L3268) – The date of a file counts for nothing in an ordinary change either. The add-node gives the change's time.
-
-<a name="no-test-6"></a>… <b>no version-1 program shows it</b>.
-
-- **Nothing checks this.**
-- Not checked: Nothing to run: version 1 has no such thing.
 
 <b>A value of another type or outside the range of wall times makes the change invalid.</b>
 
@@ -821,7 +809,7 @@ The item cap (permanent for `ops/v1/`) is <b>4 MiB minus 64 KiB (4,128,768 bytes
 - shared case: [array over item cap](../../docs/storage-sync-vectors/operations.json#L1952) – An array under an unknown key, with more elements than the item cap has bytes. Only its elements are items.
 - shared case: [element over item cap](../../docs/storage-sync-vectors/operations.json#L3111) – The same for an element of an array there.
 
-<a name="no-test-7"></a><b>If the top-level item of a change isn't a map, it counts as one item.</b>
+<a name="no-test-5"></a><b>If the top-level item of a change isn't a map, it counts as one item.</b>
 
 - **Nothing checks this.**
 - Not checked: A non-map would lack an id even without the cap.

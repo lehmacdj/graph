@@ -38,7 +38,7 @@
 
 - ge: **no test**
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
-- app: [expect nothing in the clear, in Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1021) – Neither the words, nor ids of nodes, names of devices or hashes of files, in the names or in the contents of the objects.
+- app: [expect nothing in the clear, in Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1020) – Neither the words, nor ids of nodes, names of devices or hashes of files, in the names or in the contents of the objects.
 
 ## [Layout](../../docs/storage-sync-next/object-storage.md#layout)
 
@@ -240,7 +240,7 @@ Conditional reads: <b>a `GET` with `If-None-Match` and an ETag, which answers 30
 
 <b>Version 1 deletes nothing in the bucket</b>, so a credential without the right to delete works.
 
-- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L705) – Junk, objects of a newer version and names of nothing are neither replaced nor deleted, and the repair ends.
+- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L707) – Junk, objects of a newer version and names of nothing are neither replaced nor deleted, and the repair ends.
 - app: [deletes nothing in the bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L360) – One repair is enough only as long as every loss comes from outside.
 
 S3 and Azure can withhold that right, and <b>can keep what a device overwrites as an older version</b>.
@@ -407,7 +407,7 @@ It <b>checks and performs each conditional write under a lock</b>.
 
 <b>Objects are encrypted there too, with a fixed test key.</b>
 
-- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L954) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
+- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L953) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
 - Not checked: The key there is made for the graph, as elsewhere.
 
 ## [Conditional writes](../../docs/storage-sync-next/object-storage.md#conditional-writes)
@@ -427,7 +427,7 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 
 - app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L414)
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
-- model: [controls](../../formalization/test_first_sync.py#L253)
+- model: [controls](../../formalization/test_first_sync.py#L232)
 
 <b>After a successful write the writer records the new ETag.</b>
 
