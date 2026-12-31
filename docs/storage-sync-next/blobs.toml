@@ -590,6 +590,22 @@ ge = "-"
 
 [[rule]]
 section = "blobs-the-remote-lacks"
+text = "The status says such a failure of a blob until the blob's own backoff is over, and longer only while the bucket takes no blobs, or once the blob has failed three times."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#errorsThatAreOver",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "That somebody comes back to the app changes nothing in it"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#errorsWhenWaitsEnd",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
 text = "A blob of more than 1 MiB is sealed only after the bucket has answered a HEAD for it."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#largeFileOffline",

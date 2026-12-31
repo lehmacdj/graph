@@ -59,6 +59,9 @@ actor FileUploads {
         var newest = Int64.max
 
         var isOn: Bool { failed.count >= Uploader.failuresInARow }
+        /// Whether somebody ended the pauses, and the bucket has taken no file since.
+        var wasOn = false
+        var isRefusing: Bool { isOn || wasOn }
 
         func isPause(at now: ContinuousClock.Instant) -> Bool { end.map { $0 > now } ?? false }
 
@@ -237,10 +240,20 @@ actor FileUploads {
         return arrived
     }
 
-    /// Failures that aren't about one file, until the file is settled.
+    /// Failures that aren't about one file, and that aren't over.
     var errors: [any Error] {
-        files.failures.values.filter(\.failure.isTemporary).sorted { $0.first < $1.first }
-            .map(\.failure)
+        let now = options.now()
+        return files.failures
+            .filter { $1.failure.isTemporary && stands(files[$0]!, at: now) }
+            .values.sorted { $0.first < $1.first }.map(\.failure)
+    }
+
+    /// Whether the failure of a file still says something. While the bucket takes files, one that
+    /// failed waits behind all others, which can take days. If it fails again and again, that stands
+    /// also while it is tried: the time since when something fails would begin anew with each gap.
+    private func stands(_ file: File, at now: ContinuousClock.Instant) -> Bool {
+        brake.isRefusing || file.failuresInARow >= Uploader.failuresInARow
+            || file.firstRetry.map { $0 > now } == true
     }
 
     /// Whether the file that a recorded failure names hasn't been tried here. Nil if none of the
@@ -276,11 +289,13 @@ actor FileUploads {
     }
 
     /// Forgets the waits after failures.
-    func retryNow() {
-        brake = Brake()
-        for (hash, file) in files.all where file.failures > 0 {
+    /// - Parameter isBucketBack: whether the failures are over too.
+    func retryNow(isBucketBack: Bool = false) {
+        brake = Brake(wasOn: brake.isRefusing && !isBucketBack)
+        for (hash, file) in files.all where file.failure != nil || file.failures > 0 {
             var file = file
             (file.failures, file.retry) = (0, nil)
+            if isBucketBack { (file.failuresInARow, file.firstRetry) = (0, nil) }
             files[hash] = file
         }
     }
@@ -422,12 +437,13 @@ actor FileUploads {
         switch result {
         case .success((let outcome, let isSent)):
             (file.outcome, file.failure, file.retry) = (outcome, nil, nil)
+            file.failuresInARow = 0
             progress += 1
             if outcome == .inBucket { arrived.insert(hash) }
             // To find one there takes only the permission to read.
             if isSent {
                 brake = Brake()
-                if isExtra { retryNow() }
+                if isExtra { retryNow(isBucketBack: true) }
             }
         case .failure(let error):
             // It was only stopped.
@@ -439,11 +455,13 @@ actor FileUploads {
             let now = options.now()
             countOfFailures += 1
             (file.failure, file.lastFailure) = (failure, countOfFailures)
+            file.failuresInARow += 1
             if !isExtra {
                 if failure.isTemporary {
                     brake.addFailure(of: hash, wasTry: wasTry, at: now, newest: newestChange)
                 }
                 file.retry = now + Self.backoff(file.failures)
+                file.firstRetry = file.retry
                 file.failures += 1
             }
         }

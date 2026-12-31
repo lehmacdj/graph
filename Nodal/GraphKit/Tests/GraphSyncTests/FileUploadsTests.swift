@@ -298,6 +298,73 @@ import Testing
         #expect(await uploads.snapshot().settled == Set(good))
     }
 
+    /// After a short loss of the connection, the file that failed waits behind all others. One that
+    /// fails again and again is said without a gap, also if somebody ends its wait.
+    @Test(.timeLimit(.minutes(1))) func errorsThatAreOver() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 1)
+        let bad = blobKey(
+            try await add(Array(repeating: 2_000, count: 5), to: uploads, of: device)[0])
+        let said = Shared<[Int]>([])
+        front.before { [clock] request, key in
+            guard request == .put else { return }
+            let count = await uploads.errors.count
+            said.change { $0.append(count) }
+            if key == bad { throw InMemoryObjectStore.Fault(.put).error }
+            clock.advance(by: .seconds(10))
+        }
+        await uploads.serve()
+        #expect(said.value == [0, 1, 1, 1, 0, 0])
+        for number in 5...8 {
+            #expect(await uploads.errors.count == 1)
+            _ = try await add([2_000], from: number, to: uploads, of: device)
+            clock.advance(by: try #require(await uploads.nextRetry) - clock.now)
+            if number == 7 { await uploads.retryNow() }
+            await uploads.serve()
+        }
+        #expect(said.value.dropFirst(6) == [0, 0, 1, 1, 1, 1, 1, 1])
+        await uploads.retryNow()
+        #expect(await uploads.errors.count == 1)
+        await uploads.retryNow(isBucketBack: true)
+        #expect(await uploads.errors.isEmpty)
+    }
+
+    /// Whoever only ends the waits, as the app does whenever somebody comes back to it, changes
+    /// nothing in what is said.
+    @Test(.timeLimit(.minutes(1))) func errorsWhenWaitsEnd() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 1)
+        let fails = Shared(true), said = Shared<[Int]>([])
+        front.before { request, _ in
+            guard request == .put else { return }
+            let count = await uploads.errors.count
+            said.change { $0.append(count) }
+            if fails.value { throw InMemoryObjectStore.Fault(.put).error }
+        }
+        _ = try await add([2_000], to: uploads, of: device)
+        await uploads.serve()
+        await uploads.retryNow()
+        #expect(await uploads.errors.count == 1)
+        clock.advance(by: .seconds(30))
+        #expect(await uploads.errors.isEmpty)
+        await uploads.retryNow()
+        #expect(await uploads.errors.isEmpty)
+
+        // While the bucket takes none, all stand until one gets there.
+        _ = try await add([2_000, 2_000, 2_000], from: 1, to: uploads, of: device)
+        await uploads.serve()
+        #expect(await uploads.errors.count == 4)
+        clock.advance(by: .seconds(60))
+        for _ in 1...2 {
+            await uploads.retryNow()
+            #expect(await uploads.errors.count == 4)
+        }
+        said.change { $0 = [] }
+        fails.change { $0 = false }
+        await uploads.serve()
+        #expect(said.value == [4, 0, 0, 0])
+    }
+
     /// A person may have corrected the bucket just before. So one file is tried when they ask, also if
     /// it is the only one and only waits for itself, and a failure makes no wait longer. The look of a
     /// program makes nothing due.

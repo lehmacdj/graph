@@ -58,6 +58,7 @@ Uploading blobs doesn't delay discovery or other changes. Each blob has its own 
 - When a person asks for a look, who may just have corrected the bucket, one blob is tried at once, although a pause or its own backoff isn't over. If that fails, both go on as they were. Otherwise all may go. The app's own look at a return does none of this, since it comes many times a day, and each try can send a whole blob. [AGENT CHOICE: pause-of-blob-uploads]
 - A flush before the engine stops doesn't wait for the end of a pause, since that would hold up a note for no other reason than an earlier failure. It sends no more once three blobs have failed so. [AGENT CHOICE: pause-of-blob-uploads]
 - Blobs that have failed go behind all others, so that some that always fail don't hold up the rest. [AGENT CHOICE: pause-of-blob-uploads]
+- The status says such a failure of a blob until the blob's own backoff is over, and longer only while the bucket takes no blobs, or once the blob has failed three times. After a short loss of the connection, a blob that failed waits behind all others, which can take days, and they show that the bucket can be reached. That somebody comes back to the app changes nothing in it, or a failure of many days would look new each time. [AGENT CHOICE: pause-of-blob-uploads]
 - A blob of more than 1 MiB is sealed only after the bucket has answered a HEAD for it. Otherwise each try without a connection would write it to the disk once more. [AGENT CHOICE: pause-of-blob-uploads]
 
 ## Large blobs

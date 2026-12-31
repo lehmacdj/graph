@@ -19,9 +19,15 @@ struct FilesToUpload {
         /// How much of it has gone up, while that is known.
         var sent: SentBytes?
         var failure: Failure?
+        /// How many of them make its next wait longer.
         var failures = 0
+        /// How often it has failed since the bucket could last be reached again. This and
+        /// `firstRetry` say whether its failure is over, so they stay when somebody ends the waits.
+        var failuresInARow = 0
         /// After a failure, it isn't tried before this.
         var retry: ContinuousClock.Instant?
+        /// What `retry` was after its last failure.
+        var firstRetry: ContinuousClock.Instant?
         /// The number of its last failure among those of all files. Whatever has failed goes behind
         /// the others, so that files which always fail don't keep them from their turn.
         var lastFailure = 0
