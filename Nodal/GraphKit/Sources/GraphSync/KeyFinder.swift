@@ -173,7 +173,10 @@ enum KeyProblem: Error, Equatable, CustomStringConvertible {
         switch self {
         case .needed:
             "this device doesn't have the graph's key yet; it arrives through iCloud Keychain from "
-                + "a device that syncs the graph (key-needed)"
+                + "a device that syncs the graph. If no device has it any more, and nobody saved its key "
+                + "code, make a new empty graph, sync that one, and merge this one into it with "
+                + "ge sync join --merge, on every device that has this graph. Delete nothing before "
+                + "that: what none of these devices holds is lost with the key (key-needed)"
         case .ambiguous:
             "This device's Keychain has several keys for this graph, and nothing in the bucket "
                 + "tells which one is right (ambiguous-graph-key)"

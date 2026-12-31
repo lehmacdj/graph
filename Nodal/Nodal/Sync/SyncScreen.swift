@@ -342,6 +342,11 @@ private struct KeysSection: View {
                 Text("""
                     The key arrives through iCloud Keychain from a device that syncs the graph. If it doesn't, \
                     enter its key code, which the sync settings show on a device that has the key.
+
+                    If no device has the key any more, and nobody saved its code, nothing can read what is in \
+                    the bucket. Then make a new empty graph, enable sync in its settings, and choose “Merge \
+                    into another graph” here, with the id of the new graph. Do that on every device that has \
+                    this graph, and delete nothing before: what none of them holds is lost with the key.
                     """)
             } else {
                 Text("""

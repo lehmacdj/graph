@@ -290,6 +290,51 @@ import Testing
         try await repairing(damage: damage, state: state)
     }
 
+    /// The way that the message about the missing key names, for two devices that each have an edit
+    /// which nothing else has.
+    @Test func mergesIntoANewGraphWhenEveryKeyIsLost() async throws {
+        // a merge waits so long for a last look into the old bucket, which can't succeed here
+        let impatient: @Sendable (inout ServiceContext) -> Void = { $0.patience = .seconds(1) }
+        let mac = Mac(adjust: impatient), other = Mac(bucketOf: mac, adjust: impatient)
+        let store = try await mac.create("g"), id = try await store.graphID()
+        #expect(try await mac.run(["add", "g"] + mac.remote).status == 0)
+        try await mac.whileServing {
+            try await eventually { try await store.unsentChanges().count == 0 }
+        }
+        let joined = try await other.whileServing {
+            try await other.run(["join", "g", id.hex] + mac.remote)
+        }
+        #expect(joined.status == 0, "\(joined.text)")
+        for key in await mac.keys.items(of: id).keys { await mac.keys.set(nil, graph: id, id: key) }
+        let copies = [(mac, store), (other, try other.store("g"))]
+        for (_, copy) in copies { try await copy.write { _ = try $0.createNode() } }
+        let all = try await nodes(store).union(nodes(copies[1].1))
+        for (mac, copy) in copies {
+            try await mac.whileServing {
+                try await eventually { try await mac.run(["status", "g"]).text.contains("(key-needed)") }
+            }
+            let text = try await mac.run(["status", "g"]).text
+            #expect(text.contains("into it with ge sync join --merge, on every device"), "\(text)")
+            #expect(try await copy.unsentChanges().count > 0)
+        }
+
+        let new = try await mac.create("new"), target = try await new.graphID().hex
+        #expect(try await mac.run(["add", "new"] + mac.remote).status == 0)
+        try await mac.whileServing {
+            try await eventually { try await new.unsentChanges().count == 0 }
+            try await other.whileServing {
+                for (mac, _) in copies {
+                    let merged = try await mac.run(
+                        ["join", "--merge", "g", target] + mac.remote, answers: ["y"])
+                    #expect(merged.status == 0, "\(merged.text)")
+                }
+                for store in [store, copies[1].1, new] {
+                    try await eventually { try await self.nodes(store).isSuperset(of: all) }
+                }
+            }
+        }
+    }
+
     /// The new directory lacks only what isn't uploaded, and the damaged one stays as it is.
     @Test(arguments: damages) func joiningAgainBesideIt(damage: Damage) async throws {
         let graph = try await damaged(damage, .synced)
