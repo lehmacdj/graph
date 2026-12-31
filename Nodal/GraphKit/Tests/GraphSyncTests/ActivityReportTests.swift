@@ -147,12 +147,16 @@ import Testing
             let content = try running.device.store.content(Data(repeating: UInt8(i), count: 5_000))
             try await running.device.store.write { try $0.setData(content, of: try $0.createNode()) }
         }
+        // Otherwise all can have ended before the report looks.
+        front.before { [begun = running.pauses.begun] request, key in
+            guard request == .put, key.contains("/blobs/") else { return }
+            while begun.value == 0 { try await Task.sleep(for: .milliseconds(1)) }
+        }
         let engine = Task { await running.device.engine.run() }
         try await eventually {
             #expect(try await running.store.activity().isEmpty)
             return try await running.store.unsentChanges().count == 0
         }
-        #expect(running.pauses.begun.value > 0)
         await running.device.engine.stop()
         await engine.value
     }
