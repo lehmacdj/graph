@@ -182,8 +182,9 @@ func eventually(
             If every copy of the graph's key is lost, nobody can read the bucket any more. The \
             Nodal app can show the key as a code to save
             Syncing \(mac.path("g")) (graph \(graph)) with \(mac.place)
-            On another device: ge sync join <dir> \(graph) --endpoint \(mac.bucketURL.absoluteString) \
-            --bucket b --prefix p
+            Once `ge sync status \(mac.path("g"))` says that everything is sent, the graph can be \
+            joined on another device: ge sync join <dir> \(graph) --endpoint \
+            \(mac.bucketURL.absoluteString) --bucket b --prefix p
 
             """)
         #expect(try await store.mode() == .synced)
@@ -214,7 +215,7 @@ func eventually(
         let elsewhere = try await mac.run(["add", "g", "--endpoint", mac.bucketURL.absoluteString,
             "--bucket", "c", "--prefix", "p"])
         #expect(elsewhere.text.contains("(remote-changed)"))
-        #expect(!elsewhere.text.contains("On another device"))
+        #expect(!elsewhere.text.contains("n another device: "))
         // The copy "old" still syncs with the first bucket.
         #expect(elsewhere.text.contains("\(mac.path("old")) is a copy of the same graph"))
         #expect(elsewhere.text.contains("(copy-in-another-bucket)"))
@@ -225,7 +226,7 @@ func eventually(
             "ge sync add \(mac.path("g")) --endpoint",
         ] { #expect(again.text.contains(part)) }
         // The graph isn't in that bucket.
-        #expect(!again.text.contains("On another device"))
+        #expect(!again.text.contains("n another device: "))
         graphs = try mac.configuration.load().graphs
         #expect(graphs.first { $0.directory == mac.path("g") }?.bucket == "c")
         #expect(try await mac.run(["add", "old"]).text.contains("(remote-changed)") == false)
@@ -1133,6 +1134,48 @@ func eventually(
         }
         #expect(joined.status == 0 && joined.text.contains("is complete"), "\(joined.text)")
         #expect(try await other.store("g").nodes() == store.nodes())
+    }
+
+    /// One file can't be read, so the change that names it isn't sent, as during a long upload.
+    @Test func joinBeforeTheGraphIsSent() async throws {
+        let mac = Mac(), other = Mac(bucketOf: mac)
+        let store = try LogStore.create(
+            at: mac.root.appending(path: "g", directoryHint: .isDirectory), options: .test)
+        let content = try store.content(Data(repeating: 7, count: 60_000))
+        try await store.write { _ = try $0.setData(content, of: try $0.createNode()) }
+        let file = store.blobs.url(for: try #require(content.hash))
+        try FileManager.default.setAttributes([.posixPermissions: 0], ofItemAtPath: file.path)
+        let graph = try await store.graphID().hex
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        try await mac.whileServing {
+            try await eventually { try await !store.devices().isEmpty }
+            try await other.whileServing {
+                let join = try await other.run(["join", "g", graph] + mac.remote)
+                #expect(join.status == 0)
+                let awaited = """
+                    If the graph isn't new, its files go first, which can take long. ge sync status on \
+                    the device that sends them says when everything is sent. What is missing then \
+                    appears here by itself
+                    """
+                #expect(join.text.hasSuffix(
+                    "No other device has sent anything of this graph yet. \(awaited)\n"), "\(join.text)")
+                #expect(!join.text.contains("is complete"))
+                func status() async throws -> [String] {
+                    try await other.run(["status", "g"]).text.components(separatedBy: "\n  ")
+                }
+                try await eventually {
+                    try await status().contains("No other device has sent anything of this graph yet")
+                }
+                #expect(try await status().contains(awaited))
+
+                try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
+                _ = try await mac.run(["repair", "g"])
+                try await eventually { try await status().contains { $0.hasPrefix("Up to date") } }
+                #expect(try await other.store("g").nodes() == store.nodes())
+                #expect(try await !status().contains(awaited))
+            }
+        }
+        #expect(try await mac.run(["add", "g"]).text.contains("\nOn another device: ge sync join <dir> "))
     }
 
     @Test func twoMacsSync() async throws {

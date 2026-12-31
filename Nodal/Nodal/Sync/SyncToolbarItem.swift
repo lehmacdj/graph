@@ -152,6 +152,9 @@ private struct SyncDetails: View {
                 }
                 .font(.headline)
             }
+            if let awaited = settings.status.state?.whatIsAwaited(advice: .app) {
+                Text(awaited).font(.callout).foregroundStyle(.secondary)
+            }
             if let problem = settings.status.problem {
                 Text(settings.adapted(problem)).foregroundStyle(.red).textSelection(.enabled)
             }

@@ -196,6 +196,114 @@ extension LogStore {
         return writers.prefix(5).joined(separator: ", ") + (writers.count > 5 ? ", …" : "")
     }
 
+    /// Whether these changes are probably only to be sent, by a device that holds them: this one
+    /// holds none of them, no status names one as being in the bucket, and no log there lacks a
+    /// position that is announced, as one does that has lost something. A bucket that was set back
+    /// can look the same, but then the device that wrote the changes notices the loss.
+    private func areToBeSent(_ missing: MissingChanges) throws -> Bool {
+        guard missing.held == 0, !missing.isEmpty else { return false }
+        for row in try db.rows("SELECT last_ids FROM device") {
+            for id in LogTables.ids(row.blob(0))
+            where try db.row("SELECT 1 FROM change WHERE id = ? AND state = 0", [id]) != nil {
+                return false
+            }
+        }
+        return try hasAllAnnounced()
+    }
+
+    /// Whether the segments that this device has read fill each log up to the end that its status
+    /// announces.
+    private func hasAllAnnounced() throws -> Bool {
+        try db.rows("SELECT device, count FROM device WHERE count > 0").allSatisfy { log in
+            var last: Int64 = 0
+            try db.forEach(
+                "SELECT first, last FROM segment WHERE device = ? ORDER BY first", [log.blob(0)]
+            ) { if $0.int(0) - 1 <= last { last = max(last, $0.int(1)) } }
+            return last >= log.int(1)
+        }
+    }
+
+    /// The part of the graph's history that no other device has sent yet, by what is here.
+    public enum AwaitedHistory: Sendable {
+        /// There isn't any change but this device's with the system nodes. The graph can also be a
+        /// new one.
+        case all
+        /// Apart from system nodes, there are only changes that follow one that isn't here.
+        case beginning
+    }
+
+    /// Nil if the beginning of the graph is here, or was lost, and while this device reads the
+    /// history. The migration writes a graph as one change, whose files all go before it, and later
+    /// edits can go before it too. Changes with only system nodes don't count as a beginning, since
+    /// every program writes one when it opens an empty graph.
+    public func awaitedHistory() throws -> AwaitedHistory? {
+        try read {
+            guard try tables.mode() == .synced, try tables.maintenance() == nil,
+                try tables.syncState(SyncStateKey.lastListing) != nil
+            else { return nil }
+            // This is asked after each change of the database, so what is here by now has to end it: a
+            // change with another node that follows the start of its log.
+            var (last, fromStart, isOwn) = (Int64(0), Set<Int64>(), true)
+            while let change = try db.row(
+                """
+                SELECT n, previous, device FROM change WHERE n > ? AND state <> 0
+                ORDER BY n LIMIT 1
+                """, [last])
+            {
+                last = change.int(0)
+                guard change[1] == .null || fromStart.contains(change.int(1)) else {
+                    return try lacksBeginning() ? .beginning : nil
+                }
+                fromStart.insert(last)
+                if try lastNode(of: last).map(SystemNodes.fixedIDs.contains) == false { return nil }
+                isOwn = try isOwn && DeviceID(uncheckedBytes: change.blob(2)) == tables.deviceID()
+                // Nobody has so many of only system nodes.
+                if fromStart.count == 10 { return nil }
+            }
+            return try isOwn && fromStart.allSatisfy(hasOnlySystemNodes) && hasAllAnnounced() ? .all : nil
+        }
+    }
+
+    /// Whether each log here with more than system nodes begins with a change that isn't here yet, as
+    /// far as the first ones show.
+    private func lacksBeginning() throws -> Bool {
+        var last: Int64 = 0
+        while let start = try db.row(
+            """
+            SELECT n FROM change WHERE n > ? AND n <= 1000 AND state <> 0 AND previous IS NULL
+            ORDER BY n LIMIT 1
+            """, [last])
+        {
+            last = start.int(0)
+            if try !hasOnlySystemNodes(change: last) { return false }
+        }
+        return try db.row(
+            """
+            SELECT 1 FROM change here JOIN change ON change.n = here.previous
+            WHERE here.n <= 1000 AND here.state <> 0 AND change.state = 0 LIMIT 1
+            """) != nil && hasAllAnnounced()
+    }
+
+    /// Of those that the change adds.
+    private func lastNode(of change: Int64) throws -> NodeID? {
+        try db.row("SELECT n FROM node WHERE change = ? ORDER BY idx DESC LIMIT 1", [change])
+            .flatMap { NodeID($0.text(0)) }
+    }
+
+    private func hasOnlySystemNodes(change: Int64) throws -> Bool {
+        // one more than there are, since another has to be among them then
+        let most = Int64(SystemNodes.fixedIDs.count + 1)
+        return try db.rows("SELECT n FROM node WHERE change = ? LIMIT ?", [change, most])
+            .allSatisfy { NodeID($0.text(0)).map(SystemNodes.fixedIDs.contains) == true }
+    }
+
+    /// Whether a notice is about changes that are probably only to be sent.
+    public static func isAboutUnsent(notice: String) -> Bool {
+        notice.hasPrefix(NoticeKind.changesMissing.line("")) && notice.contains(probablyNotSent)
+    }
+
+    private static let probablyNotSent = "probably not sent yet"
+
     private func text(_ missing: MissingChanges) throws -> String {
         let word = shellQuoted(directory.path)
         let repair = shellCommand("ge sync repair", word)
@@ -203,8 +311,14 @@ extension LogStore {
         let run = try tables.isRetired(tables.deviceID())
             ? "After \(shellCommand("ge sync rejoin", word)), run" : "Run"
         let changes = missing.count == 1 ? "1 change" : "\(missing.count) changes"
-        var text = "The bucket lacks \(changes) (\(try writers(of: missing))); this device holds "
-            + "\(missing.held) of them. "
+        let lacking = "The bucket lacks \(changes) (\(try writers(of: missing)))"
+        if try areToBeSent(missing) {
+            return "\(lacking), \(Self.probablyNotSent), since the files of a change go first. "
+                + "ge sync status on the device that wrote \(missing.count == 1 ? "it" : "them") says when "
+                + "everything is sent. If it does and this notice stays, or if that device is gone, run "
+                + "ge sync repair on every other device and on backups (changes-missing)"
+        }
+        var text = "\(lacking); this device holds \(missing.held) of them. "
         if missing.held > 0 {
             text += "\(run) \(repair) on this device, then on every other device and on backups"
         } else {

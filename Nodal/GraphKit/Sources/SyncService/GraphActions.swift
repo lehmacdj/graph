@@ -211,7 +211,15 @@ public struct GraphActions: Sendable {
         for stop in graph.stops(of: store.directory) { warn("\(stop)") }
         losses.forEach(warn)
         if graph.origin == nil, change == nil {
-            say("On another device: " + (context.advice == .app
+            // Until then, a device that joins shows an empty graph.
+            let isRepairing = try await store.syncState().repair != nil
+            let unsent = try await store.unsentChanges().count
+            let isSent = !isRepairing && unsent == 0
+            let place = context.advice == .app ? "the sync settings here say"
+                : "\(shellCommand("ge sync status", shellQuoted(path))) says"
+            say((isSent ? "On another device: "
+                : "Once \(place) that everything is sent, the graph can be joined on another device: ")
+                + (context.advice == .app
                 ? "“Join a synced graph…” with \(remote.remote) and the graph id \(state.graph.hex)"
                 : "ge sync join <dir> \(state.graph.hex) \(remote.arguments)"))
         }

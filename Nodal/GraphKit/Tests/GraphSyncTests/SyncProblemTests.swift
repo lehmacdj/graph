@@ -193,6 +193,8 @@ import Testing
         #expect(line { ($0.repair, $0.unsent) = (.sending, 2) } == "Sending 2 changes")
         #expect(line { $0.repair = .sending } == "Repairing the bucket")
         #expect(line { ($0.repair, $0.lastSynced) = (.sending, nil) } == "Up to date, 1 minute ago")
+        #expect(line { $0.awaited = .all } == "No other device has sent anything of this graph yet")
+        #expect(line { ($0.awaited, $0.isRunning) = (.all, false) } == "Sync isn't running")
         #expect(line { $0.missing = 2 } == "The bucket lacks 2 changes that this device holds")
         #expect(line { ($0.missing, $0.unsent) = (1, 1) } == "Sending 1 change")
         #expect(line { $0.history = HistoryProgress(read: 0) } == "Getting the graph")

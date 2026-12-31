@@ -158,7 +158,13 @@ struct SyncCommands {
         let isDone = try await actions(store).waitForEngine("Reading the history") { state in
             state.maintenance == .joining ? try await store.historyProgress()?.description : nil
         }
-        if isDone { say("Read the history. \(path) is complete") }
+        if !isDone { return }
+        guard let awaited = try await store.awaitedHistory() else {
+            return say("Read the history. \(path) is complete")
+        }
+        var state = GraphSyncState(nil)
+        state.awaited = awaited
+        say([state.work, state.whatIsAwaited(advice: .ge)].compactMap(\.self).joined(separator: ". "))
     }
 
     /// The only graph that a join can mean which doesn't name the graph or its place. Without a place,

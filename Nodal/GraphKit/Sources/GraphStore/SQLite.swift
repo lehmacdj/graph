@@ -85,6 +85,11 @@ package final class SQLiteConnection {
     /// Statements with parameters or results run so far (counted work, for tests).
     package private(set) var statementsRun = 0
 
+    /// The steps of SQLite's virtual machine for these statements (counted work, for tests).
+    package var stepsRun: Int {
+        statements.values.reduce(0) { $0 + Int(sqlite3_stmt_status($1, SQLITE_STMTSTATUS_VM_STEP, 0)) }
+    }
+
     /// The user isn't shown the statement, so the system's log keeps it. It has no values
     /// of the graph, which are parameters.
     private func error(_ rc: Int32, _ context: String) -> GraphStoreError {

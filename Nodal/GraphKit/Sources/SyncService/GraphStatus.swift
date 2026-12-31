@@ -63,6 +63,7 @@ public enum GraphStatus {
         let isServiceMissing = problems.contains { $0.code == "sync-service-not-running" }
         if isWhole {
             if state.mode == .synced { say(short.line(problems)) }
+            if let awaited = short.whatIsAwaited(advice: advice) { say(awaited) }
             if let remote { say(remote) }
             for problem in problems {
                 // The line about the engine says that, and this is what says more.
@@ -142,7 +143,7 @@ public enum GraphStatus {
                 ? "the bucket lacked no change on \(date)"
                 : "the bucket lacked \(count(status.missing.count, "change")) on \(date), and this "
                     + "device holds \(shownNumber(status.missing.held)) of them"
-                    + (word.map {
+                    + (status.missing.held == 0 ? "" : word.map {
                         " (" + (state.isRetired ? "after \(shellCommand("ge sync rejoin", $0)), " : "")
                             + "\(shellCommand("ge sync repair", $0)) sends those)"
                     } ?? ""))

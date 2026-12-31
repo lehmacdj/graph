@@ -49,7 +49,7 @@ The new database is an empty synced graph with the graph's id, a new device id a
 
 **Until then the graph is incomplete.** Every program says how far the reading is: "Getting the graph, 30% read" in the line of the small status and of `ge sync status`, and "Reading the history: 12,400 of 72,926 segments" where there is more room. The total is in `sync_state.joining_total`. [AGENT CHOICE: joining-total] Reading works, and shows what has arrived. Writing is refused, since the user would edit without seeing what is there. How long this takes depends on how often the graph was edited (see Compaction and snapshots).
 
-If something is missing afterwards, the device says so, as far as something names it (see Discovery and upload: What the bucket lacks).
+If something is missing afterwards, the device says so, as far as something names it (see Discovery and upload: What the bucket lacks). That includes a graph whose first upload hasn't ended. So `ge sync add` and the app offer the join for another device only for after everything is sent. [AGENT CHOICE: awaited-history]
 
 ## The place of a graph
 

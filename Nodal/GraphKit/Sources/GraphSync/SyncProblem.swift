@@ -131,7 +131,7 @@ public struct SyncProblem: Sendable, Equatable {
     /// What is wrong in a few words, without a code.
     public var short: String
     /// Whether nothing is wrong, such as that a device was retired.
-    public var isNews: Bool { code == "sync-notice" && kind == .waits }
+    public var isNews = false
 }
 
 extension GraphSyncState {
@@ -142,9 +142,12 @@ extension GraphSyncState {
         of directory: URL, advice: SyncAdvice, now: Date = .now, timeZone: TimeZone = .current
     ) -> [SyncProblem] {
         var problems: [SyncProblem] = []
-        func add(_ code: String, _ kind: SyncProblem.Kind, _ short: String, _ text: String) {
-            problems.append(
-                SyncProblem(code: code, kind: kind, text: "\(text) (\(code))", short: short))
+        func add(
+            _ code: String, _ kind: SyncProblem.Kind, _ short: String, _ text: String,
+            isNews: Bool = false
+        ) {
+            problems.append(SyncProblem(
+                code: code, kind: kind, text: "\(text) (\(code))", short: short, isNews: isNews))
         }
         func todo(_ command: String, _ does: String) -> String {
             advice.adapted(
@@ -253,8 +256,10 @@ extension GraphSyncState {
             }
             let isNews = [NoticeKind.appliedAfterUpdate, .retired]
                 .contains { notice.hasPrefix("\($0.rawValue): ") }
-            add("sync-notice", isNews ? .waits : .repair, Self.short(notice: notice), text + ". "
-                + todo("dismiss", "dismisses the notices"))
+            let isUnsent = LogStore.isAboutUnsent(notice: notice)
+            add("sync-notice", isNews || isUnsent ? .waits : .repair,
+                isUnsent ? "Another device hasn't sent everything yet" : Self.short(notice: notice),
+                text + ". " + todo("dismiss", "dismisses the notices"), isNews: isNews)
         }
         return problems
     }
@@ -359,7 +364,21 @@ extension GraphSyncState {
         }
         if let files = activity.sending { return "Sending files, \(Self.progress(files))" }
         if let files = activity.receiving { return "Receiving files, \(Self.progress(files))" }
+        switch awaited {
+        case .all: return "No other device has sent anything of this graph yet"
+        case .beginning: return "Another device hasn't sent the beginning of this graph yet"
+        case nil: break
+        }
         return lastLook == nil && lastSynced == nil ? "Not synced yet" : nil
+    }
+
+    /// What the user can do about `awaited`, which ends by itself.
+    public func whatIsAwaited(advice: SyncAdvice) -> String? {
+        guard let awaited else { return nil }
+        let there = advice == .ge ? "ge sync status on the device that sends them says"
+            : "The sync settings of the device that sends them say"
+        return (awaited == .all ? "If the graph isn't new, its" : "Its") + " files go first, which can take "
+            + "long. \(there) when everything is sent. What is missing then appears here by itself"
     }
 
     private var unsynced: String? {

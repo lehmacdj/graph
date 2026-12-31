@@ -117,6 +117,79 @@ import Testing
         try await test.expectEqual([b, a])
     }
 
+    /// The first change of a graph waits for its files, and other devices join meanwhile. An
+    /// edit goes ahead of it. Programs that open the empty graph there add the system nodes.
+    @Test(arguments: [false, true]) func joinsDuringTheFirstUpload(isOpened: Bool) async throws {
+        let options = LogStore.Options.test(now: { [clock] in clock.wall })
+        let local = try LogStore.create(at: temporaryGraphDirectory(), graph: testGraph, options: options)
+        let file = try local.content(Data(repeating: 1, count: 3_000))
+        try await local.write { try $0.setData(file, of: try $0.createNode()) }
+        _ = try await test.setup(keys).add(local, to: front)
+        let a = try await test.device(local.directory, keys)
+        front.before { request, key in
+            if request == .put, key.contains("/blobs/") { throw InMemoryObjectStore.Fault(.put).error }
+        }
+        _ = try await a.engine.completeCycle()
+
+        let b = try await join()
+        func line(_ device: TestDevice) async throws -> String {
+            var state = try await GraphSyncState(of: device.store, nil)
+            (state.isConfigured, state.isRunning) = (true, true)
+            return state.line(state.problems(of: device.store.directory, advice: .ge))
+        }
+        #expect(await b.engine.cycle(.now).error == nil)
+        #expect(try await b.store.historyProgress() == nil)
+        if isOpened {
+            try await b.store.ensureSystemNodes()
+            #expect(await b.engine.cycle(.now).error == nil)
+        }
+        #expect(try await b.store.awaitedHistory() == .all)
+        #expect(try await line(b) == "No other device has sent anything of this graph yet")
+        #expect(try await a.store.awaitedHistory() == nil)
+
+        try await a.addNode()
+        _ = try await a.engine.completeCycle()
+        #expect(await b.engine.cycle(.now).error == nil)
+        #expect(try await b.store.count("change WHERE state <> 0") == (isOpened ? 2 : 1))
+        #expect(try await b.store.awaitedHistory() == .beginning)
+        #expect(try await line(b) == "Another device hasn't sent the beginning of this graph yet")
+
+        // A complete listing says it too, and nothing has to be done.
+        clock.advance(by: .seconds(86_400))
+        #expect(await b.engine.cycle(.now).error == nil)
+        let notice = try #require(try await b.store.notices().first)
+        let id = try await a.store.deviceID().hex.prefix(6)
+        #expect(notice == """
+            changes missing: The bucket lacks 1 change (Mac (\(id)): 1), probably not sent yet, since the \
+            files of a change go first. ge sync status on the device that wrote it says when \
+            everything is sent. If it does and this notice stays, or if that device is gone, run ge \
+            sync repair on every other device and on backups (changes-missing)
+            """)
+        #expect(try await line(b) == "Another device hasn't sent everything yet")
+
+        front.before(nil)
+        try await test.expectEqual([a, b])
+        #expect(try await b.store.awaitedHistory() == nil)
+        #expect(try await line(b).hasPrefix("Up to date"))
+    }
+
+    /// The bucket lost the beginning, so nobody is about to send it.
+    @Test func lostBeginning() async throws {
+        let a = try await first(3)
+        let key = await bucket.keys.filter { $0.contains("/ops/v1/") }.sorted()[0]
+        try await bucket.delete(key)
+        let b = try await join()
+        for _ in 0..<2 { _ = await b.engine.cycle(.now) }
+        #expect(try await b.store.count("change WHERE state <> 0") == 2)
+        #expect(try await b.store.awaitedHistory() == nil)
+        let notice = try #require(try await b.store.notices().first)
+        #expect(notice.contains("this device holds 0 of them. Run ge sync repair on every other device"))
+        #expect(!LogStore.isAboutUnsent(notice: notice))
+        try await a.store.requestRepair()
+        _ = try await a.engine.completeCycle()
+        try await test.expectEqual([a, b])
+    }
+
     /// The total also has the segments that no status announces.
     @Test func totalWithoutStatuses() async throws {
         let a = try await first()

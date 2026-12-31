@@ -20,6 +20,8 @@ public struct GraphSyncState: Sendable, Equatable {
     /// How far this device has read the history, if it is new or reads it again. Until that is
     /// done, the graph is incomplete.
     public var history: HistoryProgress?
+    /// What no other device has sent of the graph yet, if there is one.
+    public var awaited: LogStore.AwaitedHistory?
     /// Whether the graph is being made again from its log, or that was interrupted. Until it is done,
     /// the graph is incomplete, also one that isn't synced.
     public var isRebuilding = false
@@ -99,8 +101,12 @@ public struct GraphSyncState: Sendable, Equatable {
         guard isSynced else { return }
         isRunning = try entry?.isStopped != true && EngineLock.isHeld(graph: store.directory)
         if isRunning { activity = try await store.activity() }
-        lastSynced = try await store.devices().first { $0.device == state.device }.map {
+        let devices = try await store.devices()
+        lastSynced = devices.first { $0.device == state.device }.map {
             Date(timeIntervalSince1970: Double($0.seen) / 1_000)
+        }
+        if devices.contains(where: { $0.device != state.device }) {
+            awaited = try await store.awaitedHistory()
         }
         history = try await store.historyProgress()
         // By the index, since the app reads this after each change of the database, and an exact
