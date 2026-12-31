@@ -138,14 +138,15 @@ structures path = ordNub . mapMaybe normal . toList $ go 0 path
                 (not . null)
                 [toList (go pos' side) | (pos', side) <- placed pos (unionSides p)]
          in setFromList (mapMaybe (unionOf (named pos p)) (sequence sides))
-      p :& q ->
-        let a = go pos p
-            b = go (pos + leaves p) q
-         in setFromList
-              [ [SGroup (named pos (p :& q)) (conjuncts x <> conjuncts y)]
-              | x <- toList a,
-                y <- toList b
-              ]
+      p@(_ :& _) ->
+        let choices = map (toList . uncurry go) (groupMembers pos p)
+         in if any null choices
+              then mempty
+              else
+                setFromList
+                  [ [SGroup (named pos p) (concatMap conjuncts cs)]
+                  | cs <- sequence choices
+                  ]
       p :/ q ->
         let a = go pos p
             b = go (pos + leaves p) q
@@ -174,6 +175,15 @@ unionSides :: Path -> [Path]
 unionSides = \case
   p :|| q -> unionSides p ++ unionSides q
   p -> [p]
+
+-- Adjacent & form one group. In a %all expansion each left operand
+-- contains all the preceding matches, so counting its leaves at each
+-- & would be quadratic.
+groupMembers :: Int -> Path -> [(Int, Path)]
+groupMembers pos p = placed pos (collect p [])
+  where
+    collect (l :& r) rest = collect l (collect r rest)
+    collect q rest = q : rest
 
 -- | The conjuncts a chain is in a group: nested groups are one group.
 conjuncts :: Chain -> [Chain]
@@ -1367,10 +1377,9 @@ scopeChain path = go 0 path >>= settle
               Shared -> negate (named pos p) - 1
          in oneOf name $
               mapMaybe (uncurry go) (placed pos (sidesOfKind kind p))
-      p :& q -> do
-        a <- go pos p
-        b <- go (pos + leaves p) q
-        Just [SGroup (named pos (p :& q)) (conjuncts a <> conjuncts b)]
+      p@(_ :& _) -> do
+        cs <- traverse (uncurry go) (groupMembers pos p)
+        Just [SGroup (named pos p) (concatMap conjuncts cs)]
       p :/ q -> do
         a <- go pos p
         b <- go (pos + leaves p) q
