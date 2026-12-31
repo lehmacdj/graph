@@ -92,18 +92,48 @@ build_app() {
     -allowProvisioningUpdates
 }
 
+# What a provisioning profile says, as a property list.
+read_profile() { security cms -D -i "$1" 2> /dev/null; } # <profile>
+
 # macOS ends an app at its start if the profile doesn't name this Mac.
 check_app_for_this_mac() { # <app>
-  local id each
+  local id each profile
   codesign --verify --deep --strict "$1" || stop "the signature of $1 is broken. Nothing was installed."
   id=$(system_profiler SPHardwareDataType | sed -n 's/^ *Provisioning UDID: //p')
   for each in "$1" "$1/Contents/Helpers/graph-syncd.app"; do
-    security cms -D -i "$each/Contents/embedded.provisionprofile" \
-      | plutil -extract ProvisionedDevices json -o - - | grep -F "\"$id\"" > /dev/null \
+    # if not, say_validity says it
+    profile=$(read_profile "$each/Contents/embedded.provisionprofile") || continue
+    plutil -extract ProvisionedDevices json -o - - <<< "$profile" | grep -F "\"$id\"" > /dev/null \
       || stop "this Mac isn't registered with your developer account, so macOS wouldn't" \
         "start $(basename "$each"). Choose Nodal and \"My Mac\" in Xcode, press \"Register" \
         "Device\" under Signing & Capabilities, and run this again. Nothing was installed."
   done
+}
+
+# Says until when programs start, which is as long as each of their profiles is valid.
+say_validity() { # <what> <profile>...
+  local what=$1 profile date end id days first='' until='' first_id=''
+  shift
+  for profile in "$@"; do
+    if profile=$(read_profile "$profile") \
+      && date=$(plutil -extract ExpirationDate raw -o - - <<< "$profile" 2> /dev/null) \
+      && end=$(date -ju -f %Y-%m-%dT%H:%M:%SZ "$date" +%s 2> /dev/null); then
+      [[ $first ]] && (( first <= end )) && continue
+      id=$(plutil -extract UUID raw -o - - <<< "$profile" 2> /dev/null) || id=''
+      first=$end until=${date%T*} first_id=$id
+    else
+      done_with 'valid until' "not known for $what: a provisioning profile is missing or can't be read"
+      todo "See that $what starts. If not, look at Signing & Capabilities of the project in Xcode."
+      return 0
+    fi
+  done
+  done_with 'valid until' "$until: $what, by its provisioning profile"
+  days=$(((first - $(date +%s)) / 86400))
+  (( days < 30 )) || return 0
+  todo "$what stops starting on $until, in $days days, when its provisioning profile ends. For a" \
+    "new profile, put ${first_id:-its file}.* from ~/Library/Developer/Xcode/UserData/Provisioning" \
+    "Profiles into the Trash, and run this again. Don't delete Nodal: that deletes the graphs on" \
+    "an iPhone."
 }
 
 # ---- installing on the Mac
@@ -228,7 +258,7 @@ for device in json.load(sys.stdin)["result"]["devices"]:
 }
 
 install_on_iphones() { # <app>
-  local list state id name log=$work/iphone.log
+  local list state id name log=$work/iphone.log has_new=''
   if ! list=$(xcrun devicectl list devices --json-output - 2> "$log") \
     || ! list=$(paired_iphones <<< "$list"); then
     failed=1
@@ -251,6 +281,7 @@ install_on_iphones() { # <app>
     # over the installed one, which keeps its data
     if xcrun devicectl device install app --device "$id" "$1" > "$log" 2>&1 < /dev/null; then
       done_with "$name" Nodal
+      has_new=1
     else
       failed=1
       grep -aE -A 8 'ERROR|error' "$log" >&2 || tail -n 10 "$log" >&2
@@ -265,6 +296,7 @@ install_on_iphones() { # <app>
         "If it was never used with Xcode, run Nodal on it from there once. Then run this again."
     fi
   done <<< "$list"
+  [[ -z $has_new ]] || say_validity 'Nodal on iPhones' "$1/embedded.mobileprovision"
 }
 
 # ----
@@ -323,6 +355,8 @@ main() {
   exchange_apps || stop "can't replace $app. If macOS says \"not permitted\", allow this terminal in" \
     "System Settings > Privacy & Security > App Management. Nothing was installed."
   done_with Nodal "$app"
+  say_validity 'Nodal on this Mac' "$app/Contents/embedded.provisionprofile" \
+    "$app/Contents/Helpers/graph-syncd.app/Contents/embedded.provisionprofile"
   if install_ge "$work/bin/ge" "$ge_dir"; then
     done_with ge "$ge_dir/ge"
   else
