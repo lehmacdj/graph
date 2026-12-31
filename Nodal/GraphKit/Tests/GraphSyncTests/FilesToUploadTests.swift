@@ -25,7 +25,10 @@ import Testing
             let hasLarge = inFlight.contains { all[$0]!.isLarge }
             next = all.filter { _, file in
                 file.isWaiting && file.retry.map { $0 <= now } ?? true && !(hasLarge && file.isLarge)
-            }.min { ($0.value.first, $0.key) < ($1.value.first, $1.key) }?.key
+            }.min {
+                ($0.value.lastFailure, $0.value.first, $0.key)
+                    < ($1.value.lastFailure, $1.value.first, $1.key)
+            }?.key
         }
 
         init(_ files: inout FilesToUpload, at now: ContinuousClock.Instant) {
@@ -68,6 +71,7 @@ import Testing
                 case 1:
                     file.failure = .init(description: "", isTemporary: at(0..<2) == 0)
                     file.failures += 1
+                    file.lastFailure = starts
                     file.retry = now + .seconds(at(0..<40))
                 default: (file.outcome, file.failure, file.retry) = (.inBucket, nil, nil)
                 }

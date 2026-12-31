@@ -10,7 +10,7 @@ struct FilesToUpload {
         var size: Int64
         /// Those that name it, by their numbers.
         var changes: Set<Int64> = []
-        /// The first of them. Files are uploaded in this order.
+        /// The first of them. Files are uploaded in this order until they fail.
         var first: Int64
         /// Whether the repair waits for it, also if no unsent change names it.
         var isOfRepair = false
@@ -22,6 +22,9 @@ struct FilesToUpload {
         var failures = 0
         /// After a failure, it isn't tried before this.
         var retry: ContinuousClock.Instant?
+        /// The number of its last failure among those of all files. Whatever has failed goes behind
+        /// the others, so that files which always fail don't keep them from their turn.
+        var lastFailure = 0
 
         var isWaiting: Bool { outcome == nil && upload == nil }
         var isLarge: Bool { size > FileUploads.largeSize }
@@ -160,18 +163,20 @@ struct FilesToUpload {
     private struct Entry: Equatable {
         var hash: ContentHash
         var first: Int64
+        var lastFailure: Int
         var isLarge: Bool
         var retry: ContinuousClock.Instant?
 
         /// Nil if the file isn't to begin.
         init?(_ hash: ContentHash, _ file: File) {
             guard file.isWaiting else { return nil }
-            (self.hash, first, isLarge, retry) = (hash, file.first, file.isLarge, file.retry)
+            (self.hash, first, lastFailure) = (hash, file.first, file.lastFailure)
+            (isLarge, retry) = (file.isLarge, file.retry)
         }
 
         /// The order in which files begin.
         static func isBefore(_ one: Entry, _ other: Entry) -> Bool {
-            one.first == other.first ? one.hash < other.hash : one.first < other.first
+            (one.lastFailure, one.first, one.hash) < (other.lastFailure, other.first, other.hash)
         }
     }
 

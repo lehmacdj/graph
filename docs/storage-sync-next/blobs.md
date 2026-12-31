@@ -49,6 +49,12 @@ A file that nothing names is never uploaded, since failed commands and URL impor
 
 Uploading blobs doesn't delay discovery or other changes. Each blob has its own backoff, doubling from 30 seconds to an hour. The engine uploads up to four blobs at a time, of which at most one is over 16 MiB. When it flushes before it stops, it still sends small blobs, those of up to 1 MiB, at most 200 of them and 8 MiB together, and doesn't wait for larger ones. [AGENT CHOICE: files-beside-changes]
 
+**If the bucket takes no blobs,** because it can't be reached, or refuses them all, they aren't all tried again and again, since each try reads, seals and sends a whole one:
+
+- After three failures in a row that aren't about one blob, no further blob begins until a pause is over, or a segment was sent. The pause is 30 seconds, and doubles up to an hour. Then one blob is tried, and once one gets there, all others may go. A discovery that succeeds after one that failed ends the pause too. Any other one doesn't, since a credential may still read and no longer write. [AGENT CHOICE: pause-of-blob-uploads]
+- Blobs that have failed go behind all others, so that some that always fail don't hold up the rest. [AGENT CHOICE: pause-of-blob-uploads]
+- A blob of more than 1 MiB is sealed only after the bucket has answered a HEAD for it. Otherwise each try without a connection would write it to the disk once more. [AGENT CHOICE: pause-of-blob-uploads]
+
 ## Large blobs
 
 Version 1 doesn't chunk data.

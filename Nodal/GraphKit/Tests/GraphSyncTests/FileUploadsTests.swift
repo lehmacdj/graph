@@ -197,6 +197,102 @@ import Testing
         #expect(last.sent == 1 && last.error == nil)
     }
 
+    /// While the bucket takes no files, only one is tried after each of the longer and longer
+    /// pauses, or once a change was sent. When one gets there, the others follow at once.
+    @Test(arguments: [
+        .http(status: 403, code: "AccessDenied", message: nil, request: "PUT"),
+        .http(status: 507, code: "InsufficientStorage", message: nil, request: "PUT"),
+        .transport(code: -1009, description: "offline", request: "PUT"),
+    ] as [ObjectStoreError])
+    func pausesWhileTheBucketTakesNoFiles(error: ObjectStoreError) async throws {
+        let device = try await TestDevice(front, clock)
+        for byte in 1...12 as ClosedRange<UInt8> { try await addFile(device, byte) }
+        _ = await device.engine.cycle(.now)
+        let tried = Shared<[String]>([])
+        front.before { request, key in
+            guard request == .put, key.contains("/blobs/") else { return }
+            // Some of these are sent twice in one try.
+            tried.change { if $0.last != key { $0.append(key) } }
+            throw error
+        }
+        var waits: [Duration] = []
+        for round in 0..<9 {
+            let next = try #require(try await device.engine.serveFiles())
+            #expect(tried.value.count == 3 + round)
+            waits.append(next - clock.now)
+            clock.advance(by: next - clock.now - .seconds(1))
+            #expect(try await device.engine.serveFiles() == next)
+            #expect(tried.value.count == 3 + round)
+            clock.advance(by: .seconds(1))
+        }
+        #expect(waits == [30, 60, 120, 240, 480, 960, 1_920, 3_600, 3_600].map { .seconds($0) })
+        #expect(Set(tried.value).count == tried.value.count)
+
+        _ = try await device.engine.serveFiles()
+        try await device.addNode()
+        #expect(await device.engine.cycle().sent == 0)
+        clock.advance(by: .seconds(3))
+        #expect(await device.engine.cycle().sent == 1)
+        _ = try await device.engine.serveFiles()
+        #expect(tried.value.count == 13)
+
+        front.before(nil)
+        clock.advance(by: .seconds(3_600))
+        #expect(try await device.engine.serveFiles() == nil)
+        #expect(await bucket.keys.filter(isBlob).count == 12)
+    }
+
+    /// Files that always fail come first, and the others go nevertheless.
+    @Test(.timeLimit(.minutes(1))) func someAlwaysFail() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 1)
+        let hashes = try (1...10).map {
+            try #require(try device.store.content(Data(repeating: $0, count: 2_000)).hash)
+        }
+        for (number, hash) in hashes.enumerated() {
+            try await uploads.add(Int64(number), waitingFor: [hash])
+        }
+        let bad = Set(hashes[..<5].map(blobKey))
+        front.before { request, key in
+            if request == .put, bad.contains(key) { throw InMemoryObjectStore.Fault(.put).error }
+        }
+        await uploads.serve()
+        for seconds in [30, 60, 120] {
+            #expect(await uploads.snapshot().settled == [])
+            #expect(await uploads.nextRetry == clock.now + .seconds(seconds))
+            clock.advance(by: .seconds(seconds))
+            await uploads.serve()
+        }
+        #expect(await uploads.snapshot().settled == Set(hashes[5...]))
+    }
+
+    /// Without a connection, no try seals a large file, which would write it to the disk.
+    @Test(.timeLimit(.minutes(1))) func largeFileOffline() async throws {
+        let device = try await TestDevice(front, clock)
+        _ = try await device.engine.completeCycle()
+        let file = blobKey(try await addFile(device, size: Self.large))
+        _ = await device.engine.cycle(.now)
+        // Also if a listing says what the bucket has.
+        try await device.store.beginBlobListing()
+        await device.store.finishBlobListing()
+        let sent = Shared(0), isOffline = Shared(true)
+        front.before { request, _ in
+            if request == .put { sent.change { $0 += 1 } }
+            if isOffline.value {
+                throw ObjectStoreError.transport(code: -1009, description: "offline", request: "")
+            }
+        }
+        for _ in 1...5 {
+            let next = try #require(try await device.engine.serveFiles())
+            clock.advance(by: next - clock.now)
+        }
+        #expect(sent.value == 0)
+        isOffline.change { $0 = false }
+        #expect(try await device.engine.serveFiles() == nil)
+        #expect(sent.value == 1)
+        #expect(await bucket.object(file) != nil)
+    }
+
     /// If the segment isn't sent, its files are looked for again.
     @Test func looksForFilesAgainAfterARefusal() async throws {
         let device = try await TestDevice(front, clock)
@@ -406,7 +502,10 @@ import Testing
         }
         await uploads.addForRepair(hashes[0], of: 20)
         await uploads.addForRepair(hashes[9], of: 11)
-        await uploads.serve()
+        for _ in 1...3 {
+            await uploads.retryNow()
+            await uploads.serve()
+        }
         #expect(await uploads.blocked == Set(hashes[8...]))
         #expect(await uploads.blockedOfRepair == [hashes[9]: 11])
         let paths = hashes[..<8].reversed().map { device.store.blobs.url(for: $0).path }

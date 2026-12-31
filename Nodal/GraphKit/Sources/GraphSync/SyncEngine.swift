@@ -736,6 +736,7 @@ public actor SyncEngine {
             let files = await parts.files.progress
             let report = try await parts.uploader.send()
             cycle.sent += report.sent
+            if report.sent > 0 { await parts.files.endPause() }
             // Changes that came meanwhile wait for their own quiet time.
             let unsent = try await store.unsentChanges()
             (pending, heldBack, nextUpload, failures) = (nil, nil, nil, 0)

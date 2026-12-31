@@ -34,6 +34,34 @@ actor FileUploads {
     /// Files that the bucket has got since `takeArrived` was called.
     private var arrived: Set<ContentHash> = []
     private var isStopped = false
+    private var countOfFailures = 0
+    private var brake = Brake()
+
+    /// While the bucket takes no files, not each of them is tried: that would read, seal and send
+    /// all of them again and again.
+    private struct Brake {
+        /// In a row, without those that are about one file.
+        var failures = 0
+        /// How many pauses there were, and when the last one ends. After it, one file is tried.
+        var pauses = 0
+        var end: ContinuousClock.Instant?
+
+        var isOn: Bool { failures >= Uploader.failuresInARow }
+
+        /// How many files may be under way.
+        func limit(_ most: Int, at now: ContinuousClock.Instant) -> Int {
+            if !isOn { return most }
+            return end.map { $0 > now } == true ? 0 : 1
+        }
+
+        /// Other files that were under way can fail during the pause. They don't make it longer.
+        mutating func addFailure(at now: ContinuousClock.Instant) {
+            failures += 1
+            guard limit(1, at: now) == 1, isOn else { return }
+            end = now + FileUploads.backoff(pauses)
+            pauses += 1
+        }
+    }
 
     init(
         remote: RemoteGraph, store: LogStore, options: EngineOptions,
@@ -208,10 +236,19 @@ actor FileUploads {
 
     /// When the next file that failed is to be tried again. One that is due
     /// already only waits for others to end.
-    var nextRetry: ContinuousClock.Instant? { files.nextRetry(after: options.now()) }
+    var nextRetry: ContinuousClock.Instant? {
+        let now = options.now()
+        let retry = files.nextRetry(after: now)
+        guard let end = brake.end, end > now else { return retry }
+        return files.next(at: now) == nil ? retry.map { max($0, end) } : end
+    }
+
+    /// The bucket has taken something else, so one file may be tried.
+    func endPause() { brake.end = nil }
 
     /// Forgets the waits after failures.
     func retryNow() {
+        brake = Brake()
         for (hash, file) in files.all where file.failures > 0 {
             var file = file
             (file.failures, file.retry) = (0, nil)
@@ -249,7 +286,9 @@ actor FileUploads {
         // Between two large files, none is in flight. A file that can't be read may stay for ever.
         if files.inFlight.isEmpty, files.left.files == blocked.count { files.done = .init() }
         let now = options.now()
-        while files.inFlight.count < options.filesInFlight, let next = files.next(at: now) {
+        while files.inFlight.count < brake.limit(options.filesInFlight, at: now),
+            let next = files.next(at: now)
+        {
             start(next)
         }
         return !files.inFlight.isEmpty
@@ -329,7 +368,10 @@ actor FileUploads {
         case .success(let outcome):
             (file.outcome, file.failure, file.retry) = (outcome, nil, nil)
             progress += 1
-            if outcome == .inBucket { arrived.insert(hash) }
+            if outcome == .inBucket {
+                arrived.insert(hash)
+                brake = Brake()
+            }
         case .failure(let error):
             // It was only stopped.
             if (try? rethrowCancellation(error)) == nil { return }
@@ -337,12 +379,19 @@ actor FileUploads {
             if failure.description != file.failure?.description {
                 progress += 1
             }
-            // 30 seconds, doubling up to an hour.
-            let delay = min(30 * (1 << min(file.failures, 7)), 3_600)
+            let now = options.now()
+            if failure.isTemporary { brake.addFailure(at: now) }
+            countOfFailures += 1
+            file.lastFailure = countOfFailures
+            (file.failure, file.retry) = (failure, now + Self.backoff(file.failures))
             file.failures += 1
-            (file.failure, file.retry) = (failure, options.now() + .seconds(delay))
         }
         onProgress()
+    }
+
+    /// 30 seconds, doubling up to an hour.
+    private static func backoff(_ failuresBefore: Int) -> Duration {
+        .seconds(min(30 * (1 << min(failuresBefore, 7)), 3_600))
     }
 
     private func upload(
@@ -350,7 +399,12 @@ actor FileUploads {
     ) async throws -> Outcome {
         let isListed = try await store.hasListedBlob(tag(hash))
         if isListed == true { return .inBucket }
-        if isListed == nil, try await remote.has(hash) { return .inBucket }
+        // A large one isn't sealed before the bucket has answered. Without a connection, each try
+        // would write it to the disk again.
+        if isListed == nil || size(of: hash) > Self.smallSize, try await remote.has(hash) {
+            try await store.addUploadedBlob(tag(hash))
+            return .inBucket
+        }
         if try await remote.upload(hash, from: blobs, cache: options.cache, onSent: sent.set) {
             try await store.addUploadedBlob(tag(hash))
             return .inBucket
