@@ -734,7 +734,7 @@ checkLosses report copy isCured isRebuilding getReading = do
         Right (Just operation)
           | Valid _ header <- checkOperation operation,
             Just name <- header.previous ->
-              null <$> query copy "SELECT 1 FROM change WHERE id = ? AND state <> 0" [SQLBlob name]
+              null <$> query copy "SELECT 1 FROM change NOT INDEXED WHERE id = ? AND state <> 0" [SQLBlob name]
         _ -> pure False
     namesOfChanges =
       [ "SELECT max(change) FROM segment_change",
@@ -797,6 +797,7 @@ namedIn named action =
 checkLog :: Report -> Connection -> Connection -> Bool -> Cure -> IO Logged
 checkLog report copy replay isRebuilding ofLoss = do
   counts <- newIORef (mempty :: Map Text Int)
+  execute replay "INSERT OR IGNORE INTO logged SELECT id FROM graph.change NOT INDEXED WHERE octet_length(id) = 16" []
   let count key = modifyIORef' counts (Map.insertWith (+) key 1)
       noted n notSent verdict named = do
         for_ (mapToList named.files) \(digest, node) ->
@@ -805,7 +806,7 @@ checkLog report copy replay isRebuilding ofLoss = do
             "INSERT INTO named VALUES (?, ?, ?) ON CONFLICT (hash) DO UPDATE SET not_sent = max(not_sent, excluded.not_sent)"
             [SQLBlob digest, nidValue node, SQLInteger notSent]
         for_ (setToList (maybe id insertSet verdict named.changes)) \name -> do
-          rows <- query copy "SELECT 1 FROM change WHERE id = ?" [SQLBlob name]
+          rows <- query replay "SELECT 1 FROM logged WHERE id = ?" [SQLBlob name]
           when (null rows) do
             count "lacking"
             foundOne report ofLoss "log-incomplete" $
@@ -1001,7 +1002,8 @@ comparedTables =
     ofTags name others shown describe = ComparedTable {key = ["change", "idx"], ..}
 
 -- | Run an action with a second database in this directory, for the tables that the
--- log gives. The copy of the graph's is attached to it as @graph@.
+-- log gives. The copy of the graph's is attached to it as @graph@. The ids of the changes
+-- get a table there, since one damaged id in the graph's own index makes a search miss others.
 withReplay :: FilePath -> (Connection -> IO a) -> IO a
 withReplay scratch action =
   bracket (openConnection (scratch </> "replay.sqlite3")) closeDatabase \replay -> do
@@ -1013,7 +1015,8 @@ withReplay scratch action =
         executeScript replay statement
     executeScript
       replay
-      "CREATE TABLE named (hash BLOB PRIMARY KEY, node TEXT NOT NULL, not_sent INTEGER NOT NULL) WITHOUT ROWID"
+      "CREATE TABLE named (hash BLOB PRIMARY KEY, node TEXT NOT NULL, not_sent INTEGER NOT NULL) WITHOUT ROWID;\
+      \ CREATE TABLE logged (id BLOB PRIMARY KEY) WITHOUT ROWID"
     action replay
   where
     made = "change" : map (.name) comparedTables

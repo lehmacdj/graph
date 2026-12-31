@@ -824,6 +824,19 @@ spec_fsckSQLite = do
       overwrite dir ((page - 1) * 4096) (B.replicate 4096 0x5a)
       isDamaged NoRebuild ["(database-damaged)", "could not check "] dir
       tryRebuild NoRebuild ["(database-damaged)"] dir
+    -- Then the index is out of order, and a search that begins in the middle misses what follows.
+    it "an id in the index of the ids, and no loss of the changes that it hides" $ inGraph \dir -> do
+      sql dir "UPDATE change SET previous = 99 WHERE previous IS NOT NULL"
+      [[SQLBlob middle]] <-
+        select dir "SELECT id FROM change INDEXED BY sqlite_autoindex_change_1 WHERE id IS NOT NULL ORDER BY id LIMIT 1 OFFSET 2"
+      page <- rootOf dir "sqlite_autoindex_change_1"
+      bytes <- readFile (dir </> databaseFileName)
+      let start = (page - 1) * 4096
+          (before, _) = B.breakSubstring middle (B.take 4096 (B.drop (fromInteger start) bytes))
+      overwrite dir (start + toInteger (length before)) (B.replicate 16 0xff)
+      isDamaged NoRebuild ["(database-damaged)", "(invalid-row)"] dir
+      (_, out, _) <- fsck dir
+      out `shouldNotSatisfy` ("(log-incomplete)" `isInfixOf`)
     it "the beginning of the file" $ inGraph \dir -> do
       overwrite dir 0 (B.replicate 4096 0x5a)
       isDamaged NoRebuild ["is not a database", "could not check the rest of the graph"] dir
