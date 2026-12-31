@@ -28,7 +28,7 @@ import Data.Text.Encoding.Error (lenientDecode)
 import Error.UserError
 import Graph.Import.NodeFiles.Fixes
 import Graph.Import.NodeFiles.Plan
-import Graph.Import.NodeFiles.Source (counted, downloadCommand, shownTime, upToThree)
+import Graph.Import.NodeFiles.Source (Kind (Outdated), counted, downloadCommand, shownTime, upToThree)
 import Graph.SystemNodes
 import Models.Edge
 import Models.NID
@@ -218,8 +218,12 @@ advice :: FilePath -> Text -> Topic -> [Case] -> [Text]
 advice source clock topic cases = case topic of
   FilesNotDownloaded ->
     [ "To download them: select them in Finder and choose Download Now in their menu, or with iCloud: "
-        <> downloadCommand source [(kind, name) | NotDownloaded _ _ kind name <- cases]
+        <> downloadCommand source [(kind, name) | NotDownloaded _ _ kind name <- cases],
+      "Then wait until Finder shows no cloud beside them. That needs a connection, and room for them and for the new graph, which is about as large. If macOS takes them away again, turn off Optimize Mac Storage until the import is done."
     ]
+      <> [ "If one never becomes the newest, compare it with iCloud.com. If it is the same there, import a copy of the graph outside of iCloud."
+         | or [kind == Outdated | NotDownloaded _ _ kind _ <- cases]
+         ]
   FilesForbidden -> ["To allow it: " <> shellCommand allowing]
   FileProgramMissing
     | os == "darwin" -> ["It is in /usr/bin, which isn't in your PATH."]

@@ -114,9 +114,11 @@ class Answers:
         shown = [line for line in lines[head:] if not re.match(
             r"  (Enter|\w) +\S|  \(|> ", line)]
         # a title, two cases, what helps against them, a repair, and with
-        # copies of missing files three of these and how many more there are
+        # copies of missing files three of these and how many more there are.
+        # A download has a second line: how to do it, and to wait for it, or
+        # beside damage how to do it, and the repair.
         most = 9 if " may be the missing " in text else 4 + (
-            "  Repair: " in text and "`brctl " in text)
+            "brctl download" in text)
         # and that what is missing may still be coming
         most += "The graph is damaged" in text
         if len(shown) > most and \

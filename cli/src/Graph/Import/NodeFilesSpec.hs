@@ -224,6 +224,8 @@ spec_importNodeFiles = do
     [question, _] <- questions
     lines question `shouldSatisfy` \ls -> all (`elem` ls) ["2 files whose newest version isn't downloaded from iCloud or another service (unreadable-files)", "  Enter  look again"]
     question `shouldSatisfy` isInfixOf (command [dataFile, nodeFile])
+    question `shouldSatisfy` isInfixOf "wait until Finder shows no cloud beside them"
+    question `shouldNotSatisfy` isInfixOf "never becomes the newest"
     removePathForcibly target
     evict [dataFile]
     importing' noStage (answer [pure "", download $> ""])
@@ -272,8 +274,10 @@ spec_importNodeFiles = do
         beforeAnswers stage = when (stage == NodeFilesRead) $ (length <$> readIORef asked) `shouldReturn` 2
     void (importNodeFilesWith system beforeAnswers (Just ask) "ge test" False source target)
     questions <- readIORef asked
-    [("import without" `isInfixOf` question, "-name '*.json' -o -name '*.data'" `isInfixOf` question) | question <- take 1 questions]
-      `shouldBe` [(False, True)]
+    [ [part `isInfixOf` question | part <- ["import without", "-name '*.json' -o -name '*.data'", "never becomes the newest"]]
+      | question <- take 1 questions
+      ]
+      `shouldBe` [[False, True, True]]
     contents <- sqliteContents target
     [lookup i contents.nodeData | i <- nodes] `shouldBe` map (const (Just "text")) nodes
   it "fails if the system can't say whether iCloud has a newer version of a file" $ inDirectory \dir -> do
