@@ -517,8 +517,10 @@ ge = "-"
 
 [[rule]]
 section = "blobs-the-remote-lacks"
-text = "The pause is 30 seconds, and doubles up to an hour. Then one blob is tried, and beside one of over 16 MiB, which can take hours, also a smaller one. Once one gets there, all others may go."
+text = "The pause is 30 seconds, and doubles up to an hour. Then one blob is tried, of at most 1 MiB if there is one that hasn't failed, and beside one of over 16 MiB, which can take hours, also a smaller one. Those that began before the pause aren't waited for. Once one gets there, all others may go."
 app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#triesASmallFileFirst",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#oneHangsDuringAPause",
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#pausesWhileTheBucketTakesNoFiles",
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#smallFilesPassALargeOneAfterAPause",
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#pauseEndsMeanwhile",

@@ -78,7 +78,7 @@ struct FilesToUpload {
     private(set) var unneeded: Set<ContentHash> = []
     /// Those that may begin, and those that wait for their time after a failure. Entries that
     /// are no longer right are dropped when they come first.
-    private var small = Heap(isBefore: Entry.isBefore), large = Heap(isBefore: Entry.isBefore)
+    private var due = Size.allCases.map { _ in Heap(isBefore: Entry.isBefore) }
     private var later = Heap { $0.retry! < $1.retry! }
     /// How many entries were looked at (counted work, for tests).
     private(set) var looks = 0
@@ -119,28 +119,35 @@ struct FilesToUpload {
     private mutating func insert(_ entry: Entry, isDue: Bool = false) {
         if entry.retry != nil, !isDue {
             later.insert(entry)
-        } else if entry.isLarge {
-            large.insert(entry)
         } else {
-            small.insert(entry)
+            due[entry.size.rawValue].insert(entry)
         }
     }
 
     /// The first file that may begin at this time, which is never before that of an earlier
     /// call. While a large one is in flight, the others pass those that are large.
-    mutating func next(at now: ContinuousClock.Instant) -> ContentHash? {
+    /// - Parameter isSmallFirst: whether smaller ones pass larger ones, unless they have failed.
+    mutating func next(
+        at now: ContinuousClock.Instant, isSmallFirst: Bool = false
+    ) -> ContentHash? {
         takeDue(at: now)
-        let candidates = [
-            first(of: \.small), inFlight.contains { all[$0]!.isLarge } ? nil : first(of: \.large),
-        ]
-        return candidates.compactMap(\.self).min(by: Entry.isBefore)?.hash
+        let hasLarge = inFlight.contains { all[$0]!.isLarge }
+        var next: Entry?
+        for size in Size.allCases where !(size == .large && hasLarge) {
+            guard let entry = first(of: \.due[size.rawValue]) else { continue }
+            let isBefore = next.map {
+                isSmallFirst ? entry.lastFailure < $0.lastFailure : Entry.isBefore(entry, $0)
+            }
+            if isBefore ?? true { next = entry }
+        }
+        return next?.hash
     }
 
-    /// The first that may begin, or else the one whose time comes first.
+    /// The first that may begin, small ones first, or else the one whose time comes first.
     mutating func nextOrWaiting(at now: ContinuousClock.Instant) -> ContentHash? {
-        if let hash = next(at: now) { return hash }
+        if let hash = next(at: now, isSmallFirst: true) { return hash }
         guard let entry = later.first else { return nil }
-        return entry.isLarge && inFlight.contains { all[$0]!.isLarge } ? nil : entry.hash
+        return entry.size == .large && inFlight.contains { all[$0]!.isLarge } ? nil : entry.hash
     }
 
     /// When the next of those that wait for their time is due, if that is after this one.
@@ -166,19 +173,27 @@ struct FilesToUpload {
         return nil
     }
 
+    private enum Size: Int, CaseIterable {
+        case small, medium, large
+
+        init(_ file: File) {
+            self = file.isLarge ? .large : file.size > FileUploads.smallSize ? .medium : .small
+        }
+    }
+
     /// A file that waits, and what decides when it begins.
     private struct Entry: Equatable {
         var hash: ContentHash
         var first: Int64
         var lastFailure: Int
-        var isLarge: Bool
+        var size: Size
         var retry: ContinuousClock.Instant?
 
         /// Nil if the file isn't to begin.
         init?(_ hash: ContentHash, _ file: File) {
             guard file.isWaiting else { return nil }
             (self.hash, first, lastFailure) = (hash, file.first, file.lastFailure)
-            (isLarge, retry) = (file.isLarge, file.retry)
+            (size, retry) = (Size(file), file.retry)
         }
 
         /// The order in which files begin.

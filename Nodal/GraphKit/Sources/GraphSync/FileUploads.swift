@@ -47,6 +47,9 @@ actor FileUploads {
         /// How many pauses there were, and when the last one ends. After it, one file is tried.
         private var pauses = 0
         var end: ContinuousClock.Instant?
+        /// Those in flight that began meanwhile, to find out whether the bucket takes files again.
+        /// Others can take any time, and say nothing of that.
+        var tries: Set<ContentHash> = []
 
         var isOn: Bool { failed.count >= Uploader.failuresInARow }
 
@@ -249,10 +252,9 @@ actor FileUploads {
     /// may have corrected the bucket. If it fails, both go on as they were. Otherwise all may go.
     func tryOne() {
         let now = options.now()
-        let isTrying = files.inFlight.contains { !files[$0]!.isLarge }
         if isStopped || isTrying || files.inFlight.count >= options.filesInFlight { return }
         // It begins anyway.
-        if mayStart(at: now), files.next(at: now) != nil { return }
+        if nextToStart(at: now) != nil { return }
         if let hash = files.nextOrWaiting(at: now) { start(hash, isExtra: true) }
     }
 
@@ -298,16 +300,19 @@ actor FileUploads {
         // Between two large files, none is in flight. A file that can't be read may stay for ever.
         if files.inFlight.isEmpty, files.left.files == blocked.count { files.done = .init() }
         let now = options.now()
-        while mayStart(at: now), let next = files.next(at: now) { start(next) }
+        while let next = nextToStart(at: now) { start(next) }
         return (!files.inFlight.isEmpty, nextRetry(after: now))
     }
 
-    private func mayStart(at now: ContinuousClock.Instant) -> Bool {
-        if files.inFlight.count >= options.filesInFlight { return false }
-        if !brake.isOn { return true }
-        // A large one can take hours, so a small one is tried beside it.
-        return !brake.isPause(at: now) && files.inFlight.allSatisfy { files[$0]!.isLarge }
+    private func nextToStart(at now: ContinuousClock.Instant) -> ContentHash? {
+        if files.inFlight.count >= options.filesInFlight { return nil }
+        if !brake.isOn { return files.next(at: now) }
+        if isTrying || brake.isPause(at: now) { return nil }
+        return files.next(at: now, isSmallFirst: true)
     }
+
+    /// A large one can take hours, so a smaller one is tried beside it.
+    private var isTrying: Bool { brake.tries.contains { files[$0]?.isLarge == false } }
 
     /// Waits for all in flight.
     func finishStarted() async {
@@ -365,6 +370,7 @@ actor FileUploads {
 
     /// - Parameter isExtra: whether it isn't due (see `tryOne`).
     private func start(_ hash: ContentHash, isExtra: Bool = false) {
+        if brake.isOn || isExtra { brake.tries.insert(hash) }
         let sent = FilesToUpload.SentBytes()
         files[hash]?.sent = sent
         files[hash]?.upload = Task {
@@ -381,6 +387,7 @@ actor FileUploads {
     private func finish(
         _ hash: ContentHash, _ result: Result<Outcome, any Error>, isExtra: Bool
     ) {
+        brake.tries.remove(hash)
         guard var file = files[hash] else { return }
         defer {
             files[hash] = file

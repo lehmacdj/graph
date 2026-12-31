@@ -361,6 +361,65 @@ import Testing
         #expect(await bucket.keys.filter(isBlob).count == count)
     }
 
+    /// Files of these sizes, each named by a change of its own.
+    private func add(
+        _ sizes: [Int], from number: Int = 0, to uploads: FileUploads, of device: TestDevice
+    ) async throws -> [ContentHash] {
+        var hashes: [ContentHash] = []
+        for (i, size) in sizes.enumerated() {
+            let content = try device.store.content(Data(repeating: UInt8(number + i), count: size))
+            hashes.append(try #require(content.hash))
+            try await uploads.add(Int64(number + i), waitingFor: [hashes[i]])
+        }
+        return hashes
+    }
+
+    static let refusal = ObjectStoreError.http(
+        status: 403, code: "AccessDenied", message: nil, request: "PUT")
+
+    /// What began before the pause can take any time, and says nothing of the others.
+    @Test(.timeLimit(.minutes(1))) func oneHangsDuringAPause() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 4)
+        let hashes = try await add(Array(repeating: 2_000, count: 6), to: uploads, of: device)
+        let slow = blobKey(hashes[0]), fails = Shared(true), mayEnd = Shared(false)
+        front.before { request, key in
+            guard request == .put else { return }
+            while key == slow, !mayEnd.value { try await Task.sleep(for: .milliseconds(2)) }
+            if key != slow, fails.value { throw Self.refusal }
+        }
+        await uploads.startDue()
+        while await uploads.errors.count < 3 { try await Task.sleep(for: .milliseconds(2)) }
+        fails.change { $0 = false }
+        clock.advance(by: .seconds(30))
+        for _ in 1...1_000 where await uploads.snapshot().settled.count < 5 {
+            await uploads.startDue()
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(await uploads.snapshot().settled == Set(hashes[1...]))
+        mayEnd.change { $0 = true }
+        await uploads.serve()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func triesASmallFileFirst() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 1)
+        let sizes = [2_000, 2_000, 2_000, Self.large, 2_000]
+        let hashes = try await add(sizes, to: uploads, of: device)
+        let tried = Shared<[String]>([])
+        front.before { request, key in
+            guard request == .put else { return }
+            tried.change { $0.append(key) }
+            throw Self.refusal
+        }
+        await uploads.serve()
+        for seconds in [30, 60] {
+            clock.advance(by: .seconds(seconds))
+            await uploads.serve()
+        }
+        #expect(tried.value == [0, 1, 2, 4, 3].map { blobKey(hashes[$0]) })
+    }
+
     /// A flush tries no more files than it takes to see that the bucket takes none, and the next
     /// one begins with others.
     @Test(.timeLimit(.minutes(1))) func flushDuringAPause() async throws {

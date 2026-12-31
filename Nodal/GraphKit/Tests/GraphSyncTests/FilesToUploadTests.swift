@@ -8,7 +8,7 @@ import Testing
 
     /// What the answers mean, found by a look at each file.
     struct Expected: Equatable {
-        var next: ContentHash?
+        var next, nextSmall: ContentHash?
         var nextRetry: ContinuousClock.Instant?
         var inFlight, ofRepair, unneeded: Set<ContentHash>
         var failures: [ContentHash: Int64]
@@ -23,16 +23,22 @@ import Testing
             ofRepair = those(\.isOfRepair)
             unneeded = those { $0.outcome != nil && $0.changes.isEmpty }
             let hasLarge = inFlight.contains { all[$0]!.isLarge }
-            next = all.filter { _, file in
+            let due = all.filter { _, file in
                 file.isWaiting && file.retry.map { $0 <= now } ?? true && !(hasLarge && file.isLarge)
-            }.min {
-                ($0.value.lastFailure, $0.value.first, $0.key)
-                    < ($1.value.lastFailure, $1.value.first, $1.key)
-            }?.key
+            }
+            func first(_ kind: (File) -> Int) -> ContentHash? {
+                due.min {
+                    ($0.value.lastFailure, kind($0.value), $0.value.first, $0.key)
+                        < ($1.value.lastFailure, kind($1.value), $1.value.first, $1.key)
+                }?.key
+            }
+            next = first { _ in 0 }
+            nextSmall = first { $0.isLarge ? 2 : $0.size > FileUploads.smallSize ? 1 : 0 }
         }
 
         init(_ files: inout FilesToUpload, at now: ContinuousClock.Instant) {
             next = files.next(at: now)
+            nextSmall = files.next(at: now, isSmallFirst: true)
             nextRetry = files.nextRetry(after: now)
             failures = files.failures.mapValues(\.first)
             (inFlight, ofRepair, unneeded) = (files.inFlight, files.ofRepair, files.unneeded)
@@ -53,7 +59,8 @@ import Testing
             switch at(0..<13) {
             case 0...2:
                 var file = files[hash] ?? File(
-                    size: at(0..<4) == 0 ? FileUploads.largeSize + 1 : 10, first: .max)
+                    size: [10, 10, FileUploads.smallSize + 1, FileUploads.largeSize + 1][at(0..<4)],
+                    first: .max)
                 let change = Int64(at(0..<15))
                 file.changes.insert(change)
                 file.first = min(file.first, change)
