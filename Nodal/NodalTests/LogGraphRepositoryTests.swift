@@ -229,11 +229,8 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         let hash = try #require(try await store.dataVersions(of: node(a)).first?.content.hash)
         let copy = try await repository.dataFile(of: a)
         #expect(!copy.path.hasPrefix(store.directory.path) && copy.pathExtension != "")
-        // another program saves over it
-        let handle = try FileHandle(forWritingTo: copy)
-        try handle.write(contentsOf: Data("other".utf8))
-        try handle.close()
-        #expect(try store.blobs.read(hash) == Data(repeating: 7, count: 2_000))
+        // another program that saves over it is told that it can't
+        #expect(throws: CocoaError.self) { try FileHandle(forWritingTo: copy) }
         try FileManager.default.removeItem(at: store.blobs.url(for: hash))
         await repository.retryData(of: a, at: store.blobs.url(for: hash))
         _ = try await recorder.value("unavailable data") {
@@ -544,7 +541,7 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         defer { subscription.cancel() }
         try await eventually("the child") { vm.state.loaded?.links.map(\.destinationNid) == [b] }
         let child = try #require(vm.state.loaded?.links.first)
-        #expect(child.canRemoveLinks)
+        #expect(child.isEditable)
         try await child.removeLink(evenIfLost: false)
         try await eventually("no child") { vm.state.loaded?.links.isEmpty == true }
         await #expect(throws: GraphEditError.wouldBeLost(node(b))) {

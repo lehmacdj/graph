@@ -46,6 +46,7 @@ class MockNodeVM: NodeVM {
     func reload() async {}
     func addTag(_ tag: String) async throws {}
     func retryData(at url: URL) async {}
+    let isEditable = true
     func dataFile() async throws -> URL { URL(filePath: nid.dataPath) }
     func dataDescription() async -> DataDescription? { nil }
     func keep(_ version: DataConflict.Version, in conflict: DataConflict) async throws {}

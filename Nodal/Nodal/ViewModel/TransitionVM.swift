@@ -91,8 +91,8 @@ protocol TransitionVM: AnyObject, Observable, Identifiable {
 
     func fetchThumbnail()
 
-    /// See ``GraphRepository/canRemoveLinks``.
-    var canRemoveLinks: Bool { get }
+    /// See ``GraphRepository/isEditable``.
+    var isEditable: Bool { get }
 
     /// See ``GraphRepository/deleteEdge(from:to:via:evenIfLost:)``.
     func removeLink(evenIfLost: Bool) async throws

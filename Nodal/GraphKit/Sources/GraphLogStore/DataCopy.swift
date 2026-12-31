@@ -7,7 +7,7 @@ import ImageIO
 import UniformTypeIdentifiers
 
 /// Copies of data for other programs. They never get the graph's own file, since one that saves
-/// over it destroys the data.
+/// over it destroys the data. Nor can they write the copy, since that would change nothing in the graph.
 extension LogStore {
     /// Copies the node's data to a file in the directory, which is made if it isn't there. The
     /// file is named by the node, with the extension of its type. Data that isn't here throws
@@ -29,6 +29,7 @@ extension LogStore {
         {
             throw GraphStoreError.fileSystem(path: copy.path, errno: errno)
         }
+        try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: copy.path)
         return copy
     }
 

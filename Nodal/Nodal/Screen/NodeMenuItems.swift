@@ -7,9 +7,13 @@
 
 import SwiftUI
 
-/// - Parameter copyDataFilePath: nil if the node has no data.
+/// - Parameters:
+///   - copyDataFilePath: nil if the node has no data.
+///   - dataFileIsCopy: whether that is the path of a copy, and not of the graph's own file.
 @ViewBuilder
-func nodeMenuItems(nid: NID, copyDataFilePath: (() -> Void)?, transition: String?) -> some View {
+func nodeMenuItems(
+    nid: NID, copyDataFilePath: (() -> Void)?, dataFileIsCopy: Bool, transition: String?
+) -> some View {
     Button {
         UIPasteboard.general.string = String(describing: nid)
     } label: {
@@ -17,7 +21,9 @@ func nodeMenuItems(nid: NID, copyDataFilePath: (() -> Void)?, transition: String
     }
     if let copyDataFilePath {
         Button(action: copyDataFilePath) {
-            Label("Copy data file path", systemImage: "document")
+            Label(
+                dataFileIsCopy ? "Copy path of a read-only copy" : "Copy data file path",
+                systemImage: "document")
         }
     }
     if let transition {

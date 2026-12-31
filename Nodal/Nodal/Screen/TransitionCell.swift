@@ -295,6 +295,7 @@ struct TransitionCell: View {
                     nid: vm.destination.nid,
                     copyDataFilePath: vm.hasData
                         ? { copyPath(of: vm.dataFile) } : nil,
+                    dataFileIsCopy: vm.isEditable,
                     transition: vm.transition.text
                 )
                 if vm.direction == .forward {
@@ -304,7 +305,7 @@ struct TransitionCell: View {
                         Label("Add tag…", systemImage: "tag")
                     }
                 }
-                if vm.canRemoveLinks { removalItems }
+                if vm.isEditable { removalItems }
             }
             .swipeActions(edge: .leading) {
                 if vm.direction == .forward && vm.isFavorite {
@@ -341,7 +342,7 @@ struct TransitionCell: View {
                     }
                     .tint(.yellow)
                 }
-                if vm.canRemoveLinks {
+                if vm.isEditable {
                     // with the destructive role, the row would go before the question is answered
                     removeButton(role: nil).tint(.red)
                 }

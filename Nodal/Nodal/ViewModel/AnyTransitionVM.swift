@@ -94,7 +94,7 @@ import Foundation
         underlying.fetchThumbnail()
     }
 
-    var canRemoveLinks: Bool { underlying.canRemoveLinks }
+    var isEditable: Bool { underlying.isEditable }
 
     func removeLink(evenIfLost: Bool) async throws {
         try await underlying.removeLink(evenIfLost: evenIfLost)

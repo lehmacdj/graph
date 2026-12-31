@@ -25,7 +25,13 @@ import Testing
         return try #require(content.hash)
     }
 
-    /// Whoever saves over the copy leaves the graph's file as it is.
+    /// Whoever saves over the copy is told that it can't be written, for data in either place.
+    @Test(arguments: [3, 3_000]) func copiesCannotBeWritten(size: Int) async throws {
+        _ = try await set(Data(repeating: 65, count: size), 1)
+        let copy = try #require(try await copy(1))
+        #expect(!FileManager.default.isWritableFile(atPath: copy.path))
+    }
+
     @Test func copiesAreNotTheGraphsFile() async throws {
         let data = Data(repeating: 65, count: 3_000)
         let hash = try await set(data, 1)
@@ -33,6 +39,8 @@ import Testing
         #expect(copy.lastPathComponent == "\(node(1).text).txt")
         #expect(try Data(contentsOf: copy) == data)
         #expect(FileID(copy.path) != FileID(store.blobs.url(for: hash).path))
+        // also if another program makes it writable first
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: copy.path)
         let handle = try FileHandle(forWritingTo: copy)
         try handle.write(contentsOf: Data("other".utf8))
         try handle.close()

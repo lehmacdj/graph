@@ -146,6 +146,8 @@ final class GraphRepositoryNodeVM: NodeVM {
         await graphRepository.retryData(of: nid, at: url)
     }
 
+    var isEditable: Bool { graphRepository.isEditable }
+
     func dataFile() async throws -> URL {
         try await graphRepository.dataFile(of: nid)
     }

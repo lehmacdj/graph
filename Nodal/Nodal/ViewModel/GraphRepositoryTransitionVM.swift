@@ -276,7 +276,7 @@ final class GraphRepositoryTransitionVM: TransitionVM {
         try await graphRepository.addTag(tag, to: destinationNid)
     }
 
-    var canRemoveLinks: Bool { graphRepository.canRemoveLinks }
+    var isEditable: Bool { graphRepository.isEditable }
 
     func removeLink(evenIfLost: Bool) async throws {
         let (from, to) = direction == .forward ? (sourceNid, destinationNid) : (destinationNid, sourceNid)

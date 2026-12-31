@@ -146,6 +146,7 @@ struct NodeScreen: View {
                     nid: vm.nid,
                     copyDataFilePath: state.data == .noData
                         ? nil : { copyPath(of: vm.dataFile) },
+                    dataFileIsCopy: vm.isEditable,
                     transition: nil
                 )
             } label: {

@@ -153,7 +153,7 @@ private func firstValue<T: Sendable>(
     #expect(Set(state.backlinks.map(\.destinationNid)) == [tag, named])
     // each has a view model of its own
     #expect(Set((state.tags + state.backlinks).map(\.id)).count == 5)
-    #expect(state.tags.allSatisfy { $0.isTag && !$0.canRemoveLinks } && state.backlinks.allSatisfy { !$0.isTag })
+    #expect(state.tags.allSatisfy { $0.isTag && !$0.isEditable } && state.backlinks.allSatisfy { !$0.isTag })
 }
 
 /// The node screen shows a node whose child's file is missing, among children with the same label

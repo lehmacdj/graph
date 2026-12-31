@@ -129,6 +129,9 @@ protocol NodeVM: Observable {
     /// (``GraphRepository/retryData(of:at:)``).
     func retryData(at url: URL) async
 
+    /// See ``GraphRepository/isEditable``.
+    var isEditable: Bool { get }
+
     /// A file with the node's data for other programs (``GraphRepository/dataFile(of:)``).
     func dataFile() async throws -> URL
 

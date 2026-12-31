@@ -59,8 +59,9 @@ protocol GraphRepository: Actor {
 
     func deleteNode(withId id: NID) async throws
 
-    /// Whether links and tags can be taken away in this kind of graph.
-    nonisolated var canRemoveLinks: Bool { get }
+    /// Whether the app can edit this kind of graph. If not, other programs edit its files, and
+    /// ``dataFile(of:)`` is the node's own one.
+    nonisolated var isEditable: Bool { get }
 
     /// Throws ``GraphEditError/wouldBeLost(_:)`` and changes nothing if this takes away the last way to
     /// `to`, unless `evenIfLost`. Without a link left, `to` also leaves `from`'s lists.
@@ -83,8 +84,8 @@ protocol GraphRepository: Actor {
     /// - Parameter url: of the data that this was said of. Other data is only looked at again.
     func retryData(of nid: NID, at url: URL) async
 
-    /// A file with the node's data that other programs may read, and also write if the graph can't be
-    /// damaged by that.
+    /// A file with the node's data for other programs. In a graph that ``isEditable``, it is a copy that
+    /// can't be written, so that nobody believes that saving there changes the graph.
     func dataFile(of nid: NID) async throws -> URL
 
     /// Nil if the node has no data, or data in conflict, or if the graph says nothing of it.

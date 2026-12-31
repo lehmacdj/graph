@@ -74,7 +74,7 @@ actor FilesystemGraphRepository: GraphRepository, NodeUpdatesSource {
         logError("unimplemented")
     }
 
-    nonisolated var canRemoveLinks: Bool { false }
+    nonisolated var isEditable: Bool { false }
 
     func deleteEdge(from: NID, to: NID, via transition: EdgeLabel, evenIfLost: Bool) async throws {
         throw ReadOnly()

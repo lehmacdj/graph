@@ -44,6 +44,8 @@ import Foundation
         await underlying.retryData(at: url)
     }
 
+    var isEditable: Bool { underlying.isEditable }
+
     func dataFile() async throws -> URL {
         try await underlying.dataFile()
     }
