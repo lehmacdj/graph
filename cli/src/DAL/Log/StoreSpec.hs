@@ -84,6 +84,10 @@ spec_logStore = do
                      | (n, name, previous, o) <- [(1, added, SQLNull, op), (2, removed, SQLInteger 1, removal)],
                        let Hlc wall counter = o.hlc
                      ]
+    -- The next change comes after this one even if the system's clock is set back.
+    let Hlc lastWall lastCounter = removal.hlc
+    rows g "SELECT value FROM meta WHERE key IN ('hlc_wall', 'hlc_counter') ORDER BY key DESC"
+      `shouldReturn` [[SQLInteger lastWall], [SQLInteger lastCounter]]
 
   it "reads the time only when it holds the write lock" $ inGraph \g -> do
     done <- newEmptyMVar

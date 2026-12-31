@@ -31,6 +31,7 @@ formal = ["merge.json#own-tag-removed"]
 [[rule]]
 section = "writing-a-change"
 text = "advances the clock once, as one local event"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#writes a change as one operation"]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
   "formalization/stores/compare.py#receive_run",
