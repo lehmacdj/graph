@@ -297,6 +297,30 @@ import Testing
         #expect(await uploads.snapshot().settled == Set(hashes))
     }
 
+    /// Whatever the reason seems to be, one file that fails again and again says nothing of others.
+    @Test(.timeLimit(.minutes(1))) func oneAlwaysFails() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 4)
+        let hashes = try (1...2).map {
+            try #require(try device.store.content(Data(repeating: $0, count: 2_000)).hash)
+        }
+        let bad = blobKey(hashes[0])
+        front.before { request, key in
+            guard request == .put, key == bad else { return }
+            throw ObjectStoreError.http(
+                status: 400, code: "InvalidRequest", message: nil, request: "PUT")
+        }
+        try await uploads.add(1, waitingFor: [hashes[0]])
+        await uploads.serve()
+        for _ in 1...5 {
+            clock.advance(by: try #require(await uploads.nextRetry) - clock.now)
+            await uploads.serve()
+        }
+        try await uploads.add(2, waitingFor: [hashes[1]])
+        await uploads.serve()
+        #expect(await uploads.snapshot().settled == [hashes[1]])
+    }
+
     /// A flush tries no more files than it takes to see that the bucket takes none, and the next
     /// one begins with others.
     @Test(.timeLimit(.minutes(1))) func flushDuringAPause() async throws {

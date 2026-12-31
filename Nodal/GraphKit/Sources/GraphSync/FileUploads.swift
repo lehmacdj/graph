@@ -40,19 +40,21 @@ actor FileUploads {
     /// While the bucket takes no files, not each of them is tried: that would read, seal and send
     /// all of them again and again.
     private struct Brake {
-        /// In a row, without those that are about one file.
-        private var failures = 0
+        /// The first that failed since one got there, for reasons that aren't about one file. If
+        /// only one or two fail again and again, it can still be because of them, and their own
+        /// waits are enough.
+        private var failed: Set<ContentHash> = []
         /// How many pauses there were, and when the last one ends. After it, one file is tried.
         private var pauses = 0
         var end: ContinuousClock.Instant?
 
-        var isOn: Bool { failures >= Uploader.failuresInARow }
+        var isOn: Bool { failed.count >= Uploader.failuresInARow }
 
         func isPause(at now: ContinuousClock.Instant) -> Bool { end.map { $0 > now } ?? false }
 
         /// Other files that were under way can fail during the pause. They don't make it longer.
-        mutating func addFailure(at now: ContinuousClock.Instant) {
-            failures += 1
+        mutating func addFailure(of hash: ContentHash, at now: ContinuousClock.Instant) {
+            if !isOn { failed.insert(hash) }
             if !isOn || isPause(at: now) { return }
             end = now + FileUploads.backoff(pauses)
             pauses += 1
@@ -387,7 +389,7 @@ actor FileUploads {
                 progress += 1
             }
             let now = options.now()
-            if failure.isTemporary { brake.addFailure(at: now) }
+            if failure.isTemporary { brake.addFailure(of: hash, at: now) }
             countOfFailures += 1
             file.lastFailure = countOfFailures
             (file.failure, file.retry) = (failure, now + Self.backoff(file.failures))
