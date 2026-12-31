@@ -1173,6 +1173,35 @@
       ]
     },
     {
+      "name": "a notice that says the same as the error",
+      "state": {
+        "runs": true,
+        "isConfigured": true,
+        "unsent": 0,
+        "lastErrors": [
+          "this device doesn't have the graph's key yet; it arrives through iCloud Keychain from a device that syncs the graph (key-needed)"
+        ],
+        "notices": [
+          "key needed: this device doesn't have the graph's key yet; it arrives through iCloud Keychain from a device that syncs the graph (key-needed)",
+          "file missing: x (a)"
+        ]
+      },
+      "warnings": [
+        {
+          "code": "sync-error",
+          "kind": "repair",
+          "ge": "syncing the graph failed: this device doesn't have the graph's key yet; it arrives through iCloud Keychain from a device that syncs the graph (key-needed) (sync-error)",
+          "app": "syncing the graph failed: this device doesn't have the graph's key yet; it arrives through iCloud Keychain from a device that syncs the graph (key-needed) (sync-error)"
+        },
+        {
+          "code": "sync-notice",
+          "kind": "repair",
+          "ge": "file missing: x (a). `ge sync dismiss '/graphs/my notes'` dismisses the notices (sync-notice)",
+          "app": "file missing: x (a). “Dismiss notices” in the sync settings dismisses the notices (sync-notice)"
+        }
+      ]
+    },
+    {
       "name": "several at once",
       "state": {
         "runs": false,

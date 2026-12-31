@@ -70,7 +70,7 @@ data SyncState = SyncState
 warningsOf :: Text -> UTCTime -> SyncState -> [Text]
 warningsOf dir now s
   | not s.isSynced = places "" <> map (unreadable ". ") (toList s.unreadableEntry) <> lost
-  | otherwise = concat [notRunning, lost, clock, failed, map notice s.notices]
+  | otherwise = concat [notRunning, lost, clock, failed, map notice (filter isNew s.notices)]
   where
     notRunning
       -- a rejoin is refused until the graph is where its configuration names it
@@ -198,6 +198,9 @@ warningsOf dir now s
       s.isRetired && "(device-retired)" `isSuffixOf` e
         || not s.runs && isRemoteChanged e
     isRemoteChanged = isSuffixOf "(remote-changed)"
+    -- an engine without the key records that as both, and would add a dismissed
+    -- notice again
+    isNew text = not (any ((`isSuffixOf` text) . (": " <>)) errors)
     notice text =
       text
         <> ( if isInvalid text

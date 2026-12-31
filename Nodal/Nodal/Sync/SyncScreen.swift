@@ -112,7 +112,7 @@ private struct SyncStatusSection: View {
                 BackgroundRefreshNote(state: settings.status.state)
                 #endif
                 ForEach(Array(details.lines.enumerated()), id: \.offset) { _, line in row(line) }
-                if settings.status.state?.notices.isEmpty == false {
+                if settings.problems.contains(where: { $0.code == "sync-notice" }) {
                     Button("Dismiss notices") { settings.dismissNotices() }
                 }
             }

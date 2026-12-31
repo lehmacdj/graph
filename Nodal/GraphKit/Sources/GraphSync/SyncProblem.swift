@@ -262,7 +262,8 @@ extension GraphSyncState {
                     "syncing the graph has failed for more than a day, since \($0.shown(in: timeZone))"
                 } ?? "syncing the graph failed") + ": \(advice.adapted(lastError, of: directory))")
         }
-        for notice in notices {
+        // An engine without the key records that as both, and would add a dismissed notice again.
+        for notice in notices where !lastErrors.contains(where: { notice.hasSuffix(": \($0)") }) {
             var text = advice.adapted(notice, of: directory)
             if notice.hasPrefix("\(NoticeKind.invalidChange.rawValue): ") {
                 text += "; \(Self.changes(invalidChanges)) \(invalidChanges == 1 ? "is" : "are") invalid "
