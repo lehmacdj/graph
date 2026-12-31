@@ -126,18 +126,6 @@ gap = "Each graph has an item of its own. Their bytes aren't compared."
 
 [[rule]]
 section = "graph-keys"
-text = "There is no passphrase"
-ge = "-"
-gap = "Nothing to run: version 1 has no such thing."
-
-[[rule]]
-section = "graph-keys"
-text = "no in-place key rotation"
-ge = "-"
-gap = "Nothing to run: version 1 has no such thing."
-
-[[rule]]
-section = "graph-keys"
 text = "stores no key records or supersession records in object storage"
 ge = "-"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#keyStaysSecret"]

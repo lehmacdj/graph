@@ -70,13 +70,6 @@ app = [
 ]
 
 [[rule]]
-section = "the-graph-and-its-log"
-text = "Version 1 doesn't look for such nodes or report them."
-ge = "-"
-app = "-"
-gap = "Nothing to run: version 1 has no such thing."
-
-[[rule]]
 section = "labels-are-nodes"
 text = "Every label is a node, and any node may label an edge."
 formal = ["merge.json#edge"]

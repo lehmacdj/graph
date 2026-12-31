@@ -1,17 +1,5 @@
 [[rule]]
 section = "compaction-and-snapshots"
-text = "Version 1 merges no segments."
-ge = "-"
-gap = "Nothing to run: version 1 has no such thing."
-
-[[rule]]
-section = "compaction-and-snapshots"
-text = "Version 1 has no snapshots."
-ge = "-"
-gap = "Nothing to run: version 1 has no such thing."
-
-[[rule]]
-section = "compaction-and-snapshots"
 text = "A joining device reads every segment."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#readsTheHistory"]
 ge = "-"

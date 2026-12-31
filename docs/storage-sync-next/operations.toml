@@ -754,11 +754,6 @@ formal = [
 
 [[rule]]
 section = "actions"
-text = "No version-1 program writes an action of kind 0"
-gap = "Nothing to run: version 1 has no such thing."
-
-[[rule]]
-section = "actions"
 text = "A version-1 reader treats it as a kind that it doesn't know."
 formal = ["operations.json#kind-0"]
 
@@ -924,11 +919,6 @@ gap = "No test looks for it after other commands."
 section = "add-node"
 text = "It counts for no node's times"
 formal = ["merge.json#folder-date"]
-
-[[rule]]
-section = "add-node"
-text = "no version-1 program shows it"
-gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "add-node"

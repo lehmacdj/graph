@@ -19,11 +19,6 @@ ge = "-"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#silentDevice"]
 
 [[rule]]
-section = "retiring-pausing-and-rejoining"
-text = "There is no command to undo a retirement"
-gap = "Nothing to run: version 1 has no such thing."
-
-[[rule]]
 section = "requests-end-with-their-command"
 text = "A request to retire a device or to rejoin is carried out only while the program that asked still waits for it."
 formal = ["test_requests.py#test_no_request_outlives_its_command"]

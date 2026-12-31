@@ -402,11 +402,6 @@ text = "Each node then has an edge only from the other"
 formal = ["test_commands.py#test_moves_under_each_other"]
 
 [[rule]]
-section = "nodes-that-dropped-out-of-view"
-text = "Nothing repairs this, and no notice is stored."
-gap = "Nothing to run: version 1 has no such thing."
-
-[[rule]]
 section = "garbage-collection"
 text = "It only lists them."
 ge = [

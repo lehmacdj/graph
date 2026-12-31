@@ -7,7 +7,7 @@ gap = "The Mac Catalyst app is absent from this run."
 [[rule]]
 section = "the-database-is-the-channel"
 text = "**The database is the only channel between processes.** There are no other message formats, sockets or XPC interfaces."
-gap = "Nothing to run: version 1 has no such thing."
+gap = "It is about what the programs leave out."
 
 [[rule]]
 section = "the-database-is-the-channel"
@@ -97,7 +97,7 @@ gap = "Not tested: a mistake shows only if the engine answers between the two st
 [[rule]]
 section = "the-database-is-the-channel"
 text = "`sync.lock`, `long-write.lock` and `waiting-edit.lock` aren't channels either."
-gap = "Nothing to run: version 1 has no such thing."
+gap = "It is about what the programs leave out."
 
 [[rule]]
 section = "the-database-is-the-channel"

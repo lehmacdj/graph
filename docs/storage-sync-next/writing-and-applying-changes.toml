@@ -542,11 +542,6 @@ gap = "Configured thresholds do not pin the default."
 
 [[rule]]
 section = "long-transactions"
-text = "Large changes need no confirmation beyond the one that `mg` asks for"
-gap = "Nothing to run: version 1 has no such thing."
-
-[[rule]]
-section = "long-transactions"
 text = "If the session ends before the transaction commits, the change rolls back"
 ge = "-"
 app = [

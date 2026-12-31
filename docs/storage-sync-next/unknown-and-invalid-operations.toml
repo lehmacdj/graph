@@ -183,12 +183,6 @@ app = [
 ge = "-"
 
 [[rule]]
-section = "invalid-operations"
-text = "Version 1 has no repair for one that really is invalid."
-ge = "-"
-gap = "Nothing to run: version 1 has no such thing."
-
-[[rule]]
 section = "unknown-operations-wait"
 text = "kept as its bytes and applied whole after an upgrade"
 app = [
@@ -254,11 +248,6 @@ text = "It stays until the user dismisses it."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#updateDuringMaintenance"]
 ge = "-"
 gap = "One additional cycle checks persistence without dismissal."
-
-[[rule]]
-section = "unknown-operations-wait"
-text = "There is no list of affected nodes."
-gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "changing-the-format-later"

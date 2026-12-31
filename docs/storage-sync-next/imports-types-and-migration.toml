@@ -221,12 +221,6 @@ ge = [
 
 [[rule]]
 section = "text-without-a-final-newline"
-text = "no program finds it from the content"
-formal = []
-gap = "Nothing to run: version 1 has no such thing."
-
-[[rule]]
-section = "text-without-a-final-newline"
 text = "Labels and nodes that hold a label's name count as `text/noeol` without an edge."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#stores what vi's editor saved, but for the newline after a label's text",

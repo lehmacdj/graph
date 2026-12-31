@@ -496,11 +496,6 @@ gap = "The three numeric limits are unchecked."
 
 [[rule]]
 section = "large-blobs"
-text = "Version 1 doesn't chunk data."
-gap = "Nothing to run: version 1 has no such thing."
-
-[[rule]]
-section = "large-blobs"
 text = "Both writers refuse content above 4 GiB (4,294,967,296 bytes) before they store it, with a readable error that keeps the code `blob-too-large`."
 ge = [
   "cli/src/DAL/Log/Blobs.hs#refuses a file above the largest size before it copies any of it",
@@ -675,11 +670,6 @@ gap = "Only joining is checked."
 section = "wants-and-pins"
 text = "A reader that displays label texts doesn't wait for missing ones"
 app = ["Nodal/NodalTests/EmbeddedServiceTests.swift#downloadsWhatTheUserLooksAt"]
-
-[[rule]]
-section = "wants-and-pins"
-text = "Label texts have no pin of their own."
-gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "wants-and-pins"
@@ -950,7 +940,7 @@ gap = "The vector shows that the object is refused, not that no other key was tr
 [[rule]]
 section = "collection-and-eviction"
 text = "Version 1 keeps all data and all blobs."
-gap = "Nothing to run: version 1 has no such thing."
+gap = "No test looks for a deletion. The programs have no code for it."
 
 [[rule]]
 section = "collection-and-eviction"
