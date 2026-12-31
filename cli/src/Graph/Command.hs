@@ -105,8 +105,9 @@ import Models.PathPattern.Match
 import Models.PathPattern.Suggest (renderSurfacePath)
 import MyPrelude hiding (at, indexed, to)
 import System.Console.Terminal.Size qualified as Terminal
-import System.Directory (createDirectoryIfMissing, getModificationTime, removePathForcibly, setModificationTime)
+import System.Directory (createDirectoryIfMissing, getModificationTime, listDirectory, removePathForcibly, setModificationTime)
 import System.Environment.XDG.BaseDir (getUserDataDir)
+import System.FilePath (takeFileName)
 import System.Posix.Temp (mkdtemp)
 import Utils.Parsing.Common (showSpan)
 import Utils.Prettyprinter qualified as PP
@@ -2231,14 +2232,19 @@ byStore onNodeFiles onSQLite =
 -- blob, which never changes), in a file of its own, and what it saved
 -- there becomes the node's data when it ends, also when it fails or is
 -- interrupted (as it would be in the node's data file of a graph of node
--- files). Removing the file removes the data. That file is in @unsaved/@ in
--- ge's data directory, and goes once the graph has what it holds. So
--- whatever ends ge before that leaves the edit there: a closed terminal gives
--- it little time to wait for another writer ('endingBySignal'). If the data
--- can't be set (the sync service began to maintain the graph while the editor
--- ran, say), the error says where the file is. (That the graph can be written
--- at all is checked before the editor starts, by the transaction of @vi@
--- that makes sure the node is there.)
+-- files). Removing the file removes the data. That file is in a folder in
+-- @unsaved/@ in ge's data directory, which goes once the editor is done with it
+-- and the graph has what it holds. So whatever ends ge before that leaves the
+-- edit there: a closed terminal gives it little time to wait for another writer
+-- ('endingBySignal'). If the data can't be set (the sync service began to
+-- maintain the graph while the editor ran, say), the error says where the file
+-- is. (That the graph can be written at all is checked before the editor
+-- starts, by the transaction of @vi@ that makes sure the node is there.)
+--
+-- What ge or a signal stops can be only the client of an editor (@code
+-- --wait@), whose window stays open and can still save. And an editor that
+-- fails may leave more than it saved: vim and nano put the text that wasn't
+-- saved beside the file when the terminal closes. So then the folder stays.
 editingCopyOfData ::
   forall effs.
   ( Members
@@ -2318,7 +2324,21 @@ editingCopyOfData g n version = do
                 `withException` \(_ :: SomeException) ->
                   notStored edited >>= warn
             either (\(_, e) -> notStored edited >>= throwError . (e <>)) pure result
-          removeCopy
+        -- nobody saved anything, and the editor left nothing beside the file
+        isAsGiven =
+          liftIO $
+            ( do
+                names <- listDirectory dir
+                case original of
+                  Nothing -> pure (null names)
+                  Just _ -> (names == [takeFileName file] &&) . (== untouched) <$> getModificationTime file
+            )
+              `catch` \(_ :: IOException) -> pure False
+        folderStays =
+          OtherError $
+            "Note: the editor's file and what is beside it stay in "
+              <> pack dir
+              <> "; what is saved there from now on isn't put into the graph (vi-files-left)"
         setEdited edited = do
           known <- examined (map Left (toList edited <> (guard (not (null types)) *> toList original)))
           -- (a node that had data keeps the types it had)
@@ -2373,14 +2393,17 @@ editingCopyOfData g n version = do
     -- finds that either not begun, in the editor, or in 'setEdited', which can
     -- take long and leaves the edit in its file then.
     ended <- withRunInIO \run -> E.try (run (restore (invokeEditor [file])))
+    asGiven <- isAsGiven
     saved <- either (Just . snd) (const Nothing) <$> tryError @UserError saveEdit
-    case (ended, saved) of
-      (Left (interrupt :: SomeException), _) -> do
-        traverse_ warn saved
+    case ended of
+      Left (interrupt :: SomeException) -> do
+        warn (fromMaybe folderStays saved)
         liftIO (E.throwIO interrupt)
-      (Right (Just failure), Just e) -> throwError (OtherError failure.message <> e)
-      (Right (Just failure), Nothing) -> throwError (failedAfterSaving failure)
-      (Right Nothing, _) -> traverse_ throwError saved
+      Right (Just failure)
+        | Just e <- saved -> throwError (OtherError failure.message <> e)
+        | asGiven && not failure.bySignal -> removeCopy >> throwError (failedAfterSaving failure)
+        | otherwise -> throwError (failedAfterSaving failure <> folderStays)
+      Right Nothing -> maybe removeCopy throwError saved
 
 -- | The nodes that the node was merged into, and whether an edge leads to it, not
 -- counting those from its types, which list every file

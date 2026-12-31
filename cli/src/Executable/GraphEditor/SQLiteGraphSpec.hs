@@ -1700,7 +1700,30 @@ spec_sqliteGraph = againIfGeIsKilled do
       interrupt p
       timeout 20000000 (waitExitCode p) >>= (`shouldSatisfy` maybe False (/= ExitSuccess))
     map snd <$> dataIn (scratch </> "g") `shouldReturn` ["edited\n"]
-    listDirectory (scratch </> "data" </> "ge" </> "unsaved") `shouldReturn` []
+    -- the window of an editor whose client ge has stopped can still save
+    file <- editKeptIn (scratch </> "data")
+    said <- saidBy scratch
+    said `shouldSatisfy` ((pack (takeDirectory file) <> "; what is saved there from now on") `isInfixOf`)
+  it "removes the folder of vi's file only once the editor is done with it" $ inScratch \scratch -> do
+    let unsaved = scratch </> "data" </> "ge" </> "unsaved"
+        vi commands = do
+          editor <- editorThat scratch commands
+          (code, _, err) <- geWith [("EDITOR", editor), ("XDG_DATA_HOME", scratch </> "data")] (scratch </> "g") ["-e", "at a vi"]
+          left <- listDirectory unsaved >>= traverse \folder -> sort <$> listDirectory (unsaved </> folder)
+          pure (code, "(vi-files-left)" `isInfixOf` decodeUtf8 err, left)
+        -- the script of the editor saves first, so this puts it back
+        asGiven = "printf hello > \"$1\"; touch -t 200109090146.40 \"$1\""
+    _ <- geNew ["--new", "--sqlite", scratch </> "g", "-e", "text a hello"]
+    vi [] `shouldReturn` (0, False, [])
+    vi ["touch \"$1.swp\""] `shouldReturn` (0, False, [])
+    -- it was left without saving
+    vi ["TZ=UTC; export TZ; " <> asGiven, "exit 1"] `shouldReturn` (1, False, [])
+    -- a terminal that closes ends the client of an editor, too
+    (_, isSaid, left) <- vi ["TZ=UTC; export TZ; " <> asGiven, "kill -HUP $$"]
+    (isSaid, length left) `shouldBe` (True, 1)
+    -- what vim and nano leave of a text that wasn't saved
+    (_, isSaid', left') <- vi ["TZ=UTC; export TZ; " <> asGiven, "touch \"$1.save\"; exit 1"]
+    (isSaid', sort (map length left')) `shouldBe` (True, [1, 2])
   for_ [("SIGHUP", Signals.sigHUP), ("SIGTERM", Signals.sigTERM), ("SIGKILL", Signals.sigKILL)] \(name, signal) ->
     it ("keeps what the editor saved when " <> name <> " ends vi while another program writes") $ inScratch \scratch -> do
       editor <- editorThat scratch ["touch '" <> pack scratch <> "/ready'", "exec sleep 60"]

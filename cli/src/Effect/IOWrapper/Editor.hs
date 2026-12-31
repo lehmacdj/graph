@@ -21,7 +21,10 @@ data Editor :: Effect where
 data EditorFailure = EditorFailure
   { message :: Text,
     -- | whether it ran, and so can have saved something before it failed
-    hasRun :: Bool
+    hasRun :: Bool,
+    -- | whether a signal ended it. Then what it opened may still run: a window
+    -- of @code --wait@ does.
+    bySignal :: Bool
   }
 
 makeEffect ''Editor
@@ -89,14 +92,19 @@ editorFailed command source e =
           <> " (editor-failed: "
           <> tshow (eceExitCode e)
           <> ")",
-      hasRun = eceExitCode e /= ExitFailure 127
+      hasRun = eceExitCode e /= ExitFailure 127,
+      bySignal = isJust signal
     }
   where
-    what = case eceExitCode e of
-      ExitFailure 127 -> "could not be started: the shell found no such command"
+    -- of the shell, or of what it ran
+    signal = case eceExitCode e of
       ExitFailure code
-        | code > 128 -> "was ended by signal " <> tshow (code - 128)
-        | code < 0 -> "was ended by signal " <> tshow (negate code)
+        | code > 128 -> Just (code - 128)
+        | code < 0 -> Just (negate code)
+      _ -> Nothing
+    what = case (eceExitCode e, signal) of
+      (ExitFailure 127, _) -> "could not be started: the shell found no such command"
+      (_, Just number) -> "was ended by signal " <> tshow number
       _ -> "exited with an error"
 
 -- | Run a process until it ends, like 'runProcess_': an exit status other
