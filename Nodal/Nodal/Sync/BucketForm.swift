@@ -72,6 +72,25 @@ struct SecretField: View {
     }
 }
 
+/// Asks for the key code of a graph that is in a bucket, once this device turned out to lack its key.
+struct KeyCodeSection: View {
+    @Binding var code: String
+    let isEntering: FocusState<Bool>.Binding
+
+    var body: some View {
+        Section {
+            SecretField(title: "Key code", text: $code).focused(isEntering)
+        } header: {
+            Text("Key code")
+        } footer: {
+            Text("""
+                If the key doesn't arrive, enter its code, which the sync settings show on a device that \
+                has the key.
+                """)
+        }
+    }
+}
+
 /// See `clearingSecrets`.
 private struct SecretClearing: ViewModifier {
     let clear: () -> Void
@@ -206,15 +225,23 @@ struct BucketForm: View {
     let settings: SyncSettings
     let purpose: Purpose
     @State private var remote: RemoteOptions
-    @State private var graphID = ""
+    @State private var graphID: String
     @State private var entry = CredentialsEntry()
+    @State private var code = ""
     @State private var problem: String?
+    @FocusState private var isEntering: Bool
     @Environment(\.dismiss) private var dismiss
 
-    init(settings: SyncSettings, purpose: Purpose, remote: RemoteOptions?) {
+    init(settings: SyncSettings, purpose: Purpose, remote: RemoteOptions?, graphID: String = "") {
         self.settings = settings
         self.purpose = purpose
         _remote = State(initialValue: remote ?? .empty)
+        _graphID = State(initialValue: graphID)
+    }
+
+    private var isKeyMissing: Bool {
+        guard purpose == .merge, let target = settings.targetWithoutKey else { return false }
+        return target.remote == remote.cleaned && target.graph == (try? GraphID(entered: graphID))
     }
 
     var body: some View {
@@ -226,6 +253,7 @@ struct BucketForm: View {
                     Text("The id of the graph to merge into. Its sync settings show it.")
                 }
             }
+            if isKeyMissing { KeyCodeSection(code: $code, isEntering: $isEntering) }
             BucketFields(remote: $remote, entry: $entry, savedID: settings.accessKeyID) {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(purpose.explanation)
@@ -247,10 +275,12 @@ struct BucketForm: View {
         .onChange(of: settings.action?.phase) { _, phase in
             if phase == .done { dismiss() }
         }
-        .clearingSecrets { entry = CredentialsEntry() }
+        .onChange(of: isKeyMissing) { code = "" }
+        .clearingSecrets { (entry, code) = (CredentialsEntry(), "") }
     }
 
     private func submit() {
+        isEntering = false
         do {
             let remote = remote.cleaned
             try remote.checkEndpoint()
@@ -258,7 +288,7 @@ struct BucketForm: View {
             problem = nil
             // they stay in the form, so that a mistyped one can be corrected
             if let graph {
-                settings.merge(into: graph, at: remote, entry)
+                settings.merge(into: graph, at: remote, entry, code: code)
             } else {
                 settings.configure(remote, entry)
             }

@@ -761,6 +761,15 @@ app = [
 
 [[rule]]
 section = "settings-in-the-app"
+text = "A merge asks for the key code of the other graph in the same way."
+ge = "-"
+app = [
+  "Nodal/NodalTests/SyncSettingsTests.swift#mergesByTheKeyCode",
+  "Nodal/NodalTests/SyncSettingsTests.swift#secretsAreEnteredInSecureFields",
+]
+
+[[rule]]
+section = "settings-in-the-app"
 text = "while discovery works, stay grey"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#filesThatDoNotCome",

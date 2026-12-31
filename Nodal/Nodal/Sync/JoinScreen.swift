@@ -273,18 +273,7 @@ private struct NewDeviceForm: View {
             }
             JoinState(joining: joining, work: "Joining…")
             if joining.isWorking { Button("Stop") { joining.stop() } }
-            if joining.isKeyMissing {
-                Section {
-                    SecretField(title: "Key code", text: $code).focused($isEntering)
-                } header: {
-                    Text("Key code")
-                } footer: {
-                    Text("""
-                        If the key doesn't arrive, enter its code, which the sync settings show on a device that \
-                        has the key.
-                        """)
-                }
-            }
+            if joining.isKeyMissing { KeyCodeSection(code: $code, isEntering: $isEntering) }
         }
         .navigationTitle("Join the graph")
         .navigationBarTitleDisplayMode(.inline)

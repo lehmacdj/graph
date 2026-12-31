@@ -414,6 +414,45 @@ struct SlowBucket: ObjectStore {
         }
     }
 
+    /// iCloud Keychain hasn't brought the key of the graph to merge into.
+    @Test func mergesByTheKeyCode() async throws {
+        let target = try await graph("target"), source = try await graph("source")
+        let first = await settings(target)
+        first.configure(remote)
+        #expect(try await end(first) == .done)
+        try await whileSyncing {
+            try await eventually("the first sync") { try await !target.syncState().isFirstSyncPending }
+            let id = try await target.graphID(), code = try await first.keyCode()
+            let key = GraphKeys(graph: id, key: try GraphKey(code: code))
+            await keys.set(nil, graph: id, id: key.id)
+            let settings = await settings(source)
+            #expect(settings.targetWithoutKey == nil)
+            for (entered, problem) in [
+                ("", "(key-not-here)"), (try GraphKey.random().code, "(wrong-graph-key)"),
+                (code + "0", "(invalid-key-code)"),
+            ] {
+                settings.merge(into: id, at: remote, code: entered)
+                guard case .failed(let text) = try await end(settings) else {
+                    Issue.record("it went on")
+                    continue
+                }
+                #expect(text.contains(problem))
+                #expect(settings.targetWithoutKey == FoundGraph(id, at: remote))
+                #expect(await keys.items(of: id) == [:])
+            }
+            settings.merge(into: id, at: remote, code: code)
+            let action = try #require(settings.action)
+            var shown = ""
+            dump(action, to: &shown)
+            #expect(!shown.contains(code))
+            try await eventually("the question") { action.phase != .running }
+            action.reply(true)
+            #expect(try await end(settings) == .done, "\(action.lines) \(action.phase)")
+            #expect(try await source.graphID() == id)
+            #expect(await keys.items(of: id) == [key.id: key.key.bytes])
+        }
+    }
+
     /// The merge is done after the action has ended, or while another program asked for it. The screen
     /// of the settings needn't be shown.
     @Test func opensAgainOnceTheGraphIsAnother() async throws {
@@ -905,6 +944,10 @@ struct SlowBucket: ObjectStore {
         joining.join(found, as: "notes", in: root, code: "")
         await joining.task?.value
         #expect(joining.isKeyMissing, "\(joining.problem ?? "no problem")")
+        let merging = await self.settings(try await self.graph("other"))
+        merging.merge(into: graph, at: joining.remote)
+        _ = try await end(merging)
+        #expect(merging.targetWithoutKey == found)
 
         let screens: [(AnyView, String)] = [
             (AnyView(SyncScreen(settings: settings)), "Key code"),
@@ -914,6 +957,9 @@ struct SlowBucket: ObjectStore {
             (AnyView(JoinScreen(joining: GraphJoining(context: context) { nil }, remote: far) { _ in }),
                 "Secret access key"),
             (AnyView(JoinScreen(joining: joining) { _ in }), "Key code"),
+            (AnyView(NavigationStack {
+                BucketForm(settings: merging, purpose: .merge, remote: joining.remote, graphID: graph.hex)
+            }), "Key code"),
         ]
         for (index, (screen, title)) in screens.enumerated() {
             let phase = Phase()

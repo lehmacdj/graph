@@ -50,6 +50,10 @@ final class SyncSettings: Identifiable {
     private(set) var isSaving = false
     private(set) var savingProblem: String?
 
+    /// The one that the graph couldn't be merged into since this device lacks its key, so that the code is
+    /// asked for.
+    private(set) var targetWithoutKey: FoundGraph?
+
     /// Called when the graph has become another one, so that it has to be opened again.
     @ObservationIgnored private let onNewGraph: @MainActor (URL) -> Void
     @ObservationIgnored private let startService: @MainActor () async -> String?
@@ -268,14 +272,26 @@ final class SyncSettings: Identifiable {
     }
 
     /// The credentials are as for `configure`.
-    func merge(into graph: GraphID, at remote: RemoteOptions, _ entry: CredentialsEntry = .init()) {
+    /// - Parameter code: the other graph's key code, or an empty text.
+    func merge(
+        into graph: GraphID, at remote: RemoteOptions, _ entry: CredentialsEntry = .init(), code: String = ""
+    ) {
         begin(
             "Merge into another graph",
-            .init(label: "") {
+            .init(label: "") { [weak self] in
                 try await $0.save(entry, for: remote)
-                try await $0.merge(into: graph, remote: remote)
+                do {
+                    try await $0.merge(into: graph, remote: remote, code: code.isEmpty ? nil : code)
+                } catch let error as SyncSetupError {
+                    if case .keyNotHere = error {
+                        await self?.askForKey(of: FoundGraph(graph, at: remote))
+                    }
+                    throw error
+                }
             })
     }
+
+    private func askForKey(of target: FoundGraph) { targetWithoutKey = target }
 
     func dismissNotices() {
         begin("Dismiss notices", .init(label: "") { try await $0.dismissNotices() })

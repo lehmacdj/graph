@@ -388,8 +388,9 @@ public struct GraphActions: Sendable {
     // MARK: Merging and moving
 
     /// Merges the graph into another one, after a question.
+    /// - Parameter code: that graph's key code, if this device may lack the key.
     public func merge(
-        into graph: GraphID, remote given: RemoteOptions?, isAgreed: Bool = false
+        into graph: GraphID, remote given: RemoteOptions?, code: String? = nil, isAgreed: Bool = false
     ) async throws {
         let configuration = try context.configuration.load()
         let configured = configuration.graph(directory: path)
@@ -419,7 +420,8 @@ public struct GraphActions: Sendable {
             plan: { recovery in
                 do {
                     return try await recovery.planMerge(
-                        into: graph, at: remote, in: try context.openBucket(remote), keys: keys)
+                        into: graph, at: remote, in: try context.openBucket(remote), keys: keys,
+                        code: code)
                 } catch RecoveryError.alreadySyncs {
                     try await checkEntry(leadsTo: GraphPlace(graph, remote.remote))
                     throw RecoveryError.alreadySyncs(store.directory, graph, remote.remote)
