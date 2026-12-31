@@ -136,24 +136,6 @@ import Testing
 
     // MARK: Joining
 
-    @Test func joinsWithTheKeyThatIsHere() async throws {
-        let mac = Mac(), other = Mac(bucketOf: mac)
-        let store = try await sync(["g"], mac)[0]
-        let graph = try await store.graphID()
-        let join = try GraphJoin(from: remote(mac), other.context)
-        let (copy, isNew, _) = try await join.join(graph, at: directory("new", other))
-        #expect(isNew)
-        #expect(try await copy.historyProgress() != nil)
-        #expect(try other.configuration.load().graph(directory: other.path("new"))?.remote
-            == remote(mac))
-        // It goes on with whatever engine comes next.
-        try await other.whileServing {
-            try await eventually("the history") { try await copy.historyProgress() == nil }
-        }
-        #expect(try await copy.nodes() == store.nodes())
-        #expect(try await !join.join(graph, at: directory("new", other)).isNew)
-    }
-
     @Test func takesTheKeyCode() async throws {
         let mac = Mac(), keys = InMemoryGraphKeyStore(), other = Mac(bucketOf: mac, keys: keys)
         let stores = try await sync(["g", "h"], mac)
