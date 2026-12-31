@@ -752,6 +752,44 @@ extension LogStore {
         #expect(try await !reader.store.notices().contains { $0.contains("changes-missing") })
     }
 
+    /// As if something between one device and the bucket damages what that device downloads. It can't
+    /// tell, and what it says to do is right also then.
+    @Test func fileWhoseDownloadsAreDamaged() async throws {
+        let holder = try await device(), hash = try await addFile(holder, 1), key = blobKey(hash)
+        _ = try await holder.engine.completeCycle()
+        let sound = try #require(await bucket.object(key))
+        var damaged = sound
+        damaged[sound.count - 5] ^= 1
+        let front = HookedStore(bucket)
+        let reader = try await TestDevice(front, clock)
+        _ = try await reader.engine.completeCycle()
+        func answer(with object: Data) -> HookedStore.Hook {
+            { [bucket] request, other in
+                if request == .get, other == key { _ = try await bucket.put(key, .data(object)) }
+            }
+        }
+        front.before(answer(with: damaged))
+        front.after(answer(with: sound))
+        try await reader.store.want(hash)
+        _ = try await reader.engine.serveWants()
+        #expect(front.gets[key] == 2)
+        let error = try await reader.store.want(for: hash)?.error
+        #expect(
+            error == "The stored copy, \(key), can't be used: it was altered or encrypted with a wrong key "
+                + "(chunk 0). If the file still opens on another device, delete the object in the "
+                + "bucket, then run `ge sync repair` on that device. Otherwise delete nothing "
+                + "(blob-damaged)")
+        #expect(await bucket.object(key) == sound)
+
+        front.before(nil)
+        front.after(nil)
+        try await bucket.delete(key)
+        #expect(try await repair(holder).files == 1)
+        try await reader.store.want(hash)
+        _ = try await reader.engine.serveWants()
+        #expect(try reader.store.blobs.isIntact(hash))
+    }
+
     /// Then nobody can tell whether something is missing, but what this device
     /// has goes out.
     @Test func newerFormat() async throws {

@@ -92,7 +92,7 @@ Every envelope can be sealed and opened one chunk at a time. Blobs and large seg
 - **Temporary files after a crash.** When an engine starts, holding the engine lock, it deletes its own temporary files in its cache. In `blobs/`, it deletes those of downloads, which only the engine makes, and other temporary files that are more than a day old, since another program may be writing a newer one.
 - **Fetching.** An object is fetched with one `GET`, or with ranged `GET`s that all carry `If-Match` with the first response's ETag, as a resumed download does. An overwrite with equal plaintext between two requests then cannot mix the bytes of two writes. A download that delivers fewer or more bytes than the object's length is a failed download, not junk, and doesn't use up the second fetch. [AGENT CHOICE: incomplete-downloads]
 
-A blob object that opens, but whose content does not hash to `H`, is junk. After the second fetch, its want records the failure ("the stored copy, <object>, is damaged or was written with a wrong key; delete it in the bucket, then run ge sync repair on every device"). Nothing replaces junk by itself, since the `HEAD` before an upload only finds that the name is taken. After the user has deleted the object, a repair on a device that holds the blob uploads it again.
+A blob object that opens, but whose content does not hash to `H`, is junk. After the second fetch, its want records the failure, which says what to do (see Blobs: Uploading, Junk in the remote). Nothing replaces junk by itself, since the `HEAD` before an upload only finds that the name is taken. After the user has deleted the object, a repair on a device that holds the blob uploads it again.
 
 ## Finding the key
 

@@ -316,9 +316,7 @@ import Testing
         let transfers = BlobTransfers(remote: remote, store: store, cache: cache)
         #expect(try await transfers.serveWants() != nil)
         let error = try #require(try await store.want(for: hash)?.error)
-        for part in ["blob-damaged", key(hash), "delete it in the bucket", "on every device"] {
-            #expect(error.contains(part))
-        }
+        #expect(error.contains(key(hash)) && error.hasSuffix("(blob-damaged)"))
         #expect(await bucket.requestCounts[.get] == 2)
         #expect(!store.blobs.contains(hash))
         // Nothing is left of the attempts.

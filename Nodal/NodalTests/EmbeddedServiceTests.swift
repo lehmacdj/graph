@@ -298,14 +298,15 @@ import Testing
             if !isRecorded {
                 // As an engine does once the file was asked for.
                 try await store.recordFailure(
-                    of: hash, "\(BlobDownloadError.damaged(object: "o", reason: "The key is wrong"))")
+                    of: hash, "\(BlobDownloadError.damaged(object: "o", reason: "it is too short"))")
                 isRecorded = true
                 continue
             }
             #expect(problem.description
-                == "The data can't be downloaded now. The stored copy, o, is damaged or was written with a "
-                + "wrong key; delete it in the bucket, then run “Repair the bucket” in the sync settings on "
-                + "every device. The key is wrong (blob-damaged)")
+                == "The data can't be downloaded now. The stored copy, o, can't be used: it is "
+                + "too short. If the file still opens on another device, delete the object in the bucket, "
+                + "then run “Repair the bucket” in the sync settings on that device. Otherwise delete "
+                + "nothing (blob-damaged)")
             break
         }
     }

@@ -117,7 +117,12 @@ extension JunkObject: CustomStringConvertible, LocalizedError {
     public var errorDescription: String? { description }
 
     public var description: String {
-        let reason = switch self {
+        "The stored object can't be used: \(reason) (junk, step \(step))"
+    }
+
+    /// Follows a colon.
+    public var reason: String {
+        switch self {
         case .tooShort(let length): "it is too short (\(length) bytes)"
         case .wrongMagic: "it isn't an encrypted object of a graph"
         case .unknownVersion(let version): "it has an unknown envelope version (\(version))"
@@ -133,6 +138,5 @@ extension JunkObject: CustomStringConvertible, LocalizedError {
         case .paddingNotZero: "its padding isn't empty"
         case .contentDoesNotMatchName: "its content belongs under another name"
         }
-        return "The stored object can't be used: \(reason) (junk, step \(step))"
     }
 }

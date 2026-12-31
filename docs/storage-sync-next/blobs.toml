@@ -412,15 +412,33 @@ ge = "-"
 
 [[rule]]
 section = "uploading"
-text = "Only a device that wants the blob notices it."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#objectsThatCantBeUsed"]
+text = "Only a device that wants the blob notices it, after two downloads about a second apart"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#objectsThatCantBeUsed",
+]
 ge = "-"
 gap = "Only repair of a damaged remote file is checked."
 
 [[rule]]
 section = "uploading"
-text = "The error names the object, and says to delete it in the bucket and then to run the repair on every device"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects"]
+text = "if the file still opens on another device, delete the object in the bucket, then run the repair on that device"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#fileWhoseDownloadsAreDamaged",
+  "Nodal/NodalTests/EmbeddedServiceTests.swift#aFailedDownloadNamesWhatTheAppHas",
+]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "every program compares a file with its hash before it opens it"
+app = ["Nodal/NodalTests/LogGraphRepositoryTests.swift#damagedDataIsNotAvailableLocally"]
+ge = ["cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#says that a node's data is damaged when its blob doesn't hold it"]
+
+[[rule]]
+section = "uploading"
+text = "Otherwise delete nothing, since the object may be all that is left of the file, or only the downloads of this device may be damaged."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#fileWhoseDownloadsAreDamaged"]
 ge = "-"
 
 [[rule]]
@@ -436,12 +454,6 @@ text = "It lists `blobs/v1/` once, without checking each blob with HEAD."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#nothingIsMissing"]
 ge = "-"
 gap = "The test bounds page requests without requiring exactly one pass."
-
-[[rule]]
-section = "blobs-the-remote-lacks"
-text = "The error of a want for such a file names the object, and says to delete it in the bucket and then to run the repair on every device."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects"]
-ge = "-"
 
 [[rule]]
 section = "blobs-the-remote-lacks"

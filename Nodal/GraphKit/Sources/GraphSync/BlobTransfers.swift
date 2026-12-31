@@ -549,7 +549,7 @@ private struct Download: Sendable {
             guard !isSecondTry else {
                 throw BlobDownloadError.damaged(
                     object: remote.key(.blob(remote.keys.blobTag(hash))),
-                    reason: junk.description)
+                    reason: junk.reason)
             }
             // It may have been damaged on the way.
             isSecondTry = true
@@ -645,9 +645,10 @@ public enum BlobDownloadError: Error, Equatable, CustomStringConvertible, Locali
             return "The remote doesn't have the data. A device that has it can upload it with "
                 + "ge sync repair (blob-not-in-remote)"
         case .damaged(let object, let reason):
-            return "The stored copy, \(object), is damaged or was written with a wrong key; "
-                + "delete it in the bucket, then run ge sync repair on every device. "
-                + "\(reason) (blob-damaged)"
+            // The object may be all that is left of the file, or only the downloads here are damaged.
+            return "The stored copy, \(object), can't be used: \(reason). If the file still opens on "
+                + "another device, delete the object in the bucket, then run `ge sync repair` on that "
+                + "device. Otherwise delete nothing (blob-damaged)"
         }
     }
 
