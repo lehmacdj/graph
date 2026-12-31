@@ -815,6 +815,45 @@ survivingId n =
       pure survivor
     NameOne candidates -> throwError (severalSurvivors n candidates)
 
+-- | Go to this place of the history. If the node there was merged into another,
+-- that is its survivor, as for an id that is typed ('survivingId'): what a
+-- command wrote to the stub would show under none of the node's names. Then this
+-- says so. What the user has typed already was meant for the other node, and
+-- mustn't run at the survivor: @rmnf \@@ would delete it.
+goInHistory ::
+  ( Members [ProviderList_ GraphEditing Access, RawGraph, Echo, FreshNID, GetTime, IOE] effs,
+    Members [State History, Warn UserError, Error UserError] effs
+  ) =>
+  History ->
+  Eff effs (Maybe Text)
+goInHistory history = do
+  let n = history ^. #now
+  survivor <- readingGraph (survivorOf getRedirects n) >>= either throwError pure . meantBy n
+  put @History (history & #now .~ survivor)
+  pure $
+    guard (survivor /= n)
+      $> (tshow n ++ " was merged into " ++ tshow survivor ++ ", which is the current node now")
+
+-- | Leave the current node for its survivor if it was merged away since this was
+-- last asked, by another program or by a command that ran at another node, and
+-- what to say then. A stub that the user walked to is left alone. The reference
+-- has the node of the last time, and whether it was a stub then. To be asked
+-- before and after each command line.
+leaveIfMerged ::
+  ( Members [ProviderList_ GraphEditing Access, RawGraph, Echo, FreshNID, GetTime, IOE] effs,
+    Members [State History, Warn UserError, Error UserError] effs
+  ) =>
+  IORef (NID, Bool) ->
+  Eff effs (Maybe Text)
+leaveIfMerged known = do
+  history <- get @History
+  let n = history ^. #now
+  before <- readIORef known
+  -- (what is wrong with a graph that can't be read is for the commands to say)
+  isStub <- either (const False) (not . null) <$> tryError @UserError (readingGraph (getRedirects n))
+  writeIORef known (n, isStub)
+  if isStub && before == (n, False) then goInHistory history else pure Nothing
+
 -- | The nodes that a path which is nothing but ids names, where a stub means
 -- itself, if it is such a path. (Those of them that are there.)
 nodesNamed :: (LabelledReading effs) => NID -> ParsedPath -> Eff effs (Maybe (Set NID))
@@ -3020,7 +3059,8 @@ runCommand' open = \case
     -- we don't need to use changeLocation here because setting the history
     -- already modifies the location and if we set the location we would end up
     -- adding duplicates to the history
-    put @History history'
+    goInHistory history'
+      >>= traverse_ (throwText . (<> "; back ends its line there (merged-away)"))
   Seq ps -> do
     -- fsck and fix fail when they find or leave damage, which is for the
     -- exit code: it doesn't stop the line (fsck ; fix must reach fix), and

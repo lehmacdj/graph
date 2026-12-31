@@ -555,6 +555,30 @@ app = "-"
 
 [[rule]]
 section = "stubs"
+text = "The same goes for the node that `back` returns to, and for the one where a prompt of `ge` stands when it is merged away."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#goes back to the survivor of a node that was merged away, and runs nothing after that in the line",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves a node at the prompt for its survivor when another ge merges it away, and doesn't run the line typed for it",
+]
+app = "-"
+
+[[rule]]
+section = "stubs"
+text = "a line ends at such a `back`, and a line that was typed before `ge` said that the prompt has moved isn't run."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#goes back to the survivor of a node that was merged away, and runs nothing after that in the line",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves a node at the prompt for its survivor when another ge merges it away, and doesn't run the line typed for it",
+]
+app = "-"
+
+[[rule]]
+section = "stubs"
+text = "A prompt that walked to a stub stays there."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#stays at the prompt at a stub that the user walked to"]
+app = "-"
+
+[[rule]]
+section = "stubs"
 text = "If it meets a cycle or a fork, it refuses and lists the candidates"
 ge = ["cli/src/Graph/Stubs.hs#lists the candidates at a fork and in a circle"]
 app = "-"

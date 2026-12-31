@@ -367,22 +367,26 @@ repl ::
   -- | whether the graph is open
   IORef OpenedGraph ->
   Eff effs ()
-repl opened = withInterrupt . mask $ \restore ->
+repl opened = withInterrupt . mask $ \restore -> do
+  place <- newIORef . (,False) =<< gets @History (view #now)
   let turns = do
-        goesOn <- handleInterrupt (pure True) (restore turn)
+        goesOn <- handleInterrupt (pure True) (restore (turn place))
         when goesOn turns
-   in turns
+  turns
   where
     -- one prompt and what is done with its line; whether the REPL goes on
-    turn = do
+    turn place = do
       command <- getInputLine "g> "
       case withDefaultQuitParser parseCommand . pack <$> command of
         Nothing -> outputStrLn "Goodbye!" $> False
         Just (Right Quit) -> outputStrLn "Goodbye!" $> False
         Just (Right (C command')) -> do
-          reportingFailure
-            (liftIO . eputStr)
-            (interpretCommand (openingOnce opened) command')
+          reportingFailure (liftIO . eputStr) do
+            leaveIfMerged place >>= \case
+              Just moved -> warnText (moved <> "; this line was not run")
+              Nothing -> do
+                interpretCommand (openingOnce opened) command'
+                leaveIfMerged place >>= traverse_ warnText
           pure True
         Just (Left err) -> outputStrLn err $> True
 

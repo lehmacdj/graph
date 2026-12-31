@@ -3211,6 +3211,37 @@ spec_mergingInCommands = do
       <$> ge dir "rmnf @2"
         `shouldReturn` (0, "removed stub " <> tshow (n 2) <> " (merged into " <> tshow (n 1) <> "); " <> tshow (n 1) <> " is unchanged\n", "")
     printed <$> ge dir "nid; ls b" >>= (`shouldSatisfy` includes (tshow (n 1)))
+  let -- the REPL, with what this script for bash prints as its input. The graph
+      -- is $0, and what the REPL printed is in $1.
+      repl dir script =
+        printed <$> runningGe [] (proc "bash" ["-c", "{ " <> script <> "; } | ge \"$0\" | tee \"$1\"", dir, dir <> ".out"])
+      moved = merged <> ", which is the current node now; "
+  it "goes back to the survivor of a node that was merged away, and runs nothing after that in the line" $ inGraph \dir -> do
+    (code, out, err) <- printed <$> ge dir "cd b; mg @1 @2; back 1; rmnf @"
+    (code, out) `shouldBe` (1, "")
+    err `shouldSatisfy` ((moved <> "back ends its line there (merged-away)\n") `isPrefixOf`)
+    printed <$> ge dir "ls a/x" >>= (`shouldSatisfy` includes (tshow (n 3)))
+    (_, back, _) <-
+      repl dir ("echo 'cd " <> show (n 1) <> "/~*@4EaGEVNlNrqz'; echo 'cd " <> show (n 3) <> "'; echo 'back 1'; echo nid")
+    back `shouldSatisfy` (tshow (n 1) `isInfixOf`)
+  it "leaves a node at the prompt for its survivor when another ge merges it away, and doesn't run the line typed for it" $ inGraph \dir -> do
+    (code, out, err) <-
+      repl dir $
+        "echo 'cd b'; echo nid; "
+          <> "for i in {1..1000}; do grep -qs "
+          <> show (n 2)
+          <> " \"$1\" && break; sleep 0.02; done; "
+          <> "ge \"$0\" -e 'mg a b' >&2; echo 'rm *'; echo nid; echo 'mk c'"
+    code `shouldBe` 0
+    out `shouldSatisfy` (tshow (n 1) `isInfixOf`)
+    err `shouldBe` moved <> "this line was not run\n"
+    for_ ["ls @1/x", "ls @1/c"] \line ->
+      printed <$> ge dir line >>= (`shouldSatisfy` \(done, listed, said) -> (done, said) == (0, "") && listed /= "")
+  it "stays at the prompt at a stub that the user walked to" $ inGraph \dir -> do
+    _ <- ge dir "mg a b"
+    (code, out, err) <- repl dir ("echo 'cd " <> show (n 1) <> "/~*@4EaGEVNlNrqz'; echo nid; echo nid")
+    (code, err) `shouldBe` (0, "")
+    T.count (tshow (n 2)) out `shouldBe` 2
   it "marks a stub that has something new, until the merge is finished" $ inGraph \dir -> do
     _ <- ge dir "mg a b"
     changing dir \tx -> link tx (n 2) "new" (n 4)
