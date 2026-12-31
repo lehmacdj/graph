@@ -536,6 +536,14 @@ ge = "-"
 
 [[rule]]
 section = "drift"
+text = "The last offset stays as long as it fits the request"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#clockOffsetAfterASlowRequest",
+]
+ge = "-"
+
+[[rule]]
+section = "drift"
 text = "warn when the offset exceeds half of `maxDrift`"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#warns of what the sync service recorded, on a synced graph",

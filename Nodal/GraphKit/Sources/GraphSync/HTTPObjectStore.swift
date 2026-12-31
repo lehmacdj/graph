@@ -295,8 +295,12 @@ package struct HTTPTransport: Sendable {
             throw ObjectStoreError.invalidResponse("not an HTTP response to \(description)")
         }
         if let header = http.value(forHTTPHeaderField: "Date"), let date = Self.date(header) {
-            let seconds = Self.offset(of: date, from: start, to: now())
-            offset.value.withLock { $0 = Int64((seconds * 1000).rounded()) }
+            let end = now()
+            offset.value.withLock {
+                let last = $0.map { TimeInterval($0) / 1_000 } ?? 0
+                let seconds = Self.offset(of: date, from: start, to: end, last: last)
+                $0 = Int64((seconds * 1_000).rounded())
+            }
         }
         // Otherwise the missing bytes would look like a damaged object.
         if let data, request.httpMethod == "GET", 200..<300 ~= http.statusCode,
@@ -322,8 +326,13 @@ package struct HTTPTransport: Sendable {
 
     /// How far this device's clock is ahead of that of a service, which named this time during a
     /// request. When that was isn't known: a body can take minutes to come afterwards, and the
-    /// content of a PUT to go up before. So it is the least that explains the time.
-    static func offset(of date: Date, from start: Date, to end: Date) -> TimeInterval {
+    /// content of a PUT to go up before. So it is the last one if that explains the time, which comes
+    /// in whole seconds, and otherwise the least that does.
+    static func offset(
+        of date: Date, from start: Date, to end: Date, last: TimeInterval
+    ) -> TimeInterval {
+        let possible = start.timeIntervalSince(date) - 1...max(start, end).timeIntervalSince(date) + 1
+        if possible.contains(last) { return last }
         if date > end { return end.timeIntervalSince(date) }
         return max(0, start.timeIntervalSince(date))
     }

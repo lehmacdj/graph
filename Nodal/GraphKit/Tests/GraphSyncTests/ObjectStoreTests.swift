@@ -367,6 +367,31 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         #expect(await s3.clockOffset() == Int64(expected * 1_000))
     }
 
+    /// A request that is longer than the offset can't tell it, and says nothing against it. One
+    /// that can does.
+    @Test(arguments: [600.0, -600]) func clockOffsetAfterASlowRequest(ahead: Double) async throws {
+        // The header leaves out the fraction of a second.
+        let time = Shared(1_760_000_000.9), duration = Shared(0.0), ahead = Shared(ahead)
+        let s3 = store(now: { Date(timeIntervalSince1970: time.value) }) { _ in
+            let start = time.value
+            time.change { $0 += duration.value }
+            // An upload is answered at its end, and a download at its beginning.
+            let date = Date(
+                timeIntervalSince1970: (ahead.value > 0 ? time.value : start) - ahead.value)
+            return .init(200, Self.headers.merging(["Date": LocalHTTPServer.httpDate(date)]) { $1 })
+        }
+        _ = try await s3.get("k")
+        let first = try #require(await s3.clockOffset())
+        #expect(abs(first - Int64(ahead.value * 1_000)) < 1_000)
+        duration.change { $0 = 1_000.2 }
+        _ = try await s3.get("k")
+        #expect(await s3.clockOffset() == first)
+        duration.change { $0 = 0 }
+        ahead.change { $0 = 0 }
+        _ = try await s3.get("k")
+        #expect(abs(try #require(await s3.clockOffset())) < 1_000)
+    }
+
     @Test func aSilentRequestEnds() {
         #expect(HTTPTransport.session.configuration.timeoutIntervalForRequest == 60)
     }
