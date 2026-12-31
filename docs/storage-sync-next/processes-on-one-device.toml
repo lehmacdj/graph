@@ -7,6 +7,7 @@ gap = "The Mac Catalyst app is absent from this run."
 [[rule]]
 section = "the-database-is-the-channel"
 text = "**The database is the only channel between processes.** There are no other message formats, sockets or XPC interfaces."
+gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "the-database-is-the-channel"
@@ -48,6 +49,7 @@ app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#retiresThis
 [[rule]]
 section = "the-database-is-the-channel"
 text = "**Notifications.** The Darwin notification `io.github.lehmacdj.graph.changed` means only \"the database changed, look again\" and has no data."
+gap = "The API has no place for data. No test compares the name in both programs."
 
 [[rule]]
 section = "the-database-is-the-channel"
@@ -90,10 +92,12 @@ ge = "-"
 [[rule]]
 section = "the-database-is-the-channel"
 text = "A client that waits registers for the notification and then checks the state once, so it can't miss a notification in between."
+gap = "Not tested: a mistake shows only if the engine answers between the two steps."
 
 [[rule]]
 section = "the-database-is-the-channel"
 text = "`sync.lock`, `long-write.lock` and `waiting-edit.lock` aren't channels either."
+gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "the-database-is-the-channel"
@@ -223,6 +227,7 @@ app = [
 section = "one-engine-per-database"
 text = "client only, never an engine."
 ge = "-"
+gap = "No test looks for an engine in the Mac app."
 
 [[rule]]
 section = "one-engine-per-database"
@@ -249,6 +254,7 @@ app = [
 section = "one-engine-per-database"
 text = "never reads credentials or graph keys"
 app = "-"
+gap = "It is about what the program leaves out. ge has no code for it."
 
 [[rule]]
 section = "one-engine-per-database"
@@ -260,6 +266,7 @@ app = "-"
 section = "what-the-engine-reconciles"
 text = "The engine doesn't answer requests."
 ge = "-"
+gap = "It explains the rules after it, which have tests."
 
 [[rule]]
 section = "what-the-engine-reconciles"
@@ -319,21 +326,28 @@ app = [
 section = "the-macos-service"
 text = "The service comes only with the app, and there is no standalone installation."
 ge = "-"
+gap = "Nothing to run: it says how the app is packaged."
 
 [[rule]]
 section = "the-macos-service"
 text = "`graph-syncd` is an app-like bundle, `graph-syncd.app`."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#plist",
+  "Nodal/NodalTests/LaunchAgentPlistTests.swift#embeddedLaunchAgentPlistMatchesTheService",
+]
 
 [[rule]]
 section = "the-macos-service"
 text = "It has its own App ID, `io.github.lehmacdj.graph-syncd`, and its own provisioning profile."
 ge = "-"
+gap = "Nothing to run: it says how the app is packaged."
 
 [[rule]]
 section = "the-macos-service"
 text = "It uses Hardened Runtime and no App Sandbox."
 ge = "-"
+gap = "Nothing to run: it says how the app is packaged."
 
 [[rule]]
 section = "the-macos-service"
@@ -364,6 +378,7 @@ gap = "Only the enable-sync callback is checked."
 section = "the-macos-service"
 text = "The iOS build doesn't include the agent."
 ge = "-"
+gap = "Nothing to run: it says how the app is packaged."
 
 [[rule]]
 section = "the-macos-service"
@@ -396,11 +411,13 @@ gap = "The tests also allow GRAPH_SYNCD to select a program without the installe
 section = "the-macos-service"
 text = "The user picks a graph's directory in the Mac app once, and the app keeps a bookmark."
 ge = "-"
+gap = "It needs the file dialog of the system."
 
 [[rule]]
 section = "the-macos-service"
 text = "The service is a separate program and doesn't share that bookmark."
 ge = "-"
+gap = "Nothing to run: it says how the app is packaged."
 
 [[rule]]
 section = "the-macos-service"
@@ -452,6 +469,7 @@ ge = "-"
 section = "the-macos-service"
 text = "The service combines bursts of notifications."
 ge = "-"
+gap = "No test posts several at once."
 
 [[rule]]
 section = "the-macos-service"
@@ -584,3 +602,4 @@ app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#flush"]
 section = "the-ios-app"
 text = "A segment of a large change is sent in one request, and sent again whole if the session ends first"
 ge = "-"
+gap = "No test ends a session during the upload of a large segment."

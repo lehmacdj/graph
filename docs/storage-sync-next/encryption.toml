@@ -46,16 +46,21 @@ formal = [
 [[rule]]
 section = "primitives"
 text = "the only cryptographic functions of the encryption layer"
+formal = ["encryption.json#envelopes"]
+gap = "The vectors need each of them. That there is no other is not checked."
 
 [[rule]]
 section = "primitives"
 text = "In Swift they all come from CryptoKit"
 ge = "-"
+gap = "It is about the imports, which no test reads."
 
 [[rule]]
 section = "primitives"
 text = "random bytes come from `SecRandomCopyBytes`"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#everyWriteDrawsANewSalt"]
+gap = "The test sees that they differ, not where they come from."
 
 [[rule]]
 section = "primitives"
@@ -69,16 +74,19 @@ formal = [
 section = "primitives"
 text = "uses `crypton` (`Crypto.Cipher.ChaChaPoly1305`, `Crypto.KDF.HKDF`, `Crypto.MAC.HMAC`) only for the shared test vectors"
 app = "-"
+gap = "It is about which module uses the library, which no test reads."
 
 [[rule]]
 section = "primitives"
 text = "the CLI never talks to object storage"
 app = "-"
+gap = "It is about what the program leaves out. ge has no code for it."
 
 [[rule]]
 section = "primitives"
 text = "The encryption layer adds no Swift dependency."
 ge = "-"
+gap = "It is about Package.swift, which no test reads."
 
 [[rule]]
 section = "primitives"
@@ -120,16 +128,20 @@ gap = "Each graph has an item of its own. Their bytes aren't compared."
 section = "graph-keys"
 text = "There is no passphrase"
 ge = "-"
+gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "graph-keys"
 text = "no in-place key rotation"
 ge = "-"
+gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "graph-keys"
 text = "stores no key records or supersession records in object storage"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#keyStaysSecret"]
+gap = "The test looks for the key itself in the bucket, not for other records about it."
 
 [[rule]]
 section = "graph-keys"
@@ -187,6 +199,7 @@ formal = [
 section = "names"
 text = "The domain byte 9 is reserved"
 ge = "-"
+gap = "Nothing to run: it decides about later versions."
 
 [[rule]]
 section = "names"
@@ -214,16 +227,19 @@ formal = [
 section = "object-kinds"
 text = "3 reserved (unused in version 1), 4 reserved (unused in version 1)"
 ge = "-"
+gap = "Nothing to run: it decides about later versions."
 
 [[rule]]
 section = "object-kinds"
 text = "7 reserved for snapshots, 8 reserved (unused in version 1)"
 ge = "-"
+gap = "Nothing to run: it decides about later versions."
 
 [[rule]]
 section = "object-kinds"
 text = "Objects defined later take numbers from 10 on"
 ge = "-"
+gap = "Nothing to run: it decides about later versions."
 
 [[rule]]
 section = "object-kinds"
@@ -606,6 +622,8 @@ gap = "The exact limit isn't tested."
 section = "sealing-and-opening-in-pieces"
 text = "longer than 4 MiB when it is opened"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteSegmentsTests.swift#fetching"]
+gap = "The test has a smaller limit, and sees only that the file is gone afterwards."
 
 [[rule]]
 section = "sealing-and-opening-in-pieces"
@@ -789,6 +807,11 @@ ge = "-"
 section = "finding-the-key"
 text = "whenever the app comes to the foreground"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#keyThatAnEarlyLookFinds",
+  "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#stopsAndStartsAgain",
+]
+gap = "That the app starts the service in the foreground is not tested with a key that arrives."
 
 [[rule]]
 section = "finding-the-key"
@@ -804,6 +827,7 @@ ge = "-"
 section = "finding-the-key"
 text = "Reading the Keychain is local and makes no request."
 ge = "-"
+gap = "A property of the system. The tests have a store of keys in memory."
 
 [[rule]]
 section = "finding-the-key"
@@ -1390,6 +1414,11 @@ ge = "-"
 section = "keys-on-devices"
 text = "the app's engine on iOS, and `graph-syncd` on a Mac"
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#usedWithGe",
+  "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#refreshes",
+]
+gap = "Both take keys from a file or from memory."
 
 [[rule]]
 section = "keys-on-devices"
@@ -1405,6 +1434,8 @@ gap = "The tests observe the key without identifying the writing process."
 section = "keys-on-devices"
 text = "The Mac app makes a key when it enables sync, but it never runs an engine."
 ge = "-"
+app = ["Nodal/NodalTests/SyncSettingsTests.swift#enablesSync"]
+gap = "That it runs no engine is not tested."
 
 [[rule]]
 section = "keys-on-devices"
@@ -1417,6 +1448,7 @@ gap = "The authentication callback is simulated."
 section = "keys-on-devices"
 text = "The CLI never reads or writes keys."
 app = "-"
+gap = "It is about what the program leaves out. ge has no code for it."
 
 [[rule]]
 section = "keys-on-devices"
@@ -1586,6 +1618,7 @@ gap = "The UI test checks secure entry without probing accessibility or Mac even
 section = "keys-on-devices"
 text = "`ge` never takes a code."
 app = "-"
+gap = "ge hands all of ge sync to the service, which asks for the code itself."
 
 [[rule]]
 section = "keys-on-devices"
@@ -1628,6 +1661,7 @@ gap = "Later availability is checked without skipping the prompt."
 section = "keys-on-devices"
 text = "The prompt says what losing every copy of the key costs"
 ge = "-"
+app = ["Nodal/NodalTests/SyncSettingsTests.swift#saysWhatIsLostWithTheKey"]
 
 [[rule]]
 section = "keys-on-devices"
@@ -1663,6 +1697,7 @@ ge = "-"
 section = "a-lost-or-stolen-device"
 text = "Take it out of iCloud Keychain."
 ge = "-"
+gap = "Nothing to run: it is a step of the user."
 
 [[rule]]
 section = "a-lost-or-stolen-device"
@@ -1719,6 +1754,8 @@ app = [
 section = "a-lost-or-stolen-device"
 text = "It sends only what `G_new` lacks"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#backupFromBefore"]
+gap = "Nothing is lost in the test, but it counts no requests."
 
 [[rule]]
 section = "a-lost-or-stolen-device"
@@ -1755,6 +1792,7 @@ gap = "The test looks into the database, not at `ge sync status`."
 [[rule]]
 section = "a-lost-or-stolen-device"
 text = "first join the old graph anew in a temporary directory"
+gap = "Nothing to run: it is a step of the user."
 
 [[rule]]
 section = "a-lost-or-stolen-device"
@@ -1776,6 +1814,7 @@ app = [
 section = "a-lost-or-stolen-device"
 text = "don't run the `ge sync add` that `ge backup` printed for it"
 app = "-"
+gap = "Nothing to run: it is a step of the user."
 
 [[rule]]
 section = "lost-keys"
@@ -1786,6 +1825,7 @@ ge = "-"
 [[rule]]
 section = "lost-keys"
 text = "pause the old graph on every other device, and leave it paused until its turn"
+gap = "Nothing to run: it is a step of the user."
 
 [[rule]]
 section = "lost-keys"
@@ -1835,10 +1875,12 @@ gap = "The test still has the old key."
 section = "lost-keys"
 text = "The app's setup screen says so."
 ge = "-"
+gap = "No test reads this text of the screen."
 
 [[rule]]
 section = "lost-keys"
 text = "If a saved key code might still exist, keep `<prefix>/<old graph id hex>/`"
+gap = "Nothing to run: it is a step of the user."
 
 [[rule]]
 section = "lost-keys"

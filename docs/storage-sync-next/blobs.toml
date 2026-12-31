@@ -23,6 +23,7 @@ ge = ["cli/src/DAL/Log/Blobs.hs#stores several, also the same one twice, or none
 [[rule]]
 section = "the-local-store"
 text = "Write to a temporary file in `blobs/`."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#noNameBeforeTheContentIsFlushed"]
 
 [[rule]]
 section = "the-local-store"
@@ -147,6 +148,8 @@ app = [
 [[rule]]
 section = "the-local-store"
 text = "Programs stream blobs."
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#largeObjectsArePiecewise"]
+gap = "Only sealing and opening are measured. That no other part of a program holds a whole blob is not."
 
 [[rule]]
 section = "the-local-store"
@@ -494,6 +497,7 @@ gap = "The three numeric limits are unchecked."
 [[rule]]
 section = "large-blobs"
 text = "Version 1 doesn't chunk data."
+gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "large-blobs"
@@ -517,15 +521,19 @@ app = "-"
 [[rule]]
 section = "large-blobs"
 text = "This applies to local graphs too, since they may be synced later."
+gap = "The writers have one limit for both kinds of graph, so no test tells them apart."
 
 [[rule]]
 section = "large-blobs"
 text = "Version 1 uploads each blob in one request."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#countsWhatWasSent"]
+gap = "The largest file there is far below the limit of a request."
 
 [[rule]]
 section = "large-blobs"
 text = "Readers don't enforce this limit."
+formal = ["operations.json#largest-integers"]
 
 [[rule]]
 section = "wants-and-pins"
@@ -581,6 +589,7 @@ gap = "Only pinning is tried."
 [[rule]]
 section = "wants-and-pins"
 text = "It must do this before it commits the want."
+gap = "Not tested: a mistake shows only if the engine answers between the two steps."
 
 [[rule]]
 section = "wants-and-pins"
@@ -617,6 +626,7 @@ gap = "Neither the initial check nor the default thirty seconds is isolated."
 section = "wants-and-pins"
 text = "`ge` registers with `notify_register_file_descriptor`, so it can wait in GHC's I/O manager."
 app = "-"
+gap = "It says how, not what. The tests of waiting would fail without it."
 
 [[rule]]
 section = "wants-and-pins"
@@ -669,6 +679,7 @@ app = ["Nodal/NodalTests/EmbeddedServiceTests.swift#downloadsWhatTheUserLooksAt"
 [[rule]]
 section = "wants-and-pins"
 text = "Label texts have no pin of their own."
+gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "wants-and-pins"
@@ -730,6 +741,7 @@ ge = "-"
 section = "wants-and-pins"
 text = "The engine keeps this schedule in memory, so after a restart it tries once at once."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#triesPinnedOnesAtOnceAfterARestart"]
 
 [[rule]]
 section = "wants-and-pins"
@@ -815,6 +827,7 @@ ge = "-"
 section = "wants-and-pins"
 text = "It doesn't check the content, since that would mean reading every file at each start."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#pinningChecksNoContent"]
 
 [[rule]]
 section = "wants-and-pins"
@@ -852,6 +865,11 @@ ge = "-"
 section = "fetching"
 text = "It opens the object while streaming it, and writes each opened chunk to a temporary file in `blobs/`."
 ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#largeObjectsArePiecewise",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#cancelledInTheMiddle",
+]
+gap = "No test sees where the opened chunks go."
 
 [[rule]]
 section = "fetching"
@@ -926,10 +944,13 @@ gap = "The retry delay after corruption is unchecked."
 section = "fetching"
 text = "Another key is never tried, because the header names the key to use"
 ge = "-"
+formal = ["encryption.json#unknown-key-id"]
+gap = "The vector shows that the object is refused, not that no other key was tried."
 
 [[rule]]
 section = "collection-and-eviction"
 text = "Version 1 keeps all data and all blobs."
+gap = "Nothing to run: version 1 has no such thing."
 
 [[rule]]
 section = "collection-and-eviction"

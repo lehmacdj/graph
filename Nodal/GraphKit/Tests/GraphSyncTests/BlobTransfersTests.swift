@@ -901,6 +901,40 @@ import Testing
         #expect(comparisons.value < 10 * all, "\(comparisons.value)")
     }
 
+    /// Only the memory of the engine holds the times of the next tries.
+    @Test func triesPinnedOnesAtOnceAfterARestart() async throws {
+        let store = try makeStore(), start = ContinuousClock.now, isDown = Shared(true)
+        let hash = try #require(try await pin(Self.small(1), in: store).first)
+        let front = HookedStore(bucket)
+        front.before { _, _ in
+            guard isDown.value else { return }
+            throw ObjectStoreError.http(status: 503, code: "SlowDown", message: "", request: "GET")
+        }
+        let first = transfers(store, front, now: { start })
+        #expect(try await first.serveWants() == start + .seconds(30))
+        isDown.change { $0 = false }
+        #expect(try await first.serveWants() == start + .seconds(30))
+        #expect(!store.blobs.contains(hash))
+        #expect(try await transfers(store, front, now: { start }).serveWants() == nil)
+        #expect(store.blobs.contains(hash))
+    }
+
+    /// Pinning reads no file, so a damaged one counts as there.
+    @Test func pinningChecksNoContent() async throws {
+        let store = try makeStore()
+        let content = try store.content(Data(repeating: 1, count: 2_000))
+        let hash = try #require(content.hash)
+        try await store.write { try $0.setData(content, of: try $0.createNode()) }
+        let file = store.blobs.url(for: hash)
+        try FileManager.default.removeItem(at: file)
+        try Data("damaged".utf8).write(to: file)
+        try await store.keepAllFiles(true)
+        _ = try await store.pinArrivals(since: PinnedFiles())
+        #expect(try await store.want(for: hash)?.reasons == .pinnedByAll)
+        #expect(try await store.wants() == [])
+        #expect(throws: (any Error).self) { try store.blobs.read(hash) }
+    }
+
     /// The time that is shown with why pinned files don't come.
     @Test func whenPinnedOnesAreTriedAgain() async throws {
         let store = try makeStore(), start = ContinuousClock.now

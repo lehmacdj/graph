@@ -307,6 +307,24 @@ import Testing
         #expect(await bucket.requestCounts == requests)
     }
 
+    /// A newer program on this device wrote an element that this one doesn't know. It would be
+    /// wrong beside what this one writes.
+    @Test func writesOnlyTheElementsThatItKnows() async throws {
+        let store = try makeStore()
+        try await addNode(store)
+        try await upload(store)
+        let key = remote.key(.status(try await store.deviceID()))
+        var newer = try #require(try await status(store))
+        newer.laterElements = [.text("later")]
+        try await bucket.put(
+            key, .data(testKeys().seal(newer.encoded(), as: .status(newer.device))))
+        #expect(try await status(store)?.laterElements == [.text("later")])
+        try await addNode(store)
+        try await upload(store)
+        #expect(try await status(store)?.count == 2)
+        #expect(try await status(store)?.laterElements == [])
+    }
+
     /// The status is gone or junk: the count goes on after the log. One of a newer
     /// version is left alone.
     @Test func ownStatusThatCannotBeUsed() async throws {

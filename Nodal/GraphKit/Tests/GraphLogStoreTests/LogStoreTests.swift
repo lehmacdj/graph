@@ -343,10 +343,13 @@ import Testing
         #expect(received > 0)
     }
 
-    /// Two that look the same get the first digits of their ids.
+    /// Two that look the same get the first digits of their ids, and one without a name is
+    /// shown by them alone.
     @Test func namesOfDevices() async throws {
         let store = try scratch.store("g", mode: .synced)
-        for (n, name) in [(1, "Caf\u{e9}"), (2, " Cafe\u{301}\n"), (3, "Cafe")] {
+        for (n, name) in [
+            (1, "Caf\u{e9}"), (2, " Cafe\u{301}\n"), (3, "Cafe"), (4, " "), (5, ""),
+        ] {
             let device = testDevice(UInt8(n)).hex
             try await store.run(
                 """
@@ -354,7 +357,10 @@ import Testing
                 VALUES (x'\(device)', '\(name)', 0, 0)
                 """)
         }
-        for (n, label) in [(1, "Caf\u{e9} (010101)"), (2, "Cafe\u{301} (020202)"), (3, "Cafe")] {
+        for (n, label) in [
+            (1, "Caf\u{e9} (010101)"), (2, "Cafe\u{301} (020202)"), (3, "Cafe"), (4, "040404"),
+            (5, "050505"),
+        ] {
             // byte by byte, since `==` finds the two names equal
             #expect(try await store.label(of: testDevice(UInt8(n))).utf8.elementsEqual(label.utf8))
         }

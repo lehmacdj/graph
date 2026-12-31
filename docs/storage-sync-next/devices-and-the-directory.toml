@@ -41,6 +41,9 @@ ge = "-"
 section = "the-status-object"
 text = "program: the program and system that wrote it, for display only"
 ge = "-"
+formal = ["encryption.json#empty-texts"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#recordsStatuses"]
+gap = "That nothing depends on it is not tested."
 
 [[rule]]
 section = "the-status-object"
@@ -59,6 +62,7 @@ formal = ["encryption.json#later-elements"]
 section = "the-status-object"
 text = "If the meaning of an existing element changes, that is a new status format version under a new directory (`devices/v2/`), which version-1 readers never read."
 ge = "-"
+gap = "Nothing to run: it decides about later versions."
 
 [[rule]]
 section = "the-status-object"
@@ -89,6 +93,7 @@ ge = "-"
 section = "the-status-object"
 text = "A device writes its own status whole, with only the elements its program knows."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#writesOnlyTheElementsThatItKnows"]
 
 [[rule]]
 section = "the-status-object"
@@ -164,6 +169,7 @@ formal = [
 section = "the-status-object"
 text = "readers take the list only as a hint about losses, never as proof that a device holds a change or that nothing is missing"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#behindOnlyIfAllItsLastIDsAreHeld"]
 
 [[rule]]
 section = "the-status-object"
@@ -381,11 +387,13 @@ ge = "-"
 section = "the-directory"
 text = "A rebuilt directory loses them."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#missingAndDamagedDirectories"]
 
 [[rule]]
 section = "the-directory"
 text = "A changed meaning goes to `devices/v2/`."
 ge = "-"
+gap = "Nothing to run: it decides about later versions."
 
 [[rule]]
 section = "the-directory"
@@ -483,6 +491,8 @@ ge = "-"
 section = "the-directory"
 text = "The text says that the user can merge into the graph that is there if they have its key, and otherwise delete the object, if nothing in the bucket is needed."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#directoryOfAnotherKeyIsLeftAlone"]
+gap = "Two words of the text are checked, not what it says."
 
 [[rule]]
 section = "the-directory"
@@ -569,11 +579,14 @@ formal = ["encryption.json#live"]
 [[rule]]
 section = "device-names"
 text = "It is not stored in changes, so a renamed device shows its new name on every version it ever wrote."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#updatesTheStatus"]
+gap = "The test has the new name in the status and the list. No test looks at a version from before."
 
 [[rule]]
 section = "device-names"
 text = "**macOS:** the hostname, not the computer name."
 ge = "-"
+gap = "The name comes from gethostname, and the tests set their own."
 
 [[rule]]
 section = "device-names"
@@ -585,26 +598,31 @@ gap = "The uploader sees the new name but the discovery schedule is unchecked."
 [[rule]]
 section = "device-names"
 text = "If two databases share a device id, the name is that of the last one to write the status."
+gap = "Not tested: the copies in the tests have one name."
 
 [[rule]]
 section = "device-names"
 text = "**iOS and iPadOS:** the user-assigned device name, if Apple grants the app the entitlement `com.apple.developer.device-information.user-assigned-device-name`."
 ge = "-"
+gap = "It depends on what Apple grants. No test runs with the entitlement."
 
 [[rule]]
 section = "device-names"
 text = "Otherwise the user sets a name on the sync page, which defaults to the model (`UIDevice.current.model`: \"iPhone\" or \"iPad\")."
 ge = "-"
+gap = "No test opens the field for the name."
 
 [[rule]]
 section = "device-names"
 text = "It is kept in the app's defaults, one per device and not per graph."
 ge = "-"
+gap = "No test opens the field for the name."
 
 [[rule]]
 section = "device-names"
 text = "If the entitlement is granted, the field stays as an override."
 ge = "-"
+gap = "It depends on what Apple grants. No test runs with the entitlement."
 
 [[rule]]
 section = "device-names"
@@ -636,6 +654,7 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#namesOfDevic
 [[rule]]
 section = "device-names"
 text = "an empty name shows as the short id"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#namesOfDevices"]
 
 [[rule]]
 section = "device-names"
@@ -700,6 +719,7 @@ gap = "The Haskell assertion checks only names."
 [[rule]]
 section = "device-names"
 text = "They write there only to ask for a retirement."
+gap = "Nothing compares the table before and after what a client does."
 
 [[rule]]
 section = "device-names"

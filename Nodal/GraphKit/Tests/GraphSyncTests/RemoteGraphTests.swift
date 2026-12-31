@@ -447,12 +447,16 @@ func testStatus(
         _ = try await remote.write(testStatus(1), over: nil)
         #expect(try await remote.addToDirectory([testDevice(2)])
             == [testDevice(1), testDevice(2)])
+        // What a later version added is lost with it.
+        _ = try await store.delete(remote.key(.directory))
+        _ = try await remote.write(
+            DeviceDirectory(
+                graph: testGraph, devices: [testDevice(1)], laterElements: [.text("later")]),
+            over: nil)
         try await store.put(remote.key(.directory), .data(Data("nonsense".utf8)))
         #expect(try await remote.addToDirectory([]) == [testDevice(1)])
-        guard case .valid = try await directory() else {
-            Issue.record("the directory was not repaired")
-            return
-        }
+        #expect(try await directory()
+            == .valid(DeviceDirectory(graph: testGraph, devices: [testDevice(1)])))
     }
 
     @Test func directoryOfANewerVersionIsLeftAlone() async throws {
@@ -477,7 +481,9 @@ func testStatus(
         await #expect(throws: error) { try await remote.directory() }
         await #expect(throws: error) { try await remote.addToDirectory([testDevice(1)]) }
         #expect(await store.object(key) == bytes)
-        for part in [key, other.id.hex, testKeys().id.hex, "(wrong-graph-key)"] {
+        for part in [
+            key, other.id.hex, testKeys().id.hex, "(wrong-graph-key)", "--merge", "delete",
+        ] {
             #expect("\(error)".contains(part))
         }
 

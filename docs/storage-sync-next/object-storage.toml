@@ -116,11 +116,13 @@ formal = [
 section = "layout"
 text = "A new envelope version or a new plaintext format uses a new component"
 ge = "-"
+gap = "Nothing to run: it decides about later versions."
 
 [[rule]]
 section = "layout"
 text = "readers of version 1 never read it"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerFormats"]
 
 [[rule]]
 section = "content-named-objects-and-bookkeeping-objects"
@@ -163,6 +165,7 @@ gap = "The model assumes a readable initial object and two writers."
 section = "what-a-provider-must-offer"
 text = "The default provider is Cloudflare R2"
 ge = "-"
+gap = "Nothing to run: it is what the guides recommend."
 
 [[rule]]
 section = "what-a-provider-must-offer"
@@ -297,6 +300,7 @@ ge = "-"
 section = "what-a-provider-must-offer"
 text = "Nothing in the protocol depends on whether a listing's start position is inclusive."
 ge = "-"
+gap = "The stores in the tests all leave the start position out."
 
 [[rule]]
 section = "what-a-provider-must-offer"
@@ -362,6 +366,7 @@ ge = "-"
 section = "what-a-provider-must-offer"
 text = "The objects and their names are the same as on S3"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#syncsTwoDevices"]
 
 [[rule]]
 section = "what-a-provider-must-offer"
@@ -398,6 +403,7 @@ gap = "Only conditional GET is checked."
 section = "what-a-provider-must-offer"
 text = "One Put Blob request may be up to 5,000 MiB"
 ge = "-"
+gap = "Taken from Azure's documentation. No test sends so much."
 
 [[rule]]
 section = "what-a-provider-must-offer"
@@ -449,6 +455,7 @@ gap = "The simulated service changes its ETag on an identical write."
 section = "what-a-provider-must-offer"
 text = "Nothing may rely on equal bytes keeping an ETag."
 ge = "-"
+gap = "No test writes equal bytes again to see what depends on it."
 
 [[rule]]
 section = "what-a-provider-must-offer"
@@ -501,6 +508,7 @@ gap = "The parser checks the missing policy error, not the explanation."
 section = "what-a-provider-must-offer"
 text = "The policy has an expiry date"
 ge = "-"
+gap = "infra/buckets sets it. Its tests pretend to be Azure and look at no date."
 
 [[rule]]
 section = "what-a-provider-must-offer"
@@ -561,6 +569,8 @@ gap = "Atomic results and a lock file do not establish the lock scope."
 section = "what-a-provider-must-offer"
 text = "Objects are encrypted there too, with a fixed test key."
 ge = "-"
+app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#usedWithGe"]
+gap = "The key there is made for the graph, as elsewhere."
 
 [[rule]]
 section = "conditional-writes"
@@ -798,6 +808,8 @@ gap = "Chunked sealing is checked outside the upload path."
 section = "segments"
 text = "uploaded in one request"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#stopsAfterEachRequest"]
+gap = "No large segment is sent there."
 
 [[rule]]
 section = "segments"
@@ -817,6 +829,8 @@ ge = "-"
 section = "segments"
 text = "opens a segment larger than 4 MiB into a temporary file in the engine's cache"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteSegmentsTests.swift#fetching"]
+gap = "The test has a smaller limit, and sees only that the file is gone afterwards."
 
 [[rule]]
 section = "segments"
@@ -901,7 +915,7 @@ formal = [
 [[rule]]
 section = "how-readers-check-a-segment"
 text = "every integer of its framing after the format version is below 2^63"
-gap = "No excessive value is isolated from a name mismatch."
+gap = "No name can have such a position, so a segment with one fails by its name first."
 
 [[rule]]
 section = "how-readers-check-a-segment"
@@ -1081,6 +1095,7 @@ ge = "-"
 section = "how-readers-check-a-segment"
 text = "which is tried again at the next discovery"
 ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#damageFromTransit"]
 
 [[rule]]
 section = "how-readers-check-a-segment"
