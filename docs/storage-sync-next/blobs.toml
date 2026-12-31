@@ -49,7 +49,8 @@ section = "the-local-store"
 text = "Flush `blobs/<aa>/` and `blobs/`, so that the rename is durable."
 formal = ["engine/swift/Power.swift#checkKills"]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#filesThatAreThereAreFlushed"]
-gap = "For ge, the order of flush and rename isn't checked."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes no change that names a blob before the directory of blobs is flushed"]
+gap = "For ge, not of `blobs/<aa>/`."
 
 [[rule]]
 section = "the-local-store"
@@ -72,14 +73,19 @@ gap = "The tests replace the path before the edit, not during the transaction."
 section = "the-local-store"
 text = "Only then commit that transaction."
 formal = ["engine/swift/Power.swift#checkKills"]
-ge = ["cli/src/DAL/Log/StoreSpec.hs#has the blobs stored before the change that refers to them"]
-gap = "The test requires a stored file, not durable flushes before commit."
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#has the blobs stored before the change that refers to them",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes no change that names a blob before the directory of blobs is flushed",
+]
 
 [[rule]]
 section = "the-local-store"
 text = "A program that stores several files does each step for a whole group before it goes on to the next, so that one full flush serves them all."
-ge = ["cli/src/DAL/Log/Blobs.hs#stores several, also the same one twice, or none if one can't be written"]
-gap = "The group fails together on read error but flush ordering is unchecked."
+ge = [
+  "cli/src/DAL/Log/Blobs.hs#stores several, also the same one twice, or none if one can't be written",
+  "cli/src/DAL/Log/Blobs.hs#gives no file its name before all of them are flushed",
+]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#noNamesBeforeTheContentsAreFlushed"]
 
 [[rule]]
 section = "the-local-store"

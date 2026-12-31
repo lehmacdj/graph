@@ -226,7 +226,7 @@ text = "goes ahead. Its deletion replaces every version"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#replaces every current version of the nodes whose data it changes, and no other",
 ]
-app = []
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#deletingANodeInConflict"]
 
 [[rule]]
 section = "ge"

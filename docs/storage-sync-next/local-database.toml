@@ -116,6 +116,8 @@ text = "The database is in WAL mode, with `foreign_keys` off"
 ge = [
   "cli/src/DAL/Log/StoreSpec.hs#sets on every connection what makes commits durable",
 ]
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#everyConnectionFlushesFully"]
+gap = "For GraphKit, only that `foreign_keys` is off."
 
 [[rule]]
 section = "connections-and-transactions"

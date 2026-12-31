@@ -242,8 +242,8 @@ text = "A construction step out of `labels` resolves a bare text only to the pla
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds both the plain label and what the index has under a text",
 ]
-app = "-"
-gap = "No test indexes a second label under a text that is indexed already."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#indexedLabels"]
+gap = "For ge, none indexes a second label under a text that is indexed already. It refuses that if a path leads to `labels`."
 
 [[rule]]
 section = "the-label-index"
@@ -666,6 +666,7 @@ app = [
 section = "typing-labels"
 text = "A plain label or a name whose data is in conflict has the text of each of its current versions."
 app = ["Nodal/NodalTests/LogGraphRepositoryTests.swift#namesInConflict"]
+ge = ["cli/src/DAL/Log/LabelsSpec.hs#finds a label in conflict by either text"]
 
 [[rule]]
 section = "typing-labels"

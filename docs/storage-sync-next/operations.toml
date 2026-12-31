@@ -421,11 +421,13 @@ gap = "Copies are checked, but ordering by device is not isolated."
 section = "the-operation-map"
 text = "the first 8 digits of the newest commit that the build has in common with `main`"
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/ProgramTextTests.swift#writeCommit"]
+ge = ["cli/src/Utils/ProgramAtBuild.hs#names the commit, and says whether sources differ from it"]
 
 [[rule]]
 section = "the-operation-map"
 text = "with a `+` after it if the program's source files differed"
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/ProgramTextTests.swift#writeCommit"]
+ge = ["cli/src/Utils/ProgramAtBuild.hs#names the commit, and says whether sources differ from it"]
 
 [[rule]]
 section = "the-operation-map"
@@ -436,6 +438,7 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/ProgramTextTests.swift#textOfABu
 section = "the-operation-map"
 text = "one without either writes only the program's name"
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/ProgramTextTests.swift#text"]
+ge = ["cli/src/Utils/ProgramAtBuild.hs#names the commit, and says whether sources differ from it"]
 
 [[rule]]
 section = "the-operation-map"
@@ -1030,7 +1033,8 @@ gap = "`split` is unchecked."
 section = "set-data"
 text = "A writer refers to a hash only when it holds the blob, or when the hash is current."
 ge = ["cli/src/DAL/Log/StoreSpec.hs#has the blobs stored before the change that refers to them"]
-gap = "New content is checked, but copies by hash and the current-hash exception are not."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#keepsNoVersionThatIsGone"]
+gap = "For ge, new content is checked, but copies by hash and the current-hash exception are not."
 
 [[rule]]
 section = "limits"

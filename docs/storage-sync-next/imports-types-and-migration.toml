@@ -34,7 +34,7 @@ app = "-"
 section = "url-imports"
 text = "A new session downloads a URL again"
 app = "-"
-gap = "It needs a web server."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#keeps what a URL led to when its content has changed"]
 
 [[rule]]
 section = "where-imported-urls-are-stored"
