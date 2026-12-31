@@ -44,6 +44,7 @@ Options, off in the controls
 """
 import unittest
 from collections import namedtuple
+from concurrent.futures import ProcessPoolExecutor
 
 from search import search
 
@@ -221,11 +222,16 @@ def explore(keys="KK", faults=(), places=1, waits=True, **options):
 
 class FirstSync(unittest.TestCase):
     def test_one_copy_goes_on_and_the_other_can_merge(self):
-        for keys in "KK", "KL", "LK":
+        cases = [
+            (keys, faults, places) for keys in ("KK", "KL", "LK")
             for faults, places in (
-                    ((), 1), (("disk",), 1), (("copy",), 1), ((), 2)):
-                with self.subTest(keys=keys, faults=faults, places=places):
-                    _, found, stuck = explore(keys, faults, places)
+                ((), 1), (("disk",), 1), (("copy",), 1), ((), 2))]
+        # In processes of their own, since these are most of the time that
+        # all models take
+        with ProcessPoolExecutor(4) as pool:
+            results = pool.map(explore, *zip(*cases))
+            for case, (_, found, stuck) in zip(cases, results, strict=True):
+                with self.subTest(case=case):
                     self.assertIsNone(found)
                     self.assertIsNone(stuck)
 
