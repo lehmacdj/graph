@@ -32,6 +32,8 @@ public struct GraphSyncState: Sendable, Equatable {
     public var missing = 0
     /// Empty while no engine runs.
     public var activity = EngineActivity()
+    /// Whether every file is to be on this device.
+    public var keepsAllFiles = false
     /// How far a repair of the bucket is.
     public var repair: RepairStage?
     /// Whether the bucket is being repaired, except while changes are sent for that: the upload of
@@ -109,6 +111,7 @@ public struct GraphSyncState: Sendable, Equatable {
             awaited = try await store.awaitedHistory()
         }
         history = try await store.historyProgress()
+        keepsAllFiles = try await store.keepsAllFiles()
         // By the index, since the app reads this after each change of the database, and an exact
         // count reads the whole table. `ge sync status` has that.
         unsent = try await store.unsentChanges().count

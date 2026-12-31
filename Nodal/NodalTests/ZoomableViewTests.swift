@@ -3,8 +3,13 @@
 //  Nodal
 //
 
+import GraphEncryption
+@testable import GraphLogStore
+import GraphStore
+import GraphSync
 @testable import Nodal
 import SwiftUI
+import SyncService
 import Testing
 import UIKit
 
@@ -111,45 +116,110 @@ private struct PreventSleepingHost: View {
     }
 }
 
-/// Toggling whether sleep is prevented must not change the structural identity
-/// of the content. `ImageView` toggles it whenever the navigation chrome is
-/// shown or hidden, and a change of identity recreates the `ZoomableView`,
-/// discarding its zoom and scroll position.
-///
-/// The idle timer must follow the last value however fast the value changes.
-/// Bursts of changes a few milliseconds apart fall between two frames, where
-/// SwiftUI skips actions of `onChange`.
+/// One at a time, since they look at what the whole app has only once.
 @MainActor
-@Test func togglingPreventSleepingPreservesContentIdentity() async throws {
-    #expect(!UIApplication.shared.isIdleTimerDisabled, "something else prevents sleep")
-    let toggle = Toggle()
-    let counter = AppearanceCounter()
-    let host = UIHostingController(
-        rootView: PreventSleepingHost(toggle: toggle, counter: counter)
-    )
-    let window = try await makeWindow(size: CGSize(width: 100, height: 100))
-    window.rootViewController = host
-    window.makeKeyAndVisible()
-    try await eventually("the content to appear", timeout: .seconds(60)) {
-        counter.count == 1
+@Suite(.serialized) struct PreventSleepingTests {
+    /// Toggling whether sleep is prevented must not change the structural identity
+    /// of the content. `ImageView` toggles it whenever the navigation chrome is
+    /// shown or hidden, and a change of identity recreates the `ZoomableView`,
+    /// discarding its zoom and scroll position.
+    ///
+    /// The idle timer must follow the last value however fast the value changes.
+    /// Bursts of changes a few milliseconds apart fall between two frames, where
+    /// SwiftUI skips actions of `onChange`.
+    @Test func togglingPreventSleepingPreservesContentIdentity() async throws {
+        #expect(!UIApplication.shared.isIdleTimerDisabled, "something else prevents sleep")
+        let toggle = Toggle()
+        let counter = AppearanceCounter()
+        let host = UIHostingController(
+            rootView: PreventSleepingHost(toggle: toggle, counter: counter)
+        )
+        let window = try await makeWindow(size: CGSize(width: 100, height: 100))
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        try await eventually("the content to appear", timeout: .seconds(60)) {
+            counter.count == 1
+        }
+
+        for _ in 0..<20 {
+            for _ in 0..<5 {
+                toggle.isOn.toggle()
+                try await Task.sleep(for: .milliseconds(3))
+            }
+            try await eventually(
+                "the idle timer to be \(toggle.isOn ? "disabled" : "enabled")",
+                timeout: .seconds(60)
+            ) {
+                UIApplication.shared.isIdleTimerDisabled == toggle.isOn
+            }
+        }
+        #expect(counter.count == 1, "content was recreated when toggling")
+
+        window.isHidden = true
+        try await eventually("the idle timer to be enabled", timeout: .seconds(60)) {
+            !UIApplication.shared.isIdleTimerDisabled
+        }
     }
 
-    for _ in 0..<20 {
-        for _ in 0..<5 {
-            toggle.isOn.toggle()
-            try await Task.sleep(for: .milliseconds(3))
+    /// The screen stays on while the engine receives files, and no longer if nothing arrives.
+    @Test func screenStaysOnWhileFilesArrive() async throws {
+        #expect(!UIApplication.shared.isIdleTimerDisabled, "something else prevents sleep")
+        let directory = FileManager.default.temporaryDirectory
+            .appending(path: "PreventSleepingTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = try await LogGraphRepository.createGraph(
+            at: directory.appending(path: "g", directoryHint: .isDirectory), options: .app)
+        let remote = RemoteOptions(endpoint: "file:///b", bucket: "b", prefix: "p")
+        _ = try await SyncSetup(remote: remote.remote, keys: InMemoryGraphKeyStore())
+            .add(store, to: InMemoryObjectStore())
+        let graph = try await store.graphID()
+        let configuration = ConfigurationFile(url: directory.appending(path: "service/config.json"))
+        try configuration.change {
+            $0.set(GraphConfiguration(
+                directory: store.directory.path, ConfiguredGraph(graph, remote: remote)))
         }
-        try await eventually(
-            "the idle timer to be \(toggle.isOn ? "disabled" : "enabled")",
-            timeout: .seconds(60)
-        ) {
-            UIApplication.shared.isIdleTimerDisabled == toggle.isOn
+        let engine = try await EngineLock.acquire(graph: store.directory)
+        defer { withExtendedLifetime(engine) {} }
+        // as the engine does, which has a store of its own
+        let other = try LogStore(at: store.directory, options: .app)
+        func receive(_ done: Int?) async throws {
+            try await other.setActivity(EngineActivity(receiving: done.map { .init(done: $0, all: 9) }))
         }
-    }
-    #expect(counter.count == 1, "content was recreated when toggling")
+        let window = try await makeWindow(size: CGSize(width: 100, height: 100))
+        defer { window.isHidden = true }
+        func show(isAwaited: Bool, patience: Duration) {
+            let status = GraphSyncStatus(
+                store: store,
+                context: ServiceContext(
+                    configuration: configuration, workingDirectory: directory, keys: InMemoryGraphKeyStore(),
+                    credentials: InMemoryCredentialStore()))
+            window.rootViewController = UIHostingController(
+                rootView: Color.red
+                    .modifier(PreventSleepingWhileReceiving(isAwaited: isAwaited, patience: patience))
+                    .environment(status))
+            window.makeKeyAndVisible()
+        }
+        func staysOn(_ isOn: Bool, _ comment: String) async throws {
+            try await eventually(comment, timeout: .seconds(60)) {
+                UIApplication.shared.isIdleTimerDisabled == isOn
+            }
+        }
 
-    window.isHidden = true
-    try await eventually("the idle timer to be enabled", timeout: .seconds(60)) {
-        !UIApplication.shared.isIdleTimerDisabled
+        show(isAwaited: true, patience: .seconds(600))
+        try await receive(1)
+        try await staysOn(true, "the screen to stay on")
+        try await receive(nil)
+        try await staysOn(false, "the end after the last file")
+
+        try await receive(1)
+        try await staysOn(true, "the screen to stay on again")
+        show(isAwaited: false, patience: .seconds(600))
+        try await staysOn(false, "the end when nobody waits")
+
+        show(isAwaited: true, patience: .milliseconds(500))
+        try await staysOn(true, "the screen to stay on for a while")
+        try await staysOn(false, "the end since nothing arrives")
+        try await receive(2)
+        try await staysOn(true, "the screen to stay on for the next file")
     }
 }

@@ -93,6 +93,7 @@ private struct VersionRow: View {
                 data = update
             }
         }
+        .preventSleepingWhileReceiving(attempt > 0 && data.loaded == nil)
         .sheet(isPresented: $showingAll) {
             NavigationStack {
                 VersionContent(data: data, isPreview: false)

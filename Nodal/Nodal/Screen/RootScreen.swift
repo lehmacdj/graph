@@ -107,6 +107,8 @@ struct RootScreen: View {
             if phase == .done, case .failed = graphRepository { GraphSessions.shared.reopen(location.url) }
         }
         .navigationViewStyle(StackNavigationViewStyle())
+        .preventSleepingWhileReceiving(syncSettings?.status.state?.keepsAllFiles == true)
+        .environment(syncSettings?.status)
     }
 
     @ToolbarContentBuilder private var syncItem: some ToolbarContent {

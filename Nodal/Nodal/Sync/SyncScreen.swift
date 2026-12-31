@@ -312,11 +312,16 @@ private struct FilesSection: View {
                 "Keep all files on this device",
                 isOn: Binding(get: { details.keepsAllFiles }, set: settings.keepAllFiles))
         } footer: {
-            Text("""
-                Otherwise the data of a node is downloaded when it is shown first, or if it is larger than \
-                20 MB, when you ask for it there. All files include those of replaced versions, so that a \
-                backup of this device is complete. Turning it off deletes nothing.
-                """)
+            VStack(alignment: .leading, spacing: 8) {
+                Text("""
+                    Otherwise the data of a node is downloaded when it is shown first, or if it is larger than \
+                    20 MB, when you ask for it there. All files include those of replaced versions, so that a \
+                    backup of this device is complete. Turning it off deletes nothing.
+                    """)
+                #if !targetEnvironment(macCatalyst)
+                Text("Files are downloaded only while this app is open. The screen stays on while they arrive.")
+                #endif
+            }
         }
     }
 }

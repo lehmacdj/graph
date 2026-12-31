@@ -145,6 +145,7 @@ struct NodeScreen: View {
         } else {
             links(state)
                 .refreshable { await vm.reload() }
+                .preventSleepingWhileReceiving(state.data.isAwaited)
         }
     }
 

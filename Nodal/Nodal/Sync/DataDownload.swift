@@ -156,7 +156,12 @@ struct DataDownloads: Sendable {
         "This data isn't on this device, and sync isn't running. "
             + "It is downloaded once sync runs again\(SyncAdvice.app.serviceStart) "
             + "(sync-service-not-running)", .waits)
+    #if targetEnvironment(macCatalyst)
+    private static let goesOn = "goes on"
+    #else
+    private static let goesOn = "goes on while this app is open"
+    #endif
     private static let takesLong = DataProblem(
-        "The data hasn't arrived yet. The download goes on, and the data is shown when it is here "
+        "The data hasn't arrived yet. The download \(goesOn), and the data is shown when it is here "
             + "(blob-download-timeout)", .waits)
 }

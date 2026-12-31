@@ -75,6 +75,15 @@ enum NeededData: Equatable, Sendable {
     var loaded: DataWithURL? {
         if case .loaded(let data) = self { data } else { nil }
     }
+
+    /// Whether it can still come by itself, and was asked for.
+    var isAwaited: Bool {
+        switch self {
+        case .pending: true
+        case .unavailable(_, let problem): problem.kind == .waits
+        case .noData, .loaded, .offered: false
+        }
+    }
 }
 
 enum DataNeed: Comparable {

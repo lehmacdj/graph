@@ -763,6 +763,10 @@ public struct GraphActions: Sendable {
                     + "\(left) of it is left alone. The download stops there, and goes on by itself once "
                     + "there is more space (not-enough-space)")
             }
+            #if os(iOS) && !targetEnvironment(macCatalyst)
+            lines.append("Files are downloaded only while this app is open. The screen stays on while they "
+                + "arrive")
+            #endif
         }
         if files.waitingChanges > 0 {
             lines.append("\(shownNumber(files.waitingChanges)) "
