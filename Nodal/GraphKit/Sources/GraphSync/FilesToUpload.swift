@@ -142,7 +142,7 @@ struct FilesToUpload {
         let hasLarge = inFlight.contains { all[$0]!.isLarge }
         var next: Entry?
         for size in Size.allCases where !(size == .large && hasLarge) {
-            guard let entry = first(of: \.due[size.rawValue]) else { continue }
+            guard let entry = Self.first(of: &due[size.rawValue], in: all, looks: &looks) else { continue }
             let isBefore = next.map {
                 isSmallFirst ? entry.lastFailure < $0.lastFailure : Entry.isBefore(entry, $0)
             }
@@ -168,17 +168,20 @@ struct FilesToUpload {
 
     /// Afterwards, the first of `later` is right, and not yet due.
     private mutating func takeDue(at now: ContinuousClock.Instant) {
-        while let entry = first(of: \.later), entry.retry! <= now {
+        while let entry = Self.first(of: &later, in: all, looks: &looks), entry.retry! <= now {
             later.removeFirst()
             insert(entry, isDue: true)
         }
     }
 
-    private mutating func first(of heap: WritableKeyPath<Self, Heap>) -> Entry? {
-        while let entry = self[keyPath: heap].first {
+    /// It gets the heap itself, since a key path into `due` would copy all entries at each change.
+    private static func first(
+        of heap: inout Heap, in all: [ContentHash: File], looks: inout Int
+    ) -> Entry? {
+        while let entry = heap.first {
             looks += 1
             if all[entry.hash].flatMap({ Entry(entry.hash, $0) }) == entry { return entry }
-            self[keyPath: heap].removeFirst()
+            heap.removeFirst()
         }
         return nil
     }
