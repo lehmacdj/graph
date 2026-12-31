@@ -411,6 +411,27 @@ import Testing
         #expect(heldBack.allSatisfy { $0.reason.hasSuffix("(damaged-change)") })
     }
 
+    /// The others wait too, and the error says what helps.
+    @Test func appliesNothingBesideADamagedPage() async throws {
+        // One of them is on the page that is damaged.
+        let pending = """
+            UPDATE change SET state = 1 WHERE n BETWEEN 30 AND 60;
+            DELETE FROM data WHERE change BETWEEN 30 AND 60;
+            DELETE FROM node WHERE change BETWEEN 30 AND 60
+            """
+        let sound = try await original(then: pending)
+        for (store, isDamaged) in [
+            (try LogStore(at: try directory("sound", of: sound.pages), options: scratch.options), false),
+            (try await damaged("a page of the table", then: pending), true),
+        ] {
+            let settled = await store.applyPendingChanges()
+            #expect(settled.isComplete != isDamaged)
+            #expect(settled.errors.count == (isDamaged ? 1 : 0))
+            #expect(settled.errors.allSatisfy { "\($0)".contains("fsck says what helps") })
+            #expect(try await store.count("change WHERE state = 1 AND state IN (1, 2)") == (isDamaged ? 31 : 0))
+        }
+    }
+
     /// It is damage of the index, and no lack of memory (SQLITE_NOMEM).
     @Test func unsentIndexWithAWrongLength() async throws {
         // SQLite reads the index only if some are sent.

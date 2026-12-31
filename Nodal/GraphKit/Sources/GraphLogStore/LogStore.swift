@@ -820,7 +820,8 @@ public actor LogStore {
         """
 
     /// Settles every change in this state again. One that fails doesn't hold up
-    /// the others. The engine can be stopped between two transactions.
+    /// the others, unless it meets a damaged page: SQLite commits nothing after that. The engine
+    /// can be stopped between two transactions.
     func settleChanges(in state: ChangeState, by writer: Writer) async -> SettledChanges {
         var all = SettledChanges()
         // Damage can give a change any number.
