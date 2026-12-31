@@ -20,6 +20,8 @@ module DAL.SQLite.Database
     graphMode,
     graphMaintenance,
     inMaintenance,
+    readOfHistory,
+    stillReading,
     checkNotRemoved,
     metaInteger,
     optionalMetaInteger,
@@ -256,13 +258,34 @@ graphMaintenance conn =
 checkNotRemoved :: Connection -> IO ()
 checkNotRemoved conn =
   graphMaintenance conn >>= \case
-    Just "removing" -> throwIO (inMaintenance "removing")
+    Just "removing" -> throwIO (inMaintenance "removing" Nothing)
     _ -> pure ()
 
 -- | Refuse to write while the sync engine maintains the database
 checkNoMaintenance :: Connection -> IO ()
 checkNoMaintenance conn =
-  graphMaintenance conn >>= traverse_ (throwIO . inMaintenance)
+  graphMaintenance conn >>= traverse_ \what ->
+    readOfHistory conn what >>= throwIO . inMaintenance what
+
+-- | How many percent of the segments in the bucket a new device has read, once
+-- it has listed them. The app and @ge sync status@ count the same
+-- (GraphLogStore/EnteringABucket.swift).
+readOfHistory :: Connection -> Text -> IO (Maybe Int64)
+readOfHistory conn what
+  | what /= "joining" = pure Nothing
+  | otherwise =
+      query
+        conn
+        "SELECT 100 * done / max(value, done) FROM sync_state, (SELECT count(*) AS done FROM segment)\
+        \ WHERE key = 'joining_total' AND typeof(value) = 'integer' AND max(value, done) > 0"
+        []
+        <&> \rows -> headMay [percent | [SQLInteger percent] <- rows]
+
+-- | That a device still reads the history, given 'readOfHistory'
+stillReading :: Maybe Int64 -> Text
+stillReading percent =
+  "this device is still reading the graph's history"
+    <> maybe "" (\p -> " (" <> tshow p <> "% read)") percent
 
 -- | What every transaction that may write checks first, after @BEGIN
 -- IMMEDIATE@: that the schema is not newer, that the mode is one this
@@ -274,9 +297,14 @@ checkWritable known conn = do
   _ <- graphMode conn
   checkNoMaintenance conn
 
--- | Why a write is refused while the database is maintained
-inMaintenance :: Text -> UserError
-inMaintenance = \case
+-- | Why a write is refused while the database is maintained in this way, given
+-- 'readOfHistory'
+inMaintenance :: Text -> Maybe Int64 -> UserError
+inMaintenance maintenance percent = case maintenance of
+  "joining" ->
+    OtherError $
+      stillReading percent
+        <> ", and can change it when that is done (graph-in-maintenance: joining)"
   "rebuilding" ->
     OtherError $
       "the graph is being rebuilt; try again shortly"

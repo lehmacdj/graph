@@ -27,7 +27,9 @@ import DAL.SQLite.Database
     graphMaintenance,
     inMaintenance,
     isSQLiteGraph,
+    readOfHistory,
     refuseMissingDatabase,
+    stillReading,
   )
 import DAL.Serialization (doesNodeExist, initializeGraph, serializeNodeEx)
 import Data.ByteString (hGet)
@@ -222,8 +224,9 @@ openGraph =
     -- them
     SQLiteStore g ->
       catchingDatabaseErrors (graphMaintenance g.database) >>= \case
-        Just "removing" -> throwError (inMaintenance "removing")
-        Just what -> pure (Maintained what)
+        Just "removing" -> throwError (inMaintenance "removing" Nothing)
+        Just what ->
+          Maintained what <$> catchingDatabaseErrors (readOfHistory g.database what)
         -- looked for first in a transaction that only reads, which waits
         -- for no other writer
         Nothing -> do
@@ -273,14 +276,14 @@ openGraph =
 
 -- | What a command that reads a SQLite graph is told while the sync service
 -- maintains it (docs/storage-sync-next/rebuilding-and-recovery.md)
-incompleteWhileMaintained :: Text -> UserError
-incompleteWhileMaintained what =
+incompleteWhileMaintained :: Text -> Maybe Int64 -> UserError
+incompleteWhileMaintained what percent =
   OtherError $
     "warning: "
-      <> ( if what == "rebuilding"
-             then "the sync service is rebuilding the graph"
-             else "the sync service is changing the graph (" <> what <> ")"
-         )
+      <> case what of
+        "rebuilding" -> "the sync service is rebuilding the graph"
+        "joining" -> stillReading percent
+        _ -> "the sync service is changing the graph (" <> what <> ")"
       <> ", so what is read of it may be incomplete, and changes are refused"
       <> " until it is done (graph-in-maintenance: "
       <> what
@@ -289,9 +292,10 @@ incompleteWhileMaintained what =
 -- | Whether 'openGraph' made the graph ready
 data Opened
   = Ready
-  | -- | the sync service maintains the SQLite graph (in the way given):
-    -- commands that only read it go on, and nothing is added to it
-    Maintained Text
+  | -- | the sync service maintains the SQLite graph (in the way given, with
+    -- 'readOfHistory'): commands that only read it go on, and nothing is added
+    -- to it
+    Maintained Text (Maybe Int64)
 
 -- | What 'openingOnce' keeps for a run of ge
 data OpenedGraph = OpenedGraph
@@ -333,8 +337,8 @@ openingOnce ref = \case
     unless current.open $
       openGraph >>= \case
         Ready -> writeIORef ref current {open = True}
-        Maintained what -> do
-          unless current.toldMaintained $ warn (incompleteWhileMaintained what)
+        Maintained what percent -> do
+          unless current.toldMaintained $ warn (incompleteWhileMaintained what percent)
           writeIORef ref current {toldMaintained = True}
   OpenAgain -> modifyIORef' ref \current -> current {open = False}
 

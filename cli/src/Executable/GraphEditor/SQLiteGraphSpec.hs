@@ -1391,6 +1391,35 @@ spec_sqliteGraph = againIfGeIsKilled do
       decodeUtf8 err `shouldNotSatisfy` (("only fsck and fix" :: Text) `isInfixOf`)
       withLogGraph "ge test" (pure ()) dir \g ->
         query g.database "SELECT count(*) FROM node" [] `shouldReturn` [[SQLInteger 0]]
+  it "says how much of the history a new device has read, also when it refuses a change" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          sql statement = withLogGraph "ge test" (pure ()) dir \g -> executeScript g.database statement
+          says read' = do
+            let incomplete =
+                  "warning: this device is still reading the graph's history"
+                    <> read'
+                    <> ", so what is read of it may be incomplete, and changes are refused until it"
+                    <> " is done (graph-in-maintenance: joining)\n"
+            ge dir ["-e", "ls"] `shouldReturn` (0, "no targets\n", incomplete)
+            (code, _, err) <- ge dir ["-e", "mk a"]
+            (code, err)
+              `shouldBe` ( 1,
+                           incomplete
+                             <> "this device is still reading the graph's history"
+                             <> read'
+                             <> ", and can change it when that is done (graph-in-maintenance: joining)\n"
+                         )
+      createLogGraph dir
+      sql "INSERT INTO meta VALUES ('maintenance', 'joining')"
+      -- before the first listing
+      says ""
+      sql "INSERT INTO sync_state VALUES ('joining_total', 0)"
+      says ""
+      sql "UPDATE sync_state SET value = 3"
+      says " (0% read)"
+      sql "INSERT INTO segment (device, first, last, tag) VALUES (x'00', 1, 1, x'00')"
+      says " (33% read)"
   it "warns of changes that damage took out of the log, also of a local graph" $
     inScratch \scratch -> do
       let dir = scratch </> "g"

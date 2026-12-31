@@ -518,7 +518,10 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#readsTheHistory",
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#saysWhatGoesOnInOneLine",
 ]
-gap = "The progress formatter is checked separately from either user interface."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says how much of the history a new device has read, also when it refuses a change",
+]
+gap = "The progress formatter is checked separately from the app's user interface."
 
 [[rule]]
 section = "new-devices"
