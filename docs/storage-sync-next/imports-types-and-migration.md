@@ -121,7 +121,8 @@ A command of `ge` that sets a node's data corrects its types in the same change,
 **Questions before the import.** What can't be carried over as it is gets settled only in the new graph, and the user chooses how. A list of what to change in the old graph first would be overwhelming.
 
 - **Enter never drops anything,** so that it is safe to press it at every question. Where every answer would drop something, it stops the import or looks at the source again, also where the other answer is the usual one. [AGENT CHOICE: import-questions]
-- **Damage comes first,** since the rest can't be read reliably. [AGENT CHOICE: import-questions] If a node file is missing and a placeholder of iCloud or a conflict copy of it is there, the question names that too, since the repair would remove the edges to a node that the file may still hold.
+- **A file whose content is only in iCloud is asked about before it is read.** Reading it would download it without a word, or fail where the system lets a terminal's programs download nothing. If it is a node file, the import can only look again, since what others say of the node would be damage without it. [AGENT CHOICE: import-questions]
+- **Damage comes before the other questions,** since the rest can't be read reliably. [AGENT CHOICE: import-questions] If a node file is missing and a placeholder of iCloud or a conflict copy of it is there, the question names that too, since the repair would remove the edges to a node that the file may still hold.
 - **An answer holds only for exactly the cases that its question had,** also if the graph changed and the import looked at it again: the user hasn't seen any others. [AGENT CHOICE: import-questions]
 - **Without a terminal** the import refuses instead of asking. The questions depend on the graph, so a script's answer could go to another question than the one it was meant for. [AGENT CHOICE: import-questions]
 

@@ -9,6 +9,7 @@ module Graph.Import.NodeFiles.Questions
     Outcome (..),
     settleAll,
     refusal,
+    askToDownload,
     askOfDamage,
     askOfChanges,
     confirm,
@@ -215,7 +216,7 @@ choicesOf = \case
 -- | What helps, with commands for a shell
 advice :: FilePath -> Text -> Topic -> [Case] -> [Text]
 advice source clock topic cases = case topic of
-  FilesNotDownloaded -> ["To download them: " <> shellCommand ("brctl download " <> word source)]
+  FilesNotDownloaded -> ["To download them: " <> shellCommand ("brctl download " <> word source) <> ", or Download Now in Finder's menu of the folder"]
   FilesForbidden -> ["To allow it: " <> shellCommand allowing]
   FileProgramMissing
     | os == "darwin" -> ["It is in /usr/bin, which isn't in your PATH."]
@@ -410,13 +411,29 @@ askOfDamage ask' source problems (placeholders, copies) repair = case ask' of
     first' = toList placeholders <> upToThree copies
     allCopies = if length copies > 3 then "Conflict copies of missing node files:" : copies else []
 
+-- | Ask to look again once files are downloaded, among them node files: without
+-- those, all that they are about would be damage
+askToDownload :: Maybe Ask -> FilePath -> [Case] -> IO ()
+askToDownload ask' source cases = case ask' of
+  Nothing -> throwIO . OtherError =<< refusal source (singletonMap FilesNotDownloaded cases)
+  Just ask ->
+    askToLookAgain
+      ask
+      (withCode FilesNotDownloaded (things FilesNotDownloaded (length cases)))
+      (map (describe tshow) cases)
+      (advice source "" FilesNotDownloaded cases)
+
 -- | Ask to look again after the graph changed
 askOfChanges :: Ask -> [Text] -> IO ()
-askOfChanges ask changes = do
+askOfChanges ask changes = askToLookAgain ask "The graph changed meanwhile (source-changed):" changes []
+
+-- | Ask to look again, given what is wrong, all its cases and what helps
+askToLookAgain :: Ask -> Text -> [Text] -> [Text] -> IO ()
+askToLookAgain ask title cases help = do
   again <-
     choose
       ask
-      (["", "The graph changed meanwhile (source-changed):"] <> suchAs changes)
+      (["", title] <> suchAs cases <> map ("  " <>) help)
       [("", "look again", True)]
-      ([("a", "list all", Left (map ("  " <>) changes)) | length changes > 2 || any isLong changes] <> [("q", "stop", Right False)])
+      ([("a", "list all", Left (map ("  " <>) cases)) | length cases > 2 || any isLong cases] <> [("q", "stop", Right False)])
   unless again stopped

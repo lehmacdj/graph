@@ -216,6 +216,7 @@ library
       System.ControllingTerminal
       System.Directory.CreationDate
       System.Directory.ExtendedAttributes
+      System.Directory.ICloud
       System.Directory.LocalDisk
       System.FileCoordination
       System.Flock

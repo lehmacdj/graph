@@ -37,6 +37,7 @@ import Testing
         #expect(systemReason(EROFS) == "its disk can only be read; use another place (errno 30)")
         #expect(systemReason(EIO)
             == "its disk could not read or write it, and may be failing or gone (errno 5)")
+        #expect([EDEADLK, ETIMEDOUT].allSatisfy { systemReason($0).contains("in iCloud") })
         // one without words of its own
         #expect(systemReason(ENOTEMPTY)
             == "the system could not do it: Directory not empty (errno 66)")

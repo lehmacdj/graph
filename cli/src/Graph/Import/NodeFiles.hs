@@ -6,6 +6,8 @@ module Graph.Import.NodeFiles
 
     -- * Tests
     Stage (..),
+    System (..),
+    theSystem,
     importNodeFilesWith,
   )
 where
@@ -47,6 +49,7 @@ import Models.NID
 import Models.Node
 import MyPrelude hiding (ask)
 import System.Directory (doesDirectoryExist, findExecutable, makeAbsolute)
+import System.Directory.ICloud qualified as ICloud
 import System.FilePath (dropTrailingPathSeparator, takeFileName)
 import System.Posix.Files (fileAccess)
 import System.Random (getStdRandom, newStdGen, uniform)
@@ -62,6 +65,17 @@ data Stage
     GraphBuilt
   deriving stock (Eq, Show)
 
+-- | What the system says to an import. Tests say something else.
+data System = System
+  { -- | what the times of the source are checked with
+    clock :: IO POSIXTime,
+    -- | whether iCloud has taken the content of the file off this device
+    isEvicted :: FilePath -> IO Bool
+  }
+
+theSystem :: System
+theSystem = System {clock = getPOSIXTime, isEvicted = ICloud.isEvicted}
+
 -- | Make a SQLite graph in the second directory, where nothing may be, from
 -- the graph of node files in the first, which stays as it is. If this fails
 -- or is interrupted, there is still nothing.
@@ -73,7 +87,7 @@ data Stage
 importNodeFiles :: Text -> Bool -> FilePath -> FilePath -> IO ()
 importNodeFiles program cutFutureTimes source target = do
   ask <- askTerminal
-  void $ importNodeFilesWith getPOSIXTime (\_ -> pure ()) ask program cutFutureTimes source target
+  void $ importNodeFilesWith theSystem (\_ -> pure ()) ask program cutFutureTimes source target
 
 -- | What the user has settled so far
 data Session = Session
@@ -88,12 +102,11 @@ newtype SourceChanged = SourceChanged [Text]
   deriving stock (Show)
   deriving anyclass (Exception)
 
--- | Given the clock that the source is checked with, and who answers questions.
--- Returns the edges of which it says that they don't give a tag or a place in a
--- list any more.
+-- | Given who answers questions, if anyone does. Returns the edges of which it
+-- says that they don't give a tag or a place in a list any more.
 importNodeFilesWith ::
-  IO POSIXTime -> (Stage -> IO ()) -> Maybe Ask -> Text -> Bool -> FilePath -> FilePath -> IO [Edge Text]
-importNodeFilesWith clock reached ask program cutFutureTimes source' target' = readably Import do
+  System -> (Stage -> IO ()) -> Maybe Ask -> Text -> Bool -> FilePath -> FilePath -> IO [Edge Text]
+importNodeFilesWith system reached ask program cutFutureTimes source' target' = readably Import do
   source <- dropTrailingPathSeparator <$> makeAbsolute source'
   target <- dropTrailingPathSeparator <$> makeAbsolute target'
   -- (this fails without permission to look, and the next takes that for absence)
@@ -121,13 +134,18 @@ importNodeFilesWith clock reached ask program cutFutureTimes source' target' = r
                   <> ". Import it again while nothing edits or syncs it"
       lookAgain = sayErr "reading the graph again" *> attempt
       once = do
-        noted <- sourceFiles source
+        noted <- filesNow
         reached SourceNoted
         unless (any isNodeFile (keys noted)) $ noGraphAt source
+        if any (\(name, f) -> isNodeFile name && f.kind == Evicted) (mapToList noted)
+          then askToDownload ask source (casesNotDownloaded noted) *> lookAgain
+          else importNoted noted
+      filesNow = sourceFiles system.isEvicted source
+      importNoted noted = do
         let checkUnchanged = do
-              changes <- changesBetween noted <$> sourceFiles source
+              changes <- changesBetween noted <$> filesNow
               unless (null changes) $ throwIO (SourceChanged changes)
-        now <- clock
+        now <- system.clock
         scan <- unlessChanged checkUnchanged (readSource source noted)
         reached NodeFilesRead
         case scan of
@@ -308,7 +326,7 @@ contentsOf source noted files nodeFiles = do
         tooLarge = setFromList [path | (n, path) <- mapToList dataFiles, isTooLarge n],
         hasFileProgram,
         found =
-          [NotDownloaded n isNode placeholder | (n, isNode, placeholder) <- placeholders noted]
+          casesNotDownloaded noted
             <> map (uncurry NoFile) (notFiles noted)
             <> map UnknownField (concatMap (uncurry unknownFields) (mapToList nodeFiles)),
         latest = Nothing,
@@ -321,6 +339,9 @@ contentsOf source noted files nodeFiles = do
   where
     file = legacyNodeDataFile source
     name = takeFileName . file
+
+casesNotDownloaded :: SourceFiles -> [Case]
+casesNotDownloaded noted = [NotDownloaded n isNode name | (n, isNode, name) <- notDownloaded noted]
 
 -- | What the import writes. Its new nodes have the time at which they were
 -- made, as every node that ge makes.

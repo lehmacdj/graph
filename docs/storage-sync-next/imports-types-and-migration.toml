@@ -582,6 +582,18 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
+text = "**A file whose content is only in iCloud is asked about before it is read.**"
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#asks about files whose content is only in iCloud before it reads any",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#takes it for no change if iCloud takes the content of a file away or brings it",
+  "cli/src/Graph/Import/NodeFiles/Source.hs#reads no conflict copy to compare it if iCloud has its content or that of the original",
+  "cli/src/System/Directory/ICloud.hs#reads the flags of a file",
+]
+app = "-"
+gap = "Only iCloud can take the content of a file away, so the tests say that it did."
+
+[[rule]]
+section = "importing-node-files"
 text = "If a node file is missing and a placeholder of iCloud or a conflict copy of it is there, the question names that too"
 formal = [
   "import/check.py#check_refusal",

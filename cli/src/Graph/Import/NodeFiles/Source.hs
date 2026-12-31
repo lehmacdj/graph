@@ -14,7 +14,7 @@ module Graph.Import.NodeFiles.Source
     isNodeFile,
     isDataFile,
     besideMissingNodeFiles,
-    placeholders,
+    notDownloaded,
     notFiles,
     describeConflictCopies,
     shownTime,
@@ -44,6 +44,7 @@ import System.Directory
     removePathForcibly,
   )
 import System.Directory.ExtendedAttributes (extendedAttributes)
+import System.Directory.ICloud (isEvicted)
 import System.FilePath (splitExtension, takeFileName)
 import System.Posix.Files
   ( FileStatus,
@@ -72,6 +73,8 @@ data SourceFile = SourceFile
 
 data Kind
   = File
+  | -- | a file whose content iCloud has taken off this device
+    Evicted
   | -- | a pipe, a socket or a device, which reading would wait for
     Waiting
   | Directory
@@ -82,17 +85,21 @@ data Kind
 type SourceFiles = Map FilePath SourceFile
 
 -- | The node files and data files that are in the directory now, by name, with
--- iCloud's placeholders and conflict copies of them. None if it is gone.
-sourceFiles :: FilePath -> IO SourceFiles
-sourceFiles dir = do
+-- iCloud's placeholders and conflict copies of them. None if it is gone. The
+-- first argument says whether iCloud has taken the content of a file away.
+sourceFiles :: (FilePath -> IO Bool) -> FilePath -> IO SourceFiles
+sourceFiles evictedAt dir = do
   names <- fromMaybe [] <$> unlessMissing (listDirectory dir)
   mapFromList . catMaybes <$> for (filter isOfNode names) \name ->
     fmap (name,) <$> look (dir </> name)
   where
     -- a link counts as the file that it leads to, if it does
     look path =
-      (Just . fileOf <$> getFileStatus path) `catch` \(_ :: IOError) ->
-        unlessMissing (fileOf <$> getSymbolicLinkStatus path)
+      (Just <$> (look' path =<< getFileStatus path)) `catch` \(_ :: IOError) ->
+        unlessMissing (fileOf False <$> getSymbolicLinkStatus path)
+    look' path status = do
+      evicted <- if isRegularFile status then evictedAt path else pure False
+      pure (fileOf evicted status)
     unlessMissing action =
       (Just <$> action) `catch` \e ->
         if isDoesNotExistError e then pure Nothing else throwIO e
@@ -115,11 +122,13 @@ otherFiles dir = do
       "._" `isPrefixOf` file
         || file `elem` [".DS_Store", ".localized", "Icon\r", ".Spotlight-V100", ".Trashes", ".fseventsd", ".TemporaryItems", ".DocumentRevisions-V100"]
 
-fileOf :: FileStatus -> SourceFile
-fileOf s =
+-- | Given whether iCloud has taken its content away
+fileOf :: Bool -> FileStatus -> SourceFile
+fileOf evicted s =
   SourceFile
     { kind =
         if
+          | evicted -> Evicted
           | isRegularFile s -> File
           | isDirectory s -> Directory
           | isSymbolicLink s -> BrokenLink
@@ -134,7 +143,8 @@ shownTime :: POSIXTime -> IO Text
 shownTime t =
   pack . formatTime defaultTimeLocale "%Y-%m-%d %H:%M" <$> utcToLocalZonedTime (posixSecondsToUTCTime t)
 
--- | The files that differ, each with how
+-- | The files that differ, each with how. The system can take the content of a
+-- file away or bring it back at any time, which is no change.
 changesBetween :: SourceFiles -> SourceFiles -> [Text]
 changesBetween old new =
   [ quoteLabel (pack name) <> how
@@ -142,8 +152,10 @@ changesBetween old new =
     how <- case (lookup name old, lookup name new) of
       (Nothing, _) -> [" was added"]
       (_, Nothing) -> [" was removed"]
-      (before, now) -> [" was changed" | before /= now]
+      (before, now) -> [" was changed" | fmap downloaded before /= fmap downloaded now]
   ]
+  where
+    downloaded f = f {kind = if f.kind == Evicted then File else f.kind}
 
 -- | Whether this is the name of a node file
 isNodeFile :: FilePath -> Bool
@@ -179,10 +191,15 @@ originalOf name = do
   pure (first' <> extension)
 
 -- | The nodes whose files iCloud hasn't downloaded, whether that is the node
--- file, and the name of what stands for it
-placeholders :: SourceFiles -> [(NID, Bool, FilePath)]
-placeholders files =
-  [(n, ".json.icloud" `isSuffixOf` name, name) | name <- keys files, Just n <- [placeholderOf name]]
+-- file, and the name of the file or of what stands for it, as in versions of
+-- macOS before 14
+notDownloaded :: SourceFiles -> [(NID, Bool, FilePath)]
+notDownloaded files =
+  [ (n, isNodeFile file, name)
+  | (name, f) <- mapToList files,
+    file <- [name | f.kind == Evicted] <> toList (stoodFor name),
+    Just n <- [nodeOfFile file]
+  ]
 
 -- | What may hold nodes whose files are missing: placeholders, all in one
 -- line, and conflict copies without the file that they are copies of, a line
@@ -195,13 +212,13 @@ besideMissingNodeFiles dir files =
     map (uncurry copied) (mapToList copies)
   )
   where
-    missing = [n | (n, True, _) <- placeholders files]
+    missing = [n | (n, True, _) <- notDownloaded files]
     copies =
       Map.fromListWith
         (flip (<>))
         [ (original, [name])
         | (name, f) <- mapToList files,
-          f.kind == File,
+          isNothing (insteadOfFile f.kind),
           Just original <- [originalOf name],
           isNodeFile original,
           original `notMember` files
@@ -233,6 +250,7 @@ notFiles files =
 insteadOfFile :: Kind -> Maybe Text
 insteadOfFile = \case
   File -> Nothing
+  Evicted -> Nothing
   Waiting -> Just "a pipe, a socket or a device"
   Directory -> Just "a directory"
   BrokenLink -> Just "a link that leads to no file"
@@ -249,13 +267,16 @@ upToThree ls = take 3 ls <> ["and " <> tshow (length ls - 3) <> " more" | length
 describeConflictCopies :: FilePath -> SourceFiles -> IO [(Bool, Text)]
 describeConflictCopies dir files =
   for
-    [(name, f, original) | (name, f) <- mapToList files, f.kind == File, Just original <- [originalOf name]]
+    [(name, f, original) | (name, f) <- mapToList files, isNothing (insteadOfFile f.kind), Just original <- [originalOf name]]
     \(name, f, original) ->
       second (shownName name <>) <$> case lookup original files of
         Nothing -> pure (False, " is the only one, since there is no " <> pack original)
         Just o
           | Just what <- insteadOfFile o.kind ->
               pure (False, " is the only one, since " <> pack original <> " is " <> what)
+        Just o
+          | Evicted `elem` [f.kind, o.kind] ->
+              pure (False, " can't be compared with " <> pack original <> ", since iCloud hasn't downloaded both")
         Just o ->
           try (if o.size == f.size then sameBytes (dir </> name) (dir </> original) else pure False) <&> \case
             Right True -> (True, " has the same content as " <> pack original)
@@ -305,7 +326,7 @@ spec_sourceFiles = do
     withSystemTempDirectory "conflict-copies" \dir -> do
       let original = dir </> id' <> ".data"
           copy = id' <> " 2.data"
-          said = map snd <$> (describeConflictCopies dir =<< sourceFiles dir)
+          said = map snd <$> (describeConflictCopies dir =<< sourceFiles isEvicted dir)
           onlyOne why = [shownName copy <> " is the only one, since " <> why]
       writeFile (dir </> copy) "x"
       said `shouldReturn` onlyOne ("there is no " <> pack id' <> ".data")
@@ -321,6 +342,14 @@ spec_sourceFiles = do
       removeFile original
       createFileLink copy original
       said `shouldReturn` [shownName copy <> " has the same content as " <> pack id' <> ".data"]
+  it "reads no conflict copy to compare it if iCloud has its content or that of the original" $
+    withSystemTempDirectory "conflict-copies" \dir -> do
+      let (original, copy) = (id' <> ".data", id' <> " 2.data")
+      for_ [original, copy] \name -> writeFile (dir </> name) "x"
+      for_ [original, copy] \evicted -> do
+        files <- sourceFiles (pure . (== dir </> evicted)) dir
+        describeConflictCopies dir files
+          `shouldReturn` [(False, shownName copy <> " can't be compared with " <> pack original <> ", since iCloud hasn't downloaded both")]
   it "counts all else but what macOS puts there, and the copies that fix kept apart" $
     withSystemTempDirectory "other-files" \dir -> do
       for_

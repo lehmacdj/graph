@@ -49,7 +49,10 @@ meanings =
     (eNODEV, "its disk is gone; connect it and try again"),
     (eMFILE, "too many files are open; close some programs and try again"),
     (eNFILE, "too many files are open; close some programs and try again"),
-    (eNOEXEC, "it is no program that this computer can run")
+    (eNOEXEC, "it is no program that this computer can run"),
+    -- (read(2) of macOS says when these two are about iCloud)
+    (eDEADLK, "its content is only in iCloud, and the system lets this program download nothing; download it in Finder and try again"),
+    (eTIMEDOUT, "its content is in iCloud or on a network drive, and didn't come in time; check the connection and try again")
   ]
 
 -- | The code by which the error can be looked up, for parentheses
@@ -80,6 +83,9 @@ spec_systemFailure = do
       `shouldBe` "its disk can only be read; use another place (errno 30)"
     systemFailure (failing eIO Nothing)
       `shouldBe` "its disk could not read or write it, and may be failing or gone (errno 5)"
+  it "names iCloud for a file whose content is only there" $
+    for_ [eDEADLK, eTIMEDOUT] \errno ->
+      unpack (systemFailure (failing errno (Just "/g/a"))) `shouldContain` "in iCloud"
   it "gives the system's text and the number of a code without words" do
     -- (which is another one on Linux than on macOS)
     let Errno number = eNOTEMPTY

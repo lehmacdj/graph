@@ -21,6 +21,12 @@ public func systemReason(_ code: Int32, codes: String = "") -> String {
     case ENXIO, ENODEV: "its disk is gone; connect it and try again"
     case EMFILE, ENFILE: "too many files are open; close some programs and try again"
     case ENOEXEC: "it is no program that this computer can run"
+    case EDEADLK:
+        "its content is only in iCloud, and the system lets this program download nothing;"
+            + " download it in Finder and try again"
+    case ETIMEDOUT:
+        "its content is in iCloud or on a network drive, and didn't come in time;"
+            + " check the connection and try again"
     default: "the system could not do it: \(String(cString: strerror(code)))"
     }
     return "\(meaning) (\(code == ENOSPC ? "disk-full, " : "")errno \(code)\(codes))"
