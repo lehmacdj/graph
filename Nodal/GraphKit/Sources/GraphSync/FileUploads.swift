@@ -305,11 +305,15 @@ actor FileUploads {
     static let smallFilesInFlush: (count: Int, size: Int64) = (200, 8 * 1_024 * 1_024)
 
     /// Uploads the first small files at once, beside those in flight, since a
-    /// flush sends also a longer note. It doesn't wait for large files.
+    /// flush sends also a longer note. It doesn't wait for large files, nor for the end of a pause,
+    /// but stops where the bucket takes none.
     func finishSmall() async {
         var size: Int64 = 0
         let small = files.all.filter { $0.value.outcome == nil && $0.value.size <= Self.smallSize }
-            .sorted { ($0.value.first, $0.key) < ($1.value.first, $1.key) }
+            .sorted {
+                ($0.value.lastFailure, $0.value.first, $0.key)
+                    < ($1.value.lastFailure, $1.value.first, $1.key)
+            }
             .prefix(Self.smallFilesInFlush.count)
             .prefix { size += $0.value.size; return size <= Self.smallFilesInFlush.size }
             .map(\.key)
@@ -318,6 +322,7 @@ actor FileUploads {
             let some = small[from..<min(from + options.filesInFlight, small.count)]
             for hash in some where files[hash]?.isWaiting == true { start(hash) }
             await Self.wait(for: some.compactMap { files[$0]?.upload })
+            if brake.isOn { return }
         }
     }
 

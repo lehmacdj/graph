@@ -297,6 +297,31 @@ import Testing
         #expect(await uploads.snapshot().settled == Set(hashes))
     }
 
+    /// A flush tries no more files than it takes to see that the bucket takes none, and the next
+    /// one begins with others.
+    @Test(.timeLimit(.minutes(1))) func flushDuringAPause() async throws {
+        let device = try await TestDevice(front, clock)
+        var added: [String] = []
+        for byte in 1...12 as ClosedRange<UInt8> {
+            added.append(blobKey(try await addFile(device, byte)))
+        }
+        let keys = added, tried = Shared<[String]>([]), refused = Shared(Set(keys))
+        front.before { request, key in
+            guard request == .put, key.contains("/blobs/") else { return }
+            tried.change { $0.append(key) }
+            guard refused.value.contains(key) else { return }
+            throw ObjectStoreError.http(
+                status: 403, code: "AccessDenied", message: nil, request: "PUT")
+        }
+        _ = await device.engine.cycle(.flush)
+        #expect(tried.value == Array(keys[..<3]))
+        _ = await device.engine.cycle(.flush)
+        #expect(tried.value == Array(keys[..<4]))
+        refused.change { $0 = Set(keys[..<4]) }
+        #expect(await device.engine.cycle(.flush).sent == 8)
+        #expect(await bucket.keys.filter(isBlob).count == 8)
+    }
+
     /// The pause can end while its end is asked for, and whoever calls again then is told so.
     @Test func pauseEndsMeanwhile() async throws {
         let calls = Shared(Int?.none)
