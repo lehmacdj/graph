@@ -430,7 +430,7 @@ TEXT: <b>the changes that the last complete listing showed as missing, without t
 
 <b>The engine adds one when it sends a change whose file neither it nor the bucket has, or when a wanted file turns out to be missing in the bucket. It removes one once the bucket has it</b>, which it checks at each complete listing.
 
-- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L513) – One notice for all, also for changes of other devices, until the bucket has the files. It is made again after a restart.
+- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L515) – One notice for all, also for changes of other devices, until the bucket has the files. It is made again after a restart.
 - app: [retries later](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L282)
 
 At each discovery, and before this device retires, <b>it looks whether it holds one of them by now, and uploads it</b>.

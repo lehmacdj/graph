@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/blobs.md) · [All documents](README.md)
 
-<details><summary>7 of 148 rules have no test</summary>
+<details><summary>7 of 151 rules have no test</summary>
 
 - An import into a new graph and a backup are the exception: they build a hidden directory that nothing else opens, and may flush all of it at the end, before it gets its own name. [↓](#no-test-1)
 - This applies to local graphs too, since they may be synced later. [↓](#no-test-2)
@@ -232,7 +232,7 @@
 
 <b>This also holds for a segment that is sent again after a refusal, and in a repair, and the check is repeated each time.</b>
 
-- app: [looks for files again after a refusal](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L773) – If the segment isn't sent, its files are looked for again.
+- app: [looks for files again after a refusal](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L948) – If the segment isn't sent, its files are looked for again.
 - Not checked: A repair's repeated check is unchecked.
 
 <b>It covers every blob named, not only those of current versions.</b>
@@ -257,7 +257,7 @@
 
 <b>So a file that takes hours to upload holds up neither discovery nor other edits.</b>
 
-- app: [beside the cycle](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L1039) – While a large file is uploaded, edits are sent, others' changes and a wanted file arrive, and a flush doesn't wait. Its own change follows by itself, or stays unsent if the engine is stopped before.
+- app: [beside the cycle](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L1214) – While a large file is uploaded, edits are sent, others' changes and a wanted file arrive, and a flush doesn't wait. Its own change follows by itself, or stays unsent if the engine is stopped before.
 
 <b>The name is the blob tag</b> (see Encryption).
 
@@ -275,11 +275,11 @@
 
 <b>A blob that a change names, that this device doesn't hold and that the bucket lacks doesn't stop the segment</b>.
 
-- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L513) – One notice for all, also for changes of other devices, until the bucket has the files. It is made again after a restart.
+- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L515) – One notice for all, also for changes of other devices, until the bucket has the files. It is made again after a restart.
 
 <b>Whoever wrote the change, the engine adds a `file missing` notice when it sends it: this device has no intact copy of the file, the bucket lacks it, and running `ge sync repair` on the other devices brings it back if one of them has it.</b>
 
-- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L513)
+- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L515)
 - model: [controls](../../formalization/test_files_of_changes.py#L188)
 - proof: [missing is said](../../formalization/lean/Files.lean#L101)
 - Not checked: The notice's repair advice is unchecked.
@@ -290,12 +290,12 @@
 
 <b>One notice covers all such files, with their number and the first nodes.</b>
 
-- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L513)
+- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L515)
 - Not checked: The node display limit is unchecked.
 
 <b>It goes when the bucket has them.</b>
 
-- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L513)
+- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L515)
 
 If one of them turns up here later, for example because the user added the same file again, the engine uploads it: <b>it looks for them here before it sends a segment that names them</b>, at each discovery, and before this device retires.
 
@@ -376,86 +376,102 @@ Only the changes that need this file wait, since uploading them without it would
 
 <b>Uploading blobs doesn't delay discovery or other changes.</b>
 
-- app: [beside the cycle](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L1039)
+- app: [beside the cycle](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L1214)
 - app: [other changes go on](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L79)
 
 <b>Each blob has its own backoff, doubling from 30 seconds to an hour.</b>
 
 - app: [failures](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L142)
-- app: [a file that is too large during a pause](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L565) – A file that comes during a pause has a wait of its own, also if it is refused for its size.
+- app: [a file that is too large during a pause](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L671) – A file that comes during a pause has a wait of its own, also if it is refused for its size.
 
 <b>The engine uploads up to four blobs at a time, of which at most one is over 16 MiB.</b>
 
-- app: [bounds](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L835) – Of large files, one at a time, and small ones pass them.
-- app: [one large file at a time during a pause](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L517) – A large file goes up when the pause begins, and another comes during it.
+- app: [bounds](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L1010) – Of large files, one at a time, and small ones pass them.
+- app: [one large file at a time during a pause](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L623) – A large file goes up when the pause begins, and another comes during it.
 - Not checked: The test configures three transfers and uses the implementation's large-file threshold.
 
 <b>When it flushes before it stops, it still sends small blobs, those of up to 1 MiB, at most 200 of them and 8 MiB together, and doesn't wait for larger ones.</b>
 
 - app: [flush sends small files](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L130) – A longer note is a file too, and a flush sends it. It doesn't wait for a large file.
-- app: [flush has limits](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L696)
+- app: [flush has limits](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L802)
 
 <b>If the connection is lost, a blob of over 16 MiB is sent again only after its backoff, and then only if a HEAD doesn't find it</b>, since each time sends the whole blob.
 
-- app: [large file without an answer](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L755) – If only the answer is lost, a small file is sent again at once, and a large one never.
+- app: [large file without an answer](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L930) – If only the answer is lost, a small file is sent again at once, and a large one never.
 
 <b>Once three blobs have failed since the last one got there, for reasons that aren't about one blob, no further blob begins until a pause is over, or a segment was sent.</b>
 
-- app: [failures between files that get there](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L289) – Only failures since the last file that got there count.
-- app: [pauses while the bucket takes no files](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L207)
+- app: [failures between files that get there](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L290) – Only failures since the last file that got there count.
+- app: [pauses while the bucket takes no files](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L208)
 
 <b>One or two that always fail pause nothing</b>, since the reason can be theirs although it looks like the bucket's, such as a 400 for a large one.
 
-- app: [one always fails](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L267) – Whatever the reason seems to be, one file that fails again and again says nothing of others.
+- app: [one always fails](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L268) – Whatever the reason seems to be, one file that fails again and again says nothing of others.
 
-<b>The pause is 30 seconds, and doubles up to an hour. Then one blob is tried, of at most 1 MiB if there is one that hasn't failed, and beside one of over 16 MiB, which can take hours, also a smaller one. Those that began before the pause aren't waited for. Once one gets there, all others may go. One that a listing or a HEAD finds there doesn't count</b>, since that takes only the permission to read.
+<b>The pause is 30 seconds, and doubles up to an hour. Then up to four blobs are tried, at most one of them over 16 MiB. Smaller ones go first, unless they have failed. Those that began before the pause aren't waited for. Once one gets there, all others may go. One that a listing or a HEAD finds there doesn't count</b>, since that takes only the permission to read.
 
-- app: [files that are there end no pause](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L630) – A credential that only reads finds files there too: by a HEAD, by a listing, or by a HEAD after one if they are no longer here.
-- app: [tries a small file first](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L608)
-- app: [tries a small file beside a large one](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L538) – If a large file is what is tried after a pause, a smaller one is tried beside it.
-- app: [tries one at a time](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L490) – With room for four, one goes up at a time: after a pause, of those that come during one, and when a person asks twice.
-- app: [one hangs during a pause](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L584) – What began before the pause can take any time, a large file hours, and says nothing of the others.
-- app: [pauses while the bucket takes no files](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L207)
-- app: [pause ends meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L705) – The pause can end while its end is asked for, and whoever calls again then is told so.
+- app: [files that are there end no pause](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L736) – A credential that only reads finds files there too: by a HEAD, by a listing, or by a HEAD after one if they are no longer here.
+- app: [some always fail after an outage](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L600) – Some files always fail, and after a long outage the others don't wait for a pause for each.
+- app: [tries a small file first](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L714)
+- app: [tries a small file beside a large one](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L644) – If a large file is what is tried after a pause, a smaller one is tried beside it.
+- app: [tries one at a time](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L573) – With room for four, four are tried after a pause, and one at a time of those that come during one, and when a person asks twice.
+- app: [one hangs during a pause](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L690) – What began before the pause can take any time, a large file hours, and says nothing of the others.
+- app: [pauses while the bucket takes no files](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L208)
+- app: [pause ends meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L811) – The pause can end while its end is asked for, and whoever calls again then is told so.
 
 <b>If a change that was made during the pause names a new blob, that is tried at once, one at a time, since the pause can come from three that always fail. Once one of them fails, only those of later changes are</b>, so an import of thousands at once tries one, and a first upload none.
 
-- app: [a file that comes during a pause](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L454) – Those that fail can be the only ones that do. If the bucket takes none, not all that come during a pause are tried.
-- app: [tries one at a time](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L490)
+- app: [a file that comes during a pause](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L537) – Those that fail can be the only ones that do. If the bucket takes none, not all that come during a pause are tried.
+- app: [tries one at a time](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L573)
 
 <b>A discovery that succeeds after one that failed ends the pause too. Any other one doesn't</b>, since a credential may still read and no longer write.
 
-- app: [a discovery after a failure ends the pause](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L417) – The bucket couldn't be reached and can be again, so all may go.
-- app: [a person asks](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L371) – A person may have corrected the bucket just before. So one file is tried when they ask, also if it is the only one and only waits for itself, and a failure makes no wait longer. The look of a program makes nothing due.
+- app: [a discovery after a failure ends the pause](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L464) – The bucket couldn't be reached and can be again, so all may go.
+- app: [a person asks](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L372) – A person may have corrected the bucket just before. So one file is tried when they ask, also if it is the only one and only waits for itself, and a failure makes no wait longer. The look of a program makes nothing due.
+
+<b>A blob of over 16 MiB whose sending was cut off keeps its own backoff then.</b>
+
+- app: [a large file after a lost connection](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L485) – That the bucket can be reached again doesn't say that the connection holds for a large file.
+
+That stays so if a HEAD fails later, but <b>one that has failed only at the HEAD doesn't wait.</b>
+
+- app: [a large file after a lost connection](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L485)
 
 <b>When a person asks for a look, who may just have corrected the bucket, one blob is tried at once, although a pause or its own backoff isn't over. If that fails, both go on as they were. Otherwise all may go. The app's own look at a return does none of this</b>, since it comes many times a day, and each try can send a whole blob.
 
-- app: [a person asks](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L371)
-- app: [tries one at a time](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L490)
+- app: [a person asks](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L372)
+- app: [a person asks during a large file](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L433) – Of two large files, the second doesn't go up beside the first, but a small one does.
+- app: [a person asks while a file is missing](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L418) – The first one that waits is gone here, so another one tells whether the bucket takes files.
+- app: [tries one at a time](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L573)
 
 <b>A flush before the engine stops doesn't wait for the end of a pause</b>, since that would hold up a note for no other reason than an earlier failure.
 
-- app: [flush during a pause](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L671) – A flush tries no more files than it takes to see that the bucket takes none, and the next one begins with others.
+- app: [flush during a pause](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L777) – A flush tries no more files than it takes to see that the bucket takes none, and the next one begins with others.
 
 <b>It sends no more once three blobs have failed so.</b>
 
-- app: [flush during a pause](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L671)
+- app: [flush during a pause](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L777)
 
 <b>Blobs that have failed go behind all others</b>, so that some that always fail don't hold up the rest.
 
-- app: [some always fail](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L248) – Files that always fail come first, and the others go nevertheless.
+- app: [some always fail](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L249) – Files that always fail come first, and the others go nevertheless.
+
+<b>That a blob can't be sealed because of the engine's cache, as on a full disk, counts like a failure of the bucket</b>, since all blobs need the cache.
+
+- app: [pauses while nothing can be sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L835) – No file can be sealed, as on a full disk, so not each of them is tried, and no change is blocked because of its own file.
+- Not checked: The test takes the permission away instead of filling the disk.
 
 <b>The status says such a failure of a blob until the blob's own backoff is over, and longer only while the bucket takes no blobs, or once the blob has failed three times.</b>
 
-- app: [errors that are over](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L303) – After a short loss of the connection, the file that failed waits behind all others. One that fails again and again is said without a gap, also if somebody ends its wait.
+- app: [errors that are over](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L304) – After a short loss of the connection, the file that failed waits behind all others. One that fails again and again is said without a gap, also if somebody ends its wait.
 
 <b>That somebody comes back to the app changes nothing in it</b>, or a failure of many days would look new each time.
 
-- app: [errors when waits end](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L334) – Whoever only ends the waits, as the app does whenever somebody comes back to it, changes nothing in what is said.
+- app: [errors when waits end](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L335) – Whoever only ends the waits, as the app does whenever somebody comes back to it, changes nothing in what is said.
 
 <b>A blob of more than 1 MiB is sealed only after the bucket has answered a HEAD for it.</b>
 
-- app: [large file offline](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L728) – Without a connection, no try seals a large file, which would write it to the disk.
+- app: [large file offline](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L903) – Without a connection, no try seals a large file, which would write it to the disk.
 
 ## [Large blobs](../../docs/storage-sync-next/blobs.md#large-blobs)
 
@@ -476,7 +492,7 @@ Only the changes that need this file wait, since uploading them without it would
 
 <b>Version 1 uploads each blob in one request.</b>
 
-- app: [counts what was sent](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L883) – Until nothing is left that can go up, also if one file goes up after the other.
+- app: [counts what was sent](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L1058) – Until nothing is left that can go up, also if one file goes up after the other.
 - Not checked: The largest file there is far below the limit of a request.
 
 <b>Readers don't enforce this limit.</b>

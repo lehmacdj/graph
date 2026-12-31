@@ -2664,15 +2664,15 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift: 7 of 37</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift: 7 of 43</summary>
 
 - [complete cycles](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L107)
-- [stops with a wrong key](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L792)
-- [order](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L916)
-- [stops in the middle](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L937)
-- [kinds of failures](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L964)
-- [forgets what arrived](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L994)
-- [forgets waits](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L1010)
+- [stops with a wrong key](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L967)
+- [order](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L1091)
+- [stops in the middle](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L1112)
+- [kinds of failures](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L1139)
+- [forgets what arrived](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L1169)
+- [forgets waits](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L1185)
 
 </details>
 
@@ -2969,7 +2969,7 @@
 
 - [announces in between](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L406)
 - [missing cache folder](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L453)
-- [files of a graph that was moved](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L544)
+- [files of a graph that was moved](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L546)
 
 </details>
 

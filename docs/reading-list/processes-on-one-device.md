@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/processes-on-one-device.md) · [All documents](README.md)
 
-<details><summary>17 of 92 rules have no test</summary>
+<details><summary>17 of 93 rules have no test</summary>
 
 - The database is the only channel between processes. There are no other message formats, sockets or XPC interfaces. [↓](#no-test-1)
 - Notifications. The Darwin notification `io.github.lehmacdj.graph.changed` means only "the database changed, look again" and has no data. [↓](#no-test-2)
@@ -140,6 +140,10 @@
 <b>Once there is room, the next cycle of the engine tries at once what failed meanwhile, whose pause can have grown to an hour.</b>
 
 - app: [says that the disk is full](../../Nodal/GraphKit/Tests/GraphSyncTests/FullDiskTests.swift#L80)
+
+<b>For that, the engine counts its own temporary files as free.</b>
+
+- app: [a sealed file fills the disk](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L862) – A sealed file fills the disk until it has failed. That isn't room that somebody made, so its wait goes on.
 
 <a name="no-test-5"></a><b>`sync.lock`, `long-write.lock` and `waiting-edit.lock` aren't channels either.</b>
 

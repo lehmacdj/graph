@@ -423,7 +423,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>Leave out each change whose stored bytes no longer give its id</b>, each change of this device that fails validation (see Unknown and invalid …
 
-- app: [changes that cannot be sent](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L469) – A damaged row and a change that this program refuses.
+- app: [changes that cannot be sent](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L471) – A damaged row and a change that this program refuses.
 
 … <b>each change of this device that fails validation</b> …
 
@@ -444,7 +444,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 <b>For the others that are left out, an `upload blocked` notice names each one, up to 20 and then their number, and the remaining changes are sent.</b>
 
 - app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L424)
-- app: [changes that cannot be sent](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L469)
+- app: [changes that cannot be sent](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L471)
 - app: [sends others beside a change that is always refused](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L216) – The other one waits for its file, and is sent only in the round after. The large one shares no segment with it.
 - Not checked: The twenty-change limit and count are unchecked.
 
@@ -606,7 +606,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>If the store refuses a segment for its size, or this device can't read what it needs, the notice names the changes.</b>
 
-- app: [refused objects](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L480) – The bucket refuses one blob and one large change, for good.
+- app: [refused objects](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L482) – The bucket refuses one blob and one large change, for good.
 - app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L424)
 - Not checked: The size refusal checks the error but not the change id.
 
@@ -641,7 +641,7 @@ The limit is policy, and <b>high enough that a large repair never reaches it</b>
 
 <b>Besides announcing changes, a device writes its status: - when it joins, or takes a new device id, after its directory entry, with `If-None-Match: *`;</b>
 
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L571)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L573)
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
 - Not checked: Conditional creation is checked separately from joining.
 
@@ -651,15 +651,15 @@ The limit is policy, and <b>high enough that a large repair never reaches it</b>
 
 <b>when its engine starts, if the plaintext of the status it reads differs from what it would write;</b>
 
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L571)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L573)
 
 <b>when its name changes;</b>
 
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L571)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L573)
 
 <b>otherwise at most once an hour while its engine runs, if its last ids changed, so that "last synced" stays fresh and other devices can notice a loss of what this one holds;</b>
 
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L571)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L573)
 
 <b>when it retires itself.</b>
 
@@ -667,7 +667,7 @@ The limit is policy, and <b>high enough that a large repair never reaches it</b>
 
 <b>The engine therefore compares plaintexts, and writes nothing when nothing would change, except at the end of a repair.</b>
 
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L571)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L573)
 - app: [nothing is missing](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L461)
 
 <b>The engine never writes its status while it lacks the graph's key, after it has been retired, or while `sync_state.repair` is 1</b>, since it doesn't know then which of its changes the bucket holds.
@@ -678,5 +678,5 @@ The limit is policy, and <b>high enough that a large repair never reaches it</b>
 
 <b>It keeps the ETag of its status, as last read or written, in memory.</b>
 
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L571)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L573)
 - Not checked: The test shows that nothing is written again, not where the ETag is kept.

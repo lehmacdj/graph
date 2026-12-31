@@ -530,7 +530,7 @@ The file is <b>renamed into place only after the last chunk has opened, the padd
 
 The engine <b>writes the plaintext to a temporary file in its cache</b>, and reads that twice, as it reads a blob's file twice: once for the name, and once as it seals.
 
-- app: [large change without space](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L672) – A large change whose file can't be written keeps back only itself.
+- app: [large change without space](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L674) – A large change whose file can't be written keeps back only itself.
 
 … <b>reads that twice, as it reads a blob's file twice</b> …
 
