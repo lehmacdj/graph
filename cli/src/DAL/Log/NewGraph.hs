@@ -11,6 +11,7 @@ module DAL.Log.NewGraph
     -- * Failures
     readably,
     noticingFullDisk,
+    isOfFullDisk,
   )
 where
 
@@ -80,6 +81,12 @@ fullDiskText :: Text
 fullDiskText =
   "the disk with the new graph is full, so no graph was made; free some space and try again\
   \ (disk-full)"
+
+-- | Whether 'readably' or 'noticingFullDisk' says this of a full disk
+isOfFullDisk :: UserError -> Bool
+isOfFullDisk = \case
+  OtherError text -> fullDiskText `isPrefixOf` text
+  _ -> False
 
 -- | Say so if the disk is full when writing the graph in this directory, which
 -- 'buildInPlace' gave, fails: SQLite often says only that writing failed. What

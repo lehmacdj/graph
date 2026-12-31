@@ -195,7 +195,22 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
       awayAmong = Map.keysSet . Map.filter (isAway . (.kind))
       orLookAgain :: SourceFiles -> IO a -> IO a
       orLookAgain noted action =
-        readably Import action `catch` \(e :: UserError) -> checkReadable noted *> throwIO e
+        readably Import action `catch` \(e :: UserError) -> do
+          -- (to make room, macOS takes away what the user would download again,
+          -- and that would fill the disk again)
+          unless (isOfFullDisk e) $ checkReadable noted
+          throwIO e
+      sayingWhatTakesRoom action =
+        readably Import action `catch` \(e :: UserError) ->
+          if isSynced && isOfFullDisk e
+            then
+              failWith $
+                tshow e
+                  <> ". The new graph takes about as much space as the old one. macOS may also have made room by\
+                     \ taking files of the old one off this device, which then have to be downloaded again. To\
+                     \ keep it from that, turn off Optimize Mac Storage in the settings of iCloud until the import\
+                     \ is done"
+            else throwIO e
       importNoted noted = do
         let checkUnchanged = void (unchangedSince noted)
         now <- system.clock
@@ -293,7 +308,7 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
                      | not (null kept)
                      ]
                   <> [Line UpToThree (counted (length unknown) "file" <> " that ge doesn't know, not imported") unknown | not (null unknown)]
-  attempt `withException` \e ->
+  sayingWhatTakesRoom attempt `withException` \e ->
     whenM ((isInterrupt e &&) . not <$> readIORef isDone) $
       sayErr "\nnothing was imported, and nothing was changed"
   where

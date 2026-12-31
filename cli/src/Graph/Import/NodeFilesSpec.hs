@@ -16,7 +16,7 @@ import Data.Text qualified as T
 import Data.Time (utcToLocalZonedTime)
 import Data.Time.Clock.POSIX (getPOSIXTime, posixSecondsToUTCTime)
 import Error.UserError
-import GHC.IO.Exception (IOErrorType (SystemError), IOException (IOError))
+import GHC.IO.Exception (IOErrorType (ResourceExhausted, SystemError), IOException (IOError))
 import Graph.Import.NodeFiles
 import Graph.Labels (LabelledReading)
 import Graph.PathPattern.Resolve
@@ -337,6 +337,20 @@ spec_importNodeFiles = do
     (drop 1 (take 2 synced), drop 3 synced) `shouldBe` (["please look at:"], leftOut)
     -- which says so also at the end, when the user puts the old graph away
     drop 2 (take 3 synced) `shouldSatisfy` any ("(source-synced)" `isInfixOf`)
+  it "says that the disk is full, not that files have to be downloaded, if iCloud took some away for it" $ inDirectory \dir -> do
+    let source = dir </> "source.g"
+        diskFull = IOError Nothing ResourceExhausted "write" "" (Just 28) Nothing
+    simple source
+    for_ [True, False] \isSynced -> do
+      evicted <- newIORef False
+      let system = theSystem {isInICloud = \_ -> pure isSynced, isEvicted = \_ -> readIORef evicted, say = \_ -> pure ()}
+          stage = \case
+            DataRead _ -> writeIORef evicted True *> throwIO diskFull
+            _ -> pure ()
+          ask question = fail ("asked " <> show question)
+      importNodeFilesWith system stage (Just ask) "ge test" False source (dir </> "new.g")
+        `shouldThrow` \e -> says ["(disk-full)"] e && says ["Optimize Mac Storage"] e == isSynced
+    listDirectory dir `shouldReturn` ["source.g"]
   it "takes it for no change if iCloud takes the content of a file away or brings it" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
     simple source
