@@ -43,7 +43,7 @@ private struct RecordingEntry: GraphEntry {
     private let third = RemoteOptions(endpoint: "https://third.example", bucket: "c", prefix: "")
 
     enum Way: CaseIterable {
-        case move, merge, mergeOfALocalGraph
+        case move, merge, mergeOfALocalGraph, mergeOfARetiredGraph
         var target: GraphID { self == .move ? testGraph : targetGraph }
     }
 
@@ -62,6 +62,12 @@ private struct RecordingEntry: GraphEntry {
         case .mergeOfALocalGraph:
             other = try await world.synced(targetGraph, newOptions, 50)
             source = try await world.local()
+        case .mergeOfARetiredGraph:
+            other = try await world.synced(targetGraph, newOptions, 50)
+            source = try await world.synced(testGraph, oldOptions)
+            try await LeavingTests(world: world).retire(source)
+            try await source.cycle()
+            #expect(try await source.store.syncState().isRetired)
         }
         try await other.cycle()
         try await source.addFile(9)
@@ -317,7 +323,10 @@ private struct RecordingEntry: GraphEntry {
         #expect(await source.entry == entry)
         let state = try await source.store.syncState()
         #expect(state.place == before.place && state.device == before.device)
-        if what == "back", way != .mergeOfALocalGraph {
+        if what == "back", way == .mergeOfARetiredGraph {
+            #expect(cycle.state == .retired)
+            #expect(try await source.store.unsentIDs() != [])
+        } else if what == "back", way != .mergeOfALocalGraph {
             #expect(cycle.state == .syncing && cycle.error == nil)
             #expect(try await source.store.unsentIDs() == [])
         } else {

@@ -1123,6 +1123,17 @@ ge = "-"
 
 [[rule]]
 section = "merging-graphs"
+text = "So it works in the same way for a source that is local or retired"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#olderBackupWhileItWaits",
+  "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#olderBackupAfterwards",
+]
+ge = "-"
+
+[[rule]]
+section = "merging-graphs"
 text = "**Repair.** The engine reads the target's log and sends what it lacks, as above."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
 ge = "-"
