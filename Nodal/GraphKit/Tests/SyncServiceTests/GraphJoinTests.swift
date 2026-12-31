@@ -117,14 +117,17 @@ import Testing
         let refusal = ObjectStoreError.http(
             status: 403, code: "SignatureDoesNotMatch", message: nil, request: "GET b")
         let refusing = InMemoryObjectStore()
-        await refusing.inject(.init(.list, error: refusal))
         let other = Mac { $0.bucket = { _, _ in refusing } }
-        other.credentials.save(old, for: remote.bucketID)
-        await #expect(throws: refusal) {
-            try await other.context.saveCredentials(
-                for: remote, accessKeyID: "new", secret: "hush")
+        // Also if none are stored, since all of the user's devices would get the mistyped ones.
+        for stored in [nil, old] {
+            if let stored { other.credentials.save(stored, for: remote.bucketID) }
+            await refusing.inject(.init(.list, error: refusal))
+            await #expect(throws: refusal) {
+                try await other.context.saveCredentials(
+                    for: remote, accessKeyID: "new", secret: "hush")
+            }
+            #expect(other.credentials.load(for: remote.bucketID) == stored)
         }
-        #expect(other.credentials.load(for: remote.bucketID) == old)
         // The id and the secret change together.
         try await other.context.saveCredentials(for: remote, accessKeyID: "new", secret: "hush")
         #expect(other.credentials.load(for: remote.bucketID)

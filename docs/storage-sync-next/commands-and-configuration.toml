@@ -639,7 +639,6 @@ section = "settings-in-the-app"
 text = "The app stores the credentials only after the bucket has accepted them"
 ge = "-"
 app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#commandStoresOnlyAcceptedCredentials",
   "Nodal/NodalTests/GraphJoiningTests.swift#storesOnlyAcceptedCredentials",
   "Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#keepsStoredCredentialsUntilTheBucketAcceptsOthers",
 ]

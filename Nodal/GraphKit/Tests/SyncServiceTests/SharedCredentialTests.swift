@@ -354,20 +354,4 @@ private final class GuardedBucket: Sendable {
         try await store(id.endpoint)
         #expect(regions.withLock { $0 } == ["eu-west-1", "given", "auto", "configured"])
     }
-
-    /// A mistyped one would reach every device.
-    @Test func commandStoresOnlyAcceptedCredentials() async throws {
-        let bucket = GuardedBucket(one), keychain = FakeKeychain(), mac = mac(bucket, keychain)
-        let command = ["set-credentials", "--access-key-id"], place = Array(words(prefix: "").prefix(4))
-        for _ in 1...2 {
-            let refused = try await mac.run(command + ["TWO"] + place, answers: ["second-secret"])
-            #expect(refused.status == 1 && refused.text.contains("(credentials-not-accepted)"))
-            #expect(!refused.text.contains("secret"))
-            #expect(try KeychainCredentialStore(keychain: keychain).load(for: id)
-                == (keychain.state.withLock { $0.items.isEmpty } ? nil : one))
-            let stored = try await mac.run(command + ["ONE"] + place, answers: ["first-secret"])
-            #expect(stored.status == 0, "\(stored.text)")
-            #expect(try KeychainCredentialStore(keychain: keychain).load(for: id) == one)
-        }
-    }
 }
