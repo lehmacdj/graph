@@ -580,14 +580,6 @@ app = [
 
 [[rule]]
 section = "sync-configuration"
-text = "It also watches the file"
-ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#watchesTheConfiguration",
-]
-
-[[rule]]
-section = "sync-configuration"
 text = "The list is absent if it is empty."
 ge = "-"
 app = [

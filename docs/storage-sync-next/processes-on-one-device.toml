@@ -503,7 +503,7 @@ gap = "Only resume's signal is counted."
 
 [[rule]]
 section = "the-macos-service"
-text = "It also watches the configuration file itself."
+text = "It also watches the configuration file itself"
 app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#watchesTheConfiguration"]
 ge = "-"
 

@@ -28,7 +28,6 @@ What `fsck` does with a SQLite graph:
 ## What `ge` and the app show
 
 - **Times.** Lists show a node's modification time. `ls` has options to show the creation time instead, or both. They are `--created` and `--modified`, and each names a column: `ls --created` shows only the creation time, `ls --created --modified` shows both, the creation time first, and `ls --modified` is the default. [AGENT CHOICE: ls-time-flags] A node without a known time shows none. How times come about is in Merge semantics. Nodes made in the app have times too.
-- **Node-file graphs** go on reading and writing the date tree while they can be edited.
 - **Plain labels with the same text** are one group in the app, also while the text isn't on this device, since twins are matched by hash.
 
 ## `ge sync`
@@ -67,7 +66,7 @@ Everything that sets up syncing on a Mac is `ge sync <command>`, or the same act
 The credentials are an access key id and a secret, one pair for each bucket. The devices of one Apple Account share it through iCloud Keychain, as they share the graphs' keys, so it is entered once.
 
 - **A new device needs no setup of its own,** which is worth more than cutting off one device alone. The price: after a theft, every device waits for the new credential, and the stolen one has to leave the Apple Account before that is entered (see [A lost or stolen device](encryption.md#a-lost-or-stolen-device)). Edits wait on their devices meanwhile.
-- **It must allow reading, listing and writing.** It gives access only: it isn't an encryption key.
+- **It gives access only:** it isn't an encryption key. What it must allow is in Object storage: What a provider must offer.
 - **An engine reads the credential again before each try** while the bucket refuses it or none is there, since nothing announces what iCloud Keychain delivers. [AGENT CHOICE: credentials-arrive]
 - **No program deletes the item by itself,** since that would delete it on every device. If two devices enter different ones, iCloud Keychain keeps one of them. [AGENT CHOICE: credentials-arrive]
 - **They are stored for each bucket,** which is an endpoint and a bucket name, so graphs in one bucket share them. A token may be limited to one bucket, and a move needs the old and the new bucket at once. [AGENT CHOICE: credentials-per-bucket]
@@ -99,8 +98,6 @@ A Mac Catalyst app can use no other keychain, so this group is the only way for 
 - `recoveries`, the marks of recoveries that are waiting, running or interrupted, each with a random `id`, its `kind` (`rebuild`, `merge` or `move`) and the date `since` which it is there. The list is absent if it is empty. A mark of a kind that a program doesn't know counts like any other. No engine runs for an entry that has a mark or is paused; [AGENT CHOICE: recovery-marks]
 - `pausedSince`, the date since which the graph is paused, in ISO 8601 with seconds and a zone. It is absent while the graph isn't paused.
 
-An endpoint may also be a `file:` URL of a local directory that holds buckets. Tests use it to sync processes on one machine without a network.
-
 **An entry that can't be read** doesn't affect the others.
 
 - No engine runs for its directory, also if a readable entry stands beside it.
@@ -119,7 +116,7 @@ No command removes an entry, but the user can delete it from the file, also one 
 - A command asks its questions, those for credentials included, before it takes the lock, and looks again under it at what they rest on. So a terminal that is left open keeps nobody waiting.
 - `add` and `join` hold it until the entry is written, their requests to the bucket included, and `repair` holds it while it asks for the repair. So an engine whose entry has an origin can wait before it starts, for as long as a bucket takes to answer. [AGENT CHOICE: recovery-marks]
 
-**Changes to the file** are announced with a notification, and the service makes its engines match (see [Processes on one device](processes-on-one-device.md)). It also watches the file, so it notices an edit by hand, and a program that was killed before it posted. [AGENT CHOICE: configuration-watched]
+**Changes to the file** are announced with a notification, and the service makes its engines match (see [Processes on one device](processes-on-one-device.md)).
 
 ## Settings in the app
 
