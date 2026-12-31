@@ -16,6 +16,7 @@ import Data.Text qualified as T
 import Data.Time (utcToLocalZonedTime)
 import Data.Time.Clock.POSIX (getPOSIXTime, posixSecondsToUTCTime)
 import Error.UserError
+import GHC.IO.Exception (IOErrorType (SystemError), IOException (IOError))
 import Graph.Import.NodeFiles
 import Graph.Labels (LabelledReading)
 import Graph.PathPattern.Resolve
@@ -257,6 +258,21 @@ spec_importNodeFiles = do
     listDirectory dir `shouldReturn` ["source.g"]
     -- it isn't asked elsewhere, where the answer is always the same
     importing' False (\_ -> pure ()) "new.g"
+  it "fails if the system can't say whether iCloud has a newer version of a file" $ inDirectory \dir -> do
+    let source = dir </> "source.g"
+        fails = throwIO . IOError Nothing SystemError "isOutdated" "no status" Nothing . Just
+    simple source
+    for_ [metadataFile source (n 1), legacyNodeDataFile source (n 1)] \file ->
+      importNodeFilesWith
+        theSystem {isInICloud = \_ -> pure True, isOutdated = \looked -> if looked == file then fails file else pure False, say = \_ -> pure ()}
+        (\_ -> pure ())
+        Nothing
+        "ge test"
+        False
+        source
+        (dir </> "new.g")
+        `shouldThrow` says ["(import-failed)", pack file, "no status"]
+    listDirectory dir `shouldReturn` ["source.g"]
   it "asks about a file that iCloud takes away while it is imported" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         isAbout question = "newest version" `isInfixOf` question

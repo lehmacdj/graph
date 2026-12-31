@@ -98,8 +98,9 @@ sourceFiles lacking dir = do
   where
     -- a link counts as the file that it leads to, if it does
     look path =
-      (Just <$> (look' path =<< getFileStatus path)) `catch` \(_ :: IOError) ->
-        unlessMissing (fileOf Nothing <$> getSymbolicLinkStatus path)
+      try (getFileStatus path) >>= \case
+        Right status -> unlessMissing (look' path status)
+        Left (_ :: IOError) -> unlessMissing (fileOf Nothing <$> getSymbolicLinkStatus path)
     look' path status = do
       lacks <- if isRegularFile status then lacking path else pure Nothing
       pure (fileOf lacks status)
