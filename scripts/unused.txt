@@ -1,0 +1,99 @@
+# What scripts/unused.py may find: a reason, and below it "file: names". A * stands
+# for anything, as in a shell. An empty line ends what a reason is for.
+
+# General helpers, which stay even if nothing uses them at the moment.
+cli/src/MyPrelude*: *
+Nodal/Nodal/Utils/Extensions.swift: *
+Nodal/Nodal/Utils/Utils.swift: *
+
+# Files that are only for tests.
+cli/src/DAL/DumpGraph.hs: *
+cli/src/Models/PathPattern/TestCorpus.hs: *
+cli/src/Utils/Testing*: *
+Nodal/GraphKit/Sources/GraphSync/InMemoryObjectStore.swift: InMemoryObjectStore
+
+# For tests, as their comments or their section say, and beside the code whose
+# parts they need.
+cli/src/DAL/FileSystemOperations/MetadataWriteDiff.hs: writingGraphDiffsRemovingKeptWith
+cli/src/DAL/Log/Wants.hs: asEngine
+cli/src/Models/PathPattern/Residuate.hs: selectReference
+cli/src/Models/PathPattern/Suggest.hs: possibilitiesIn suggestionsIn suggestionsWithin
+cli/src/System/Directory/ICloud.hs: forbidsDownloads
+cli/src/System/FileCoordination.hs: coordinateAccessingFailing
+cli/src/System/MacOS/NSFileCoordinator/RawBindings.hs: nsError_init nsError_initDescribed
+cli/src/System/MacOS/NSFileCoordinator/RawBindings.hs: autoreleaseMarker wasFreed weakTo weakToDescription
+cli/src/Utils/Parsing/Marks.hs: runParserTest
+cli/src/Wasm/Api.hs: letter
+Nodal/GraphKit/Sources/GraphStore/SQLite.swift: stepsRun
+Nodal/GraphKit/Sources/GraphSync/ConfiguredGraph.swift: InMemoryGraphEntry
+Nodal/GraphKit/Sources/SyncService/Credentials.swift: InMemoryCredentialStore
+Nodal/Nodal/Repository/LogGraphRepository.swift: followsEdges(of:)
+
+# Short names with which tests write patterns.
+cli/src/Models/PathPattern.hs: fixedN var except exactly inM inc outW inW
+
+# macOS's own list of constants, whole.
+cli/src/System/MacOS/NSFileCoordinator/Types.hs: k_NSFileCoordinator*
+
+# Only the sync engine reads segments. ge has them for the tests of the format.
+cli/src/DAL/Log/Segment.hs: SegmentVerdict encodeSegment readSegment
+cli/src/DAL/Log/Items.hs: takeItem takeSlice
+
+# For debugging: the traces warn whoever leaves them in.
+cli/src/Models/Node.hs: traceNode traceMaybeNode traceGetNodeMetadata
+cli/src/Utils/Parsing.hs: debugParser
+cli/src/Models/Common.hs: UnshownAugmentation withoutShowingAugmentations
+
+# Version 1 deletes nothing in a bucket (docs/storage-sync-next/object-storage.md),
+# but tests do, and every store has to say how.
+Nodal/GraphKit/Sources/*: delete(_:)
+
+# The start of editing in the app.
+Nodal/GraphKit/Sources/GraphLogStore/GraphEditor.swift: removeEdge(from:_:to:) label(_:)
+Nodal/GraphKit/Sources/GraphLogStore/NodeTypes.swift: write(_:to:replacing:) write(_:of:) hasType(_:)
+Nodal/GraphKit/Sources/GraphLogStore/NodeTypes.swift: typeNode(_:) generalTypes(of:) children(_:of:) child(_:of:)
+Nodal/GraphKit/Sources/GraphLogStore/SystemNodes.swift: kindOf
+
+# How tests look into a graph.
+Nodal/GraphKit/Sources/GraphLogStore/LogStore.swift: content(_:) clock() change(_:) edges(_:_:) edges() nodes() times(of:)
+Nodal/GraphKit/Sources/GraphLogStore/LogTransaction.swift: data(of:)
+
+# The order that Comparable asks for: the compiler's index doesn't say so if a
+# protocol's extension has it.
+Nodal/GraphKit/Sources/GraphStore/Identifiers.swift: <(_:_:)
+
+# The preview shows them.
+Nodal/Nodal/Components/Content/ErrorIndicator.swift: code reason
+
+# Tests call them, beside the code whose parts they need.
+cli/src/DAL/Log/Blobs.hs: readBlob
+cli/src/DAL/Log/Operation.hs: decodeOperation
+cli/src/DAL/Log/Versions.hs: nodeBytes
+cli/src/DAL/Serialization.hs: deserializeNode
+cli/src/Error/UserError.hs: printErrors
+cli/src/Graph/AppInterpreters.hs: printingErrorsAndWarnings
+cli/src/Graph/GraphDataEditing.hs: runInMemoryGraphDataEditing
+cli/src/Graph/PathPattern/Execution.hs: plainlyTyped
+cli/src/Models/Augmentation/Fetcher.hs: fetchOne
+cli/src/Models/FileTypes.hs: knownAbove
+cli/src/Models/Graph.hs: nidSet edgeSet
+cli/src/Models/PathPattern/Match.hs: matchPattern firstSelectedRoute
+cli/src/Models/PathPattern/Residuate.hs: candidatesWithin
+Nodal/GraphKit/Sources/GraphLog/LogOperation.swift: device previous timestamp isImport random program zone actions encoded()
+Nodal/GraphKit/Sources/GraphLog/LogSegment.swift: encode(graph:device:positions:operations:)
+Nodal/GraphKit/Sources/GraphLog/OperationReader.swift: decode(_:)
+Nodal/GraphKit/Sources/GraphLogStore/ContentStore.swift: store(contentsOf:)
+Nodal/GraphKit/Sources/GraphLogStore/LogStore.swift: receive(segment:of:positions:tag:)
+Nodal/GraphKit/Sources/GraphStore/HLC.swift: zero
+Nodal/GraphKit/Sources/GraphSync/DeviceRequest.swift: advance()
+Nodal/GraphKit/Sources/GraphSync/GraphSyncState.swift: lastError
+Nodal/GraphKit/Sources/GraphSync/SyncEngine.swift: error
+Nodal/GraphKit/Sources/SyncService/ServiceConfiguration.swift: isPaused change(_:)
+Nodal/GraphKit/Sources/sync-bench/main.swift: delete(_:)
+Nodal/Nodal/Model/Base62Id.swift: random(digitCount:)
+Nodal/Nodal/Model/NID.swift: random()
+Nodal/Nodal/Model/Node.swift: withoutAugmentation()
+Nodal/Nodal/Repository/GraphRepository+DataNeed.swift: url
+Nodal/Nodal/Utils/Geometry.swift: center
+Nodal/Nodal/ViewModel/AnyTransitionVM.swift: destinationNid
+Nodal/Nodal/ViewModel/TransitionVM.swift: destinationNid
