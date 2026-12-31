@@ -125,13 +125,13 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 - ge: [reads the time only when it holds the write lock](../../cli/src/DAL/Log/StoreSpec.hs#L88)
 - ge: [waits for a large change of another program, and for no other](../../cli/src/DAL/Log/StoreSpec.hs#L290)
-- app: [time is read under the write lock](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1019) – The time before a wait for the lock could be before that of a change that another program wrote meanwhile.
+- app: [time is read under the write lock](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1025) – The time before a wait for the lock could be before that of a change that another program wrote meanwhile.
 
 <b>It refuses to write, with a readable message, if the version is newer than it knows or if maintenance is in progress.</b>
 
 - ge: [refuses to write once a newer program has raised the version](../../cli/src/DAL/Log/StoreSpec.hs#L682)
 - ge: [reads a graph that the sync service maintains, saying it may be incomplete](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1333)
-- app: [refuses newer schema and maintenance](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L378)
+- app: [refuses newer schema and maintenance](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L384)
 
 <b>A transaction that only reads checks `user_version` in the same way</b>, so that a program that has been open for long doesn't misread what a newer one wrote.
 
@@ -152,12 +152,12 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 So <b>a program may read tags in one transaction and write them in a later one</b>, as `vi` and the app do.
 
 - ge: [sets the data that vi edited also when the graph is rebuilt meanwhile](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1478)
-- app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L702) – An edit replaces the versions that the user saw, not one that arrived while they edited.
+- app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L708) – An edit replaces the versions that the user saw, not one that arrived while they edited.
 
 <b>A program refuses to open a database whose `user_version` is newer than it knows.</b>
 
 - ge: [refuses databases of the prototypes and of newer programs](../../cli/src/DAL/Log/StoreSpec.hs#L675)
-- app: [refuses newer schema and maintenance](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L378)
+- app: [refuses newer schema and maintenance](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L384)
 
 <a name="no-test-2"></a><b>A program raises `user_version` before older ones would misread its edits.</b> It does so in the transaction in which it first writes a change that programs …
 
@@ -190,7 +190,7 @@ Apart from that, <b>only the program that creates or migrates a database changes
 <b>A transaction holds the write lock for at most about a second</b>, except for the long transactions listed under Long transactions (see Writing …
 
 - ge: **no test**
-- app: [a backlog is applied in several transactions](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L898) – A backlog holds up other writers only for a moment at a time. The segment counts as read with the last of its changes.
+- app: [a backlog is applied in several transactions](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L904) – A backlog holds up other writers only for a moment at a time. The segment counts as read with the last of its changes.
 - Not checked: The test counts transactions and measures no time.
 
 ## [Durability](../../docs/storage-sync-next/local-database.md#durability)
@@ -198,7 +198,7 @@ Apart from that, <b>only the program that creates or migrates a database changes
 <b>Each transaction that writes a change of this device commits with `synchronous = FULL` and `fullfsync = 1`, in local and in synced graphs.</b>
 
 - ge: [sets on every connection what makes commits durable](../../cli/src/DAL/Log/StoreSpec.hs#L604)
-- app: [own changes are flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L503) – Own changes are on stable storage when `write` returns.
+- app: [own changes are flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L509) – Own changes are on stable storage when `write` returns.
 
 <b>The device's other commits use `synchronous = NORMAL` and can roll back, which costs only work</b>: what came from the bucket is read again, and what was sent is sent again.
 
@@ -221,7 +221,7 @@ In the other direction, <b>it flushes a changed configuration file before it com
 <b>Programs for it refuse databases of versions 1 to 3, which held only test data, all with the code `prototype-database`.</b>
 
 - ge: [refuses a graph of a prototype, and leaves it alone](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L218)
-- app: [prototype databases](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L370)
+- app: [prototype databases](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L376)
 
 <b>A `graph.sqlite3` with `user_version` 0 and no tables is an interrupted creation and counts as no graph.</b>
 
@@ -253,18 +253,18 @@ Local tables are not permanent, but <b>both implementations use the same ones, b
 <b>`` 1 from the writing of a change, in local -- graphs too, until a status that -- announces it was accepted or a repair -- finds it in the bucket ``</b>
 
 - ge: [writes a change as one operation](../../cli/src/DAL/Log/StoreSpec.hs#L61)
-- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L430)
+- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L436)
 - app: [syncs two devices](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L108)
 
 <b>A transaction that writes a change first inserts its row, with `id` NULL and `state` 3, and uses the number in the tables.</b>
 
 - ge: [writes a change as one operation](../../cli/src/DAL/Log/StoreSpec.hs#L61)
-- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L430)
+- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L436)
 - Not checked: Only the row after the commit is looked at.
 
 <b>When the change arrives, it fills in the row.</b>
 
-- app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L846) – A change applies whatever is missing before it, and only once.
+- app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L852) – A change applies whatever is missing before it, and only once.
 
 <b>No program deletes a row of `change` or gives its number to another change.</b>
 
@@ -290,13 +290,13 @@ Local tables are not permanent, but <b>both implementations use the same ones, b
 
 <b>`previous`, `device`, `hlc_wall` and `hlc_counter` are NULL in the states 0, 2 and 4</b>, since the program can't read or trust them.
 
-- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1069)
-- app: [invalid changes apply as nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1282)
+- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1075)
+- app: [invalid changes apply as nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1288)
 - Not checked: `previous`, `hlc_counter` and the columns in state 0 are unchecked.
 
 There is one exception: <b>an invalid change (state 4) has its `device` if its key 1 is 16 bytes</b>, so that a device knows an invalid change of its own.
 
-- app: [invalid changes apply as nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1282)
+- app: [invalid changes apply as nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1288)
 
 <b>A deletion that is a node's only current version keeps its row.</b>
 
@@ -310,29 +310,29 @@ There is one exception: <b>an invalid change (state 4) has its `device` if its k
 A change larger than the item cap (see Operations: Limits) <b>has `bytes` NULL, and its bytes in `change_part` rows of at most the item cap each</b>, which are written in the transaction that writes its row.
 
 - ge: [keeps a large change in rows, which hold the operation's bytes](../../cli/src/DAL/Log/StoreSpec.hs#L252)
-- app: [large changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1357) – A change over the item cap is written in rows, and the same bytes come out of them on both sides.
+- app: [large changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1363) – A change over the item cap is written in rows, and the same bytes come out of them on both sides.
 
 A program may divide the bytes into rows as it likes, and <b>every reader joins rows of any size</b> (see the comparison of both stores).
 
 - ge: [keeps a large change in rows, which hold the operation's bytes](../../cli/src/DAL/Log/StoreSpec.hs#L252)
-- app: [rows of any size](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1382) – A program may divide a change into rows as it likes.
+- app: [rows of any size](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1388) – A program may divide a change into rows as it likes.
 - other check: [large run, in formalization/stores/compare.py](../../formalization/stores/compare.py#L751) – Commands of ge whose changes are larger than the item cap
 - Not checked: ge is compared only in formalization/stores, which check.sh does not run.
 
 <b>Every BLOB value in the database is at most the item cap.</b>
 
 - ge: **no test**
-- app: [large changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1357)
+- app: [large changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1363)
 - Not checked: Only the bytes of changes are looked at, and not inline data, `last_ids` or received changes in ge.
 
 <b>It is written in the transaction that stores the last of the segment's changes.</b>
 
-- app: [a backlog is applied in several transactions](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L898)
-- app: [segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L872) – What a segment holds is recorded, also of changes that were there.
+- app: [a backlog is applied in several transactions](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L904)
+- app: [segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L878) – What a segment holds is recorded, also of changes that were there.
 
 <b>An invalid segment, and one of an unknown format version, gets no row.</b>
 
-- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1306)
+- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1312)
 - Not checked: The test has no segment of an unknown version.
 
 <b>When a complete listing no longer holds a segment, its row goes, with its `segment_change` rows.</b>
@@ -425,7 +425,7 @@ TEXT: <b>the changes that the last complete listing showed as missing, without t
 
 <b>The engine adds one when it sends a change whose file neither it nor the bucket has, or when a wanted file turns out to be missing in the bucket. It removes one once the bucket has it</b>, which it checks at each complete listing.
 
-- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L489) – One notice for all, also for changes of other devices, until the bucket has the files. It is made again after a restart.
+- app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L507) – One notice for all, also for changes of other devices, until the bucket has the files. It is made again after a restart.
 - app: [retries later](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L244)
 
 At each discovery, and before this device retires, <b>it looks whether it holds one of them by now, and uploads it</b>.
@@ -480,7 +480,7 @@ INTEGER 1: <b>set by `ge sync add` until the engine creates `devices/v1/director
 
 <b>The engine adds each notice once and keeps the latest 50.</b>
 
-- app: [latest notices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1628)
+- app: [latest notices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1634)
 
 <b>It drops `upgrade needed` notices when its format check finds no newer format, it skipped no segment of an unknown format version, and no change waits for an upgrade.</b>
 
@@ -499,12 +499,12 @@ INTEGER 1: <b>set by `ge sync add` until the engine creates `devices/v1/director
 <b>Every graph keeps a log, and local graphs do too.</b>
 
 - ge: [writes a change as one operation](../../cli/src/DAL/Log/StoreSpec.hs#L61)
-- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L430)
+- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L436)
 
 <b>It keeps every change it writes and every change it receives, from every device, and deletes none. It keeps invalid changes and those that wait too, with their bytes.</b>
 
-- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1069)
-- app: [invalid changes apply as nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1282)
+- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1075)
+- app: [invalid changes apply as nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1288)
 - app: [numbers stay](../../Nodal/GraphKit/Tests/GraphLogStoreTests/ChangeNumberTests.swift#L13)
 
 So <b>any device, and any copy of its directory, can bring back what the bucket loses</b>.

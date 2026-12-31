@@ -13,10 +13,12 @@
 <a name="no-test-1"></a><b>Version 1 merges no segments.</b>
 
 - **Nothing checks this.**
+- Not checked: Nothing to run: version 1 has no such thing.
 
 <a name="no-test-2"></a><b>Version 1 has no snapshots.</b>
 
 - **Nothing checks this.**
+- Not checked: Nothing to run: version 1 has no such thing.
 
 <b>A joining device reads every segment.</b>
 

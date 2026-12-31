@@ -2,24 +2,17 @@
 
 [The document](../../docs/storage-sync-next/devices-and-the-directory.md) · [All documents](README.md)
 
-<details><summary>16 of 107 rules have no test</summary>
+<details><summary>9 of 107 rules have no test</summary>
 
-- program: the program and system that wrote it, for display only (for example `graph-syncd 0.4, macOS 27.1`) [↓](#no-test-1)
-- If the meaning of an existing element changes, that is a new status format version under a new directory (`devices/v2/`), which version-1 readers never read. [↓](#no-test-2)
-- A device writes its own status whole, with only the elements its program knows. [↓](#no-test-3)
-- So readers take the list only as a hint about losses, never as proof that a device holds a change or that nothing is missing. [↓](#no-test-4)
-- A rebuilt directory loses them. [↓](#no-test-5)
-- A changed meaning goes to `devices/v2/`. [↓](#no-test-6)
-- The text says that the user can merge into the graph that is there if they have its key, and otherwise delete the object, if nothing in the bucket is needed. [↓](#no-test-7)
-- It is not stored in changes, so a renamed device shows its new name on every version it ever wrote. [↓](#no-test-8)
-- macOS: the hostname, not the computer name. [↓](#no-test-9)
-- If two databases share a device id, the name is that of the last one to write the status. [↓](#no-test-10)
-- iOS and iPadOS: the user-assigned device name, if Apple grants the app the entitlement `com.apple.developer.device-information.user-assigned-device-name`. [↓](#no-test-11)
-- Otherwise the user sets a name on the sync page, which defaults to the model (`UIDevice.current.model`: "iPhone" or "iPad"). [↓](#no-test-12)
-- It is kept in the app's defaults, one per device and not per graph. [↓](#no-test-13)
-- If the entitlement is granted, the field stays as an override. [↓](#no-test-14)
-- … an empty name shows as the short id. [↓](#no-test-15)
-- They write there only to ask for a retirement. [↓](#no-test-16)
+- If the meaning of an existing element changes, that is a new status format version under a new directory (`devices/v2/`), which version-1 readers never read. [↓](#no-test-1)
+- A changed meaning goes to `devices/v2/`. [↓](#no-test-2)
+- macOS: the hostname, not the computer name. [↓](#no-test-3)
+- If two databases share a device id, the name is that of the last one to write the status. [↓](#no-test-4)
+- iOS and iPadOS: the user-assigned device name, if Apple grants the app the entitlement `com.apple.developer.device-information.user-assigned-device-name`. [↓](#no-test-5)
+- Otherwise the user sets a name on the sync page, which defaults to the model (`UIDevice.current.model`: "iPhone" or "iPad"). [↓](#no-test-6)
+- It is kept in the app's defaults, one per device and not per graph. [↓](#no-test-7)
+- If the entitlement is granted, the field stays as an override. [↓](#no-test-8)
+- They write there only to ask for a retirement. [↓](#no-test-9)
 
 </details>
 
@@ -61,9 +54,11 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 
 - app: [copies](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L262) – A database and its copy have one device id, and write to one log.
 
-<a name="no-test-1"></a><b>program: the program and system that wrote it, for display only</b> (for example `graph-syncd 0.4, macOS 27.1`)
+<b>program: the program and system that wrote it, for display only</b> (for example `graph-syncd 0.4, macOS 27.1`)
 
-- **Nothing checks this.**
+- app: [records statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L76)
+- shared case: [empty texts](../../docs/storage-sync-vectors/encryption.json#L1199) – Texts can be empty.
+- Not checked: That nothing depends on it is not tested.
 
 <b>retired: `null`, or `[wall ms (int), by (bytes16)]`</b>, when it was retired and by which device
 
@@ -74,14 +69,15 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 
 - shared case: [later elements](../../docs/storage-sync-vectors/encryption.json#L1279) – Two elements that version 1 doesn't know. The checks of the known elements don't hold for them.
 
-<a name="no-test-2"></a><b>If the meaning of an existing element changes, that is a new status format version under a new directory (`devices/v2/`), which version-1 readers never read.</b>
+<a name="no-test-1"></a><b>If the meaning of an existing element changes, that is a new status format version under a new directory (`devices/v2/`), which version-1 readers never read.</b>
 
 - **Nothing checks this.**
+- Not checked: Nothing to run: it decides about later versions.
 
 <b>If element 0 is a uint other than `1`, the engine reports that an upgrade is needed and doesn't write that object</b> (see Object storage: How readers check a segment).
 
 - app: [newer versions](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L122) – Even if nothing after the version can be read.
-- app: [own status that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L312) – The status is gone or junk: the count goes on after the log. One of a newer version is left alone.
+- app: [own status that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L330) – The status is gone or junk: the count goes on after the log. One of a newer version is left alone.
 - shared case: [version 2 cut](../../docs/storage-sync-vectors/encryption.json#L1674) – Two of the three elements are missing.
 
 <b>If it isn't a uint, the status is junk.</b>
@@ -94,9 +90,9 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 - app: [retires another](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L196) – Only element 7 changes, also in a status with elements that nobody knows yet.
 - shared case: [later elements retired](../../docs/storage-sync-vectors/encryption.json#L1302) – The status later-elements after device B retired it. Only element 7 differs.
 
-<a name="no-test-3"></a><b>A device writes its own status whole, with only the elements its program knows.</b>
+<b>A device writes its own status whole, with only the elements its program knows.</b>
 
-- **Nothing checks this.**
+- app: [writes only the elements that it knows](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L312) – A newer program on this device wrote an element that this one doesn't know. It would be wrong beside what this one writes.
 
 <b>Every segment of the log that ends at or below the count is in the bucket</b>.
 
@@ -109,43 +105,43 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 
 <b>So they are the ids of the changes that the device holds, that aren't marked `not_sent`, and that no other such change names as its previous one.</b>
 
-- app: [last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L613) – The ids of changes that this device lacks stay, and those that it has but others name go.
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L547)
+- app: [last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L631) – The ids of changes that this device lacks stay, and those that it has but others name go.
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
 
 <b>The changes that this very write announces count as sent.</b>
 
-- app: [last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L613)
+- app: [last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L631)
 
 <b>A change that the device holds and hasn't sent is never among them, since others would report a loss that isn't one.</b>
 
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L547)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
 
 <b>The writer keeps every id that it doesn't hold from the status that this write replaces, which is the one that the write is conditional on.</b>
 
 - app: [copies](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L262)
-- app: [last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L613)
+- app: [last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L631)
 
 <b>The previous id of a change that is invalid or waits for an update isn't used, so the list can hold more ids than it needs, which is harmless.</b>
 
-- app: [last IDs with an invalid change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2233) – What an invalid change names as its previous one doesn't count.
+- app: [last IDs with an invalid change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2239) – What an invalid change names as its previous one doesn't count.
 - Not checked: A change waiting for an upgrade is unchecked.
 
 <b>A writer names at most 50,000 ids, so that the status stays below 1 MiB.</b>
 
-- app: [most last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L627) – A status has room for so many. Those that this device lacks come first, since only they tell others of a loss.
+- app: [most last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L645) – A status has room for so many. Those that this device lacks come first, since only they tell others of a loss.
 
 <b>It prefers those that the device doesn't hold.</b>
 
-- app: [most last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L627)
+- app: [most last IDs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L645)
 
 <b>The list is sorted all the same.</b>
 
 - shared case: [live](../../docs/storage-sync-vectors/encryption.json#L1140)
 - shared case: [last ids unsorted](../../docs/storage-sync-vectors/encryption.json#L1458) – The last ids are ascending.
 
-<a name="no-test-4"></a>So <b>readers take the list only as a hint about losses, never as proof that a device holds a change or that nothing is missing</b>.
+So <b>readers take the list only as a hint about losses, never as proof that a device holds a change or that nothing is missing</b>.
 
-- **Nothing checks this.**
+- app: [behind only if all its last IDs are held](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L962) – A device that names a change which isn't here can be ahead.
 
 <b>Other devices then report it as missing or not sent yet.</b>
 
@@ -297,18 +293,19 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 - app: [directory keeps later elements](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L436)
 - shared case: [later element joined](../../docs/storage-sync-vectors/encryption.json#L1839) – The directory later-element after another device joined. It keeps the later element.
 
-<a name="no-test-5"></a><b>A rebuilt directory loses them.</b>
+<b>A rebuilt directory loses them.</b>
+
+- app: [missing and damaged directories](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L446)
+
+<a name="no-test-2"></a><b>A changed meaning goes to `devices/v2/`.</b>
 
 - **Nothing checks this.**
-
-<a name="no-test-6"></a><b>A changed meaning goes to `devices/v2/`.</b>
-
-- **Nothing checks this.**
+- Not checked: Nothing to run: it decides about later versions.
 
 <b>If the first element is a uint other than `1`, the engine reports that an upgrade is needed, never writes the object</b>, and goes on with the devices it already knows.
 
 - app: [newer versions](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L122)
-- app: [directory of a newer version is left alone](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L458)
+- app: [directory of a newer version is left alone](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L462)
 - shared case: [version 0](../../docs/storage-sync-vectors/encryption.json#L1634) – Any uint other than 1 is an unknown version.
 
 … <b>goes on with the devices it already knows</b>.
@@ -357,16 +354,17 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>Another key. If the header names another key than the graph's, the engine doesn't replace the directory.</b>
 
-- app: [directory of another key is left alone](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L470) – It shows that something went wrong, so it stays. A status with another key is only junk.
+- app: [directory of another key is left alone](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L474) – It shows that something went wrong, so it stays. A status with another key is only junk.
 - shared case: [directory of another key](../../docs/storage-sync-vectors/encryption.json#L715) – A directory that was sealed with another key. It isn't junk: the engine stops and leaves it alone.
 
 <b>It stops with `wrong-graph-key`, and names both key ids.</b>
 
 - app: [directory of another key](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L177) – While the directory is sealed with another key, nothing is sent or replaced, whatever makes the engine run. Afterwards it goes on by itself.
 
-<a name="no-test-7"></a><b>The text says that the user can merge into the graph that is there if they have its key, and otherwise delete the object, if nothing in the bucket is needed.</b>
+<b>The text says that the user can merge into the graph that is there if they have its key, and otherwise delete the object, if nothing in the bucket is needed.</b>
 
-- **Nothing checks this.**
+- app: [directory of another key is left alone](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L474)
+- Not checked: Two words of the text are checked, not what it says.
 
 <b>Retirements are not recorded in it</b>.
 
@@ -375,16 +373,16 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 <b>It must list every device id that has a status, retired or not, and no program removes one</b>: other devices would add it back.
 
 - app: [retires another](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L196)
-- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L526)
+- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L532)
 
 <b>A device writes its id into the directory when it joins, before its first status.</b>
 
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L547)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
 - app: [begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1199) – Nothing that the engine knew of the old id is used for the new one, also while it can't look into the bucket at first.
 
 <b>It adds its own id, if it is missing, before any other status write.</b>
 
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L547)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
 - Not checked: Only for the first status.
 
 <b>The complete listing lists `devices/v1/` and adds every id it finds that is missing.</b>
@@ -411,8 +409,8 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>Every directory write is conditional, so when two devices add ids at once, the loser reads the directory again and adds its id to the new version</b> (see Object storage: Conditional writes).
 
-- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L526)
-- app: [directory that keeps changing](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L505) – A bucket that refuses every write, as if others were faster each time.
+- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L532)
+- app: [directory that keeps changing](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L511) – A bucket that refuses every write, as if others were faster each time.
 
 ## [Device names](../../docs/storage-sync-next/devices-and-the-directory.md#device-names)
 
@@ -420,38 +418,46 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 - shared case: [live](../../docs/storage-sync-vectors/encryption.json#L1140)
 
-<a name="no-test-8"></a><b>It is not stored in changes, so a renamed device shows its new name on every version it ever wrote.</b>
+<b>It is not stored in changes, so a renamed device shows its new name on every version it ever wrote.</b>
+
+- ge: **no test**
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
+- Not checked: The test has the new name in the status and the list. No test looks at a version from before.
+
+<a name="no-test-3"></a><b>macOS: the hostname, not the computer name.</b>
 
 - **Nothing checks this.**
-
-<a name="no-test-9"></a><b>macOS: the hostname, not the computer name.</b>
-
-- **Nothing checks this.**
+- Not checked: The name comes from gethostname, and the tests set their own.
 
 <b>The engine checks it when it starts and at each discovery, so a rename is announced soon.</b>
 
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L547)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
 - Not checked: The uploader sees the new name but the discovery schedule is unchecked.
 
-<a name="no-test-10"></a><b>If two databases share a device id, the name is that of the last one to write the status.</b>
+<a name="no-test-4"></a><b>If two databases share a device id, the name is that of the last one to write the status.</b>
 
 - **Nothing checks this.**
+- Not checked: Not tested: the copies in the tests have one name.
 
-<a name="no-test-11"></a><b>iOS and iPadOS: the user-assigned device name, if Apple grants the app the entitlement `com.apple.developer.device-information.user-assigned-device-name`.</b>
-
-- **Nothing checks this.**
-
-<a name="no-test-12"></a><b>Otherwise the user sets a name on the sync page, which defaults to the model (`UIDevice.current.model`: "iPhone" or "iPad").</b>
+<a name="no-test-5"></a><b>iOS and iPadOS: the user-assigned device name, if Apple grants the app the entitlement `com.apple.developer.device-information.user-assigned-device-name`.</b>
 
 - **Nothing checks this.**
+- Not checked: It depends on what Apple grants. No test runs with the entitlement.
 
-<a name="no-test-13"></a><b>It is kept in the app's defaults, one per device and not per graph.</b>
-
-- **Nothing checks this.**
-
-<a name="no-test-14"></a><b>If the entitlement is granted, the field stays as an override.</b>
+<a name="no-test-6"></a><b>Otherwise the user sets a name on the sync page, which defaults to the model (`UIDevice.current.model`: "iPhone" or "iPad").</b>
 
 - **Nothing checks this.**
+- Not checked: No test opens the field for the name.
+
+<a name="no-test-7"></a><b>It is kept in the app's defaults, one per device and not per graph.</b>
+
+- **Nothing checks this.**
+- Not checked: No test opens the field for the name.
+
+<a name="no-test-8"></a><b>If the entitlement is granted, the field stays as an override.</b>
+
+- **Nothing checks this.**
+- Not checked: It depends on what Apple grants. No test runs with the entitlement.
 
 Before a program writes a name into a status, <b>it removes every U+0000</b> and cuts the name to at most 255 bytes of UTF-8, after a whole character as a …
 
@@ -470,27 +476,28 @@ The short id of a device is <b>the first six hex digits of its device id</b>.
 <b>Names are shown trimmed</b>, and an empty name shows as the short id.
 
 - ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
-- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L347) – Two that look the same get the first digits of their ids.
+- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L348) – Two that look the same get the first digits of their ids, and one without a name is shown by them alone.
 
-<a name="no-test-15"></a>… <b>an empty name shows as the short id</b>.
+… <b>an empty name shows as the short id</b>.
 
-- **Nothing checks this.**
+- ge: **no test**
+- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L348)
 
 <b>A device is labelled `<name>` when no other device in the local `device` table has the same name, retired devices included.</b>
 
 - ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
-- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L347)
+- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L348)
 - Not checked: Retired names are unchecked.
 
 <b>Names are compared trimmed and in NFC, so two that look the same count as the same.</b>
 
 - ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
-- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L347)
+- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L348)
 
 <b>Otherwise it is labelled `<name> (<short id>)`.</b>
 
 - ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L550)
-- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L347)
+- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L348)
 
 <b>A device with no `device` row, because no status has been read, is labelled by its short id alone.</b>
 
@@ -515,7 +522,7 @@ The short id of a device is <b>the first six hex digits of its device id</b>.
 <b>The `device` table. The engine keeps what the bucket says about each device, its own included, in the local `device` table, and updates it at every discovery from the statuses it reads.</b>
 
 - app: [records statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L76)
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L547)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
 
 <b>Clients read names, counts and retirements there.</b>
 
@@ -523,9 +530,10 @@ The short id of a device is <b>the first six hex digits of its device id</b>.
 - app: **no test**
 - Not checked: The Haskell assertion checks only names.
 
-<a name="no-test-16"></a><b>They write there only to ask for a retirement.</b>
+<a name="no-test-9"></a><b>They write there only to ask for a retirement.</b>
 
 - **Nothing checks this.**
+- Not checked: Nothing compares the table before and after what a client does.
 
 <b>`ge` never works out other devices' names itself.</b>
 

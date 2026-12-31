@@ -2,11 +2,10 @@
 
 [The document](../../docs/storage-sync-next/copies-and-device-identity.md) · [All documents](README.md)
 
-<details><summary>3 of 16 rules have no test</summary>
+<details><summary>2 of 16 rules have no test</summary>
 
 - A removal names what its writer saw, so it can't hit a change of the other database. [↓](#no-test-1)
-- In the device list, the two show as one device, with the name of the last one to write. [↓](#no-test-2)
-- Both must then also make the same edit at the same clock, and the two edits count as one. [↓](#no-test-3)
+- Both must then also make the same edit at the same clock, and the two edits count as one. [↓](#no-test-2)
 
 </details>
 
@@ -47,9 +46,11 @@
 - app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1608)
 - model: [go, in formalization/test\_change\_sets.py](../../formalization/test_change_sets.py#L718) – With a bucket that keeps everything
 
-<a name="no-test-2"></a><b>In the device list, the two show as one device, with the name of the last one to write.</b>
+<b>In the device list, the two show as one device, with the name of the last one to write.</b>
 
-- **Nothing checks this.**
+- ge: **no test**
+- app: [copies](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L262)
+- Not checked: The copies have one name in the test.
 
 <b>Retiring it retires both.</b>
 
@@ -94,6 +95,7 @@
 - shared case: [change ids](../../docs/storage-sync-vectors/change-ids.json#L2)
 - Not checked: The vectors check hashing, not the source or freshness of the eight bytes.
 
-<a name="no-test-3"></a><b>Both must then also make the same edit at the same clock, and the two edits count as one.</b>
+<a name="no-test-2"></a><b>Both must then also make the same edit at the same clock, and the two edits count as one.</b>
 
 - **Nothing checks this.**
+- Not checked: It explains why that never happens: the random bytes of two changes would have to be equal too.

@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/processes-on-one-device.md) · [All documents](README.md)
 
-<details><summary>17 of 87 rules have no test</summary>
+<details><summary>16 of 87 rules have no test</summary>
 
 - The database is the only channel between processes. There are no other message formats, sockets or XPC interfaces. [↓](#no-test-1)
 - Notifications. The Darwin notification `io.github.lehmacdj.graph.changed` means only "the database changed, look again" and has no data. [↓](#no-test-2)
@@ -12,15 +12,14 @@
 - client only; never reads credentials or graph keys. [↓](#no-test-6)
 - The engine doesn't answer requests. [↓](#no-test-7)
 - The service comes only with the app, and there is no standalone installation. [↓](#no-test-8)
-- `graph-syncd` is an app-like bundle, `graph-syncd.app`. [↓](#no-test-9)
-- It has its own App ID, `io.github.lehmacdj.graph-syncd`, and its own provisioning profile. [↓](#no-test-10)
-- It uses Hardened Runtime and no App Sandbox. [↓](#no-test-11)
-- The iOS build doesn't include the agent. [↓](#no-test-12)
-- The user picks a graph's directory in the Mac app once, and the app keeps a bookmark. [↓](#no-test-13)
-- The service is a separate program and doesn't share that bookmark. [↓](#no-test-14)
-- The service combines bursts of notifications. [↓](#no-test-15)
-- Such an engine no longer counts as the entry's engine from before it lets go of the lock, so the notification that `ge sync resume` posts always starts a new one. [↓](#no-test-16)
-- A segment of a large change is sent in one request, and sent again whole if the session ends first (see Object storage: Segments). [↓](#no-test-17)
+- It has its own App ID, `io.github.lehmacdj.graph-syncd`, and its own provisioning profile. [↓](#no-test-9)
+- It uses Hardened Runtime and no App Sandbox. [↓](#no-test-10)
+- The iOS build doesn't include the agent. [↓](#no-test-11)
+- The user picks a graph's directory in the Mac app once, and the app keeps a bookmark. [↓](#no-test-12)
+- The service is a separate program and doesn't share that bookmark. [↓](#no-test-13)
+- The service combines bursts of notifications. [↓](#no-test-14)
+- Such an engine no longer counts as the entry's engine from before it lets go of the lock, so the notification that `ge sync resume` posts always starts a new one. [↓](#no-test-15)
+- A segment of a large change is sent in one request, and sent again whole if the session ends first (see Object storage: Segments). [↓](#no-test-16)
 
 </details>
 
@@ -45,11 +44,12 @@
 <a name="no-test-1"></a><b>The database is the only channel between processes. There are no other message formats, sockets or XPC interfaces.</b>
 
 - **Nothing checks this.**
+- Not checked: Nothing to run: version 1 has no such thing.
 
 <b>Edits are rows of `change` in both modes.</b>
 
 - ge: [writes a change as one operation](../../cli/src/DAL/Log/StoreSpec.hs#L61)
-- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L430)
+- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L436)
 - Not checked: The tests sample individual modes.
 
 <b>Wants, and requests to retire, to rejoin or to repair, are database state too.</b>
@@ -78,6 +78,7 @@
 <a name="no-test-2"></a><b>Notifications. The Darwin notification `io.github.lehmacdj.graph.changed` means only "the database changed, look again" and has no data.</b>
 
 - **Nothing checks this.**
+- Not checked: The API has no place for data. No test compares the name in both programs.
 
 <b>A process posts it after it commits something that another process may care about.</b>
 
@@ -107,15 +108,17 @@
 - app: [downloads what is wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L44)
 - app: [retries later](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L244)
 - app: [reads all of a log with news](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L159) – A log is listed only when its status shows something new. Then everything in it is read, also what isn't announced yet.
-- app: [announces a change that turns out invalid](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1107) – Its state and the notice about it are news too.
+- app: [announces a change that turns out invalid](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1113) – Its state and the notice about it are news too.
 
 <a name="no-test-3"></a><b>A client that waits registers for the notification and then checks the state once, so it can't miss a notification in between.</b>
 
 - **Nothing checks this.**
+- Not checked: Not tested: a mistake shows only if the engine answers between the two steps.
 
 <a name="no-test-4"></a><b>`sync.lock`, `long-write.lock` and `waiting-edit.lock` aren't channels either.</b>
 
 - **Nothing checks this.**
+- Not checked: Nothing to run: version 1 has no such thing.
 
 <b>`sync.lock` keeps engines and recoveries apart, and shows clients whether one of them is running.</b>
 
@@ -212,6 +215,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 <a name="no-test-5"></a><b>client only, never an engine.</b>
 
 - **Nothing checks this.**
+- Not checked: No test looks for an engine in the Mac app.
 
 <b>It sets the credentials and the service's configuration, and reports if the service isn't running.</b>
 
@@ -229,6 +233,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 <a name="no-test-6"></a>client only; <b>never reads credentials or graph keys</b>.
 
 - **Nothing checks this.**
+- Not checked: It is about what the program leaves out. ge has no code for it.
 
 <b>`ge sync` runs `graph-syncd`</b>
 
@@ -239,6 +244,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 <a name="no-test-7"></a><b>The engine doesn't answer requests.</b>
 
 - **Nothing checks this.**
+- Not checked: It explains the rules after it, which have tests.
 
 <b>Every change is sent: no row is marked `not_sent`.</b>
 
@@ -279,22 +285,26 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 <a name="no-test-8"></a><b>The service comes only with the app, and there is no standalone installation.</b>
 
 - **Nothing checks this.**
+- Not checked: Nothing to run: it says how the app is packaged.
 
-<a name="no-test-9"></a><b>`graph-syncd` is an app-like bundle, `graph-syncd.app`.</b>
+<b>`graph-syncd` is an app-like bundle, `graph-syncd.app`.</b>
 
-- **Nothing checks this.**
+- app: [plist](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L583)
+- app: [embedded launch agent plist matches the service](../../Nodal/NodalTests/LaunchAgentPlistTests.swift#L20) – The Mac Catalyst build embeds `Nodal/LaunchAgents/io.github.lehmacdj.graph-syncd.plist` for `SMAppService`; it must be what `graph-syncd print-plist` prints: `BundleProgram` is the executable of `graph-syncd.app`, which the app embeds at `Contents/Helpers/graph-syncd.app`. The test bundle has a copy of that file, made by the build: Xcode Cloud runs tests without the source code.
 
-<a name="no-test-10"></a><b>It has its own App ID, `io.github.lehmacdj.graph-syncd`, and its own provisioning profile.</b>
-
-- **Nothing checks this.**
-
-<a name="no-test-11"></a><b>It uses Hardened Runtime and no App Sandbox.</b>
+<a name="no-test-9"></a><b>It has its own App ID, `io.github.lehmacdj.graph-syncd`, and its own provisioning profile.</b>
 
 - **Nothing checks this.**
+- Not checked: Nothing to run: it says how the app is packaged.
+
+<a name="no-test-10"></a><b>It uses Hardened Runtime and no App Sandbox.</b>
+
+- **Nothing checks this.**
+- Not checked: Nothing to run: it says how the app is packaged.
 
 <b>The Mac Catalyst app embeds the bundle at `Contents/Helpers/graph-syncd.app`.</b>
 
-- app: [embedded launch agent plist matches the service](../../Nodal/NodalTests/LaunchAgentPlistTests.swift#L20) – The Mac Catalyst build embeds `Nodal/LaunchAgents/io.github.lehmacdj.graph-syncd.plist` for `SMAppService`; it must be what `graph-syncd print-plist` prints: `BundleProgram` is the executable of `graph-syncd.app`, which the app embeds at `Contents/Helpers/graph-syncd.app`. The test bundle has a copy of that file, made by the build: Xcode Cloud runs tests without the source code.
+- app: [embedded launch agent plist matches the service](../../Nodal/NodalTests/LaunchAgentPlistTests.swift#L20)
 - Not checked: The path in the embedded plist, not the bundle itself.
 
 <b>It also embeds `Contents/Library/LaunchAgents/io.github.lehmacdj.graph-syncd.plist`, whose label is `io.github.lehmacdj.graph-syncd` and whose `BundleProgram` is `Contents/Helpers/graph-syncd.app/Contents/MacOS/graph-syncd`.</b>
@@ -307,9 +317,10 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 - app: [turns on the service too](../../Nodal/NodalTests/SyncSettingsTests.swift#L238) – Only when the graph begins to sync, and only if it does.
 - Not checked: Only the enable-sync callback is checked.
 
-<a name="no-test-12"></a><b>The iOS build doesn't include the agent.</b>
+<a name="no-test-11"></a><b>The iOS build doesn't include the agent.</b>
 
 - **Nothing checks this.**
+- Not checked: Nothing to run: it says how the app is packaged.
 
 <b>The app makes the symbolic link `~/Library/Application Support/graph-syncd/program` point to the executable inside its embedded bundle.</b>
 
@@ -328,13 +339,15 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 - ge: [says where it looked](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L265)
 - Not checked: The tests also allow GRAPH\_SYNCD to select a program without the installed link.
 
-<a name="no-test-13"></a><b>The user picks a graph's directory in the Mac app once, and the app keeps a bookmark.</b>
+<a name="no-test-12"></a><b>The user picks a graph's directory in the Mac app once, and the app keeps a bookmark.</b>
 
 - **Nothing checks this.**
+- Not checked: It needs the file dialog of the system.
 
-<a name="no-test-14"></a><b>The service is a separate program and doesn't share that bookmark.</b>
+<a name="no-test-13"></a><b>The service is a separate program and doesn't share that bookmark.</b>
 
 - **Nothing checks this.**
+- Not checked: Nothing to run: it says how the app is packaged.
 
 <b>When a graph is added or joined in Documents, Desktop or Downloads, `ge sync` and the app warn that the service may not reach it there (`protected-folder`).</b>
 
@@ -369,9 +382,10 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 - app: [watches the configuration](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2590)
 
-<a name="no-test-15"></a><b>The service combines bursts of notifications.</b>
+<a name="no-test-14"></a><b>The service combines bursts of notifications.</b>
 
 - **Nothing checks this.**
+- Not checked: No test posts several at once.
 
 <b>It reads both again and then: - flushes and stops the engine of an entry that was removed, paused, marked or changed;</b>
 
@@ -393,7 +407,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 - app: [newer database waits for news](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2702) – Only an update of this program helps, so the service doesn't try again by itself.
 
-<a name="no-test-16"></a><b>Such an engine no longer counts as the entry's engine from before it lets go of the lock, so the notification that `ge sync resume` posts always starts a new one.</b>
+<a name="no-test-15"></a><b>Such an engine no longer counts as the entry's engine from before it lets go of the lock, so the notification that `ge sync resume` posts always starts a new one.</b>
 
 - app: **no test**
 - model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
@@ -459,6 +473,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 - app: [flush](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L717) – A flush doesn't wait for the check.
 
-<a name="no-test-17"></a><b>A segment of a large change is sent in one request, and sent again whole if the session ends first</b> (see Object storage: Segments).
+<a name="no-test-16"></a><b>A segment of a large change is sent in one request, and sent again whole if the session ends first</b> (see Object storage: Segments).
 
 - **Nothing checks this.**
+- Not checked: No test ends a session during the upload of a large segment.

@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-1901 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+1895 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -612,7 +612,7 @@
 
 </details>
 
-<details><summary>cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs: 36 of 163</summary>
+<details><summary>cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs: 36 of 164</summary>
 
 
 **sqlite graph**
@@ -661,19 +661,19 @@
 
 **going to a hub**
 
-- [goes to a node and shows its data without reading its links](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3459)
+- [goes to a node and shows its data without reading its links](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3477)
 
 **memory of matches**
 
-- [keeps of the matches of a path only the walks of its first route](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3489)
+- [keeps of the matches of a path only the walks of its first route](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3507)
 
 **unreached nodes**
 
-- [refuses a graph of node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3721)
+- [refuses a graph of node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3739)
 
 **goldens on SQ lite**
 
-- [named only while it runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3751)
+- [named only while it runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3769)
 
 </details>
 
@@ -2395,26 +2395,25 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift: 18 of 106</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift: 17 of 106</summary>
 
 - [writes nothing without a mode](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L17)
 - [a refused edit leaves the others](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L284)
 - [bytes that change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L316)
-- [read only](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L420)
-- [removing what the change added](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L466)
-- [devices of a pass that fails](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1183)
-- [free space is read again](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1263)
-- [waiting changes are found by an index](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1275)
-- [own changes from the bucket](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1329)
-- [joining](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1340)
-- [gives up in passing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1408)
-- [asks until its limit](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1430)
-- [many small segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1736)
-- [receiving can be cancelled](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1927)
-- [every segment is recorded](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2214)
-- [holds back damaged changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2262)
-- [files of unknown changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2305)
-- [holds back changes on corrupt pages](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2320)
+- [read only](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L426)
+- [removing what the change added](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L472)
+- [devices of a pass that fails](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1189)
+- [free space is read again](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1269)
+- [waiting changes are found by an index](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1281)
+- [own changes from the bucket](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1335)
+- [joining](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1346)
+- [gives up in passing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1414)
+- [asks until its limit](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1436)
+- [receiving can be cancelled](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1933)
+- [every segment is recorded](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2220)
+- [holds back damaged changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2268)
+- [files of unknown changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2311)
+- [holds back changes on corrupt pages](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2326)
 
 </details>
 
@@ -2587,7 +2586,7 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift: 17 of 45</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift: 16 of 47</summary>
 
 - [stopped download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L305)
 - [replaced during a download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L339)
@@ -2601,11 +2600,10 @@
 - [lost while many are under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L735)
 - [counts a file once that a client wants too](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L859)
 - [takes out a file without looking at the others](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L880)
-- [when pinned ones are tried again](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L905)
-- [few wait for a slow disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L919)
-- [full disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L954)
-- [many missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L979)
-- [cancelled in the middle](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L992)
+- [when pinned ones are tried again](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L939)
+- [few wait for a slow disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L953)
+- [full disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L988)
+- [many missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1013)
 
 </details>
 
@@ -2642,11 +2640,10 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift: 8 of 16</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift: 7 of 16</summary>
 
 - [complete cycles](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L107)
 - [stops with a wrong key](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L220)
-- [counts what was sent](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L311)
 - [order](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L344)
 - [stops in the middle](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L365)
 - [kinds of failures](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L392)
@@ -2678,7 +2675,7 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift: 7 of 13</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift: 6 of 13</summary>
 
 - [missing bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L53)
 - [large bodies](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L78)
@@ -2686,7 +2683,6 @@
 - [unclear answers](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L119)
 - [follows no redirect](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L156)
 - [cancellation](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L212)
-- [syncs two devices](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L228)
 
 </details>
 
@@ -2932,11 +2928,11 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift: 3 of 23</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift: 3 of 24</summary>
 
-- [announces in between](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L384)
-- [missing cache folder](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L429)
-- [files of a graph that was moved](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L520)
+- [announces in between](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L402)
+- [missing cache folder](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L447)
+- [files of a graph that was moved](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L538)
 
 </details>
 
@@ -3171,10 +3167,9 @@
 
 </details>
 
-<details><summary>Nodal/NodalTests/SyncSettingsTests.swift: 22 of 33</summary>
+<details><summary>Nodal/NodalTests/SyncSettingsTests.swift: 20 of 33</summary>
 
 - [looks](../../Nodal/NodalTests/SyncSettingsTests.swift#L127)
-- [looks on return](../../Nodal/NodalTests/SyncSettingsTests.swift#L144)
 - [stops waiting for a look](../../Nodal/NodalTests/SyncSettingsTests.swift#L163)
 - [notices its own window](../../Nodal/NodalTests/SyncSettingsTests.swift#L184)
 - [asks before it goes on](../../Nodal/NodalTests/SyncSettingsTests.swift#L259)
@@ -3190,7 +3185,6 @@
 - [asks azure only for ASAS](../../Nodal/NodalTests/SyncSettingsTests.swift#L620)
 - [leaves out credentials that no field shows](../../Nodal/NodalTests/SyncSettingsTests.swift#L627)
 - [says why stored credentials cannot be read](../../Nodal/NodalTests/SyncSettingsTests.swift#L638)
-- [says what is lost with the key](../../Nodal/NodalTests/SyncSettingsTests.swift#L680)
 - [a secret field takes a pasted code](../../Nodal/NodalTests/SyncSettingsTests.swift#L748)
 - [secrets go with their fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L883)
 - [shows no key code that was hidden](../../Nodal/NodalTests/SyncSettingsTests.swift#L910)

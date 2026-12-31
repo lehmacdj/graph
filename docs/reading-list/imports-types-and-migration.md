@@ -49,6 +49,7 @@
 <a name="no-test-1"></a><b>A new session downloads a URL again</b>, since reusing the earlier import is opt-in: the user names its node by the …
 
 - **Nothing checks this.**
+- Not checked: It needs a web server.
 
 ### [Where imported URLs are stored](../../docs/storage-sync-next/imports-types-and-migration.md#where-imported-urls-are-stored)
 
@@ -164,6 +165,7 @@ For a type without a node, the table counts for its own edges, so that <b>a type
 <a name="no-test-2"></a>The user can give it to any text, and <b>no program finds it from the content</b>.
 
 - **Nothing checks this.**
+- Not checked: Nothing to run: version 1 has no such thing.
 
 <b>Labels and nodes that hold a label's name count as `text/noeol` without an edge.</b>
 

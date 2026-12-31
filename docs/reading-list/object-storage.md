@@ -2,24 +2,18 @@
 
 [The document](../../docs/storage-sync-next/object-storage.md) · [All documents](README.md)
 
-<details><summary>16 of 147 rules have no test</summary>
+<details><summary>10 of 147 rules have no test</summary>
 
 - The bucket holds every change that a device has sent, the blobs, and the small objects that the protocol uses for its own bookkeeping. [↓](#no-test-1)
 - A new envelope version or a new plaintext format uses a new component, such as `ops/v2/`, and readers of version 1 never read it. [↓](#no-test-2)
-- … readers of version 1 never read it. [↓](#no-test-3)
-- The default provider is Cloudflare R2, through its S3 API. [↓](#no-test-4)
-- An object is read and listed only once it is complete. [↓](#no-test-5)
-- Nothing in the protocol depends on whether a listing's start position is inclusive. [↓](#no-test-6)
-- The objects and their names are the same as on S3, so a graph can move between the two like between any two buckets (see … [↓](#no-test-7)
-- One Put Blob request may be up to 5,000 MiB with service version 2019-12-12 or later, which is more than the largest envelope (about 4.06 GiB). [↓](#no-test-8)
-- Nothing may rely on equal bytes keeping an ETag. [↓](#no-test-9)
-- The policy has an expiry date, and a new policy can take up to 30 seconds to work. [↓](#no-test-10)
-- Objects are encrypted there too, with a fixed test key. [↓](#no-test-11)
-- If it still matches the original read, the writer may retry the original proposal if that write is still allowed. [↓](#no-test-12)
-- … uploaded in one request. [↓](#no-test-13)
-- It opens a segment larger than 4 MiB into a temporary file in the engine's cache. [↓](#no-test-14)
-- every integer of its framing after the format version is below 2^63, and its first position is above 0 and not above its last; [↓](#no-test-15)
-- Until then, junk counts as a failed download, which is tried again at the next discovery. [↓](#no-test-16)
+- The default provider is Cloudflare R2, through its S3 API. [↓](#no-test-3)
+- An object is read and listed only once it is complete. [↓](#no-test-4)
+- Nothing in the protocol depends on whether a listing's start position is inclusive. [↓](#no-test-5)
+- One Put Blob request may be up to 5,000 MiB with service version 2019-12-12 or later, which is more than the largest envelope (about 4.06 GiB). [↓](#no-test-6)
+- Nothing may rely on equal bytes keeping an ETag. [↓](#no-test-7)
+- The policy has an expiry date, and a new policy can take up to 30 seconds to work. [↓](#no-test-8)
+- If it still matches the original read, the writer may retry the original proposal if that write is still allowed. [↓](#no-test-9)
+- every integer of its framing after the format version is below 2^63, and its first position is above 0 and not above its last; [↓](#no-test-10)
 
 </details>
 
@@ -90,7 +84,7 @@ The prefix is chosen in the sync configuration, <b>has no leading or trailing `/
 <b>Every segment takes the next free positions of its log, counted from 1</b>, and `<first>` and `<last>` are the first and the last one that it takes, zero-padded to 20 digits.
 
 - app: [uploads changes and their blobs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L99) – The large change goes alone, through a file. The first two follow when their file is uploaded.
-- app: [own status that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L312) – The status is gone or junk: the count goes on after the log. One of a newer version is left alone.
+- app: [own status that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L330) – The status is gone or junk: the count goes on after the log. One of a newer version is left alone.
 
 … <b>zero-padded to 20 digits</b>.
 
@@ -117,10 +111,11 @@ The prefix is chosen in the sync configuration, <b>has no leading or trailing `/
 <a name="no-test-2"></a><b>A new envelope version or a new plaintext format uses a new component</b>, such as `ops/v2/`, and readers of version 1 never read it.
 
 - **Nothing checks this.**
+- Not checked: Nothing to run: it decides about later versions.
 
-<a name="no-test-3"></a>… <b>readers of version 1 never read it</b>.
+… <b>readers of version 1 never read it</b>.
 
-- **Nothing checks this.**
+- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L898)
 
 ## [Content-named objects and bookkeeping objects](../../docs/storage-sync-next/object-storage.md#content-named-objects-and-bookkeeping-objects)
 
@@ -144,15 +139,16 @@ A retried upload may put different bytes with the same plaintext there, because 
 <b>Every write of one is conditional</b>, which is what orders its versions (see Conditional writes).
 
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
-- app: [directory that keeps changing](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L505) – A bucket that refuses every write, as if others were faster each time.
+- app: [directory that keeps changing](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L511) – A bucket that refuses every write, as if others were faster each time.
 - model: [kept all, in formalization/tla/StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L69)
 - Not checked: The model assumes a readable initial object and two writers.
 
 ## [What a provider must offer](../../docs/storage-sync-next/object-storage.md#what-a-provider-must-offer)
 
-<a name="no-test-4"></a><b>The default provider is Cloudflare R2</b>, through its S3 API.
+<a name="no-test-3"></a><b>The default provider is Cloudflare R2</b>, through its S3 API.
 
 - **Nothing checks this.**
+- Not checked: Nothing to run: it is what the guides recommend.
 
 <b>`PUT`, `GET` and `HEAD`</b>.
 
@@ -164,7 +160,7 @@ A retried upload may put different bytes with the same plaintext there, because 
 - app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L62)
 - Not checked: The external providers are simulated.
 
-<a name="no-test-5"></a><b>An object is read and listed only once it is complete.</b>
+<a name="no-test-4"></a><b>An object is read and listed only once it is complete.</b>
 
 - **Nothing checks this.**
 - Not checked: Taken from the providers. No test looks at an object while it is written.
@@ -232,9 +228,10 @@ Conditional reads: <b>a `GET` with `If-None-Match` and an ETag, which answers 30
 
 - app: [clock skew](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L219)
 
-<a name="no-test-6"></a><b>Nothing in the protocol depends on whether a listing's start position is inclusive.</b>
+<a name="no-test-5"></a><b>Nothing in the protocol depends on whether a listing's start position is inclusive.</b>
 
 - **Nothing checks this.**
+- Not checked: The stores in the tests all leave the start position out.
 
 <b>Every engine's credential must allow reading, listing and writing objects.</b>
 
@@ -274,9 +271,9 @@ The script `infra/buckets` <b>creates buckets and credentials that meet these re
 
 - app: [texts that are no SAS](../../Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#L274)
 
-<a name="no-test-7"></a><b>The objects and their names are the same as on S3</b>, so a graph can move between the two like between any two buckets (see …
+<b>The objects and their names are the same as on S3</b>, so a graph can move between the two like between any two buckets (see …
 
-- **Nothing checks this.**
+- app: [syncs two devices](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L228) – Two devices sync through the service, with failures on the way.
 
 Put Blob takes `If-Match` and `If-None-Match` (`*` fails if the blob exists) and <b>fails with 412 and the code `ConditionNotMet` or `TargetConditionNotMet`</b>.
 
@@ -299,9 +296,10 @@ The error <b>409 with the code `BlobAlreadyExists` means the same as that 412</b
 - app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L62)
 - Not checked: Only conditional GET is checked.
 
-<a name="no-test-8"></a><b>One Put Blob request may be up to 5,000 MiB</b> with service version 2019-12-12 or later, which is more than the largest envelope (about 4.06 GiB).
+<a name="no-test-6"></a><b>One Put Blob request may be up to 5,000 MiB</b> with service version 2019-12-12 or later, which is more than the largest envelope (about 4.06 GiB).
 
 - **Nothing checks this.**
+- Not checked: Taken from Azure's documentation. No test sends so much.
 
 <b>List Blobs lists in alphabetical order</b>, with each blob's `Etag` and `Last-Modified`, up to 5,000 a page with an opaque `NextMarker`.
 
@@ -333,9 +331,10 @@ So the first sync can write its first objects before <b>the next listing refuses
 - app: [refusals](../../Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#L23)
 - Not checked: The simulated service changes its ETag on an identical write.
 
-<a name="no-test-9"></a><b>Nothing may rely on equal bytes keeping an ETag.</b>
+<a name="no-test-7"></a><b>Nothing may rely on equal bytes keeping an ETag.</b>
 
 - **Nothing checks this.**
+- Not checked: No test writes equal bytes again to see what depends on it.
 
 <b>The devices of one Apple Account share one credential</b> (see Credentials).
 
@@ -368,9 +367,10 @@ A SAS without a policy can be revoked only by rotating the account key, so <b>th
 - app: [texts that are no SAS](../../Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#L274)
 - Not checked: The parser checks the missing policy error, not the explanation.
 
-<a name="no-test-10"></a><b>The policy has an expiry date</b>, and a new policy can take up to 30 seconds to work.
+<a name="no-test-8"></a><b>The policy has an expiry date</b>, and a new policy can take up to 30 seconds to work.
 
 - **Nothing checks this.**
+- Not checked: infra/buckets sets it. Its tests pretend to be Azure and look at no date.
 
 So <b>the message for a refused SAS names all three</b>, and the engine tries again with backoff.
 
@@ -405,16 +405,17 @@ It <b>checks and performs each conditional write under a lock</b>.
 - app: [objects](../../Nodal/GraphKit/Tests/GraphSyncTests/FileSystemObjectStoreTests.swift#L44)
 - Not checked: Atomic results and a lock file do not establish the lock scope.
 
-<a name="no-test-11"></a><b>Objects are encrypted there too, with a fixed test key.</b>
+<b>Objects are encrypted there too, with a fixed test key.</b>
 
-- **Nothing checks this.**
+- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L954) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
+- Not checked: The key there is made for the graph, as elsewhere.
 
 ## [Conditional writes](../../docs/storage-sync-next/object-storage.md#conditional-writes)
 
 <b>Every write of a status or of the directory is conditional.</b>
 
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
-- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L526)
+- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L532)
 - model: [kept all, in formalization/tla/StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L69)
 
 It carries <b>`If-Match` with the ETag of the version that the writer last read or wrote</b>, or `If-None-Match: *` when it knows of none.
@@ -440,7 +441,7 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 <b>The writer reads the object again and decides by what it finds.</b>
 
 - app: [retired meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L289) – Another device's retirement of this one isn't undone.
-- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L526)
+- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L532)
 - model: [retired, in formalization/tla/StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L68)
 
 <b>409, 429 and server errors alone establish neither success nor a competing write.</b>
@@ -465,7 +466,7 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 - app: [unclear writes](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L397)
 - model: [retired, in formalization/tla/StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L68)
 
-<a name="no-test-12"></a>If it still matches the original read, the writer may retry the original proposal <b>if that write is still allowed</b>.
+<a name="no-test-9"></a>If it still matches the original read, the writer may retry the original proposal <b>if that write is still allowed</b>.
 
 - app: **no test**
 - model: [retired, in formalization/tla/StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L68)
@@ -488,7 +489,7 @@ If the engine finds its own status absent, <b>it creates one with `If-None-Match
 
 For a directory addition, <b>add the id to the directory as read again</b>.
 
-- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L526)
+- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L532)
 - model: [kept all, in formalization/tla/StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L69)
 
 <b>If the id is there already, that addition is done.</b>
@@ -529,23 +530,23 @@ A reader doesn't rely on that, since <b>a segment that a later program merges ca
 
 Element 5 holds <b>each change as a CBOR byte string of its original encoding</b>, so that a reader can skip one alone.
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1651)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1657)
 - shared case: [operation not bytes](../../docs/storage-sync-vectors/operations.json#L3734) – An operation that isn't in a byte string.
 - shared case: [operations that dont apply](../../docs/storage-sync-vectors/operations.json#L3369) – One of an unknown version, one with an unknown key and an invalid one, before a valid one that applies. The bytes of all of them are kept.
 
 <b>Their order has no meaning for a reader.</b>
 
-- app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L846) – A change applies whatever is missing before it, and only once.
+- app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L852) – A change applies whatever is missing before it, and only once.
 - shared case: [edge removed](../../docs/storage-sync-vectors/merge.json#L53) – Without node tags, nothing is left.
 
 <b>An empty list is valid and holds nothing</b>, but no writer writes one.
 
-- app: [segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L872) – What a segment holds is recorded, also of changes that were there.
+- app: [segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L878) – What a segment holds is recorded, also of changes that were there.
 - shared case: [no operations](../../docs/storage-sync-vectors/operations.json#L3353) – It holds nothing. No writer writes it.
 
 … <b>no writer writes one</b>.
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1651)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1657)
 
 A segment's plaintext is <b>at most 4 GiB (4,294,967,296 bytes)</b>, and a larger segment is invalid.
 
@@ -565,25 +566,27 @@ A segment larger than 4 MiB is <b>sealed chunk by chunk</b> (see Encryption: Sea
 - app: [large objects are piecewise](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L56) – Neither side holds more than about a chunk, also where the padding alone fills chunks.
 - Not checked: Chunked sealing is checked outside the upload path.
 
-<a name="no-test-13"></a>… <b>uploaded in one request</b>.
+… <b>uploaded in one request</b>.
 
-- **Nothing checks this.**
+- app: [stops after each request](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L185) – Each request of an upload fails in turn, before it takes effect and after, and the engine is stopped by it. Another one then goes on.
+- Not checked: No large segment is sent there.
 
 In version 1 <b>an interrupted upload is sent again whole</b>.
 
-- app: [stops after each request](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L185) – Each request of an upload fails in turn, before it takes effect and after, and the engine is stopped by it. Another one then goes on.
+- app: [stops after each request](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L185)
 
 A reader fetches a segment with <b>one `GET`, or with ranged `GET`s so that an interrupted fetch resumes</b> (see Encryption: Sealing and opening in pieces).
 
 - app: [fetching](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteSegmentsTests.swift#L81)
 
-<a name="no-test-14"></a>It <b>opens a segment larger than 4 MiB into a temporary file in the engine's cache</b>.
+It <b>opens a segment larger than 4 MiB into a temporary file in the engine's cache</b>.
 
-- **Nothing checks this.**
+- app: [fetching](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteSegmentsTests.swift#L81)
+- Not checked: The test has a smaller limit, and sees only that the file is gone afterwards.
 
 <b>Nothing of a segment reaches the database until it has opened whole and passed the checks below.</b>
 
-- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1306)
+- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1312)
 - app: [fetching](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteSegmentsTests.swift#L81)
 - Not checked: Envelope rejection and database exclusion are exercised separately.
 
@@ -635,10 +638,10 @@ it has <b>exactly six elements of the types above</b>.
 - shared case: [device text](../../docs/storage-sync-vectors/operations.json#L2281) – A device that is text.
 - shared case: [seven elements](../../docs/storage-sync-vectors/operations.json#L3784)
 
-<a name="no-test-15"></a><b>every integer of its framing after the format version is below 2^63</b>, and its first position is above 0 and not above its last;
+<a name="no-test-10"></a><b>every integer of its framing after the format version is below 2^63</b>, and its first position is above 0 and not above its last;
 
 - **Nothing checks this.**
-- Not checked: No excessive value is isolated from a name mismatch.
+- Not checked: No name can have such a position, so a segment with one fails by its name first.
 
 … <b>its first position is above 0 and not above its last</b>;
 
@@ -672,8 +675,8 @@ The reader then <b>reports that an upgrade is needed</b>, checks nothing else, t
 
 … <b>never overwrites the object</b>.
 
-- app: [directory of a newer version is left alone](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L458)
-- app: [own status that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L312)
+- app: [directory of a newer version is left alone](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L462)
+- app: [own status that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L330)
 - Not checked: No segment overwrite is attempted.
 
 Only the header of the array and the version itself must be in the encoding of Operations: Encoding, that is <b>in shortest form and with a definite length</b>.
@@ -691,7 +694,7 @@ If the plaintext isn't such an array, or <b>element 0 isn't a uint, a segment is
 
 <b>A reader takes nothing from a segment that fails a check</b>, and the engine adds an `invalid segment` notice.
 
-- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1306)
+- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1312)
 - shared case: [trailing byte](../../docs/storage-sync-vectors/operations.json#L2985)
 
 … <b>the engine adds an `invalid segment` notice</b>.
@@ -719,18 +722,18 @@ If the plaintext isn't such an array, or <b>element 0 isn't a uint, a segment is
 
 A change without an id (see Operations: The id of a change) <b>is skipped alone, and the segment's other changes apply</b>.
 
-- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1306)
+- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1312)
 - shared case: [operations without an id](../../docs/storage-sync-vectors/operations.json#L3406) – An array, no bytes and a cut operation between two valid ones, which apply.
 - model: [a bucket that keeps everything](../../formalization/test_change_sets.py#L928)
 
 The engine adds <b>an `invalid change` notice that names the object</b>.
 
-- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1306)
+- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1312)
 
 <b>An unknown or invalid change with an id is kept</b> (see Unknown and invalid operations).
 
-- app: [invalid changes apply as nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1282)
-- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1069)
+- app: [invalid changes apply as nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1288)
+- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1075)
 
 From a segment that opens, but <b>whose format version is unknown, a reader takes nothing</b>, and the engine reports that an upgrade is needed.
 
@@ -754,9 +757,9 @@ An object that opens as junk is <b>fetched once more in the same run</b>, and is
 - app: [segments that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L318)
 - app: [damage from transit](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L452)
 
-<a name="no-test-16"></a>Until then, junk counts as a failed download, <b>which is tried again at the next discovery</b>.
+Until then, junk counts as a failed download, <b>which is tried again at the next discovery</b>.
 
-- **Nothing checks this.**
+- app: [damage from transit](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L452)
 
 <b>An invalid segment is fetched again at each complete listing.</b>
 

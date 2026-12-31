@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/rebuilding-and-recovery.md) · [All documents](README.md)
 
-<details><summary>20 of 344 rules have no test</summary>
+<details><summary>17 of 344 rules have no test</summary>
 
 - Several can run at once: they may upload the same changes twice, which is harmless. [↓](#no-test-1)
 - If no engine runs, the program says that the repair starts when the sync service runs (`sync-service-not-running`). [↓](#no-test-2)
@@ -13,17 +13,14 @@
 - If the database holds another graph than the entry names, the message also names `ge sync add`, for one that is to sync as a graph of its own. [↓](#no-test-7)
 - For an unfinished join neither, since both refuse (see New devices). [↓](#no-test-8)
 - The engine itself never writes the configuration file. [↓](#no-test-9)
-- On iOS, a background refresh runs an engine once and tries nothing again. [↓](#no-test-10)
-- The order of the locks is always the engine lock, the file's lock, the database transaction. [↓](#no-test-11)
-- Nobody waits for the file's lock inside a transaction, since `add`, `join` and `repair` write to the database while they hold it. [↓](#no-test-12)
-- The step needs no network, so a mistyped bucket doesn't get in the way: after it, the graph can move on or back. [↓](#no-test-13)
-- Until then their short ids are shown. [↓](#no-test-14)
-- The command also says what may stay behind: what other devices have sent to the old graph since. [↓](#no-test-15)
-- The error says that the graph's directory has to be writable and needs some free space. [↓](#no-test-16)
-- The backup doesn't sync until the user has followed the message (see The place of a graph). [↓](#no-test-17)
-- A large change gets a transaction of its own. [↓](#no-test-18)
-- Others share transactions of about a second. [↓](#no-test-19)
-- Look again, under the lock. For a merge or a move, the program now takes the file's lock too, and holds it until the entry is written, so that no other program changes the entry in between. [↓](#no-test-20)
+- The order of the locks is always the engine lock, the file's lock, the database transaction. [↓](#no-test-10)
+- Nobody waits for the file's lock inside a transaction, since `add`, `join` and `repair` write to the database while they hold it. [↓](#no-test-11)
+- The step needs no network, so a mistyped bucket doesn't get in the way: after it, the graph can move on or back. [↓](#no-test-12)
+- The command also says what may stay behind: what other devices have sent to the old graph since. [↓](#no-test-13)
+- The error says that the graph's directory has to be writable and needs some free space. [↓](#no-test-14)
+- The backup doesn't sync until the user has followed the message (see The place of a graph). [↓](#no-test-15)
+- A large change gets a transaction of its own. [↓](#no-test-16)
+- Look again, under the lock. For a merge or a move, the program now takes the file's lock too, and holds it until the entry is written, so that no other program changes the entry in between. [↓](#no-test-17)
 
 </details>
 
@@ -278,6 +275,7 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 <a name="no-test-2"></a><b>If no engine runs, the program says that the repair starts when the sync service runs (`sync-service-not-running`).</b>
 
 - **Nothing checks this.**
+- Not checked: The words are tested for moves and requests, not for a repair.
 
 ## [New devices](../../docs/storage-sync-next/rebuilding-and-recovery.md#new-devices)
 
@@ -620,18 +618,22 @@ The message for `move-pending` holds in this case too: <b>it says that the move 
 <a name="no-test-9"></a><b>The engine itself never writes the configuration file</b>.
 
 - **Nothing checks this.**
+- Not checked: No test compares the file before and after a run of the engine alone.
 
-<a name="no-test-10"></a><b>On iOS, a background refresh runs an engine once and tries nothing again.</b>
+<b>On iOS, a background refresh runs an engine once and tries nothing again.</b>
 
-- **Nothing checks this.**
+- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L261) – In the background, the app sends what waits and looks for what others have sent, and ends.
+- Not checked: That it tries nothing again is not tested.
 
-<a name="no-test-11"></a><b>The order of the locks is always the engine lock, the file's lock, the database transaction.</b>
-
-- **Nothing checks this.**
-
-<a name="no-test-12"></a><b>Nobody waits for the file's lock inside a transaction, since `add`, `join` and `repair` write to the database while they hold it.</b>
+<a name="no-test-10"></a><b>The order of the locks is always the engine lock, the file's lock, the database transaction.</b>
 
 - **Nothing checks this.**
+- Not checked: Another order would show only as two programs that wait for each other.
+
+<a name="no-test-11"></a><b>Nobody waits for the file's lock inside a transaction, since `add`, `join` and `repair` write to the database while they hold it.</b>
+
+- **Nothing checks this.**
+- Not checked: Another order would show only as two programs that wait for each other.
 
 <b>The transaction marks every change as not sent</b>, which can take seconds on a large graph, and the file's lock is held meanwhile.
 
@@ -682,9 +684,10 @@ While the entry has an origin, <b>`ge` and `ge sync status` say that the move or
 - app: [service does the step](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2814)
 - app: [nothing else begins](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L135)
 
-<a name="no-test-13"></a><b>The step needs no network, so a mistyped bucket doesn't get in the way: after it, the graph can move on or back.</b>
+<a name="no-test-12"></a><b>The step needs no network, so a mistyped bucket doesn't get in the way: after it, the graph can move on or back.</b>
 
 - **Nothing checks this.**
+- Not checked: No test has a mistyped bucket whose graph moves back.
 
 ## [Merging graphs](../../docs/storage-sync-next/rebuilding-and-recovery.md#merging-graphs)
 
@@ -933,9 +936,11 @@ While the entry has an origin, <b>`ge` and `ge sync status` say that the move or
 
 - app: [forgetting](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L305)
 
-<a name="no-test-14"></a><b>Until then their short ids are shown.</b>
+<b>Until then their short ids are shown.</b>
 
-- **Nothing checks this.**
+- ge: **no test**
+- app: [merges](../../Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#L68)
+- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L348) – Two that look the same get the first digits of their ids, and one without a name is shown by them alone.
 
 <b>Before a graph leaves a bucket, in a move or a merge, the engine runs the repair there, and downloads every blob that a change names and this device doesn't hold.</b>
 
@@ -1010,9 +1015,10 @@ If no engine can look there, <b>the command says so at once instead of waiting</
 - app: [out of reach](../../Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#L176)
 - Not checked: The missing-entry case is unchecked.
 
-<a name="no-test-15"></a><b>The command also says what may stay behind: what other devices have sent to the old graph since.</b>
+<a name="no-test-13"></a><b>The command also says what may stay behind: what other devices have sent to the old graph since.</b>
 
 - **Nothing checks this.**
+- Not checked: No test reads this line.
 
 The command also says what may stay behind: <b>what other devices have sent to the old graph since. The user can go on.</b>
 
@@ -1116,9 +1122,10 @@ So <b>an interrupted backup leaves nothing at the target</b>, and an existing ta
 - ge: [says what it needs if SQLite can't make its files](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L485)
 - Not checked: Only a read-only graph without a second connection is checked.
 
-<a name="no-test-16"></a><b>The error says that the graph's directory has to be writable and needs some free space.</b>
+<a name="no-test-14"></a><b>The error says that the graph's directory has to be writable and needs some free space.</b>
 
 - **Nothing checks this.**
+- Not checked: No test makes a backup of a graph that is read-only.
 
 <b>A backup that is opened in another place syncs like the original, and both can go on at once</b> (see Copies and device identity).
 
@@ -1167,7 +1174,7 @@ So <b>an interrupted backup leaves nothing at the target</b>, and an existing ta
 
 - ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
 
-<a name="no-test-17"></a><b>The backup doesn't sync until the user has followed the message</b> (see The place of a graph).
+<a name="no-test-15"></a><b>The backup doesn't sync until the user has followed the message</b> (see The place of a graph).
 
 - app: **no test**
 - model: [nothing goes wrong](../../formalization/test_places.py#L517)
@@ -1202,7 +1209,7 @@ So <b>an interrupted backup leaves nothing at the target</b>, and an existing ta
 
 <b>A rebuild computes the tables again from the device's own log, after a bug has damaged them.</b>
 
-- app: [interrupted rebuild](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2448) – An interrupted rebuild goes on, and nothing else is written before.
+- app: [interrupted rebuild](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2454) – An interrupted rebuild goes on, and nothing else is written before.
 - app: [receive run, in formalization/stores/compare.py](../../formalization/stores/compare.py#L415)
 
 <b>It needs no network and no key, and works on local graphs too.</b>
@@ -1216,16 +1223,16 @@ So <b>an interrupted backup leaves nothing at the target</b>, and an existing ta
 
 Run SQLite's check of the whole database file, and <b>read every change that has arrived, whatever its state.</b>
 
-- app: [rebuilding refuses a damaged log](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2367)
-- app: [interrupted rebuild needs an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2350) – An older program doesn't finish the rebuild of a newer one.
+- app: [rebuilding refuses a damaged log](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2373)
+- app: [interrupted rebuild needs an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2356) – An older program doesn't finish the rebuild of a newer one.
 
 <b>Refuse with `upgrade-needed` if this program can't read one that was applied or is to be applied, for example after a newer program applied it and the user went back to an older one.</b>
 
-- app: [rebuilding refuses a damaged log](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2367)
+- app: [rebuilding refuses a damaged log](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2373)
 
 <b>Refuse with `damaged-change` if the bytes of any change can't be read or don't give its id.</b>
 
-- app: [rebuilding refuses a damaged log](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2367)
+- app: [rebuilding refuses a damaged log](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2373)
 - app: [damaged one stays invalid](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L147) – Nothing says whether it was invalid when it came, since its state may be damaged too. So the rebuild refuses.
 - app: [corrupt page](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L186) – SQLite can't read the bytes of the change, in its row or in its parts.
 - app: [damaged change that waits](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#L419) – One whose bytes don't give its id may have been applied.
@@ -1272,7 +1279,7 @@ Run SQLite's check of the whole database file, and <b>read every change that has
 
 <b>After a refusal the graph stays usable as it is.</b>
 
-- app: [rebuilding refuses a damaged log](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2367)
+- app: [rebuilding refuses a damaged log](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2373)
 - app: [space for an invalid change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L244)
 - app: [other errors stop it](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L175)
 - app: [refuses before it empties](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#L120)
@@ -1289,7 +1296,7 @@ In one transaction, <b>announce a long write</b>, check in the same way what was
 
 … <b>check in the same way what was written since</b> …
 
-- app: [rebuilding checks what came meanwhile](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2403) – The check of a long log doesn't hold up writers, so a newer program can add a change right after it. Emptied without another look, the tables would lose the change's facts.
+- app: [rebuilding checks what came meanwhile](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2409) – The check of a long log doesn't hold up writers, so a newer program can add a change right after it. Emptied without another look, the tables would lose the change's facts.
 
 … <b>empty `edge`, `node`, `node_time`, `tombstone` and `data`</b>.
 
@@ -1313,11 +1320,11 @@ In one transaction, <b>announce a long write</b>, check in the same way what was
 
 Then <b>set `maintenance = 'rebuilding'`</b>, and set the state of every change in state 3 to
 
-- app: [lack of space](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1221)
+- app: [lack of space](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1227)
 
 Then set `maintenance = 'rebuilding'`, and <b>set the state of every change in state 3 to 1</b>. Judge every invalid change (state 4) anew, since an older program's check may …
 
-- app: [lack of space](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1221)
+- app: [lack of space](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1227)
 
 <b>Judge every invalid change (state 4) anew, since an older program's check may have been wrong, and every one that waits for an update (state 2)</b>, since this program may know it by now and nothing else looks at it again in a local graph.
 
@@ -1360,26 +1367,28 @@ Then set `maintenance = 'rebuilding'`, and <b>set the state of every change in s
 
 <b>Apply the changes in state 1 by the ordinary rules, in the order of their local numbers.</b>
 
-- app: [interrupted rebuild](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2448)
+- app: [interrupted rebuild](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2454)
 - app: [receive run, in formalization/stores/compare.py](../../formalization/stores/compare.py#L415)
 - Not checked: The order of application is unchecked.
 
-<a name="no-test-18"></a><b>A large change gets a transaction of its own.</b>
+<a name="no-test-16"></a><b>A large change gets a transaction of its own.</b>
 
 - **Nothing checks this.**
+- Not checked: The tests of rebuilding count no transactions.
 
-<a name="no-test-19"></a><b>Others share transactions of about a second.</b>
+<b>Others share transactions of about a second.</b>
 
-- **Nothing checks this.**
+- app: [many small segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1742)
+- Not checked: The test has the limits by size and number. None goes by time.
 
 <b>After an interruption, this goes on where it stopped.</b>
 
-- app: [interrupted rebuild](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2448)
+- app: [interrupted rebuild](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2454)
 - Not checked: The test checks the final state but does not count replayed changes.
 
 <b>Whichever program goes on makes the check of step 1 first, reading only the changes in state 1.</b> If SQLite's check finds something, or if the tables have something of a change …
 
-- app: [interrupted rebuild needs an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2350)
+- app: [interrupted rebuild needs an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2356)
 - app: [going on needs space only for the rest](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L288) – Whoever goes on applies neither what is applied nor what isn't judged any more.
 - app: [refuses to go on](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildRefusalTests.swift#L147)
 
@@ -1396,22 +1405,22 @@ Then set `maintenance = 'rebuilding'`, and <b>set the state of every change in s
 
 <b>If the check refuses, for example with `upgrade-needed`, `maintenance` stays set.</b>
 
-- app: [interrupted rebuild needs an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2350)
+- app: [interrupted rebuild needs an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2356)
 
 <b>The graph can then be read, though incomplete, but not written until a rebuild succeeds, such as that of the newer program.</b>
 
 - ge: [reads a graph that the sync service maintains, saying it may be incomplete](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1333)
-- app: [interrupted rebuild](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2448)
+- app: [interrupted rebuild](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2454)
 - Not checked: The tests exercise general rebuilding, not a downgrade while reading.
 
 <b>Clear `maintenance` when no change is left that can apply now.</b>
 
-- app: [interrupted rebuild](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2448)
+- app: [interrupted rebuild](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2454)
 
 While `maintenance` is set, <b>clients refuse to write</b> ("the graph is being rebuilt; try again shortly"), and can't want blobs.
 
 - ge: [reads a graph that the sync service maintains, saying it may be incomplete](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1333)
-- app: [refuses newer schema and maintenance](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L378)
+- app: [refuses newer schema and maintenance](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L384)
 
 … <b>can't want blobs</b>.
 
@@ -1538,7 +1547,7 @@ The program never drops a change silently: it goes by the highest number that a 
 <b>On a local graph, `graph-syncd` runs the rebuild without leaving an engine behind, and an interrupted one is finished by running the command again.</b>
 
 - app: [rebuilds a local graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1243)
-- app: [interrupted rebuild](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2448)
+- app: [interrupted rebuild](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2454)
 - Not checked: A second local command after interruption is unchecked.
 
 <b>This needs the app's service to be installed, as every `ge sync` command does.</b>
@@ -1633,7 +1642,7 @@ For a merge or a move, <b>the entry may have no origin</b> (`move-pending`), and
 - app: [rebuild gives up](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1254)
 - model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 
-<a name="no-test-20"></a><b>Look again, under the lock. For a merge or a move, the program now takes the file's lock too, and holds it until the entry is written,</b> so that no other program changes the entry in between.
+<a name="no-test-17"></a><b>Look again, under the lock. For a merge or a move, the program now takes the file's lock too, and holds it until the entry is written,</b> so that no other program changes the entry in between.
 
 - app: **no test**
 - model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)

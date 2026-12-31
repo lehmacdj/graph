@@ -40,7 +40,7 @@
 <b>Each command is one transaction and one change</b> (see Changes).
 
 - ge: [runs tag, mg and a command with a URL in two paths, each as one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1968)
-- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L430)
+- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L436)
 - Not checked: Not every command is tried.
 
 For each edge it takes away, <b>a remove-edge action that lists every live tag of that edge</b>.
@@ -57,7 +57,7 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 
 - ge: [says before the editor starts which versions saving will replace](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3257)
 - ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3199)
-- app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L702) – An edit replaces the versions that the user saw, not one that arrived while they edited.
+- app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L708) – An edit replaces the versions that the user saw, not one that arrived while they edited.
 
 <b>A rearranging command never removes and adds again a fact that stays</b>, and never sets data to the value a node already has when its data is not in conflict.
 
@@ -69,8 +69,8 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 
 - ge: [writes only what mg changes: the survivor's other edges stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1743)
 - ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2036)
-- app: [nothing changed or failed writes nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L516)
-- app: [equal data is written only in a conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L540) – A write of the same content would undo a concurrent edit. In a conflict it is the user's choice, and has to be written.
+- app: [nothing changed or failed writes nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L522)
+- app: [equal data is written only in a conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L546) – A write of the same content would undo a concurrent edit. In a conflict it is the user's choice, and has to be written.
 
 <b>Creating a plain label, system nodes and the endpoints of an edge are ensure writes.</b>
 
@@ -111,7 +111,7 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 
 `dd l` takes the targets of the `l` edges of the current node, <b>in node id order</b>.
 
-- ge: [numbers the targets of dd in node id order, the same on two devices](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3559)
+- ge: [numbers the targets of dd in node id order, the same on two devices](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3577)
 - Not checked: No test says which target gets which number.
 
 <b>With fewer targets, it writes nothing.</b>
@@ -128,7 +128,7 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 
 <b>Its plain label node, if it must be created, is created in the same change.</b>
 
-- ge: [makes a new label in the change that renames an edge](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3391)
+- ge: [makes a new label in the change that renames an edge](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3409)
 
 <a name="no-test-1"></a><b>The results follow from add-wins edges</b>:
 
@@ -147,7 +147,7 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 
 <b>Two concurrent runs of `dd` that saw the same targets give the same numbering.</b>
 
-- ge: [numbers the targets of dd in node id order, the same on two devices](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3559)
+- ge: [numbers the targets of dd in node id order, the same on two devices](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3577)
 - app: **no test**
 - Not checked: The model numbers the targets in one order, but no test runs `dd` on two devices.
 
@@ -388,7 +388,7 @@ Where a node is expected, <b>the id of a stub resolves to its survivor, at read 
 
 <b>Deleting the survivor instead removes the redirects into it, like all its edges.</b>
 
-- ge: [leaves out stubs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3696)
+- ge: [leaves out stubs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3714)
 
 <b>There a stub's id names the stub itself when another argument is its survivor, or one of the candidates at a cycle or a fork.</b>
 
@@ -437,7 +437,7 @@ Where a node is expected, <b>the id of a stub resolves to its survivor, at read 
 
 <b>Then the stub regains its membership edge and text, and has reappeared.</b>
 
-- ge: [marks a stub when the creation of its label arrives after the merge](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3572)
+- ge: [marks a stub when the creation of its label arrives after the merge](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3590)
 - app: **no test**
 
 ## [`split`](../../docs/storage-sync-next/commands-that-rearrange-facts.md#split)
@@ -496,7 +496,7 @@ On a node whose data is not in conflict, <b>`split` creates one new node with a 
 
 Some edges stay on the original only and are not copied: <b>`merged-into` edges in either direction, and index entries</b>.
 
-- ge: [gives a copy no entry of the index, also in a dualized graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3401)
+- ge: [gives a copy no entry of the index, also in a dualized graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3419)
 - app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L696)
 - model: [split and redirects](../../formalization/test_commands.py#L495) – 5 was merged into 1, and 1 is split. 5 still means one node.
 
@@ -560,7 +560,7 @@ After `sd`, `swd` or `vi`, <b>`ge` corrects the node's types if the content leav
 
 - ge: [deletes a node with every edge that it is part of](../../cli/src/DAL/Log/StoreSpec.hs#L165)
 - ge: [deletes a node's data with it, if it has any](../../cli/src/DAL/Log/StoreSpec.hs#L176)
-- app: [deleting a node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L622)
+- app: [deleting a node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L628)
 
 <b>If any target is a system node, `rmnf` deletes nothing.</b>
 

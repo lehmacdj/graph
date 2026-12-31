@@ -2,16 +2,13 @@
 
 [The document](../../docs/storage-sync-next/labels-and-system-nodes.md) · [All documents](README.md)
 
-<details><summary>8 of 119 rules have no test</summary>
+<details><summary>5 of 119 rules have no test</summary>
 
 - An unused plain label labels only its own membership edge, and listings of a label's uses leave that edge out. [↓](#no-test-1)
 - A name is never a plain label node. [↓](#no-test-2)
 - Listings of a label's uses leave it out. [↓](#no-test-3)
-- An entry that a user adds for them by hand works like any other. [↓](#no-test-4)
-- Searches that walk backwards from a node, such as the one that finds its tags, do not go through `plain-labels`, `labels` or the other large system nodes. [↓](#no-test-5)
-- `ge` normalizes them too, but keeps white space that the user typed inside quotes. [↓](#no-test-6)
-- A query step `.` matches only the member label. [↓](#no-test-7)
-- Constructions aren't refused for it, unless a regex step on the way to a single target skipped a label (see above). `mk` goes ahead with a note when a step's source has labels whose text is unknown. [↓](#no-test-8)
+- Searches that walk backwards from a node, such as the one that finds its tags, do not go through `plain-labels`, `labels` or the other large system nodes. [↓](#no-test-4)
+- Constructions aren't refused for it, unless a regex step on the way to a single target skipped a label (see above). `mk` goes ahead with a note when a step's source has labels whose text is unknown. [↓](#no-test-5)
 
 </details>
 
@@ -61,6 +58,7 @@ What makes a node a semantic label is <b>being used as a label without being a p
 <a name="no-test-1"></a>An unused plain label labels only its own membership edge, and <b>listings of a label's uses leave that edge out</b>.
 
 - **Nothing checks this.**
+- Not checked: No test lists the uses of a label that has only this edge.
 
 <b>Writes under `@plain-labels` by path are refused</b>, as other writes into system nodes are (`plain-labels-by-path`).
 
@@ -146,6 +144,7 @@ The app shows such a label in a row of its own, and <b>removing an edge there re
 <a name="no-test-2"></a><b>A name is never a plain label node.</b>
 
 - **Nothing checks this.**
+- Not checked: No test looks at what kind of node a name is.
 
 <b>The one shown is the first known name in code point order.</b>
 
@@ -174,6 +173,7 @@ The app shows such a label in a row of its own, and <b>removing an edge there re
 <a name="no-test-3"></a><b>Listings of a label's uses leave it out.</b>
 
 - **Nothing checks this.**
+- Not checked: No test lists the uses of a label with an entry.
 
 <b>If the sink is a stub, readers resolve it to its survivor with the rules for stub ids. They refuse at cycles and forks.</b>
 
@@ -203,7 +203,7 @@ If two devices index two labels under one text, <b>a construction with that text
 
 <b>An entry whose key was deleted concurrently has no effect.</b>
 
-- ge: [finds no label by a key that another device deleted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3584)
+- ge: [finds no label by a key that another device deleted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3602)
 - app: [key deleted concurrently](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L588) – The text would lead to a label whose key nobody can see any more. If the key's text was changed too, its data outlives the deletion.
 
 ## [System nodes](../../docs/storage-sync-next/labels-and-system-nodes.md#system-nodes)
@@ -306,13 +306,14 @@ Because `merged-into` is a system label, <b>an edge that a user writes with the 
 - ge: [finds the system labels that are indexed](../../cli/src/DAL/Log/LabelsSpec.hs#L213)
 - shared case: [edges](../../docs/storage-sync-vectors/system-nodes.json#L43)
 
-<a name="no-test-4"></a><b>An entry that a user adds for them by hand works like any other.</b>
+<b>An entry that a user adds for them by hand works like any other.</b>
 
-- **Nothing checks this.**
+- ge: [matches only the member label by a step ., and keeps the white space of a tag](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3391)
+- app: **no test**
 
 <b>A program that doesn't know a system label, because a newer program added it, reads it like any other label that is not plain.</b>
 
-- ge: [reads the system label of a newer program like any other that isn't plain](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3595)
+- ge: [reads the system label of a newer program like any other that isn't plain](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3613)
 - app: **no test**
 
 `*` means any edge, and <b>`mk` never creates an edge for it</b>.
@@ -349,9 +350,10 @@ If a twin arises later, <b>the usual rules for twins apply, and the hierarchy's 
 - ge: [labels an edge with the first of several twins, not the hierarchy's own](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2359)
 - app: **no test**
 
-<a name="no-test-5"></a>Searches that walk backwards from a node, such as the one that finds its tags, <b>do not go through `plain-labels`, `labels` or the other large system nodes</b>.
+<a name="no-test-4"></a>Searches that walk backwards from a node, such as the one that finds its tags, <b>do not go through `plain-labels`, `labels` or the other large system nodes</b>.
 
 - **Nothing checks this.**
+- Not checked: Not tested: another way would only be slower.
 
 ### [Naming system nodes in `ge`](../../docs/storage-sync-next/labels-and-system-nodes.md#naming-system-nodes-in-ge)
 
@@ -369,7 +371,7 @@ If a twin arises later, <b>the usual rules for twins apply, and the hierarchy's 
 <b>Every writer writes it, and readers of SQLite graphs count only the member label as membership</b>, so `x/.` finds every member.
 
 - ge: [writes membership as .](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2992)
-- ge: [lists a node with every name of the tags that it is a member of](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3421)
+- ge: [lists a node with every name of the tags that it is a member of](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3439)
 - app: [tags and lists](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L440)
 - app: [tags](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L940)
 
@@ -387,9 +389,9 @@ If a twin arises later, <b>the usual rules for twins apply, and the hierarchy's 
 - app: [tags](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L940)
 - Not checked: NFC is untried in the app.
 
-<a name="no-test-6"></a>`ge` normalizes them too, but <b>keeps white space that the user typed inside quotes</b>.
+`ge` normalizes them too, but <b>keeps white space that the user typed inside quotes</b>.
 
-- **Nothing checks this.**
+- ge: [matches only the member label by a step ., and keeps the white space of a tag](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3391)
 
 <b>In the app, "Remove tag" in the menu of a row deletes the member edges from all tag nodes of that name.</b>
 
@@ -475,9 +477,9 @@ In a query, <b>a bare text matches every label found by it, of any kind</b>.
 - ge: [finds the system labels that are indexed](../../cli/src/DAL/Log/LabelsSpec.hs#L213)
 - Not checked: The regex steps themselves are not tried.
 
-<a name="no-test-7"></a><b>A query step `.` matches only the member label.</b>
+<b>A query step `.` matches only the member label.</b>
 
-- **Nothing checks this.**
+- ge: [matches only the member label by a step ., and keeps the white space of a tag](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3391)
 - Not checked: No test queries with a step `.`.
 
 <b>One label that is not plain is used, so `mk x/description` uses the system label. Several such labels are refused as ambiguous</b>, with each listed as `text@N`.
@@ -584,9 +586,10 @@ If a text doesn't arrive within the time that a client waits for a file, or no e
 - ge: [finds a label whose text hasn't arrived by its id, and by no text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2665)
 - app: **no test**
 
-<a name="no-test-8"></a><b>Constructions aren't refused for it, unless a regex step on the way to a single target skipped a label (see above). `mk` goes ahead with a note</b> when a step's source has labels whose text is unknown.
+<a name="no-test-5"></a><b>Constructions aren't refused for it, unless a regex step on the way to a single target skipped a label (see above). `mk` goes ahead with a note</b> when a step's source has labels whose text is unknown.
 
 - **Nothing checks this.**
+- Not checked: No test makes a path at a node whose label has no text here.
 
 <b>A merge of a plain label with a label whose kind is not known yet is refused until its operations arrive.</b>
 
@@ -656,7 +659,7 @@ A text whose file is damaged or can't be read <b>counts as one that is missing, 
 <b>`rmnf` of a label node also removes every edge it labels.</b>
 
 - ge: [deletes a node with every edge that it is part of](../../cli/src/DAL/Log/StoreSpec.hs#L165)
-- app: [deleting a node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L622)
+- app: [deleting a node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L628)
 
 <b>`rmnf` lists them: `un-indexed @S from author`. They are not moved to a twin.</b>
 

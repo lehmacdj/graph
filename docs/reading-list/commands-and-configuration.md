@@ -89,13 +89,14 @@ A graph that is being removed (`removing`) is the exception: <b>nothing opens it
 - ge: [refuses a graph that a newer program removes from this device, also to read it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1360)
 - ge: [copies a graph that the app removes, without the mark that says so](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L361)
 - ge: [a graph in maintenance: , in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L817)
-- app: [refuses a graph that is being removed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L398) – Nor can it be read.
+- app: [refuses a graph that is being removed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L404) – Nor can it be read.
 - app: [opens no graph that is being removed](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L789) – The store was open already when the removal began. Other maintenance only keeps from writing.
 - app: [runs no engine on a graph that is removed](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2280) – The app marks it while it has the lock, for which the service waits.
 
 <a name="no-test-2"></a><b>A dry run keeps its request to download a blob</b> that the command needs, since that isn't an edit.
 
 - **Nothing checks this.**
+- Not checked: No test has a dry run that lacks a file.
 
 <b>Their cases, order and words are in `shared/sync-problems.json`</b>, which the tests of both programs read.
 
@@ -139,6 +140,7 @@ Plain labels with the same text <b>are one group in the app, also while the text
 <a name="no-test-4"></a><b>The CLI never runs an engine, and never reads a credential or a key.</b>
 
 - **Nothing checks this.**
+- Not checked: It is about what the program leaves out. ge has no code for it.
 
 <b>Interrupting a command that waits for a repair, a move or a merge stops only the waiting, and it says that the work goes on.</b>
 
@@ -438,6 +440,7 @@ On a device that has the credentials of a bucket, <b>the app offers that bucket 
 <a name="no-test-5"></a><b>A graph of node files has no such action</b>, since its folder may be in iCloud Drive, where deleting it deletes it on every device.
 
 - **Nothing checks this.**
+- Not checked: The app has no action yet that deletes a graph.
 
 <a name="no-test-6"></a>Then the app retires this device, <b>so every change and file is sent first (see Retiring, pausing and rejoining: Retiring this device), and deletes the local copy</b>.
 

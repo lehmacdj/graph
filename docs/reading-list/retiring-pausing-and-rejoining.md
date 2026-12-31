@@ -38,6 +38,7 @@
 <a name="no-test-1"></a><b>There is no command to undo a retirement</b>, but a retired device can rejoin under a new id.
 
 - **Nothing checks this.**
+- Not checked: Nothing to run: version 1 has no such thing.
 
 ## [Requests end with their command](../../docs/storage-sync-next/retiring-pausing-and-rejoining.md#requests-end-with-their-command)
 
@@ -474,6 +475,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 <a name="no-test-3"></a><b>The reason why a rejoin failed is in `last_error`.</b>
 
 - **Nothing checks this.**
+- Not checked: The tests read the reason from the request, not from last\_error.
 
 <b>The old id keeps its status, and both show the same name, so their short ids tell them apart.</b>
 

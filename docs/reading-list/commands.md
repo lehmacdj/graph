@@ -221,6 +221,7 @@ The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`
 <a name="no-test-1"></a>… <b>as Ctrl-G at the prompt does</b>.
 
 - **Nothing checks this.**
+- Not checked: No test has an editor for both.
 
 <b>A shell runs it, so the variable may hold arguments and quotes</b> (`EDITOR="code --wait"`).
 
@@ -257,7 +258,7 @@ The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`
 … <b>`^deleted` is the only one that a graph of node files has</b> …
 
 - ge: [cli/test/golden/ge/data/set-data-version.golden](../../cli/test/golden/ge/data/set-data-version.golden)
-- ge: [says that node files have no versions](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3412)
+- ge: [says that node files have no versions](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3430)
 
 <b>`swd p` (`swap-data`) exchanges the current node's data with that of the one node `p` reaches</b>; either may have none.
 
@@ -866,6 +867,7 @@ The witnesses, <b>counted (one solution of every component), and the targets</b>
 <a name="no-test-3"></a><b>A list of more than 20 is cut short</b>.
 
 - **Nothing checks this.**
+- Not checked: No golden of resolve lists so many missing nodes.
 
 ### [2.9 `%all(p)`](../../cli/docs/commands.md#29-allp)
 
@@ -883,14 +885,17 @@ The witnesses, <b>counted (one solution of every component), and the targets</b>
 <a name="no-test-4"></a>The size that `mk` and `tag` estimate (4.8) <b>is estimated of the path as typed with each `%all(…)` counted as one step, before anything is looked up</b>, and again of the path that each round of expanding leaves: the first …
 
 - **Nothing checks this.**
+- Not checked: No test comes near the limit with a %all.
 
 <a name="no-test-5"></a>… <b>again of the path that each round of expanding leaves</b> …
 
 - **Nothing checks this.**
+- Not checked: No test comes near the limit with a %all.
 
 <a name="no-test-6"></a>In the expanded path every match is a route of its own, counted with the steps before it, so <b>a `%all(…)` with `n` matches after `k` steps counts about `n × (k + 1)` of the 256</b>.
 
 - **Nothing checks this.**
+- Not checked: No test comes near the limit with a %all.
 
 ## [3. The edge commands: `rm`, `mv`, `cp`, `rn`, `cl`](../../cli/docs/commands.md#3-the-edge-commands-rm-mv-cp-rn-cl)
 
@@ -1118,6 +1123,7 @@ The steps into a join (`/@` or `/!{…}`) go together: <b>to a node that one of 
 <a name="no-test-7"></a><b>The edge that one step of a join creates is never one that another step of the same join follows</b>.
 
 - **Nothing checks this.**
+- Not checked: No test names it. The random tests of mk against its laws may reach it.
 
 <b>Two steps with the same label from the same node make one new node</b> (`a/b & a/c` creates one `a` edge).
 
@@ -1152,6 +1158,7 @@ With `1 -b-> 2`, <b>`mk a/b/@2` does not look for a node that already has a `b` 
 <a name="no-test-8"></a><b>An edge that one of them creates counts for other steps at the distance of the step that created it</b>.
 
 - **Nothing checks this.**
+- Not checked: No test names it. The random tests of mk against its laws may reach it.
 
 <b>Where steps might each create an edge that another of them could follow, in a circle, there is no such order, and `mk` refuses the path</b> (`CircularSuppliers`, 4.8), as in `mk a & ~a`.
 
@@ -1560,6 +1567,7 @@ The current node written by its id: <b>at node 0, `mk (a & b)/@ & @0/a` is refus
 <a name="no-test-9"></a><b>An `ls` or `at` of a URL counts as writing, since it imports the URL</b> (2.7; an interrupted `ls` on a SQLite graph undoes its import with it), and so …
 
 - **Nothing checks this.**
+- Not checked: It needs a web server.
 
 … <b>so does a data file that the editor of `vi` changed</b>.
 
@@ -1583,6 +1591,7 @@ The node files of one change, and the data that it replaces or deletes, <b>are w
 <a name="no-test-10"></a>… <b>one right after Enter stops that line's command</b>.
 
 - **Nothing checks this.**
+- Not checked: Not tested: it depends on when the key is pressed.
 
 `ge -e` <b>ends at an interrupt, by the signal, as an interrupted program does</b> (a shell shows exit status 130), and prints nothing of its own but the notes above, on stderr.
 
@@ -1812,6 +1821,7 @@ For each change <b>it prints a `would delete at path: …` line for each node fi
 <a name="no-test-12"></a>… <b>`fix` under `ge --dry-run` lists them and then `Would write node: …` lines</b> …
 
 - **Nothing checks this.**
+- Not checked: No golden has fix under --dry-run.
 
 Since the node files are not written, <b>a later command of the line sees the graph as it was and not as the earlier ones would have left it</b>, so a line in which one command builds on what another wrote can end …
 

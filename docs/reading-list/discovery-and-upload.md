@@ -2,16 +2,11 @@
 
 [The document](../../docs/storage-sync-next/discovery-and-upload.md) · [All documents](README.md)
 
-<details><summary>8 of 134 rules have no test</summary>
+<details><summary>3 of 134 rules have no test</summary>
 
-- Reads the directory with a conditional `GET`. [↓](#no-test-1)
-- ETags aren't stored, so after a start the engine reads each status whole once. [↓](#no-test-2)
-- The complete listing finds it again after an update. [↓](#no-test-3)
-- … `ge sync status` goes on showing the number … [↓](#no-test-4)
-- … `ge sync status` there says how many changes wait for a file. [↓](#no-test-5)
-- when the app comes to the foreground, or the service starts; [↓](#no-test-6)
-- On iOS, a background upload must include the status write too. [↓](#no-test-7)
-- It keeps the ETag of its status, as last read or written, in memory. [↓](#no-test-8)
+- ETags aren't stored, so after a start the engine reads each status whole once. [↓](#no-test-1)
+- The complete listing finds it again after an update. [↓](#no-test-2)
+- … `ge sync status` there says how many changes wait for a file. [↓](#no-test-3)
 
 </details>
 
@@ -33,9 +28,10 @@ Discovery reads the directory and the statuses, and <b>lists a log only when its
 
 ## [Discovery](../../docs/storage-sync-next/discovery-and-upload.md#discovery)
 
-<a name="no-test-1"></a><b>Reads the directory with a conditional `GET`.</b>
+<b>Reads the directory with a conditional `GET`.</b>
 
-- **Nothing checks this.**
+- app: [records statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L76)
+- Not checked: The test counts the read, and not whether it was conditional.
 
 <b>Reads the status of every device it lists with a conditional `GET`, its own included.</b>
 
@@ -48,9 +44,10 @@ Discovery reads the directory and the statuses, and <b>lists a log only when its
 - app: [records statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L76)
 - Not checked: LastModified is unchecked.
 
-<a name="no-test-2"></a><b>ETags aren't stored, so after a start the engine reads each status whole once.</b>
+<a name="no-test-1"></a><b>ETags aren't stored, so after a start the engine reads each status whole once.</b>
 
 - **Nothing checks this.**
+- Not checked: Not tested: another way would only change how much is downloaded.
 
 <b>A status of a retired device whose log has been read to its count is read only in a complete listing.</b>
 
@@ -88,9 +85,10 @@ Discovery reads the directory and the statuses, and <b>lists a log only when its
 
 - app: [segments that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L318)
 
-<a name="no-test-3"></a><b>The complete listing finds it again after an update.</b>
+<a name="no-test-2"></a><b>The complete listing finds it again after an update.</b>
 
 - **Nothing checks this.**
+- Not checked: No test updates a program that has read past a newer version.
 
 <b>One that it couldn't fetch does hold it up: `read_to` stays, and each discovery lists that log again until the segment is there.</b>
 
@@ -101,7 +99,7 @@ Discovery reads the directory and the statuses, and <b>lists a log only when its
 <b>The engine sets `read_to` to 0 and reads that log again from the start, skipping the segments that it has read.</b>
 
 - app: [count that falls](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L280) – A log whose count is lower than what was read is read again, and what was read already isn't fetched.
-- app: [own count that falls](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L340) – The bucket went back to before what this device sent last.
+- app: [own count that falls](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L358) – The bucket went back to before what this device sent last.
 
 <b>A failed download is tried again at the next discovery.</b>
 
@@ -274,9 +272,11 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 - app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L918)
 
-<a name="no-test-4"></a>… <b>`ge sync status` goes on showing the number</b> …
+… <b>`ge sync status` goes on showing the number</b> …
 
-- **Nothing checks this.**
+- ge: **no test**
+- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L990)
+- Not checked: The test reads the number itself, not the line of the command.
 
 <b>The notice then stays on the other devices, also after repairs, until that change is sent.</b>
 
@@ -284,15 +284,16 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>The device that holds it shows an `upload blocked` notice with the reason.</b>
 
-- app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L402) – Only the change that needs an unreadable file waits.
+- app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L420) – Only the change that needs an unreadable file waits.
 
 <b>Its device then shows no notice</b>, but `ge sync status` there says how many changes wait for a file.
 
 - app: [other changes go on](../../Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#L79) – Changes that need no file go on in their order, and the others follow once the file is there.
 
-<a name="no-test-5"></a>… <b>`ge sync status` there says how many changes wait for a file</b>.
+<a name="no-test-3"></a>… <b>`ge sync status` there says how many changes wait for a file</b>.
 
 - **Nothing checks this.**
+- Not checked: The test of this line has changes that wait for an update, not for a file.
 
 <b>The engine then reports no change as missing, and the `upgrade needed` notice says that the program must be updated before it can tell whether something is missing.</b>
 
@@ -306,9 +307,10 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 ### [When discovery runs](../../docs/storage-sync-next/discovery-and-upload.md#when-discovery-runs)
 
-<a name="no-test-6"></a><b>when the app comes to the foreground, or the service starts;</b>
+<b>when the app comes to the foreground, or the service starts;</b>
 
-- **Nothing checks this.**
+- app: [looks on return](../../Nodal/NodalTests/SyncSettingsTests.swift#L144) – Only the lock is held here, since an engine could look by itself meanwhile.
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L161) – The app goes to the background and comes back. What it sent at last is announced.
 
 <b>when somebody asks for it: `ge sync now`, "Look now", or a person who comes back to the app, but then at most every 30 seconds</b>.
 
@@ -381,7 +383,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 <b>Changes are committed locally at once, and only uploads are batched.</b>
 
 - ge: [writes a change as one operation](../../cli/src/DAL/Log/StoreSpec.hs#L61)
-- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L430)
+- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L436)
 - Not checked: Local commits are checked separately from upload timing.
 
 <b>The engine uploads the changes marked `not_sent` when one of these holds: - no new change has come for 3 seconds;</b>
@@ -401,7 +403,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 <b>the app goes to the background, or the service is asked to stop.</b>
 
 - app: [stopped twice](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1370) – A second stop doesn't cut the last upload short.
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L161) – The app goes to the background and comes back. What it sent at last is announced.
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L161)
 - Not checked: The actual iOS lifecycle callback is unchecked.
 
 <b>Uploads wait while a repair is asked for and hasn't yet marked what the bucket lacks (`sync_state.repair` is 1, see Rebuilding and recovery: The repair).</b>
@@ -416,19 +418,19 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>Take the changes that aren't sent, in the order of their local numbers.</b>
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1651)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1657)
 
 <b>Leave out each change whose stored bytes no longer give its id</b>, each change of this device that fails validation (see Unknown and invalid …
 
-- app: [changes that cannot be sent](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L445) – A damaged row and a change that this program refuses.
+- app: [changes that cannot be sent](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L463) – A damaged row and a change that this program refuses.
 
 … <b>each change of this device that fails validation</b> …
 
-- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2247) – An own change that isn't valid stays here, and the others go. Those of other devices go as they are.
+- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2253) – An own change that isn't valid stays here, and the others go. Those of other devices go as they are.
 
 … <b>each that waits for a blob file which can't be read</b> …
 
-- app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L402)
+- app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L420)
 
 … <b>each whose blobs are still being uploaded</b> …
 
@@ -440,8 +442,8 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>For the others that are left out, an `upload blocked` notice names each one, up to 20 and then their number, and the remaining changes are sent.</b>
 
-- app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L402)
-- app: [changes that cannot be sent](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L445)
+- app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L420)
+- app: [changes that cannot be sent](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L463)
 - app: [sends others beside a change that is always refused](../../Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#L216) – The other one waits for its file, and is sent only in the round after. The large one shares no segment with it.
 - Not checked: The twenty-change limit and count are unchecked.
 
@@ -491,7 +493,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>A set-data with inline content needs none.</b>
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1651)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1657)
 
 <b>Write the status with the new count and the last ids</b> (see Devices and the directory: The status object), on the condition that it …
 
@@ -509,11 +511,12 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 <b>If `read_to` of the own log was at the old count, it moves to the new one.</b>
 
 - app: [uploads changes and their blobs](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L99)
-- app: [own count that falls](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L340)
+- app: [own count that falls](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L358)
 
-<a name="no-test-7"></a><b>On iOS, a background upload must include the status write too.</b>
+<b>On iOS, a background upload must include the status write too.</b>
 
-- **Nothing checks this.**
+- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L261) – In the background, the app sends what waits and looks for what others have sent, and ends.
+- Not checked: Another device finds the change at its next look, which could also list the log.
 
 <b>After a crash, a refusal or an unknown outcome, the changes are still marked as not sent.</b>
 
@@ -602,8 +605,8 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>If the store refuses a segment for its size, or this device can't read what it needs, the notice names the changes.</b>
 
-- app: [refused objects](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L456) – The bucket refuses one blob and one large change, for good.
-- app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L402)
+- app: [refused objects](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L474) – The bucket refuses one blob and one large change, for good.
+- app: [unreadable files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L420)
 - Not checked: The size refusal checks the error but not the change id.
 
 A sync that has to end, such as the app's refresh in the background, <b>goes on as long as something gets further</b>, but only for a limited number of rounds.
@@ -637,7 +640,7 @@ The limit is policy, and <b>high enough that a large repair never reaches it</b>
 
 <b>Besides announcing changes, a device writes its status: - when it joins, or takes a new device id, after its directory entry, with `If-None-Match: *`;</b>
 
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L547)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
 - Not checked: Conditional creation is checked separately from joining.
 
@@ -647,15 +650,15 @@ The limit is policy, and <b>high enough that a large repair never reaches it</b>
 
 <b>when its engine starts, if the plaintext of the status it reads differs from what it would write;</b>
 
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L547)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
 
 <b>when its name changes;</b>
 
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L547)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
 
 <b>otherwise at most once an hour while its engine runs, if its last ids changed, so that "last synced" stays fresh and other devices can notice a loss of what this one holds;</b>
 
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L547)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
 
 <b>when it retires itself.</b>
 
@@ -663,15 +666,16 @@ The limit is policy, and <b>high enough that a large repair never reaches it</b>
 
 <b>The engine therefore compares plaintexts, and writes nothing when nothing would change, except at the end of a repair.</b>
 
-- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L547)
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
 - app: [nothing is missing](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L461)
 
 <b>The engine never writes its status while it lacks the graph's key, after it has been retired, or while `sync_state.repair` is 1</b>, since it doesn't know then which of its changes the bucket holds.
 
 - app: [never uses a wrong key](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L129)
 - app: [retired meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L289)
-- app: [repair asked for meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L363) – A client asks for a repair while a segment is uploaded: the changes stay marked, and nothing is announced.
+- app: [repair asked for meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L381) – A client asks for a repair while a segment is uploaded: the changes stay marked, and nothing is announced.
 
-<a name="no-test-8"></a><b>It keeps the ETag of its status, as last read or written, in memory.</b>
+<b>It keeps the ETag of its status, as last read or written, in memory.</b>
 
-- **Nothing checks this.**
+- app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L565)
+- Not checked: The test shows that nothing is written again, not where the ETag is kept.
