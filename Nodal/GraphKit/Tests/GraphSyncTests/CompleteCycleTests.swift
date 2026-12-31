@@ -1,6 +1,7 @@
 import Foundation
 import GraphEncryption
 import GraphStore
+import ObjectStoreTesting
 import Testing
 @testable import GraphLogStore
 @testable import GraphSync
@@ -519,37 +520,15 @@ import Testing
 }
 
 /// Counts the cycles of an engine, each of which asks for the clock at its end.
-private final class CycleCounter: ObjectStore {
+private final class CycleCounter: PassingObjectStore {
     let cycles = Shared(0)
     /// Called with the number of the cycle that ends.
     let onCycle = Shared<@Sendable (Int) async -> Void>({ _ in })
-    private let store: HookedStore
-    init(_ store: HookedStore) { self.store = store }
+    let base: any ObjectStore
+    init(_ base: any ObjectStore) { self.base = base }
 
     func clockOffset() async -> Int64? {
         await onCycle.value(cycles.change { $0 += 1; return $0 })
         return nil
-    }
-    func put(
-        _ key: String, _ content: ObjectContent, if condition: WriteCondition,
-        onProgress: @escaping @Sendable (Int64) -> Void
-    ) async throws -> WriteResult {
-        try await store.put(key, content, if: condition, onProgress: onProgress)
-    }
-    func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult {
-        try await store.get(key, unless: known, limit: limit)
-    }
-    func get(_ key: String, range: Range<Int64>, of etag: ETag) async throws -> RangeResult {
-        try await store.get(key, range: range, of: etag)
-    }
-    func head(_ key: String) async throws -> ObjectInfo? { try await store.head(key) }
-    func delete(_ key: String) async throws { try await store.delete(key) }
-    func list(
-        prefix: String, delimiter: String?, startAfter: String?, continuationToken: String?,
-        maxKeys: Int?
-    ) async throws -> ListPage {
-        try await store.list(
-            prefix: prefix, delimiter: delimiter, startAfter: startAfter,
-            continuationToken: continuationToken, maxKeys: maxKeys)
     }
 }

@@ -2,6 +2,7 @@ import Foundation
 import GraphLogStore
 import GraphStore
 import GraphSync
+import ObjectStoreTesting
 @testable import SyncService
 import Synchronization
 import Testing
@@ -78,8 +79,8 @@ private struct App {
 
 /// A bucket in memory whose uploads take `time` while `hangs`, by default for ever, and whose files can't be downloaded
 /// any more after `filesToRead`.
-private final class HangingBucket: ObjectStore {
-    let objects = InMemoryObjectStore()
+private final class HangingBucket: PassingObjectStore {
+    let base: any ObjectStore = InMemoryObjectStore()
     let hangs = Mutex(false)
     let time = Mutex(Duration.seconds(1_000))
     let filesToRead = Mutex(Int.max)
@@ -95,7 +96,7 @@ private final class HangingBucket: ObjectStore {
             isHanging.withLock { $0 = true }
             try await Task.sleep(for: time.withLock { $0 })
         }
-        return try await objects.put(key, content, if: condition, onProgress: onProgress)
+        return try await base.put(key, content, if: condition, onProgress: onProgress)
     }
     func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult {
         if key.contains("/blobs/"), filesToRead.withLock({ $0 -= 1; return $0 < 0 }) {
@@ -103,20 +104,7 @@ private final class HangingBucket: ObjectStore {
             defer { hangingReads.withLock { $0 -= 1 } }
             try await Task.sleep(for: .seconds(1_000))
         }
-        return try await objects.get(key, unless: known, limit: limit)
-    }
-    func get(_ key: String, range: Range<Int64>, of etag: ETag) async throws -> RangeResult {
-        try await objects.get(key, range: range, of: etag)
-    }
-    func head(_ key: String) async throws -> ObjectInfo? { try await objects.head(key) }
-    func delete(_ key: String) async throws { try await objects.delete(key) }
-    func list(
-        prefix: String, delimiter: String?, startAfter: String?, continuationToken: String?,
-        maxKeys: Int?
-    ) async throws -> ListPage {
-        try await objects.list(
-            prefix: prefix, delimiter: delimiter, startAfter: startAfter,
-            continuationToken: continuationToken, maxKeys: maxKeys)
+        return try await base.get(key, unless: known, limit: limit)
     }
 }
 

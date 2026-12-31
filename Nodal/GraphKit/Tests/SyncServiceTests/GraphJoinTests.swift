@@ -3,6 +3,7 @@ import GraphEncryption
 import GraphLogStore
 import GraphStore
 @testable import GraphSync
+import ObjectStoreTesting
 @testable import SyncService
 import Synchronization
 import Testing
@@ -65,7 +66,7 @@ import Testing
         let setup = SyncSetup(
             remote: SyncRemote(endpoint: "https://e", bucket: "b", prefix: prefix),
             keys: InMemoryGraphKeyStore())
-        let front = AwkwardStore(bucket: bucket, holds: { _ in false })
+        let front = AwkwardStore(base: bucket, holds: { _ in false })
         #expect(try await setup.graphs(in: front).map(\.hex) == [one, two])
     }
 
@@ -87,7 +88,7 @@ import Testing
                     let given = try credentials()
                     #expect(given.accessKeyID == "new")
                     return AwkwardStore(
-                        bucket: bucket,
+                        base: bucket,
                         holds: { _ in
                             wasHeld.withLock { $0 = true }
                             return isHeld.withLock { $0 }
@@ -290,7 +291,7 @@ import Testing
             let other = Mac(bucketOf: mac) {
                 $0.bucket = { remote, credentials in
                     AwkwardStore(
-                        bucket: try remote.objectStore(credentials: credentials),
+                        base: try remote.objectStore(credentials: credentials),
                         holds: { _ in
                             held.withLock { $0 = true }
                             return true
@@ -337,8 +338,8 @@ import Testing
 
 /// A bucket whose listings have an empty page before each one, and which can hold a request until
 /// the caller gives up.
-private struct AwkwardStore: ObjectStore {
-    let bucket: any ObjectStore
+private struct AwkwardStore: PassingObjectStore {
+    let base: any ObjectStore
     let holds: @Sendable (String) -> Bool
     /// The answer comes all the same.
     var isLate = false
@@ -352,21 +353,10 @@ private struct AwkwardStore: ObjectStore {
         }
     }
 
-    func put(
-        _ key: String, _ content: ObjectContent, if condition: WriteCondition,
-        onProgress: @escaping @Sendable (Int64) -> Void
-    ) async throws -> WriteResult {
-        try await bucket.put(key, content, if: condition, onProgress: onProgress)
-    }
     func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult {
         try await hold(key)
-        return try await bucket.get(key, unless: known, limit: limit)
+        return try await base.get(key, unless: known, limit: limit)
     }
-    func get(_ key: String, range: Range<Int64>, of etag: ETag) async throws -> RangeResult {
-        try await bucket.get(key, range: range, of: etag)
-    }
-    func head(_ key: String) async throws -> ObjectInfo? { try await bucket.head(key) }
-    func delete(_ key: String) async throws { try await bucket.delete(key) }
     func list(
         prefix: String, delimiter: String?, startAfter: String?, continuationToken: String?,
         maxKeys: Int?
@@ -379,7 +369,7 @@ private struct AwkwardStore: ObjectStore {
                 nextContinuationToken: "real \(continuationToken ?? "")")
         }
         let token = String(continuationToken!.dropFirst(5))
-        return try await bucket.list(
+        return try await base.list(
             prefix: prefix, delimiter: delimiter, startAfter: startAfter,
             continuationToken: token.isEmpty ? nil : token, maxKeys: maxKeys)
     }

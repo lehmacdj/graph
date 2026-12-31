@@ -3,6 +3,7 @@ import GraphEncryption
 import GraphLogStore
 import GraphStore
 @testable import GraphSync
+import ObjectStoreTesting
 @testable import SyncService
 import Synchronization
 import Testing
@@ -20,37 +21,16 @@ private final class GuardedBucket: Sendable {
     func open(_ remote: RemoteOptions, _ credentials: () throws -> S3Credentials) throws
         -> any ObjectStore { Door(bucket: self, credentials: try credentials()) }
 
-    private struct Door: ObjectStore {
+    private struct Door: PassingObjectStore {
         let bucket: GuardedBucket
         let credentials: S3Credentials
 
-        private func enter() throws -> InMemoryObjectStore {
-            if bucket.valid.withLock({ $0 }) == credentials { return bucket.objects }
-            bucket.refusals.withLock { $0 += 1 }
-            throw GuardedBucket.refusal
-        }
-
-        func put(
-            _ key: String, _ content: ObjectContent, if condition: WriteCondition,
-            onProgress: @escaping @Sendable (Int64) -> Void
-        ) async throws -> WriteResult {
-            try await enter().put(key, content, if: condition, onProgress: onProgress)
-        }
-        func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult {
-            try await enter().get(key, unless: known, limit: limit)
-        }
-        func get(_ key: String, range: Range<Int64>, of etag: ETag) async throws -> RangeResult {
-            try await enter().get(key, range: range, of: etag)
-        }
-        func head(_ key: String) async throws -> ObjectInfo? { try await enter().head(key) }
-        func delete(_ key: String) async throws { try await enter().delete(key) }
-        func list(
-            prefix: String, delimiter: String?, startAfter: String?,
-            continuationToken: String?, maxKeys: Int?
-        ) async throws -> ListPage {
-            try await enter().list(
-                prefix: prefix, delimiter: delimiter, startAfter: startAfter,
-                continuationToken: continuationToken, maxKeys: maxKeys)
+        var base: any ObjectStore {
+            get throws {
+                if bucket.valid.withLock({ $0 }) == credentials { return bucket.objects }
+                bucket.refusals.withLock { $0 += 1 }
+                throw GuardedBucket.refusal
+            }
         }
     }
 }

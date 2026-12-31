@@ -2,6 +2,7 @@ import Foundation
 import GraphEncryption
 import GraphLog
 import GraphStore
+import ObjectStoreTesting
 import Synchronization
 import Testing
 @testable import GraphLogStore
@@ -358,7 +359,7 @@ import Testing
         // One request brings a small file, whatever is written meanwhile.
         let content = Self.large
         let hash = try await upload(content)
-        let replacing = ReplacingStore(bucket: bucket) {
+        let replacing = ReplacingStore(base: bucket) {
             _ = try await self.upload(content)
         }
         try await store.want(hash)
@@ -395,7 +396,7 @@ import Testing
         let store = try makeStore(), content = Self.large.prefix(size), isSmall = size == 2_000
         let hash = try await upload(content)
         // The whole object, or its last part.
-        let front = DamagingStore(bucket: bucket, at: isSmall ? 1 : 4)
+        let front = DamagingStore(bucket, at: isSmall ? 1 : 4)
         try await store.want(hash)
         #expect(try await transfers(store, front).serveWants() == nil)
         #expect(try store.blobs.read(hash) == content)
@@ -1261,13 +1262,13 @@ import Testing
 }
 
 /// Damages what the read with this number brings, from 1.
-private struct DamagingStore: ObjectStore {
-    let bucket: InMemoryObjectStore
+private struct DamagingStore: PassingObjectStore {
+    let base: any ObjectStore
     let number: Int
     private let reads = Shared(0)
 
-    init(bucket: InMemoryObjectStore, at number: Int) {
-        (self.bucket, self.number) = (bucket, number)
+    init(_ base: any ObjectStore, at number: Int) {
+        (self.base, self.number) = (base, number)
     }
 
     private func received(_ data: Data) -> Data {
@@ -1275,12 +1276,8 @@ private struct DamagingStore: ObjectStore {
         return data.dropLast() + [data.last! ^ 1]
     }
 
-    func put(
-        _ key: String, _ content: ObjectContent, if condition: WriteCondition,
-        onProgress: @escaping @Sendable (Int64) -> Void
-    ) async throws -> WriteResult { try await bucket.put(key, content, if: condition) }
     func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult {
-        let result = try await bucket.get(key, unless: known, limit: limit)
+        let result = try await base.get(key, unless: known, limit: limit)
         guard case .object(var object) = result else {
             reads.change { $0 += 1 }
             return result
@@ -1289,47 +1286,20 @@ private struct DamagingStore: ObjectStore {
         return .object(object)
     }
     func get(_ key: String, range: Range<Int64>, of etag: ETag) async throws -> RangeResult {
-        let result = try await bucket.get(key, range: range, of: etag)
+        let result = try await base.get(key, range: range, of: etag)
         guard case .bytes(let bytes) = result else { return result }
         return .bytes(received(bytes))
-    }
-    func head(_ key: String) async throws -> ObjectInfo? { try await bucket.head(key) }
-    func delete(_ key: String) async throws { try await bucket.delete(key) }
-    func list(
-        prefix: String, delimiter: String?, startAfter: String?, continuationToken: String?,
-        maxKeys: Int?
-    ) async throws -> ListPage {
-        try await bucket.list(
-            prefix: prefix, delimiter: delimiter, startAfter: startAfter,
-            continuationToken: continuationToken, maxKeys: maxKeys)
     }
 }
 
 /// Runs `before` before each read of a part.
-private struct ReplacingStore: ObjectStore {
-    let bucket: InMemoryObjectStore
+private struct ReplacingStore: PassingObjectStore {
+    let base: any ObjectStore
     let before: @Sendable () async throws -> Void
 
-    func put(
-        _ key: String, _ content: ObjectContent, if condition: WriteCondition,
-        onProgress: @escaping @Sendable (Int64) -> Void
-    ) async throws -> WriteResult { try await bucket.put(key, content, if: condition) }
-    func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult {
-        try await bucket.get(key, unless: known, limit: limit)
-    }
     func get(_ key: String, range: Range<Int64>, of etag: ETag) async throws -> RangeResult {
         try await before()
-        return try await bucket.get(key, range: range, of: etag)
-    }
-    func head(_ key: String) async throws -> ObjectInfo? { try await bucket.head(key) }
-    func delete(_ key: String) async throws { try await bucket.delete(key) }
-    func list(
-        prefix: String, delimiter: String?, startAfter: String?, continuationToken: String?,
-        maxKeys: Int?
-    ) async throws -> ListPage {
-        try await bucket.list(
-            prefix: prefix, delimiter: delimiter, startAfter: startAfter,
-            continuationToken: continuationToken, maxKeys: maxKeys)
+        return try await base.get(key, range: range, of: etag)
     }
 }
 

@@ -72,6 +72,11 @@ let package = Package(
             dependencies: ["GraphEncryption", "GraphStore"],
             path: "Tests/VectorBytes"
         ),
+        .target(
+            name: "ObjectStoreTesting",
+            dependencies: ["GraphSync"],
+            path: "Tests/ObjectStoreTesting"
+        ),
         // For tests that use many databases at once.
         .target(
             name: "SQLiteWithoutTotals",
@@ -101,7 +106,7 @@ let package = Package(
             name: "GraphSyncTests",
             dependencies: [
                 "GraphSync", "GraphLogStore", "GraphLog", "GraphEncryption", "GraphStore",
-                "SQLiteWithoutTotals", "VectorBytes", "CSQLite",
+                "ObjectStoreTesting", "SQLiteWithoutTotals", "VectorBytes", "CSQLite",
             ],
             resources: [.copy("Resources")]
         ),
@@ -109,7 +114,7 @@ let package = Package(
             name: "SyncServiceTests",
             dependencies: [
                 "SyncService", "GraphSync", "GraphLogStore", "GraphLog", "GraphEncryption",
-                "GraphStore", "SQLiteWithoutTotals",
+                "GraphStore", "ObjectStoreTesting", "SQLiteWithoutTotals",
             ]
         ),
         .testTarget(
