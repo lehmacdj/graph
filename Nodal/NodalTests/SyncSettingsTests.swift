@@ -683,6 +683,13 @@ struct SlowBucket: ObjectStore {
         }
     }
 
+    @Test func marksACopiedKeyCodeAsSecret() {
+        defer { UIPasteboard.general.items = [] }
+        KeyCodeScreen.copy("the code")
+        #expect(UIPasteboard.general.string == "the code")
+        #expect(UIPasteboard.general.contains(pasteboardTypes: ["org.nspasteboard.ConcealedType"]))
+    }
+
     // MARK: Entering secrets
 
     /// A graph that is synced here and whose key only another device has, and its key code.

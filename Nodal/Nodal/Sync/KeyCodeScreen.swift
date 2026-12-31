@@ -114,10 +114,11 @@ struct KeyCodeScreen: View {
         .onDisappear { key.hide() }
     }
 
-    /// Only on this device, and only for two minutes.
-    private static func copy(_ code: String) {
+    /// Only on this device, and only for two minutes. Programs on a Mac that keep what was copied can have
+    /// their own copy for longer, so the mark asks them to leave this out (http://nspasteboard.org).
+    static func copy(_ code: String) {
         UIPasteboard.general.setItems(
-            [[UTType.utf8PlainText.identifier: code]],
+            [[UTType.utf8PlainText.identifier: code, "org.nspasteboard.ConcealedType": ""]],
             options: [.localOnly: true, .expirationDate: Date.now + 120])
     }
 }
