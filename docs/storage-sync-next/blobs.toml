@@ -529,6 +529,14 @@ ge = "-"
 
 [[rule]]
 section = "blobs-the-remote-lacks"
+text = "If a change that was made during the pause names a new blob, that is tried at once, one at a time, since the pause can come from three that always fail. Once one of them fails, only those of later changes are"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#aFileThatComesDuringAPause",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
 text = "When a person asks for a look, who may just have corrected the bucket, one blob is tried at once, although a pause or its own backoff isn't over. If that fails, both go on as they were. Otherwise all may go. The app's own look at a return does none of this"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#aPersonAsks",

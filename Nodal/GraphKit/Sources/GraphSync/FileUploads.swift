@@ -35,6 +35,8 @@ actor FileUploads {
     private var arrived: Set<ContentHash> = []
     private var isStopped = false
     private var countOfFailures = 0
+    /// The last change that the uploader knew when it last looked for what to send.
+    private var newestChange: Int64 = 0
     private var brake = Brake()
 
     /// While the bucket takes no files, not each of them is tried: that would read, seal and send
@@ -50,15 +52,24 @@ actor FileUploads {
         /// Those in flight that began meanwhile, to find out whether the bucket takes files again.
         /// Others can take any time, and say nothing of that.
         var tries: Set<ContentHash> = []
+        /// Those that came since the pause began or such a try failed. One of them is tried at once:
+        /// what paused can be a few files that always fail. Others are older than `newest`, also if
+        /// they are only named now, as in a first upload.
+        var new: Set<ContentHash> = []
+        var newest = Int64.max
 
         var isOn: Bool { failed.count >= Uploader.failuresInARow }
 
         func isPause(at now: ContinuousClock.Instant) -> Bool { end.map { $0 > now } ?? false }
 
-        /// Other files that were under way can fail during the pause. They don't make it longer.
-        mutating func addFailure(of hash: ContentHash, at now: ContinuousClock.Instant) {
+        /// Those that fail during the pause don't make it longer.
+        mutating func addFailure(
+            of hash: ContentHash, wasTry: Bool, at now: ContinuousClock.Instant, newest: Int64
+        ) {
             if !isOn { failed.insert(hash) }
-            if !isOn || isPause(at: now) { return }
+            if !isOn { return }
+            if wasTry || self.newest == .max { (new, self.newest) = ([], newest) }
+            if isPause(at: now) { return }
             end = now + FileUploads.backoff(pauses)
             pauses += 1
         }
@@ -106,8 +117,12 @@ actor FileUploads {
         return snapshot
     }
 
+    /// The uploader begins to look for what to send, up to this change.
+    func willSend(through newest: Int64) { newestChange = max(newestChange, newest) }
+
     /// A change that can be sent once these are settled.
     func add(_ change: Int64, waitingFor hashes: Set<ContentHash>) async throws {
+        willSend(through: change)
         for hash in hashes {
             let isListed = try await store.hasListedBlob(tag(hash)) == true
             var file = files[hash] ?? File(size: size(of: hash), first: change)
@@ -118,6 +133,7 @@ actor FileUploads {
                 progress += 1
             }
             files[hash] = file
+            if brake.isOn, file.first > brake.newest { brake.new.insert(hash) }
         }
     }
 
@@ -307,7 +323,13 @@ actor FileUploads {
     private func nextToStart(at now: ContinuousClock.Instant) -> ContentHash? {
         if files.inFlight.count >= options.filesInFlight { return nil }
         if !brake.isOn { return files.next(at: now) }
-        if isTrying || brake.isPause(at: now) { return nil }
+        if isTrying { return nil }
+        if brake.isPause(at: now) {
+            let hasLarge = files.inFlight.contains { files[$0]!.isLarge }
+            return brake.new.lazy.compactMap { [files] hash in files[hash].map { (hash, $0) } }
+                .filter { $1.isWaiting && $1.failure == nil && !(hasLarge && $1.isLarge) }
+                .min { ($0.1.size, $0.1.first) < ($1.1.size, $1.1.first) }?.0
+        }
         return files.next(at: now, isSmallFirst: true)
     }
 
@@ -387,7 +409,7 @@ actor FileUploads {
     private func finish(
         _ hash: ContentHash, _ result: Result<Outcome, any Error>, isExtra: Bool
     ) {
-        brake.tries.remove(hash)
+        let wasTry = brake.tries.remove(hash) != nil
         guard var file = files[hash] else { return }
         defer {
             files[hash] = file
@@ -414,7 +436,9 @@ actor FileUploads {
             countOfFailures += 1
             (file.failure, file.lastFailure) = (failure, countOfFailures)
             if !isExtra {
-                if failure.isTemporary { brake.addFailure(of: hash, at: now) }
+                if failure.isTemporary {
+                    brake.addFailure(of: hash, wasTry: wasTry, at: now, newest: newestChange)
+                }
                 file.retry = now + Self.backoff(file.failures)
                 file.failures += 1
             }

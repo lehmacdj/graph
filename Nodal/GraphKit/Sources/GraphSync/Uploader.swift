@@ -102,6 +102,7 @@ actor Uploader {
     /// is in the bucket already stays there, which does no harm.
     func send() async throws -> Report {
         let newest = try await store.unsentChanges().newest
+        await files.willSend(through: newest)
         return try await whileStatusChanges { try await sendOnce(through: newest) }
     }
 

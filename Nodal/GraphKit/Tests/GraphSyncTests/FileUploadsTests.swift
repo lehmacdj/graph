@@ -377,6 +377,39 @@ import Testing
     static let refusal = ObjectStoreError.http(
         status: 403, code: "AccessDenied", message: nil, request: "PUT")
 
+    /// Those that fail can be the only ones that do. If the bucket takes none, not all that come
+    /// during a pause are tried.
+    @Test(.timeLimit(.minutes(1))) func aFileThatComesDuringAPause() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 1)
+        let tried = Shared<[String]>([]), isRefusing = Shared(true)
+        let bad = Set(try await add([2_000, 2_000, 2_000], to: uploads, of: device).map(blobKey))
+        _ = try await add([2_000, 2_000], from: 3, to: uploads, of: device)
+        await uploads.willSend(through: 5)
+        front.before { request, key in
+            guard request == .put else { return }
+            tried.change { $0.append(key) }
+            if isRefusing.value || bad.contains(key) { throw Self.refusal }
+        }
+        await uploads.serve()
+        let end = await uploads.nextRetry
+        #expect(tried.value.count == 3)
+        // In a first upload, not all are named at once.
+        _ = try await add([2_000], from: 5, to: uploads, of: device)
+        await uploads.serve()
+        #expect(tried.value.count == 3)
+        let new = try await add([2_000, 2_000], from: 6, to: uploads, of: device)
+        await uploads.serve()
+        #expect(tried.value.dropFirst(3) == [blobKey(new[0])])
+        #expect(await uploads.nextRetry == end)
+        isRefusing.change { $0 = false }
+        let last = try await add([2_000], from: 8, to: uploads, of: device)
+        await uploads.serve()
+        #expect(tried.value.dropFirst(4).first == blobKey(last[0]))
+        #expect(await uploads.snapshot().settled.count == 5)
+    }
+
+
     /// What began before the pause can take any time, and says nothing of the others.
     @Test(.timeLimit(.minutes(1))) func oneHangsDuringAPause() async throws {
         let device = try await TestDevice(front, clock)
