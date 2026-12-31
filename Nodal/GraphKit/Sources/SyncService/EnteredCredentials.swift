@@ -25,7 +25,7 @@ extension ServiceContext {
             startAfter: nil, continuationToken: nil, maxKeys: 1)
         try Task.checkCancellation()
         try credentials.save(entered, for: remote.bucketID)
-        DarwinNotification.post(ConfigurationFile.changedNotification)
+        tellService()
         return entered.accessKeyID
     }
 }

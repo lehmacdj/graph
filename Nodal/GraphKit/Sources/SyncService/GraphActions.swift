@@ -373,7 +373,7 @@ public struct GraphActions: Sendable {
             }
         }
         // The engine looks for the key again.
-        DarwinNotification.post(ConfigurationFile.changedNotification)
+        context.tellService()
         say("This device has the key of the graph now")
     }
 

@@ -14,6 +14,15 @@ extension LogStore {
             try db.run("DELETE FROM sync_state WHERE key = ?", [SyncStateKey.key])
         }
     }
+
+    /// As after a move, which the entry doesn't say.
+    fileprivate func leadElsewhere() async throws {
+        try await transaction(by: .engine) {
+            var remote = try #require(try tables.remote(SyncStateKey.remote))
+            remote.prefix = "elsewhere"
+            try tables.setRemote(SyncStateKey.remote, remote)
+        }
+    }
 }
 
 /// What the app does otherwise than `ge sync`, whose tests are in SyncCommandTests.swift.
@@ -244,6 +253,12 @@ extension LogStore {
             }
             #expect(await keys.items(of: graph).isEmpty)
         }
+        // What is no key code never gets to the bucket.
+        var offline = mac.context
+        offline.bucket = { _, _ in throw ServiceError.needsRemote("nobody may ask the bucket") }
+        await #expect { try await GraphActions(store, offline).enterKeyCode("x") } throws: {
+            describe($0).contains("(invalid-key-code)")
+        }
         // Without a bucket in the entry, there is nobody to ask.
         let written = try Data(contentsOf: mac.configuration.url)
         try changeEntry(in: mac.configuration.url) { $0["bucket"] = nil }
@@ -251,8 +266,130 @@ extension LogStore {
             describe($0).contains("since it has no bucket") && describe($0).contains("(unreadable-entry)")
         }
         try written.write(to: mac.configuration.url)
-        try await actions.enterKeyCode(code)
+        let told = Mutex(0)
+        var context = mac.context
+        context.tellService = { told.withLock { $0 += 1 } }
+        try await GraphActions(store, context).enterKeyCode(code)
+        #expect(told.withLock { $0 } == 1)
         #expect(await keys.items(of: graph).count == 1)
+    }
+
+    /// No engine would send the request to retire the device, so nobody is asked for a yes.
+    @Test func retiresOnlyWhileTheGraphSyncs() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        let dialog = Dialog(agrees: false)
+        let actions = dialog.actions(store, on: mac)
+        try await actions.configure(remote(mac))
+        try await store.run(
+            """
+            INSERT INTO device (device, name, count, read_to)
+            VALUES (x'\(String(repeating: "02", count: 16))', 'phone', 0, 0)
+            """)
+        let state = try await store.syncState()
+        let entry = try #require(try mac.configuration.load().graph(directory: mac.path("g"))?.graph)
+        var moving = ConfiguredGraph(state.graph, remote: remote(mac, prefix: "q"))
+        moving.origin = GraphOrigin(
+            .move, from: state.place, to: moving.place, device: state.device)
+        var merging = moving
+        merging.origin?.kind = .merge(key: KeyID(uncheckedBytes: Data(repeating: 1, count: 16)))
+        var paused = entry
+        paused.pausedSince = .distantPast
+        var recovering = entry
+        recovering.recoveries = [RecoveryMark(.rebuild)]
+        for (now, code) in [
+            (moving, "(move-pending)"), (merging, "(move-pending)"), (paused, "(graph-paused)"),
+            (recovering, "(recovery-unfinished)"),
+        ] {
+            try mac.configuration.change {
+                $0.graphs = [GraphConfiguration(directory: mac.path("g"), now)]
+            }
+            await #expect { try await actions.retire("phone") } throws: {
+                describe($0).contains(code)
+            }
+            #expect(dialog.asked.withLock { $0 } == [])
+        }
+        try mac.configuration.change {
+            $0.graphs = [GraphConfiguration(directory: mac.path("g"), entry)]
+        }
+        await #expect(throws: (any Error).self) { try await actions.retire("phone") }
+        #expect(dialog.asked.withLock { $0.count } == 1)
+    }
+
+    /// Somebody changes the entry or moves the database after the repair has looked at them. The
+    /// request would then go to a place that nobody asked for.
+    @Test(arguments: ["(move-pending)", "(graph-paused)", "entry", "database"])
+    func repairLooksAgainAtThePlace(_ what: String) async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        try await Dialog().actions(store, on: mac).configure(remote(mac))
+        // The first sync begins as a repair.
+        try await store.run("DELETE FROM sync_state WHERE key LIKE 'repair%'")
+        let state = try await store.syncState()
+        var entry = try #require(try mac.configuration.load().graph(directory: mac.path("g"))?.graph)
+        switch what {
+        case "(move-pending)":
+            entry.remote = remote(mac, prefix: "q")
+            entry.origin = GraphOrigin(
+                .move, from: state.place, to: entry.place, device: state.device)
+        case "(graph-paused)": entry.pausedSince = .distantPast
+        case "entry": entry.remote = remote(mac, prefix: "q")
+        default: break
+        }
+        let changed = GraphConfiguration(directory: mac.path("g"), entry)
+        var context = mac.context
+        // The warning of another region comes between the two looks.
+        let warnings = Mutex(0)
+        context.errorOutput = { _ in
+            warnings.withLock { $0 += 1 }
+            if what == "database" {
+                let isDone = DispatchSemaphore(value: 0)
+                Task.detached {
+                    try? await store.leadElsewhere()
+                    isDone.signal()
+                }
+                isDone.wait()
+            } else {
+                try? mac.configuration.change { $0.graphs = [changed] }
+            }
+        }
+        context.confirm = { _ in false }
+        var given = remote(mac)
+        given.region = "x"
+        await #expect { try await GraphActions(store, context).repair(given) } throws: {
+            what.hasPrefix("(") ? describe($0).contains(what)
+                : $0 as? RecoveryError == .placeChanged(store.directory)
+        }
+        #expect(warnings.withLock { $0 } == 1)
+        #expect(try await store.syncState().repair == nil)
+    }
+
+    /// The graph syncs with the target already, but somebody has changed its entry since. That is
+    /// what the user has to know.
+    @Test func mergeNamesAnEntryThatLeadsElsewhere() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        let actions = Dialog().actions(store, on: mac)
+        try await actions.configure(remote(mac))
+        try await mac.whileServing {
+            try await eventually("the first sync") {
+                try await !store.syncState().isFirstSyncPending
+            }
+        }
+        let graph = try await store.graphID()
+        await #expect { try await actions.merge(into: graph, remote: remote(mac)) } throws: {
+            describe($0).contains("(already-that-graph)")
+        }
+        try mac.configuration.change {
+            $0.graphs = [
+                GraphConfiguration(
+                    directory: mac.path("g"),
+                    ConfiguredGraph(graph, remote: remote(mac, prefix: "q")))
+            ]
+        }
+        await #expect { try await actions.merge(into: graph, remote: remote(mac)) } throws: {
+            describe($0).contains("(remote-changed)")
+        }
     }
 
     /// For the check of the key code fields by hand (README.md), with `KEYLESS_GRAPH`: a graph
@@ -345,7 +482,11 @@ extension LogStore {
     // MARK: Credentials
 
     @Test func storesEnteredCredentials() async throws {
-        let bucket = InMemoryObjectStore(), mac = Mac { $0.bucket = { _, _ in bucket } }
+        let bucket = InMemoryObjectStore(), told = Mutex(0)
+        let mac = Mac {
+            $0.bucket = { _, _ in bucket }
+            $0.tellService = { told.withLock { $0 += 1 } }
+        }
         let remote = RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "p")
         #expect(remote.asksForAccessKeyID)
         await #expect(throws: ServiceError.emptyAccessKeyID) {
@@ -355,9 +496,11 @@ extension LogStore {
             try await mac.context.saveCredentials(for: remote, accessKeyID: "id", secret: "\n")
         }
         #expect(try mac.context.accessKeyID(for: remote) == nil)
+        #expect(told.withLock { $0 } == 0)
         try await mac.context.saveCredentials(for: remote, accessKeyID: " id ", secret: " secret\n")
         #expect(try mac.context.accessKeyID(for: remote) == "id")
         #expect(mac.credentials.load(for: remote.bucketID)?.secretAccessKey == "secret")
+        #expect(told.withLock { $0 } == 1)
     }
 
     // MARK: Texts

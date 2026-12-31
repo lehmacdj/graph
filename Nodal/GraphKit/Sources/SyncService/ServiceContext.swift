@@ -50,6 +50,10 @@ public struct ServiceContext: Sendable {
     var notifications: @Sendable () -> AsyncStream<Void> = {
         DarwinNotification.observe(ConfigurationFile.changedNotification)
     }
+    /// Posts that the credentials or a key have changed. `ConfigurationFile` posts its own changes.
+    var tellService: @Sendable () -> Void = {
+        DarwinNotification.post(ConfigurationFile.changedNotification)
+    }
     /// The changes of the configuration file, whoever makes them.
     var fileChanges: @Sendable (URL) throws -> AsyncStream<Void> = { try FileWatch.changes(of: $0) }
     /// What the service calls this device in the bucket, and itself.
