@@ -330,7 +330,6 @@ section = "the-repair"
 text = "If the bucket already has such a change and lacks only the file, the engine marks the change as not sent, so that the notice and the retries go on after the repair."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#unreadableFile"]
 ge = "-"
-gap = "The retry is observed but the mark itself is unchecked."
 
 [[rule]]
 section = "the-repair"

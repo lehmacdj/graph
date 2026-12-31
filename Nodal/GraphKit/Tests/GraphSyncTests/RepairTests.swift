@@ -608,6 +608,8 @@ extension LogStore {
         #expect("\(report)".contains("upload-blocked"))
         #expect(await bucket.object(blobKey(good)) != nil)
         #expect(await bucket.object(blobKey(bad)) == nil)
+        // An engine that starts later learns of the file only from this mark.
+        #expect(try await device.store.unsentChanges().count == 1)
         let notice = try #require(try await device.store.notices().first)
         #expect(notice.contains("unreadable-blob"))
         #expect(notice.contains(bad.hex))
