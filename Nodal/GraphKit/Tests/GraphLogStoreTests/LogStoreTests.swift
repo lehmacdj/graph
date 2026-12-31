@@ -55,6 +55,23 @@ import Testing
         #expect(try await again.graphID() == testGraph)
     }
 
+    /// Else a loss of power could take a new graph with the edits in it. Here the first directory
+    /// that is there can't be opened for a flush, while others can be made and found in it.
+    @Test func flushesTheNamesOfWhatItMakes() throws {
+        let parent = scratch.root.appending(path: "p")
+        let there = parent.appending(path: "there")
+        try FileManager.default.createDirectory(at: there, withIntermediateDirectories: true)
+        #expect(chmod(parent.path, 0o300) == 0)
+        defer { chmod(parent.path, 0o700) }
+        for name in ["g", "a/b/g"] {
+            #expect(throws: GraphStoreError.fileSystem(path: parent.path, errno: EACCES)) {
+                try LogStore.create(at: parent.appending(path: name), options: scratch.options)
+            }
+        }
+        // The app may not be allowed to open what is above a directory that the user chose.
+        _ = try LogStore.create(at: there, options: scratch.options)
+    }
+
     /// What a creation leaves that was interrupted, before and after the first
     /// page was written.
     @Test(arguments: ["", "PRAGMA journal_mode = WAL"])

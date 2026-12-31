@@ -197,7 +197,9 @@ public struct ContentStore: Sendable {
 
         fileprivate init(_ store: ContentStore, prefix: String) throws {
             self.store = store
-            try ContentStore.makeDirectory(store.root)
+            if try ContentStore.makeDirectory(store.root) {
+                try DurableFile.flush([store.root.deletingLastPathComponent()])
+            }
             path = store.root.appending(path: "\(prefix)\(UUID().uuidString)").path
             file = try LocalFile(path, O_WRONLY | O_CREAT | O_EXCL)
         }
@@ -236,9 +238,13 @@ public struct ContentStore: Sendable {
 
     // MARK: Files
 
-    static func makeDirectory(_ url: URL) throws {
-        guard mkdir(url.path, 0o755) == 0 || errno == EEXIST else {
+    /// - Returns: whether it wasn't there.
+    @discardableResult
+    static func makeDirectory(_ url: URL) throws -> Bool {
+        if mkdir(url.path, 0o755) == 0 { return true }
+        guard errno == EEXIST else {
             throw GraphStoreError.fileSystem(path: url.path, errno: errno)
         }
+        return false
     }
 }

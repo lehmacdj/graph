@@ -314,6 +314,23 @@ app = [
 ]
 
 [[rule]]
+section = "durability"
+text = "the program that creates a graph flushes the graph's directory, and then the parent of each directory that it made"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#flushesTheNamesOfWhatItMakes"]
+gap = "The test sees only the flush of the lowest directory that was there."
+
+[[rule]]
+section = "durability"
+text = "A program that makes `blobs/` again flushes the graph's directory too."
+ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#flushesTheNameOfBlobs"]
+
+[[rule]]
+section = "durability"
+text = "The parent of a directory that was there isn't flushed"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#flushesTheNamesOfWhatItMakes"]
+
+[[rule]]
 section = "schema"
 text = "Programs for it refuse databases of versions 1 to 3, which held only test data, all with the code `prototype-database`."
 ge = [

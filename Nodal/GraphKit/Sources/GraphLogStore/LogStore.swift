@@ -197,6 +197,8 @@ public actor LogStore {
                 throw GraphStoreError.alreadyExists(directory)
             }
         }
+        let made = Array(sequence(first: directory) { $0.deletingLastPathComponent() }
+            .prefix { !FileManager.default.fileExists(atPath: $0.path) })
         do {
             try FileManager.default.createDirectory(
                 at: directory.appending(path: "blobs"), withIntermediateDirectories: true)
@@ -226,6 +228,8 @@ public actor LogStore {
             if isJoining { try tables.setMaintenance(.joining) }
             try db.execute("PRAGMA user_version = \(LogSchema.version)")
         }
+        // The names of what was made last as long as the edits.
+        try DurableFile.flush([directory] + made.map { $0.deletingLastPathComponent() })
         return try LogStore(at: directory, options: options)
     }
 

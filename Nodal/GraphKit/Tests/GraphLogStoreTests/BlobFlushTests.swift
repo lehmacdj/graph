@@ -51,6 +51,17 @@ import Testing
         }
     }
 
+    /// Someone can have deleted all of `blobs/`. The graph's directory holds the name of the new one.
+    @Test func flushesTheNameOfBlobs() throws {
+        let store = try Scratch().store("g")
+        try FileManager.default.removeItem(at: store.blobs.root)
+        #expect(chmod(store.directory.path, 0o300) == 0)
+        defer { chmod(store.directory.path, 0o755) }
+        #expect(throws: GraphStoreError.fileSystem(path: store.directory.path, errno: EACCES)) {
+            try store.blobs.store(Data("a".utf8))
+        }
+    }
+
     /// Several files are stored together, and only those fail that can't be.
     @Test func storesSeveral() throws {
         let scratch = try Scratch(), store = try scratch.store("g").blobs

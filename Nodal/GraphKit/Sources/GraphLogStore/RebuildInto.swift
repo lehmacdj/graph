@@ -46,7 +46,7 @@ public struct RebuiltGraph: Sendable {
     }
 }
 
-/// Why no graph was made of another one's log. Nothing was changed.
+/// Why no graph was made of another one's log. Nothing was changed, but for `mayNotLast`.
 public enum RebuildIntoError: Error, Equatable, CustomStringConvertible, LocalizedError {
     case targetExists(URL)
     case noParent(URL)
@@ -54,6 +54,8 @@ public enum RebuildIntoError: Error, Equatable, CustomStringConvertible, Localiz
     case targetNotWritable(URL, errno: Int32)
     /// The database is damaged where nothing else can be read without it.
     case logUnreadable(URL, reason: String)
+    /// The new graph is there, but its name may not be on stable storage.
+    case mayNotLast(URL, source: URL, reason: GraphStoreError)
     /// SQLite can't make the files that it needs beside a database, also to read it.
     case graphNotReadable(URL, reason: String)
     case notEnoughSpace(URL, needed: Int64, available: Int64)
@@ -74,6 +76,10 @@ public enum RebuildIntoError: Error, Equatable, CustomStringConvertible, Localiz
                 + "graph has to be apart from it: choose another place"
         case .targetNotWritable(let target, let code):
             "The graph can't be made at \(target.path) (target-not-writable): \(systemReason(code))"
+        case .mayNotLast(let target, let source, let reason):
+            "The new graph is at \(target.path), but it may not survive a power failure, since its "
+                + "name couldn't be flushed to the disk: \(reason.description). Keep the directory "
+                + "\(source.path), and make another new graph in another place"
         case .logUnreadable(let source, let reason):
             "Nothing of the log of \(source.path) can be read, so no graph was made of it: \(reason). "
                 + "Keep that directory. \(Self.sectionOfDocumentation) says how SQLite's own program "
@@ -291,8 +297,11 @@ private struct NewGraphPlace {
                 throw RebuildIntoError.targetNotWritable(target, errno: code == ENOTSUP ? errno : code)
             }
         }
-        // It is there, whether this works or not.
-        try? DurableFile.flush([parent])
+        do {
+            try DurableFile.flush([parent])
+        } catch {
+            throw RebuildIntoError.mayNotLast(target, source: source, reason: error)
+        }
     }
 }
 

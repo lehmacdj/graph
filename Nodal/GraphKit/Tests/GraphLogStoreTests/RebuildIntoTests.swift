@@ -364,6 +364,23 @@ import Testing
         #expect(!FileManager.default.fileExists(atPath: target.path))
     }
 
+    /// The new graph is there, but the user has to keep the old one.
+    @Test func itsOwnNameCannotBeFlushed() async throws {
+        _ = try await graph()
+        defer { chmod(root.path, 0o700) }
+        var options = scratch.options
+        options.didCommit = { [root] in #expect(chmod(root.path, 0o300) == 0) }
+        let given = options
+        let error = await #expect(throws: RebuildIntoError.self) { try await rebuild(options: given) }
+        #expect(error?.description == """
+            The new graph is at \(target.path), but it may not survive a power failure, since its name \
+            couldn't be flushed to the disk: can't use \(root.path): there is no permission for it \
+            (errno 13). Keep the directory \(root.appending(path: "old").path), and make another new \
+            graph in another place
+            """)
+        #expect(try await LogStore(at: target, options: scratch.options).count("change") == 3)
+    }
+
     @Test func somethingComesToTheTargetMeanwhile() async throws {
         _ = try await graph()
         var options = scratch.options
