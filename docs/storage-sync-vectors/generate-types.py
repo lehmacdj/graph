@@ -75,6 +75,7 @@ case('no extension but a directory', 'hello', PLAIN, name='https://example.com/a
 
 # Text or not
 case('empty', '', PLAIN, file=EMPTY)
+case('a number', '42', PLAIN)
 case('text that file takes for data', 'a ' + chr(0xe9) + ' ' + chr(0x1f600), PLAIN, file=BINARY)
 case('U+0000 in text', b'a' + bytes(1) + b'b', BINARY, file=BINARY)
 case('no UTF-8', b'caf' + bytes([0xe9]), PLAIN)

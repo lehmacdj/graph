@@ -236,6 +236,12 @@
    "type": "text/plain"
   },
   {
+   "note": "a number",
+   "hex": "3432",
+   "file": "text/plain",
+   "type": "text/plain"
+  },
+  {
    "note": "text that file takes for data",
    "hex": "6120c3a920f09f9880",
    "file": "application/octet-stream",
