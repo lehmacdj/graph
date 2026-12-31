@@ -640,6 +640,14 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
+text = "What the user chose to leave out is under what to look at, and not only said to have changed"
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#lists what is missing in the new graph under what to look at",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
 text = "**An answer holds only for exactly the cases that its question had,** also if the graph changed and the import looked at it again"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#asks again if what a question was about differs after a new look",

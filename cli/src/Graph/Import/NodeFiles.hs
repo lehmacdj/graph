@@ -242,7 +242,7 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
             copies <- describeConflictCopies source noted
             (kept, unknown) <- otherFiles source
             attributes <- orLookAgain noted . for (mapToList settled.dataFiles) $ \(n, path) -> (n,) <$> userAttributes path
-            sayErr $
+            system.say $
               "importing "
                 <> counted (length plan.nodes) "node"
                 <> " and "
@@ -261,6 +261,7 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
               writeIORef isDone True
               changes <- describeChanges settled
               report
+                system.say
                 source
                 target
                 ( "imported "
@@ -271,7 +272,10 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
                     <> counted (length settled.dataFiles) "data value"
                 )
                 $ foldMap (repairedLines settled) mended
-                  <> [Line Few what cases | (what, cases) <- changes]
+                  <> [ Line ToSee "a service syncs the source: what hadn't arrived on this device isn't in the new graph, and neither is what changes there from now on, on any device (source-synced)" []
+                     | isSynced
+                     ]
+                  <> [Line (if isMissing then ToSee else Few) what cases | (isMissing, what, cases) <- changes]
                   <> [Line Few ("all new nodes are under migrated-nodes, " <> tshow n) [] | n <- toList settled.migrated]
                   <> details plan typesGiven attributes settled.strays copies
                   <> [ Line ToSee (counted (length conflicts) "file" <> " of which iCloud keeps other versions, from changes on several devices at once, not imported (conflict-versions)") conflicts
@@ -582,9 +586,9 @@ details plan typesGiven attributes strays copies' =
 
 -- | Say in short what was imported, what the user should look at, and what else
 -- changed. All of it is in a file beside the new graph, if there is more.
-report :: FilePath -> FilePath -> Text -> [Line] -> IO ()
-report source target imported ls = do
-  sayErr . intercalate "\n" $
+report :: (Text -> IO ()) -> FilePath -> FilePath -> Text -> [Line] -> IO ()
+report out source target imported ls = do
+  out . intercalate "\n" $
     [imported]
       <> (if null toSee then ["nothing needs you"] else "please look at:" : toSee)
       <> (if null others then [] else "what changed:" : others)
@@ -595,7 +599,7 @@ report source target imported ls = do
       writeFile path . encodeUtf8 . unlines $
         ("The import of " <> pack source <> " to " <> pack target) : imported : concat [saying what cases | Line _ what cases <- ls]
       pure path
-    sayErr case written of
+    out case written of
       Right path -> "details: " <> pack path
       Left e -> "the details couldn't be written: " <> tshow (exceptionAsUserError (toException e))
   where

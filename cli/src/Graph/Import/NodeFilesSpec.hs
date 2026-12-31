@@ -291,6 +291,35 @@ spec_importNodeFiles = do
       contents <- sqliteContents target
       lookup (n 1) contents.nodeData `shouldBe` Just "text"
       removePathForcibly target
+  it "lists what is missing in the new graph under what to look at" $ inDirectory \dir -> do
+    let source = dir </> "source.g"
+        system = theSystem {isEvicted = pure . (== legacyNodeDataFile source (n 1))}
+        ends isSynced = do
+          (out, said) <- saying
+          answers <- newIORef [Just "w", Just ""]
+          let ask _ = atomicModifyIORef' answers \case
+                answer : rest -> (rest, answer)
+                [] -> ([], Nothing)
+          void $
+            importNodeFilesWith
+              system {isInICloud = \_ -> pure isSynced, say = out}
+              (\_ -> pure ())
+              (Just ask)
+              "ge test"
+              False
+              source
+              (dir </> show isSynced)
+          dropWhile (not . ("imported " `isPrefixOf`)) <$> said
+        leftOut =
+          [ "- 1 file whose newest version isn't downloaded from iCloud or another service: left out",
+            "  the data of " <> tshow (n 1)
+          ]
+    simple source
+    drop 1 <$> ends False `shouldReturn` ("please look at:" : leftOut)
+    synced <- ends True
+    (drop 1 (take 2 synced), drop 3 synced) `shouldBe` (["please look at:"], leftOut)
+    -- which says so also at the end, when the user puts the old graph away
+    drop 2 (take 3 synced) `shouldSatisfy` any ("(source-synced)" `isInfixOf`)
   it "takes it for no change if iCloud takes the content of a file away or brings it" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
     simple source

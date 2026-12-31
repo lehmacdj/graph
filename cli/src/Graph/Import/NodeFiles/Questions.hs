@@ -356,11 +356,13 @@ refusal source cases = do
   pure . intercalate "\n" $
     (pack source <> " wasn't imported. In a terminal, the import asks what to do about:") : found
 
--- | What was changed, each with all its cases and where the new nodes are
-describeChanges :: Contents -> IO [(Text, [Text])]
+-- | What was changed, each with whether something of the source is missing in
+-- the new graph by it, all its cases, and where the new nodes are
+describeChanges :: Contents -> IO [(Bool, Text, [Text])]
 describeChanges c =
   for (mapToList byTopic) \((t, d), changes) ->
-    (doneWith t d (length changes),) <$> traverse described changes
+    -- (the times later than now are wrong)
+    (d == LeaveOut && t /= FutureTimes,doneWith t d (length changes),) <$> traverse described changes
   where
     byTopic = Map.fromListWith (flip (<>)) [((topicOf x.about, x.decision), [x]) | x <- c.changes]
     described x = describeCase tshow x.about <&> (<> maybe "" ((" → " <>) . either quoteLabel tshow) x.new)
@@ -369,7 +371,7 @@ describeChanges c =
 -- short, and how many nodes there will be.
 confirm :: Ask -> Contents -> Maybe Text -> Int -> IO ()
 confirm ask contents repair nodes = do
-  changes <- map fst <$> describeChanges contents
+  changes <- map (\(_, what, _) -> what) <$> describeChanges contents
   isYes <-
     choose
       ask

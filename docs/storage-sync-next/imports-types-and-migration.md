@@ -139,7 +139,7 @@ A command of `ge` that sets a node's data corrects its types in the same change,
 - **Types.** Every data file without a type gets one. A member edge that the import adds for a tag doesn't count as one, since nobody has said that the file is of that type. [AGENT CHOICE: import-edge-cases] Any label of an edge into a file counts as a name that it came with, since node files don't say which edges came from an import.
 - **Empty labels** become the member label only where they mean membership: out of tags, types, extensions, and favorites and worse lists.
 
-**The report at the end** shows a few cases of each kind, since a full list could be thousands of lines, which would hide what matters. The rest is in a file beside the new graph. The graph's own directory is no place for such a file, and nobody would look into `ge`'s data directory. [AGENT CHOICE: import-report]
+**The report at the end** shows a few cases of each kind, since a full list could be thousands of lines, which would hide what matters. What the user chose to leave out is under what to look at, and not only said to have changed: the report is the last that the user reads before the old graph is put away. [AGENT CHOICE: import-report] The rest is in a file beside the new graph. The graph's own directory is no place for such a file, and nobody would look into `ge`'s data directory. [AGENT CHOICE: import-report]
 
 ## Node-file graphs until the migration
 
