@@ -730,7 +730,8 @@ def together_run(swift, program, seed, scratch, seen):
                     side.ask(g.order)) == len(before) + 1, (
                     command, "refused, and wrote a change", output)
                 seen["system nodes before a refusal"] += 1
-            if "bug" in output or "SQL" in output:
+            # The name of a node can hold a shorter word.
+            if re.search(r"\bbug\b|SQLite|sqlite-error", output):
                 raise AssertionError(command, output)
         else:
             edits = own_edits(rng)
