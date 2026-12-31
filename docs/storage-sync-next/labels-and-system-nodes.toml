@@ -46,7 +46,9 @@ text = "Writes under `@plain-labels` by path are refused"
 ge = [
   "cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#refuses to change which nodes are plain labels by path",
 ]
-app = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#refusesChangesOfSystemNodes",
+]
 
 [[rule]]
 section = "plain-labels"

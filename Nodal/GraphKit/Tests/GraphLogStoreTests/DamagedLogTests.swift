@@ -29,11 +29,12 @@ import Testing
             pages.tree(from: roots[tree]!).filter { !pages.isInner($0) }
         }
 
-        /// Where the rows on this leaf begin, in their order.
-        func cells(on leaf: Int) -> [Int] {
-            let start = (leaf - 1) * pages.size
+        /// Where the rows on this page begin, in their order.
+        func cells(on page: Int) -> [Int] {
+            let start = (page - 1) * pages.size
+            let header = pages.isInner(page) ? 12 : 8
             return (0..<pages.number(at: start + 3, length: 2)).map {
-                start + pages.number(at: start + 8 + 2 * $0, length: 2)
+                start + pages.number(at: start + header + 2 * $0, length: 2)
             }
         }
 
@@ -58,10 +59,10 @@ import Testing
         }
 
         func idInIndex(of number: Int64) -> Int {
-            // In an index, the inner pages have rows too.
-            pages.tree(from: roots[DamagedLogTests.index]!).lazy.compactMap { page in
-                let start = (page - 1) * pages.size
-                return pages.bytes[start..<start + pages.size].firstRange(of: idOf[number]!)
+            // In an index, the inner pages have rows too. What isn't in a row is left from before
+            // SQLite moved it to another page.
+            pages.tree(from: roots[DamagedLogTests.index]!).lazy.flatMap(cells).compactMap { cell in
+                pages.bytes[cell...].prefix(24).firstRange(of: idOf[number]!)
             }.first!.lowerBound
         }
     }
@@ -295,6 +296,28 @@ import Testing
         Damage("a part of the large change") {
             $0.pages.zero($0.leaves("change_part").last!)
             return [$0.large]
+        },
+        // As long as before, but a text and no bytes
+        Damage("the type of a part of the large change") {
+            let row = $0.cells(on: $0.leaves("change_part")[0])[1]
+            // After the length of the row come that of the header, and the types of two numbers.
+            let start = $0.pages.bytes[row...].firstIndex { $0 < 128 }! + 4
+            $0.pages.bytes[$0.pages.bytes[start...].firstIndex { $0 < 128 }!] |= 1
+            return [$0.large]
+        },
+        // A search by its number finds the other row, and only the index says where its parts are.
+        Damage("the numbers of the large change and another one, exchanged") { original in
+            let rows = original.leaves(table).map { original.rows(on: $0) }
+                .first { $0[original.large] != nil }!
+            let other = rows.keys.filter { $0 != original.large }.min()!
+            let places = [original.large, other].map { number in
+                original.pages.bytes[rows[number]!...].firstIndex { $0 < 128 }! + 1
+            }
+            let numbers = places.map { [UInt8](original.pages.bytes[$0...$0 + 1]) }
+            for (place, number) in zip(places, numbers.reversed()) {
+                original.pages.set(number, at: place)
+            }
+            return []
         },
         Damage("a page of the index") {
             $0.pages.zero($0.leaves(index)[1])
@@ -548,9 +571,15 @@ import Testing
     @Test func damagedNumberInTheIndex() async throws {
         var original = try await original()
         // After the id of 16 bytes
-        original.pages.bytes[original.idInIndex(of: 200) + 16] ^= 0x40
+        let place = original.idInIndex(of: 200) + 16
+        original.pages.bytes[place] ^= 0x40
         let found = try read(original.pages)
         #expect(found.ids == original.ids && found.losses.isEmpty)
+
+        // If the change is lost too, its row says its number, and not a number below 0.
+        original.pages.bytes[place] ^= 0xC0
+        original.pages.set([66], at: original.id(of: 200) + 500)
+        #expect(try read(original.pages).lost == [200])
     }
 
     /// An index with a damaged id is out of order, so a search in it can miss any other id, or end

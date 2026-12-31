@@ -2195,6 +2195,7 @@ text = "`ge sync rebuild <dir> --into <new dir>` makes a new graph of every chan
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#readsWhatIsThere",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#takesAllThatIsThere",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#noSpaceForALargeChange",
   "Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#intoANewDirectory",
 ]
 ge = "-"
@@ -2214,6 +2215,7 @@ text = "each number up to it that no rebuild gave up either brings out a change 
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#readsWhatIsThere",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#rowsThatAreGone",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#damagedNumberInTheIndex",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#numbersThatWereGivenUp",
 ]
 ge = "-"
@@ -2703,6 +2705,7 @@ section = "rebuilding"
 text = "The transaction also adds a `changes lost` notice, which stays until the user dismisses it."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#whileItIsInterrupted",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#ofItsOwn",
   "formalization/engine/swift/LostChanges.swift#endRebuild",
 ]
 ge = "-"

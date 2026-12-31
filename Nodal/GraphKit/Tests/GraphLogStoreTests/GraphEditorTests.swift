@@ -129,6 +129,14 @@ import Testing
                 try $0.insertEdge(from: SystemNodes.plainLabels, .text("x"), to: node(1))
             }
         }
+        // Without that edge, it would be no label any more.
+        let label = SystemNodes.hierarchyLabels["tags"]!
+        let identity = try await store.label(label).identity
+        await #expect(throws: GraphEditError.plainLabelsByPath) {
+            try await store.edit {
+                try $0.removeEdge(from: SystemNodes.plainLabels, identity, to: label)
+            }
+        }
     }
 
     /// An edit refuses these, but another device has written them already. Without its changes
@@ -991,6 +999,10 @@ import Testing
         try await store.edit { graph in
             #expect(throws: GraphEditError.labelWithNul("a\0")) {
                 try graph.addTag("a\0", to: node(1))
+            }
+            // Another program can have deleted it since the user chose it.
+            #expect(throws: GraphEditError.labelMissing(node(3))) {
+                try graph.insertEdge(from: node(1), .node(node(3)), to: node(2))
             }
             #expect(throws: GraphEditError.indexPlainSink(plain)) {
                 try graph.insertEdge(from: SystemNodes.labels, .text("new"), to: plain)

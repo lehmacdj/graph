@@ -89,6 +89,8 @@ import Testing
         let store = try scratch.store("g", mode: .synced)
         for n in 1...3 { try await store.write { try $0.addNode(node(n)) } }
         let second = try await store.changeID(2)
+        // It is about a list that goes with the lost change.
+        try await store.setNotices(.changesMissing, ["1 change"])
         try await store.run(
             """
             INSERT INTO segment VALUES (1, zeroblob(16), 1, 3, zeroblob(16));
@@ -99,6 +101,7 @@ import Testing
         #expect(try await store.nodes() == [.origin, node(1), node(2)])
         #expect(try await store.count("segment") == 0)
         #expect(try await store.count("segment_change") == 0)
+        #expect(try await store.notices() == [NoticeKind.changesLost.line(LogStore.lostChanges)])
         try await store.write { try $0.addNode(node(4)) }
         let row = try await store.rows("SELECT n, previous FROM change WHERE n > 2")
         #expect(row == [[.integer(4), .integer(2)]])

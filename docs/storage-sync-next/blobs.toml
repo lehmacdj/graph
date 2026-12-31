@@ -668,7 +668,7 @@ ge = [
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#refusesTooLargeContentBeforeCopyingIt",
 ]
-gap = "In ge, only the import of node files is tried."
+gap = "In ge, only the import of node files is tried. No test has a file that grows beyond the limit while it is copied."
 
 [[rule]]
 section = "large-blobs"

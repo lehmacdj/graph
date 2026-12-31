@@ -51,14 +51,14 @@ import Testing
 
     private func rebuild(
         into target: URL? = nil, options: LogStore.Options? = nil,
-        onWarning: (String) -> Void = { _ in }
+        onWarning: (String) -> Void = { _ in }, onBegin: () -> Void = {}
     ) async throws -> RebuiltGraph {
         let old = root.appending(path: "old")
         let before = try content(of: old)
         let new = await Result {
             try await LogStore.rebuild(
                 old, into: target ?? self.target, options: options ?? scratch.options,
-                onWarning: onWarning)
+                onWarning: onWarning, onBegin: onBegin)
         }
         #expect(try content(of: old) == before)
         return try new.get()
@@ -203,7 +203,10 @@ import Testing
         let old = root.appending(path: "old")
         func refused(_ path: String, _ code: String) async {
             let target = root.appending(path: path)
-            let error = await #expect(throws: RebuildIntoError.self) { try await rebuild(into: target) }
+            let error = await #expect(throws: RebuildIntoError.self) {
+                // Reading the log can take long, so it refuses before that.
+                try await rebuild(into: target, onBegin: { Issue.record("\(path): it began") })
+            }
             #expect(error?.description.contains("(\(code))") == true, "\(path): \(String(describing: error))")
         }
         try FileManager.default.createDirectory(
@@ -247,6 +250,20 @@ import Testing
         #expect(try await rebuild(options: options).isWhole)
     }
 
+    /// The disk fills up meanwhile. A change that can't be applied then isn't left out silently.
+    @Test func noSpaceForALargeChange() async throws {
+        _ = try await graph()
+        var options = scratch.options
+        options.itemCap = 10
+        options.availableSpace = { [root] in $0.path == root.path ? .max : 100 }
+        await #expect {
+            try await rebuild(options: options)
+        } throws: {
+            if case LogStoreError.notEnoughSpace = $0 { true } else { false }
+        }
+        #expect(try hiddenDirectories() == [])
+    }
+
     /// An error or the user stops it between two transactions.
     @Test(arguments: [true, false]) func leavesNothingBehind(isCancelled: Bool) async throws {
         _ = try await graph()
@@ -263,6 +280,32 @@ import Testing
         }
         #expect(commits.withLock { $0 } >= 1)
         #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == ["old"])
+    }
+
+    /// Files can take longer than the log. Without any, it is still in time before the graph gets
+    /// its place.
+    @Test(arguments: [["a"], []]) func cancelledAfterTheLog(files: [String]) async throws {
+        _ = try await graph(files)
+        let commits = Mutex(0)
+        var options = scratch.options
+        options.didCommit = { commits.withLock { $0 += 1 } }
+        _ = try await rebuild(into: root.appending(path: "other"), options: options)
+        let folder = "blobs/\(hash("a").hex.prefix(2))"
+        options.didCommit = { [root] in
+            guard commits.withLock({ $0 -= 1; return $0 }) == 0 else { return }
+            withUnsafeCurrentTask { $0?.cancel() }
+            // Copying a file fails now.
+            let names = try FileManager.default.contentsOfDirectory(atPath: root.path)
+            for name in names where name.hasPrefix(".") {
+                try Data().write(to: root.appending(path: "\(name)/\(folder)"))
+            }
+        }
+        let given = options
+        await #expect(throws: CancellationError.self) {
+            try await Task { try await rebuild(options: given) }.value
+        }
+        #expect(!FileManager.default.fileExists(atPath: target.path))
+        #expect(try hiddenDirectories() == [])
     }
 
     /// A kill in the middle leaves no graph at the target, and doesn't keep another try from
