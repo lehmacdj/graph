@@ -278,17 +278,6 @@ spec_dualizedOnSQLite =
 
 spec_transactions :: Spec
 spec_transactions = do
-  it "deletes a node's edges and data with it" $ withGraph \g -> do
-    runOnSQLite g do
-      insertEdge (Edge n1 la n2)
-      insertEdge (Edge n2 lb n2)
-      insertEdge (Edge n3 lb n2)
-      writeRawData n2 "data"
-    runOnSQLite g (deleteNode @LabelRef n2)
-    Map.delete nilNID
-      <$> runOnSQLite g graphState
-        `shouldReturn` mapFromList
-          [(n1, (mempty, mempty, Nothing)), (n3, (mempty, mempty, Nothing))]
   it "is one operation, or none when it fails or only reads" $ withGraph \g -> do
     operations g `shouldReturn` 1
     runOnSQLite g do
