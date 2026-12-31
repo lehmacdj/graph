@@ -43,7 +43,9 @@ Options, off in the controls
                one whose check hasn't ended
 """
 import unittest
-from collections import deque, namedtuple
+from collections import namedtuple
+
+from search import search
 
 # phase: local, looked, pending, synced. at: the engine's next step. keys: the
 # Keychain of its device. to: the place that it was last added to. told: its
@@ -206,38 +208,15 @@ def problem(w, waits):
 
 
 def explore(keys="KK", faults=(), places=1, waits=True, **options):
-    """Returns the number of states, a problem with the steps to it or None,
-    and the steps to a state without a way on or None."""
-    first = start(keys, frozenset(faults), places)
-    came, back, todo = {first: None}, {first: []}, deque([first])
-
-    def way(w):
-        names = []
-        while came[w]:
-            name, w = came[w]
-            names.append(name)
-        return names[::-1]
-
-    while todo:
-        w = todo.popleft()
-        if problem(w, waits):
-            return len(came), (problem(w, waits), way(w)), None
+    """What search returns"""
+    def checked_steps(w):
         for name, new in steps(w, keys, **options):
-            if new not in came:
-                came[new] = name, w
-                back[new] = []
-                todo.append(new)
-            back[new].append(w)
-    good = [w for w in came if {"shared", "A", "B"} <= frozenset().union(
-        *(place.edits for place in w.places))]
-    reach = set(good)
-    while good:
-        for w in back[good.pop()]:
-            if w not in reach:
-                reach.add(w)
-                good.append(w)
-    stuck = next((w for w in came if w not in reach), None)
-    return len(came), None, stuck and way(stuck)
+            yield name, new, problem(new, waits), False
+
+    return search(
+        start(keys, frozenset(faults), places), checked_steps,
+        lambda w: {"shared", "A", "B"} <= frozenset().union(
+            *(place.edits for place in w.places)))
 
 
 class FirstSync(unittest.TestCase):

@@ -20,7 +20,9 @@ Options, on in the design
   lost     a segment that is gone since the last listing does
 """
 import unittest
-from collections import deque, namedtuple
+from collections import namedtuple
+
+from search import search
 
 OPTIONS = dict(again=True, added=True, lost=True)
 
@@ -135,36 +137,12 @@ def steps(w, o):
 
 
 def explore(first, step, is_end, **options):
-    """Returns the number of states, the first problem with its steps or None,
-    and the steps to a state from which no end is reached or None."""
+    """What search returns"""
     o = OPTIONS | options
-    came, back, todo = {first: None}, {first: []}, deque([first])
 
-    def way(w):
-        names = []
-        while came[w]:
-            name, w = came[w]
-            names.append(name)
-        return names[::-1]
-
-    while todo:
-        w = todo.popleft()
-        for name, new, problem in step(w, o):
-            if problem:
-                return len(came), (problem, way(w) + [name]), None
-            if new not in came:
-                came[new], back[new] = (name, w), []
-                todo.append(new)
-            back[new].append(w)
-    good = [w for w in came if is_end(w)]
-    reach = set(good)
-    while good:
-        for w in back[good.pop()]:
-            if w not in reach:
-                reach.add(w)
-                good.append(w)
-    stuck = next((w for w in came if w not in reach), None)
-    return len(came), None, stuck and way(stuck)
+    def steps(w):
+        return ((*found, False) for found in step(w, o))
+    return search(first, steps, is_end)
 
 
 def is_quiet(w):

@@ -30,7 +30,9 @@ Options
   back     the user can set the clock back while no engine looks at the request
 """
 import unittest
-from collections import deque, namedtuple
+from collections import namedtuple
+
+from search import search
 
 LONG = 5
 LIMIT = 2
@@ -141,43 +143,19 @@ def problem(name, w, new):
 
 
 def explore(**options):
-    """Returns the number of states, and a problem with its steps or None."""
-    came, back, todo = {START: None}, {}, deque([START])
-
-    def way(w):
-        names = []
-        while came[w]:
-            w, name = came[w]
-            names.append(name)
-        return names[::-1]
-
-    while todo:
-        w = todo.popleft()
+    """What search returns"""
+    def checked_steps(w):
         for name, fault, new in steps(w, **options):
-            why = problem(name, w, new)
-            if why:
-                return len(came), (why, way(w) + [name])
-            if not fault:
-                back.setdefault(new, []).append(w)
-            if new not in came:
-                came[new] = w, name
-                todo.append(new)
-    good = [w for w in came if WAITS not in w.commands]
-    seen = set(good)
-    while good:
-        for w in back.get(good.pop(), ()):
-            if w not in seen:
-                seen.add(w)
-                good.append(w)
-    stuck = next((w for w in came if w not in seen), None)
-    return len(came), stuck and ("stuck", way(stuck))
+            yield name, new, problem(name, w, new), fault
+
+    return search(START, checked_steps, lambda w: WAITS not in w.commands)
 
 
 class Requests(unittest.TestCase):
     def test_no_request_outlives_its_command(self):
         for commands in 1, 2:
             with self.subTest(commands=commands):
-                self.assertIsNone(explore(commands=commands)[1])
+                self.assertEqual((None, None), explore(commands=commands)[1:])
 
     def test_controls(self):
         late = "retired long after"
@@ -190,7 +168,7 @@ class Requests(unittest.TestCase):
 
     def test_renewing_what_is_gone(self):
         # It does no harm here, since a command first looks for the outcome.
-        self.assertIsNone(explore(only=False, commands=2)[1])
+        self.assertEqual((None, None), explore(only=False, commands=2)[1:])
 
 
 if __name__ == "__main__":

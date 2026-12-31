@@ -364,11 +364,6 @@ class Expected:
         other.dates()
         return other.times
 
-    def losing(self, n):
-        """The nodes that lose a time if n is no date any more"""
-        times = self.times_without({n})
-        return {o for o, ts in self.times.items() if ts - times.get(o, set())}
-
     def refuse(self):
         src, cases, beside = self.source, [], []
         in_use = "nodes-left-out-in-use"
