@@ -377,10 +377,13 @@ import Testing
     }
 
     /// A client asks for a repair while a segment is uploaded: the changes stay
-    /// marked, and nothing is announced.
+    /// marked, no other segment follows, and nothing is announced.
     @Test func repairAskedForMeanwhile() async throws {
         let store = try makeStore()
-        try await addNode(store)
+        for number in 0..<2 {
+            let data = DataContent.inline(Data(repeating: UInt8(number), count: 3 * 1_024 * 1_024))
+            try await store.write { try $0.setData(data, of: try $0.createNode()) }
+        }
         front.after { request, key in
             if request == .put, key.contains("/ops/") {
                 try await store.run("INSERT OR REPLACE INTO sync_state VALUES ('repair', 1)")
@@ -388,7 +391,8 @@ import Testing
         }
         #expect(try await uploader(store).send() == .init())
         #expect(try await status(store) == nil)
-        #expect(try await store.unsentChanges().count == 1)
+        #expect(try await positions(store) == [1...1])
+        #expect(try await store.unsentChanges().count == 2)
         try await uploader(store).updateStatus()
         #expect(try await status(store) == nil)
         front.after(nil)

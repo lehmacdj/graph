@@ -157,6 +157,7 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#sendsNothingBeforeItKnows",
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#waitsForOthers",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#repairAskedForMeanwhile",
 ]
 
 [[rule]]
