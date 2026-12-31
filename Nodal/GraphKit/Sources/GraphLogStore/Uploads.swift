@@ -304,6 +304,7 @@ extension LogStore {
         }
         if isRight { return }
         try await transaction(by: .request) {
+            announceLongWrite()
             if try !hasUnsentIndex() {
                 try db.run("DROP INDEX IF EXISTS change_not_sent")
                 try db.run(LogSchema.unsentIndex)

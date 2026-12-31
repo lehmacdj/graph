@@ -250,6 +250,21 @@ extension LogStore {
         #expect(await a.store.transactions == transactions)
     }
 
+    /// It writes the whole index again, and an edit that waits for that is to know.
+    @Test func isALongWrite() async throws {
+        let device = try await TestDevice(InMemoryObjectStore(), TimeBox())
+        try await device.addNode()
+        try await device.store.hideUnsent()
+        let directory = device.store.directory, isAnnounced = Shared(false)
+        device.didCommit.change {
+            $0 = {
+                isAnnounced.change { $0 = Announcement.isMade(.longWrite, in: directory) }
+            }
+        }
+        try await device.store.mendUnsentMarks()
+        #expect(isAnnounced.value)
+    }
+
     /// This device doesn't hold such a change, and a mark would block the upload.
     @Test(arguments: [1, 2]) func markOfAChangeThatIsOnlyNamed(mark: Int) async throws {
         let (a, _, edits) = try await edited(World())
