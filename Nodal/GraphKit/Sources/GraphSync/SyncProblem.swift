@@ -235,9 +235,10 @@ extension GraphSyncState {
                 !isStopped && now.timeIntervalSince($0) >= 86_400 ? $0 : nil
             }
             let isPassing = lastErrors.allSatisfy(Self.isPassing)
+            let needsSpace = lastErrors.allSatisfy { Self.isPassing($0) || LacksSpace.isOne($0) }
             let isOffline = lastErrors.contains(where: Self.isAboutTheConnection)
             add("sync-error", isPassing && longSince == nil ? .waits : .repair,
-                (!isPassing ? "Syncing failed"
+                (!isPassing ? (needsSpace ? "Too little space for all files" : "Syncing failed")
                     : isOffline ? "No connection"
                     : lastErrors.contains(where: Self.isAboutACutRequest) ? "Bad connection"
                     : lastErrors.contains(where: NotAllSent.isOne)

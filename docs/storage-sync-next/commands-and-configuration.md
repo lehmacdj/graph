@@ -152,4 +152,4 @@ The app's sync settings carry out their actions with the same code as `ge sync`.
 - **Files are named by a link to their node,** since they have no names. [AGENT CHOICE: small-status-line]
 - **The service's code decides and words it,** for the app and for `ge sync status`, so that neither has rules of its own.
 
-**Keeping all files** on this device is off by default. It covers replaced versions too, so that a backup made on this device is complete. Version 1 has no command for pinning single nodes. [AGENT CHOICE: pinning-commands]
+**Keeping all files** on this device is off by default. It covers replaced versions too, so that a backup made on this device is complete. Turning it on says how much is to be downloaded, and warns if that doesn't fit on the disk. It isn't refused then: the engine stops in time (see Blobs: Wants and pins), and the user can make space later. [AGENT CHOICE: space-left-free] Version 1 has no command for pinning single nodes. [AGENT CHOICE: pinning-commands]

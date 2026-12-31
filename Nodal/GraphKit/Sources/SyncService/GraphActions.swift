@@ -755,6 +755,14 @@ public struct GraphActions: Sendable {
             lines.append("To be downloaded: \(shown(files.all))"
                 + (files.replaced.files == 0
                     ? "" : ", of which \(shown(files.replaced)) only for replaced versions"))
+            let left = shownSize(UInt64(LogStore.spaceLeftFree))
+            if let free = store.freeSpace(),
+                files.all.bytes > UInt64(max(0, free - LogStore.spaceLeftFree))
+            {
+                lines.append("They don't all fit: the disk has \(shownSize(UInt64(free))) free, and "
+                    + "\(left) of it is left alone. The download stops there, and goes on by itself once "
+                    + "there is more space (not-enough-space)")
+            }
         }
         if files.waitingChanges > 0 {
             lines.append("\(shownNumber(files.waitingChanges)) "

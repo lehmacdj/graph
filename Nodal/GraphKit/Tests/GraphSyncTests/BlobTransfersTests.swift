@@ -1048,6 +1048,76 @@ import Testing
         #expect(try await store.wants() == [])
     }
 
+    func makeStore(free: Shared<Int64>) throws -> LogStore {
+        var options = LogStore.Options.test()
+        options.availableSpace = { _ in free.value }
+        return try LogStore.create(
+            at: temporaryGraphDirectory(), mode: .synced, graph: testGraph, options: options)
+    }
+
+    /// No request is made for a file that nobody waits for, until there is space.
+    @Test func keepsSpaceFree() async throws {
+        let free = Shared(LogStore.spaceLeftFree - 1)
+        let store = try makeStore(free: free)
+        let hashes = try await pin(Self.small(30), in: store)
+        let opened = try await upload(Self.large)
+        try await store.want(opened)
+        let transfers = transfers(store, bucket)
+        #expect(try await transfers.serveWants() == nil)
+        #expect(store.blobs.contains(opened))
+        #expect(!hashes.contains(where: store.blobs.contains))
+        #expect(await bucket.requestCounts[.get] == 4)
+        #expect(await transfers.problem.map { "\($0)" } == """
+            Not all files are downloaded, since the disk has only 1 GB free, and 1 GB of it is left \
+            alone. Free some space, and the download goes on by itself, or turn off ge sync all-files. \
+            Files that you open are downloaded all the same (not-enough-space)
+            """)
+        #expect(try await store.wants().allSatisfy { $0.attempts == 0 && $0.error == nil })
+
+        free.change { $0 = LogStore.spaceLeftFree }
+        #expect(try await transfers.serveWants() == nil)
+        #expect(hashes.allSatisfy(store.blobs.contains))
+        #expect(await transfers.problem == nil)
+    }
+
+    /// The others still come. A part of it is downloaded only if all of it fits.
+    @Test func fileThatDoesNotFit() async throws {
+        let free = Shared(LogStore.spaceLeftFree + 5_000_000), start = ContinuousClock.now
+        let store = try makeStore(free: free)
+        let hashes = try await pin(Self.small(3) + [Self.large], in: store)
+        let large = ContentHash(of: Self.large)
+        let transfers = transfers(store, bucket, now: { start })
+        #expect(try await transfers.serveWants() == start + .seconds(30))
+        #expect(hashes.filter { !store.blobs.contains($0) } == [large])
+        #expect(await bucket.requestCounts[.get] == 4)
+        let problem = try #require(await transfers.problem as? LacksSpace)
+        #expect("\(problem)".hasPrefix("A file of 9"), "\(problem)")
+        #expect(LacksSpace.isOne("\(problem)"))
+        #expect(try await store.want(for: large)?.error == "\(problem)")
+
+        free.change { $0 += 5_000_000 }
+        #expect(try await transfers.serveWants() == nil)
+        #expect(store.blobs.contains(large))
+        #expect(await transfers.problem == nil)
+    }
+
+    /// Something else fills the disk meanwhile.
+    @Test func spaceThatGoesDuringADownload() async throws {
+        let free = Shared(LogStore.spaceLeftFree + 20_000_000)
+        let store = try makeStore(free: free)
+        let hash = try await pin([Self.large], in: store)[0]
+        let front = HookedStore(bucket), requests = Shared(0)
+        front.before { _, _ in
+            requests.change { $0 += 1 }
+            if requests.value == 2 { free.change { $0 = LogStore.spaceLeftFree } }
+        }
+        let transfers = transfers(store, front)
+        #expect(try await transfers.serveWants() != nil)
+        #expect(requests.value == 2)
+        #expect(!store.blobs.contains(hash) && temporaryFiles(of: store).isEmpty)
+        #expect(await transfers.problem is LacksSpace)
+    }
+
     /// Files that the bucket lacks say nothing about the others.
     @Test func manyMissing() async throws {
         let store = try makeStore()

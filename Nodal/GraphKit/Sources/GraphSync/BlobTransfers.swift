@@ -126,8 +126,10 @@ public actor BlobTransfers {
     /// bucket lacks. When there are `Discovery.failuresInARow`, no pinned file is asked for until
     /// `goOn`.
     private var failuresInARow = 0
-    /// The pinned files that didn't come since a file was stored.
+    /// The pinned files that didn't come since a file was stored, and those that don't fit.
     private var failures: [ContentHash: any Error] = [:]
+    /// Set while no pinned file is asked for because of the disk.
+    private var lacksSpace: LacksSpace?
     /// Why pinned files don't come, for the graph's status, as nobody waits for one of them.
     private(set) var problem: (any Error)?
     private let problemBeganOrEnded: @Sendable () -> Void
@@ -177,7 +179,16 @@ public actor BlobTransfers {
         if !failures.isEmpty { sayWhatFailed() }
     }
 
-    private func sayWhatFailed() { say(failures.values.first.map(DownloadFailure.init)) }
+    private func sayWhatFailed() {
+        let failure = failures.values.first
+        say(lacksSpace ?? (failure is LacksSpace ? failure : failure.map(DownloadFailure.init)))
+    }
+
+    /// Nil if so many bytes fit on the disk besides what stays free.
+    private func lackOfSpace(for size: Int64, file: Int64? = nil) -> LacksSpace? {
+        guard let free = store.freeSpace(), free - LogStore.spaceLeftFree < size else { return nil }
+        return LacksSpace(file: file, free: free)
+    }
 
     private func say(_ problem: (any Error)?) {
         let isNews = (problem == nil) != (self.problem == nil)
@@ -217,6 +228,11 @@ public actor BlobTransfers {
     public func serveWants() async throws -> ContinuousClock.Instant? {
         let changes = await store.changes()
         defer { activity = nil }
+        for (hash, error) in failures {
+            if let size = (error as? LacksSpace)?.file, lackOfSpace(for: size) == nil {
+                retries[hash] = nil
+            }
+        }
         return try await withThrowingTaskGroup(of: Event.self) { group in
             // What is wanted and isn't under way, the first one last. There can be very many
             // pinned ones, so they aren't all read again after each download.
@@ -237,6 +253,8 @@ public actor BlobTransfers {
             var begun: Set<ContentHash> = []
             var arrived: [Download] = []
             var (isStoring, isListening, hasChanged) = (false, false, true)
+            // Until the next call, which each cycle of the engine brings.
+            var isFull = false
             // For `activity`.
             var countOfStored = 0
             var sizes: [ContentHash: EngineActivity.Size] = [:]
@@ -274,6 +292,15 @@ public actor BlobTransfers {
                     return .stored(hashes, failures: failures, isAlone: isAlone)
                 }
             }
+            /// Before the first part, all that is expected has to fit, and then only the rest of
+            /// this file, since others can wait.
+            func lack(for download: Download) -> LacksSpace? {
+                guard let size = download.progress else { return nil }
+                let isNew = size.done == 0
+                return lackOfSpace(
+                    for: (isNew ? Array(sizes.values) : [size]).reduce(0) { $0 + $1.all - $1.done },
+                    file: size.all)
+            }
             func end(_ hash: ContentHash) {
                 underWay.remove(hash)
                 ofClients.remove(hash)
@@ -310,16 +337,19 @@ public actor BlobTransfers {
                     }
                 }
                 while requestLarge(isOfClient: true) {}
-                while ofClients.isEmpty, requested.count < requestsInFlight,
+                while ofClients.isEmpty, requested.count < requestsInFlight, !isFull,
                     arrived.count < Self.mostWaiting, failuresInARow < Discovery.failuresInARow
                 {
                     if requestLarge(isOfClient: false) { continue }
-                    if let hash = try await nextWanted(&waiting, except: underWay) {
-                        underWay.insert(hash)
-                        request(Download(hash))
-                    } else {
+                    let next = try await nextWanted(&waiting, except: underWay)
+                    lacksSpace = next == nil ? nil : lackOfSpace(for: 0)
+                    guard let next, lacksSpace == nil else {
+                        isFull = next != nil
+                        if isFull { sayWhatFailed() }
                         break
                     }
+                    underWay.insert(next)
+                    request(Download(next))
                 }
                 if !arrived.isEmpty, !isStoring {
                     isStoring = true
@@ -328,7 +358,7 @@ public actor BlobTransfers {
                 }
                 if underWay.count == large.count {
                     group.cancelAll()
-                    let isCutOff = failuresInARow >= Discovery.failuresInARow
+                    let isCutOff = isFull || failuresInARow >= Discovery.failuresInARow
                     // If only clients' files were tried, what was said of the pinned ones stands.
                     if !failures.isEmpty || !isCutOff { sayWhatFailed() }
                     // Without `goOn`, pinned files don't become due.
@@ -377,6 +407,9 @@ public actor BlobTransfers {
                         }
                     } else if !download.isLarge {
                         request(download)
+                    } else if !ofClients.contains(hash), let error = lack(for: download) {
+                        end(hash)
+                        try await fail(hash, error)
                     } else {
                         large.insert(download, at: begun.contains(hash) ? 0 : large.count)
                     }
@@ -389,8 +422,11 @@ public actor BlobTransfers {
                             hasChanged = true
                         } else {
                             (retries[hash], unanswered[hash]) = (nil, nil)
-                            (failuresInARow, self.failures) = (0, [:])
-                            say(nil)
+                            failuresInARow = 0
+                            self.failures = self.failures.filter {
+                                $0.key != hash && $0.value is LacksSpace
+                            }
+                            sayWhatFailed()
                             countOfStored += 1
                         }
                     }
@@ -578,6 +614,24 @@ struct DownloadFailure: Error, CustomStringConvertible {
     init(_ error: any Error) {
         description = "Couldn't download a file that this device keeps: \(describe(error))"
     }
+}
+
+/// The disk has no room for files that no program waits for.
+struct LacksSpace: Error, CustomStringConvertible {
+    private static let end = "Free some space, and the download goes on by itself, or turn off "
+        + "ge sync all-files. Files that you open are downloaded all the same (not-enough-space)"
+
+    /// The size of the one that doesn't fit. Nil if none does.
+    var file: Int64?
+    var free: Int64
+
+    var description: String {
+        (file.map { "A file of \(LogStoreError.size($0)) isn't" } ?? "Not all files are")
+            + " downloaded, since the disk has only \(LogStoreError.size(free)) free, and "
+            + "\(LogStoreError.size(LogStore.spaceLeftFree)) of it is left alone. \(Self.end)"
+    }
+
+    static func isOne(_ error: String) -> Bool { error.hasSuffix(end) }
 }
 
 /// Why a wanted blob can't be downloaded.

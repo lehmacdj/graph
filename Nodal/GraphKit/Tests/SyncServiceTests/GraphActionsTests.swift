@@ -168,6 +168,30 @@ extension LogStore {
         #expect(try await store.keepsAllFiles())
     }
 
+    @Test func allFilesThatDoNotFit() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        let content = try store.content(Data(repeating: 1, count: 1_500_000))
+        try await store.write { try $0.setData(content, of: try $0.createNode()) }
+        try await Dialog().actions(store, on: mac).configure(remote(mac))
+        try FileManager.default.removeItem(at: store.blobs.url(for: content.hash!))
+        let files = "To be downloaded: 1 file (1.5 MB)"
+        for (space, warning) in [
+            (1_500_000, ""),
+            (1_499_999, "\nThey don't all fit: the disk has 1 GB free, and 1 GB of it is left alone. "
+                + "The download stops there, and goes on by itself once there is more space "
+                + "(not-enough-space)"),
+        ] {
+            var options = LogStore.Options.test
+            options.availableSpace = { _ in LogStore.spaceLeftFree + Int64(space) }
+            let dialog = Dialog()
+            try await dialog.actions(try LogStore(at: store.directory, options: options), on: mac)
+                .keepAllFiles(true)
+            #expect(dialog.asked.withLock { $0 } == [files + warning])
+            #expect(try await store.keepsAllFiles())
+        }
+    }
+
     @Test func showsTheKeyCode() async throws {
         let mac = Mac()
         let store = try await mac.create("g")

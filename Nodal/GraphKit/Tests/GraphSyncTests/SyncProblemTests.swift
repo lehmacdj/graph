@@ -315,5 +315,9 @@ import Testing
         state.lastErrors = ["something (x)"]
         state.clockOffset = -31_000
         #expect(problems().prefix(2).map(\.short) == ["This device's clock is 31 s behind", "Syncing failed"])
+        (state.clockOffset, state.lastErrors) = (nil, ["\(LacksSpace(file: nil, free: 5))"])
+        #expect(problems().map(\.short) == ["Too little space for all files"])
+        #expect(problems()[0].text.contains(
+            "or turn off “Keep all files on this device” in the sync settings. Files that you open"))
     }
 }

@@ -29,6 +29,13 @@ package struct PinnedFiles: Sendable {
 
 /// Keeping every file on this device (docs/storage-sync-next/blobs.md, Wants and pins).
 extension LogStore {
+    /// How much of the disk stays free of files that no program waits for, in bytes. The database
+    /// grows too, and an iPhone without space stops saving in every app.
+    public static let spaceLeftFree: Int64 = 1_000_000_000
+
+    /// How much of the disk is free, in bytes, if it says.
+    public nonisolated func freeSpace() -> Int64? { options.availableSpace(directory) }
+
     public func keepsAllFiles() throws -> Bool { try read { try tables.keepsAllFiles() } }
 
     /// The engine downloads them, replaced versions included. Turning it off deletes no
