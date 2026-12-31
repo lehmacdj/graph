@@ -360,19 +360,6 @@ extension LogStore {
         #expect(mac.credentials.load(for: remote.bucketID)?.secretAccessKey == "secret")
     }
 
-    @Test func takesOnlyASASForAzure() async throws {
-        let bucket = InMemoryObjectStore(), mac = Mac { $0.bucket = { _, _ in bucket } }
-        let remote = RemoteOptions(
-            endpoint: "https://account.blob.core.windows.net", bucket: "graphs", prefix: "p")
-        #expect(!remote.asksForAccessKeyID)
-        await #expect(throws: AzureSASError.unreadable) {
-            try await mac.context.saveCredentials(for: remote, accessKeyID: nil, secret: "x")
-        }
-        try await mac.context.saveCredentials(
-            for: remote, accessKeyID: nil, secret: "?si=phone&sv=2024-11-04&sr=c&sig=abc%3D")
-        #expect(try mac.context.accessKeyID(for: remote) == "phone")
-    }
-
     // MARK: Texts
 
     private func forcedText(_ directory: URL) -> String {

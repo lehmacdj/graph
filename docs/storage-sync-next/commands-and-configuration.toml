@@ -376,10 +376,7 @@ app = [
 section = "credentials"
 text = "which the program reads from the SAS (`si`)"
 ge = "-"
-app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#credentialsOfAzure",
-  "Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#takesOnlyASASForAzure",
-]
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#credentialsOfAzure"]
 
 [[rule]]
 section = "credentials"
