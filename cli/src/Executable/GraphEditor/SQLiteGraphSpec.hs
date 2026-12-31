@@ -3530,6 +3530,38 @@ spec_versionsInCommands = do
                      <> " in conflict between 2 versions\n"
                  )
     versionsIn dir `shouldReturn` [two, inlineContent "mine"]
+  for_ [("with", [one]), ("without", [])] \(has', versions) -> do
+    it ("says how to find a node " <> has' <> " data that is deleted while the editor runs") $ withVersions versions \dir -> do
+      let script = "ge " <> dir <> " -e \"rmnf a\"; printf mine > $0"
+      (code, _, err) <- printed <$> geWith (editor script) dir ["-e", "at a vi"]
+      code `shouldBe` 0
+      Just rest <- pure . lastMay $ T.splitOn "but nothing leads to it; `" err
+      let (command, end) = T.breakOn "`" rest
+      end `shouldBe` "` links it to the origin\n"
+      ge dir ["-e", unpack command] >>= \(linked, _, _) -> linked `shouldBe` 0
+      versionsIn dir >>= (`shouldSatisfy` (inlineContent "mine" `elem`))
+      (_, listed, _) <- printed <$> ge dir ["-e", "ls edited"]
+      listed `shouldSatisfy` (tshow n1 `isInfixOf`)
+    it ("says how to finish the merge of a node " <> has' <> " data that is merged away while the editor runs") $ withVersions [] \dir -> do
+      let n2 = smallNID 2
+          script = "ge " <> dir <> " -e \"mg a a/x\"; printf mine > $0"
+      for_ versions \content -> changing dir \tx -> Store.setData tx n2 content
+      (code, _, err) <- printed <$> geWith (editor script) dir ["-e", "at a/x vi"]
+      code `shouldBe` 0
+      err
+        `shouldSatisfy` isInfixOf
+          ( "while you edited it, "
+              <> tshow n2
+              <> " was merged into "
+              <> tshow n1
+              <> " and has new changes; mg "
+          )
+      saved <- withLogGraph "ge test" (pure ()) dir \g ->
+        withTransaction g Reading id \tx -> map (.content) <$> Store.dataVersions (connection tx) n2
+      saved `shouldSatisfy` (inlineContent "mine" `elem`)
+  it "doesn't take a node for deleted when the graph is dualized" $ withVersions [] \dir -> do
+    geWith (editor "printf mine > $0") dir ["-e", "d; at ~a/~x vi"] `shouldReturn` (0, "", "")
+    map snd <$> dataIn dir `shouldReturn` ["mine"]
   it "says so also when that has a content that was there" $ withVersions [one, two] \dir -> do
     -- (another ge settles the conflict with a new version of the same content)
     let script = "ge " <> dir <> " -e \"at a {sd " <> unpack v1 <> "}\"; printf mine > $0"

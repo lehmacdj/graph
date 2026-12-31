@@ -263,6 +263,15 @@ app = "-"
 
 [[rule]]
 section = "ge"
+text = "If the node was deleted or merged away meanwhile, what was saved is still its data, and nothing leads to it. `vi` says so, with the command that links the node again or finishes the merge."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says how to find a node ",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says how to finish the merge of a node ",
+]
+app = "-"
+
+[[rule]]
+section = "ge"
 text = "Saving data that has not changed writes nothing."
 app = "-"
 gap = "No test saves the same data on a node without a conflict and then looks at the log."

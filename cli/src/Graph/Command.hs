@@ -80,7 +80,7 @@ import Models.History
 import Models.Label
 import Models.MimeType
 import Models.NID
-import Models.Node (Node, nodeEdges)
+import Models.Node (Direction (In), Node, nodeEdges)
 import Models.Path.Parse (pPath)
 import Models.Path.ParsedPath
 import Models.Path.Simple (Path)
@@ -2254,18 +2254,19 @@ editingCopyOfData g n version = do
   -- writer from the database
   whenM (liftIO (inTransaction g)) $
     throwText "vi can't edit data inside of a transaction (vi-in-transaction)"
-  (original, seen, contents, versions, tree, types, isLabel) <- readingGraph . withoutDualizing $ do
+  (original, seen, contents, versions, tree, types, isLabel, place) <- readingGraph . withoutDualizing $ do
     tree <- typeTree
     original <- case version of
       Nothing -> getRawData n
       Just v -> contentOf n v >>= readContent n
     contents <- getDataContents n
-    (original,,contents,,,,)
+    (original,,contents,,,,,)
       <$> getSeenVersions n
       <*> (if length contents > 1 then getQuotedContents n else pure [])
       <*> pure tree
       <*> typesOf tree n
       <*> holdsTextOfLabel n
+      <*> placeOf tree n
   found <- case (types, original) of
     ([], Just content) -> do
       names <- readingGraph (namesOf n)
@@ -2342,6 +2343,18 @@ editingCopyOfData g n version = do
               <> " while you edited it; it is now in conflict between "
               <> tshow (length now)
               <> " versions"
+          (survivors, isLinked) <- withoutDualizing (placeOf tree n)
+          let (survivorsBefore, wasLinked) = place
+              isUnlinked = wasLinked && not isLinked && null survivors
+          when (isJust edited && null survivorsBefore && not (null survivors)) $
+            warnText ("while you edited it, " <> unfinishedMerge n survivors)
+          when (isJust edited && isUnlinked) . warnText $
+            "while you edited "
+              <> tshow n
+              <> ", it was deleted or the last edge to it was removed; what you saved"
+              <> " is its data, but nothing leads to it; "
+              <> geCommand ("mk " <> tshow nilNID <> "/edited/" <> tshow n)
+              <> " links it to the origin"
         notStored = \case
           Nothing -> do
             removeCopy
@@ -2368,6 +2381,27 @@ editingCopyOfData g n version = do
       (Right (Just failure), Just e) -> throwError (OtherError failure.message <> e)
       (Right (Just failure), Nothing) -> throwError (failedAfterSaving failure)
       (Right Nothing, _) -> traverse_ throwError saved
+
+-- | The nodes that the node was merged into, and whether an edge leads to it, not
+-- counting those from its types, which list every file
+placeOf :: (LabelledReading r) => TypeTree -> NID -> Eff r ([NID], Bool)
+placeOf tree n = do
+  types <- typesOf tree n
+  (,)
+    <$> getRedirects n
+    <*> (any ((`notElem` types) . (.node)) <$> edgesOn In n Nothing)
+
+-- | What is said of a stub that has reappeared, given where its redirects lead
+unfinishedMerge :: NID -> [NID] -> Text
+unfinishedMerge stub survivors =
+  tshow stub
+    ++ " was merged into "
+    ++ intercalate " and " (map tshow survivors)
+    ++ " and has new changes; mg "
+    ++ tshow stub
+    ++ " "
+    ++ intercalate " or " (map tshow survivors)
+    ++ " finishes the merge"
 
 -- | Say so if the user has given a label this data for its text, and no typed text
 -- finds the label by it
@@ -2662,17 +2696,8 @@ runCommand' open = \case
           ++ " is in conflict between "
           ++ tshow standing.contents
           ++ " versions; vi lists them"
-      when standing.isReappeared do
-        survivors <- map tshow <$> getRedirects target
-        warnText $
-          tshow target
-            ++ " was merged into "
-            ++ intercalate " and " survivors
-            ++ " and has new changes; mg "
-            ++ tshow target
-            ++ " "
-            ++ intercalate " or " survivors
-            ++ " finishes the merge"
+      when standing.isReappeared $
+        warnText . unfinishedMerge target =<< getRedirects target
       pure target
     changeLocation nid'
   NodeId -> currentLocation >>= echo . show
