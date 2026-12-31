@@ -338,8 +338,27 @@ formal = [
 
 [[rule]]
 section = "envelope"
-text = "The associated data is the 53 header bytes."
-formal = ["encryption.json#envelopes"]
+text = "The associated data is the 53 header bytes, then the object's name in ASCII."
+formal = [
+  "encryption.json#envelopes",
+  "encryption.json#sealed-without-a-name",
+  "encryption.json#chunk-of-another-name",
+]
+
+[[rule]]
+section = "envelope"
+text = "The name is the part of the key after `<prefix>/<graph id hex>/`, without a slash before it"
+formal = [
+  "encryption.json#sealed-with-the-whole-key",
+  "encryption.json#sealed-with-a-leading-slash",
+  "encryption.json#envelopes",
+]
+
+[[rule]]
+section = "envelope"
+text = "a swapped object is noticed at its first chunk"
+formal = ["encryption.json#moved-large-blob"]
+gap = "No test checks that a reader stops at the first chunk."
 
 [[rule]]
 section = "envelope"
@@ -477,6 +496,18 @@ formal = [
   "encryption.json#flipped-ciphertext",
   "encryption.json#flipped-salt",
   "encryption.json#repeated-chunk",
+]
+
+[[rule]]
+section = "opening-an-envelope"
+text = "An object that was sealed for another name fails here"
+formal = [
+  "encryption.json#moved-blob",
+  "encryption.json#moved-segment-to-another-tag",
+  "encryption.json#moved-segment-to-another-device",
+  "encryption.json#moved-segment-to-another-range",
+  "encryption.json#moved-status",
+  "encryption.json#moved-status-of-a-newer-version",
 ]
 
 [[rule]]
@@ -1899,11 +1930,12 @@ gap = "The checks cover specific corruptions without proving authenticity."
 
 [[rule]]
 section = "what-encryption-protects-against"
-text = "move it to another content-derived name, device or graph"
+text = "move it to another name or graph"
 formal = [
-  "encryption.json#blob-under-another-name",
-  "encryption.json#segment-with-another-tag",
-  "encryption.json#status-of-another-device",
+  "encryption.json#moved-blob",
+  "encryption.json#moved-segment-to-another-device",
+  "encryption.json#moved-status",
+  "encryption.json#another-graph",
   "encryption.json#directory-of-another-graph",
 ]
 

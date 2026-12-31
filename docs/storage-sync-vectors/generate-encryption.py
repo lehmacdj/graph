@@ -236,24 +236,26 @@ def frame(content, length=None, padded=None, fill=0):
     return framed + bytes([fill]) * (padded - len(framed))
 
 
-def seal_chunks(graph, kind, salt, chunks, version=1):
+def seal_chunks(graph, kind, salt, object_name, chunks, version=1, bound=None):
+    """`bound` breaks the format's rules: it is authenticated in place of the name."""
     header = b"gso" + bytes([version, kind]) + graph.key_id + salt
     assert len(header) == HEADER
     cipher = ChaCha20Poly1305(hmac256(graph.encryption_key, bytes([kind]) + salt))
+    associated = header + (object_name.encode("ascii") if bound is None else bound)
     out = header
     for i, chunk in enumerate(chunks):
         last = i == len(chunks) - 1
-        out += cipher.encrypt(i.to_bytes(11, "big") + bytes([last]), chunk, header)
+        out += cipher.encrypt(i.to_bytes(11, "big") + bytes([last]), chunk, associated)
     return out
 
 
-def seal_framed(graph, kind, salt, framed, version=1):
+def seal_framed(graph, kind, salt, object_name, framed, version=1, bound=None):
     chunks = [framed[i : i + CHUNK] for i in range(0, len(framed), CHUNK)]
-    return seal_chunks(graph, kind, salt, chunks, version)
+    return seal_chunks(graph, kind, salt, object_name, chunks, version, bound)
 
 
-def seal(graph, kind, salt, content, version=1):
-    return seal_framed(graph, kind, salt, frame(content), version)
+def seal(graph, kind, salt, object_name, content, version=1, bound=None):
+    return seal_framed(graph, kind, salt, object_name, frame(content), version, bound)
 
 
 def salt(name):
@@ -390,47 +392,43 @@ FULL_CHUNK = pattern(CHUNK - 8)
 SEVERAL = pattern(300 * 1024)
 MANY = pattern(17_000_000)
 
-# blob-one-chunk and blob-several-chunks share a salt, so that a chunk of one
-# can be put into the other. A real writer never repeats a salt.
-SHARED_SALT = salt("shared")
-
 ENVELOPES = [
-    # name, note, kind, salt, content, object name, long run of the content
+    # name, note, kind, content, object name, long run of the content
     ("segment-one-operation", "A segment of one operation.",
-     SEGMENT, None, SEGMENT_ONE, segment_name(SEGMENT_ONE, DEV_A, 1, 1)),
+     SEGMENT, SEGMENT_ONE, segment_name(SEGMENT_ONE, DEV_A, 1, 1)),
     ("segment-two-operations", "A segment of two operations at the positions 7 and 8.",
-     SEGMENT, None, SEGMENT_TWO, segment_name(SEGMENT_TWO, DEV_B, 7, 8)),
-    ("blob-empty", "A blob of 0 bytes.", BLOB, None, b"", blob_name(b"")),
+     SEGMENT, SEGMENT_TWO, segment_name(SEGMENT_TWO, DEV_B, 7, 8)),
+    ("blob-empty", "A blob of 0 bytes.", BLOB, b"", blob_name(b"")),
     ("blob-one-byte", "A blob of 1 byte, padded by 1.",
-     BLOB, None, b"a", blob_name(b"a")),
+     BLOB, b"a", blob_name(b"a")),
     ("blob-one-chunk", "The framed plaintext is exactly one chunk.",
-     BLOB, SHARED_SALT, FULL_CHUNK, blob_name(FULL_CHUNK)),
+     BLOB, FULL_CHUNK, blob_name(FULL_CHUNK)),
     ("blob-one-chunk-and-a-byte", "One byte more, which needs a second chunk.",
-     BLOB, None, pattern(CHUNK - 7), blob_name(pattern(CHUNK - 7))),
+     BLOB, pattern(CHUNK - 7), blob_name(pattern(CHUNK - 7))),
     ("blob-several-chunks", "300 KiB in five chunks, the last one partial.",
-     BLOB, SHARED_SALT, SEVERAL, blob_name(SEVERAL)),
+     BLOB, SEVERAL, blob_name(SEVERAL)),
     ("blob-many-chunks", "17 MB in more than 255 chunks, so that the number "
-     "of a chunk takes two bytes.", BLOB, None, MANY, blob_name(MANY)),
+     "of a chunk takes two bytes.", BLOB, MANY, blob_name(MANY)),
     ("status", "The status of a live device.",
-     STATUS, None, STATUS_A, status_name(DEV_A)),
+     STATUS, STATUS_A, status_name(DEV_A)),
     ("status-retired", "The status of a retired device.",
-     STATUS, None, STATUS_RETIRED, status_name(DEV_B)),
+     STATUS, STATUS_RETIRED, status_name(DEV_B)),
     ("largest-status", "A status whose envelope is the longest that is no longer than "
      "1 MiB. One byte more is status-over-1-MiB.",
-     STATUS, None, LARGEST_STATUS, status_name(DEV_A), LARGEST_RUN),
+     STATUS, LARGEST_STATUS, status_name(DEV_A), LARGEST_RUN),
     ("directory-one-device", "The directory as its creator writes it.",
-     DIRECTORY, None, DIRECTORY_ONE, DIRECTORY_NAME),
+     DIRECTORY, DIRECTORY_ONE, DIRECTORY_NAME),
     ("directory-later-element", "Two devices and an element that version 1 "
      "doesn't know. A reader ignores it, and a rewrite keeps it.",
-     DIRECTORY, None, DIRECTORY_LATER, DIRECTORY_NAME),
+     DIRECTORY, DIRECTORY_LATER, DIRECTORY_NAME),
     ("largest-directory", "As many devices as fit into 1 MiB, 60,715. One more is "
      "directory-over-1-MiB.",
-     DIRECTORY, None, LARGEST_DIRECTORY, DIRECTORY_NAME, LARGEST_DEVICES),
+     DIRECTORY, LARGEST_DIRECTORY, DIRECTORY_NAME, LARGEST_DEVICES),
     ("status-newer-version", "A status of format version 2 in another layout. "
      "It opens, and the reader reports that an upgrade is needed.",
-     STATUS, None, cbor([2, "another layout"]), status_name(DEV_A)),
+     STATUS, cbor([2, "another layout"]), status_name(DEV_A)),
     ("directory-newer-version", "The same for the directory.",
-     DIRECTORY, None, cbor([2, "another layout"]), DIRECTORY_NAME),
+     DIRECTORY, cbor([2, "another layout"]), DIRECTORY_NAME),
 ]
 
 SEALED = {}
@@ -445,9 +443,8 @@ def content_json(content, *run):
     return {"hex": content.hex()}
 
 
-def envelope_json(name, note, kind, given_salt, content, object_name, *run):
-    used_salt = given_salt or salt(name)
-    sealed = seal(GRAPH, kind, used_salt, content)
+def envelope_json(name, note, kind, content, object_name, *run):
+    sealed = seal(GRAPH, kind, salt(name), object_name, content)
     padded = padme(len(content) + 8)
     assert len(sealed) == HEADER + padded + 16 * -(-padded // CHUNK)
     assert kind not in (STATUS, DIRECTORY) or len(sealed) <= RECORD_LIMIT
@@ -456,7 +453,7 @@ def envelope_json(name, note, kind, given_salt, content, object_name, *run):
         "name": name,
         "note": note,
         "kind": kind,
-        "salt": used_salt.hex(),
+        "salt": salt(name).hex(),
         "content": content_json(content, *run),
         "objectName": object_name,
         "length": len(sealed),
@@ -489,12 +486,13 @@ def chunks_of(name, *indexes):
     return parts
 
 
-def sealing(name, kind, content, run):
+def sealing(used_salt, kind, object_name, content, *run):
     """An envelope that is too long to give, by what it seals."""
-    sealed = seal(GRAPH, kind, salt(name), content)
-    assert len(sealed) > RECORD_LIMIT
+    sealed = seal(GRAPH, kind, used_salt, object_name, content)
+    assert len(sealed) > MAX_HEX
     return [{"sealed": {
-        "kind": kind, "salt": salt(name).hex(), "content": content_json(content, run),
+        "kind": kind, "salt": used_salt.hex(), "objectName": object_name,
+        "content": content_json(content, *run),
         "length": len(sealed), "sha256": sha256(sealed).hex()}}]
 
 
@@ -510,11 +508,27 @@ def refused():
     several = "blob-several-chunks"
     several_name = blob_name(SEVERAL)
     full_name = blob_name(FULL_CHUNK)
+    # A writer never repeats a salt. Here it lets one envelope take a chunk of
+    # another, so that only the nonce or the name is wrong.
+    several_salt, full_salt = salt(several), salt("blob-one-chunk")
+    two = "blob-one-chunk-and-a-byte"
+    two_content = pattern(CHUNK - 7)
     one = SEALED["segment-one-operation"]
-    one_tag = GRAPH.tag(SEGMENT, SEGMENT_ONE)[:16].hex()
+    # The tag of its content, with another device or range.
+    of_another_device = segment_name(SEGMENT_ONE, DEV_B, 1, 1)
+    of_another_range = segment_name(SEGMENT_ONE, DEV_A, 1, 2)
+    with_another_tag = segment_name(SEGMENT_TWO, DEV_A, 1, 1)
 
     def small_with(**options):
-        return whole(seal_framed(GRAPH, BLOB, salt("bad frame"), frame(b"a", **options)))
+        return whole(seal_framed(GRAPH, BLOB, salt("bad frame"), small_name,
+                                 frame(b"a", **options)))
+
+    def small_bound_to(name, bound):
+        return whole(seal(GRAPH, BLOB, salt(name), small_name, b"a", bound=bound))
+
+    def segment_for(object_name):
+        return whole(seal(GRAPH, SEGMENT, salt("segment-one-operation"), object_name,
+                          SEGMENT_ONE))
 
     def case(name, note, step, object_name, pieces, outcome="junk"):
         return {"name": name, "note": note, "outcome": outcome, "step": step,
@@ -528,39 +542,44 @@ def refused():
              1, small_name, whole(flipped(small, 0))),
         case("status-over-1-MiB", "A valid status whose envelope is longer than "
              "1 MiB, which isn't fetched.", 1, status_name(DEV_A),
-             sealing("status over 1 MiB", STATUS, TOO_LONG_STATUS, TOO_LONG_RUN)),
+             sealing(salt("status over 1 MiB"), STATUS, status_name(DEV_A),
+                     TOO_LONG_STATUS, TOO_LONG_RUN)),
         case("directory-over-1-MiB", "The same for the directory, with 60,716 devices.",
-             1, DIRECTORY_NAME, sealing("directory over 1 MiB", DIRECTORY,
-                                        TOO_LONG_DIRECTORY, TOO_MANY_DEVICES)),
+             1, DIRECTORY_NAME, sealing(salt("directory over 1 MiB"), DIRECTORY,
+                                        DIRECTORY_NAME, TOO_LONG_DIRECTORY,
+                                        TOO_MANY_DEVICES)),
         case("envelope-version-2", "Sealed correctly under version 2. It is junk, "
              "not a sign that an upgrade is needed.", 2, small_name,
-             whole(seal(GRAPH, BLOB, salt("version 2"), b"a", version=2))),
+             whole(seal(GRAPH, BLOB, salt("version 2"), small_name, b"a", version=2))),
         case("wrong-kind", "A segment's envelope under a blob's name.",
              3, small_name, whole(one)),
         case("wrong-kind-for-a-status", "The directory's envelope under a status's "
              "name.", 3, status_name(DEV_A), whole(SEALED["directory-one-device"])),
         case("unknown-key-id", "Sealed with another key for the same graph id.",
-             4, small_name, whole(seal(OTHER_KEY, BLOB, salt("other key"), b"a"))),
+             4, small_name, whole(seal(OTHER_KEY, BLOB, salt("other key"), small_name, b"a"))),
         case("another-graph", "Sealed for another graph id with the same key, "
              "which gives another key id.", 4, small_name,
-             whole(seal(OTHER_GRAPH, BLOB, salt("other graph"), b"a"))),
+             whole(seal(OTHER_GRAPH, BLOB, salt("other graph"), small_name, b"a"))),
         case("status-of-another-key", "A status that was sealed with another key is "
              "junk. Only for the directory does the engine stop.",
              4, status_name(DEV_A),
-             whole(seal(OTHER_KEY, STATUS, salt("other key"), STATUS_A))),
+             whole(seal(OTHER_KEY, STATUS, salt("other key"), status_name(DEV_A),
+                        STATUS_A))),
         case("status-of-another-key-as-the-directory", "The same under the "
              "directory's name, which is junk too, since the kind comes before the "
              "key.", 3, DIRECTORY_NAME,
-             whole(seal(OTHER_KEY, STATUS, salt("other key"), STATUS_A))),
+             whole(seal(OTHER_KEY, STATUS, salt("other key"), DIRECTORY_NAME, STATUS_A))),
         case("directory-of-another-key", "A directory that was sealed with another "
              "key. It isn't junk: the engine stops and leaves it alone.",
              4, DIRECTORY_NAME,
-             whole(seal(OTHER_KEY, DIRECTORY, salt("other key"), DIRECTORY_ONE)),
+             whole(seal(OTHER_KEY, DIRECTORY, salt("other key"), DIRECTORY_NAME,
+                        DIRECTORY_ONE)),
              "another-key"),
         case("directory-of-another-key-version-2", "The same with envelope version 2, "
              "which is junk, since the version comes before the key.",
              2, DIRECTORY_NAME,
-             whole(seal(OTHER_KEY, DIRECTORY, salt("other key"), DIRECTORY_ONE, version=2))),
+             whole(seal(OTHER_KEY, DIRECTORY, salt("other key"), DIRECTORY_NAME,
+                        DIRECTORY_ONE, version=2))),
         case("flipped-tag", "The last bit of the tag is changed.",
              5, small_name, whole(flipped(small, -1))),
         case("flipped-ciphertext", "A bit of the first ciphertext byte is changed.",
@@ -575,14 +594,19 @@ def refused():
              5, several_name, chunks_of(several, 0, 2, 1, 3, 4)),
         case("cut-at-chunk-boundary", "The last chunk is missing.",
              5, several_name, chunks_of(several, 0, 1, 2, 3)),
-        case("extra-chunk", "Another chunk follows the last one.", 5, full_name,
-             chunks_of("blob-one-chunk", 0) + chunks_of(several, 4)[1:]),
+        case("extra-chunk", "Another chunk follows the last one. It is sealed as chunk 1 "
+             "and as the last.", 5, full_name,
+             chunks_of("blob-one-chunk", 0)
+             + whole(seal(GRAPH, BLOB, full_salt, full_name,
+                          two_content)[HEADER + SEALED_CHUNK :])),
         case("early-last-flag", "Chunk 0 is sealed as the last chunk.", 5, several_name,
-             chunks_of("blob-one-chunk", 0) + chunks_of(several, 1, 2, 3, 4)[1:]),
+             sealing(several_salt, BLOB, several_name, FULL_CHUNK)
+             + chunks_of(several, 1, 2, 3, 4)[1:]),
         case("empty-last-chunk", "A full chunk that isn't the last, then a last "
              "chunk that holds no bytes.", 5, full_name,
              chunks_of("blob-one-chunk")
-             + whole(seal_chunks(GRAPH, BLOB, SHARED_SALT, [frame(FULL_CHUNK), b""])[HEADER:])),
+             + whole(seal_chunks(GRAPH, BLOB, full_salt, full_name,
+                                 [frame(FULL_CHUNK), b""])[HEADER:])),
         case("nonzero-padding", "The padding byte is 1.",
              5, small_name, small_with(fill=1)),
         case("wrong-padded-length", "Padded to 16 bytes instead of 10.",
@@ -591,27 +615,57 @@ def refused():
              5, small_name, small_with(length=1000)),
         case("content-length-overflows", "L is 2^64 - 1, so L + 8 overflows 64 bits.",
              5, small_name, small_with(length=2**64 - 1)),
-        case("blob-under-another-name", "A valid blob under another blob's name.",
-             6, blob_name(b""), whole(small)),
-        case("segment-with-another-tag", "A valid segment under the tag of another.",
-             6, segment_name(SEGMENT_TWO, DEV_A, 1, 1), whole(one)),
-        case("status-of-another-device", "A valid status under another device's name.",
-             6, status_name(DEV_B), whole(SEALED["status"])),
+        case("sealed-without-a-name", "Only the header is authenticated.",
+             5, small_name, small_bound_to("no name", b"")),
+        case("sealed-with-the-whole-key", "The name begins after the graph id, not "
+             "before it.", 5, small_name,
+             small_bound_to("whole key", f"{GRAPH.id.hex()}/{small_name}".encode())),
+        case("sealed-with-a-leading-slash", "Nor with the slash.",
+             5, small_name, small_bound_to("slash", f"/{small_name}".encode())),
+        case("moved-blob", "A valid blob under another blob's name.",
+             5, blob_name(b""), whole(small)),
+        case("moved-large-blob", "The same in five chunks. The first one already "
+             "doesn't open.", 5, small_name, chunks_of(several, 0, 1, 2, 3, 4)),
+        case("chunk-of-another-name", "The last chunk is from an envelope with the same "
+             "salt and content, sealed for another name. The first one opens.",
+             5, blob_name(two_content),
+             chunks_of(two, 0)
+             + whole(seal(GRAPH, BLOB, salt(two), small_name,
+                          two_content)[HEADER + SEALED_CHUNK :])),
+        case("moved-segment-to-another-tag", "A valid segment under the tag of another.",
+             5, with_another_tag, whole(one)),
+        case("moved-segment-to-another-device", "A valid segment under another "
+             "device's log. Its tag is right.", 5, of_another_device, whole(one)),
+        case("moved-segment-to-another-range", "A valid segment under another last "
+             "position. Its tag is right.", 5, of_another_range, whole(one)),
+        case("moved-status", "A valid status under another device's name.",
+             5, status_name(DEV_B), whole(SEALED["status"])),
+        case("moved-status-of-a-newer-version", "A status of format version 2 under "
+             "another device's name. No upgrade is asked for.",
+             5, status_name(DEV_B), whole(SEALED["status-newer-version"])),
+        case("blob-under-another-name", "Sealed for this name, which isn't that of "
+             "the content.", 6, blob_name(b""),
+             whole(seal(GRAPH, BLOB, salt("other blob"), blob_name(b""), b"a"))),
+        case("segment-with-another-tag", "The same for a segment.",
+             6, with_another_tag, segment_for(with_another_tag)),
+        case("status-of-another-device", "Sealed for this name, but the plaintext "
+             "names another device.", 6, status_name(DEV_B),
+             whole(seal(GRAPH, STATUS, salt("status of another"), status_name(DEV_B),
+                        STATUS_A))),
         case("status-of-another-graph", "Sealed with this graph's keys, but the "
              "plaintext names another graph id.", 6, status_name(DEV_A),
-             whole(seal(GRAPH, STATUS, salt("other status"),
+             whole(seal(GRAPH, STATUS, salt("other status"), status_name(DEV_A),
                         status(DEV_A, 1, [ID_ONE, ID_THREE], graph=OTHER_GRAPH)))),
         case("directory-of-another-graph", "Sealed with this graph's keys, but the "
              "plaintext names another graph id.", 6, DIRECTORY_NAME,
-             whole(seal(GRAPH, DIRECTORY, salt("other directory"),
+             whole(seal(GRAPH, DIRECTORY, salt("other directory"), DIRECTORY_NAME,
                         directory([DEV_A], graph=OTHER_GRAPH)))),
-        case("segment-of-another-device", "The tag is right, so the envelope opens. "
-             "The segment's own checks refuse it.", None,
-             f"ops/v1/{DEV_B.hex()}/{1:020}-{1:020}-{one_tag}.seg", whole(one),
-             "invalid-segment"),
+        case("segment-of-another-device", "It was sealed for this name and the tag is "
+             "right, so the envelope opens. The segment's own checks refuse it. The salt "
+             "and the content are those of segment-one-operation, and the bytes differ.",
+             None, of_another_device, segment_for(of_another_device), "invalid-segment"),
         case("segment-of-another-range", "As above, with another last position.", None,
-             f"ops/v1/{DEV_A.hex()}/{2:020}-{1:020}-{one_tag}.seg", whole(one),
-             "invalid-segment"),
+             of_another_range, segment_for(of_another_range), "invalid-segment"),
     ]
 
 

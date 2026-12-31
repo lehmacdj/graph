@@ -90,12 +90,13 @@ bigEndian size n =
 fromBigEndian :: ByteString -> Word64
 fromBigEndian = B.foldl' (\n b -> n `shiftL` 8 .|. fromIntegral b) 0
 
--- | The cipher for a chunk, with the header as the associated data
-chunkCipher :: Keys -> ByteString -> Word64 -> Bool -> ChaCha.State
-chunkCipher keys header i isLast = succeed do
+-- | The cipher for a chunk, with the header and the object's name as the
+-- associated data
+chunkCipher :: Keys -> Text -> ByteString -> Word64 -> Bool -> ChaCha.State
+chunkCipher keys name header i isLast = succeed do
   nonce <- ChaCha.nonce12 (bigEndian 11 i <> B.singleton (if isLast then 1 else 0))
   key <- ChaCha.key objectKey
-  pure (ChaCha.finalizeAAD (ChaCha.appendAAD header (ChaCha.initialize key nonce)))
+  pure (ChaCha.finalizeAAD (ChaCha.appendAAD (header <> encodeUtf8 name) (ChaCha.initialize key nonce)))
   where
     -- the kind and the salt
     objectKey =
@@ -104,8 +105,8 @@ chunkCipher keys header i isLast = succeed do
       CryptoPassed a -> a
       CryptoFailed e -> error ("a key or nonce of the wrong size: " <> show e)
 
-seal :: Keys -> Kind -> ByteString -> ByteString -> ByteString
-seal keys kind salt content = B.concat (header : zipWith sealed [0 ..] chunks)
+seal :: Keys -> Kind -> ByteString -> Text -> ByteString -> ByteString
+seal keys kind salt name content = B.concat (header : zipWith sealed [0 ..] chunks)
   where
     header = "gso" <> B.pack [1, kindByte kind] <> keys.keyId <> salt
     size = fromIntegral (length content)
@@ -116,7 +117,7 @@ seal keys kind salt content = B.concat (header : zipWith sealed [0 ..] chunks)
     chunks = inChunks chunkSize framed
     sealed i chunk =
       let (out, state) =
-            ChaCha.encrypt chunk (chunkCipher keys header i (fromIntegral i == length chunks - 1))
+            ChaCha.encrypt chunk (chunkCipher keys name header i (fromIntegral i == length chunks - 1))
        in out <> BA.convert (ChaCha.finalize state)
 
 inChunks :: Int -> ByteString -> [ByteString]
@@ -140,7 +141,7 @@ open keys name stored = do
       opened i chunk = do
         let (bytes, tag) = B.splitAt (length chunk - authenticationSize) chunk
             (out, state) =
-              ChaCha.decrypt bytes (chunkCipher keys header i (fromIntegral i == length sealed - 1))
+              ChaCha.decrypt bytes (chunkCipher keys name header i (fromIntegral i == length sealed - 1))
         -- a chunk that holds nothing can't be, since the padded length is what
         -- the chunks hold
         check 5 $ not (null bytes) && BA.constEq (ChaCha.finalize state) tag
@@ -353,10 +354,11 @@ test_segmentEnvelopes = do
       (content, checkContent) <- vectorBytes o
       envelope <- at "envelope" o >>= object
       salt <- at "salt" envelope >>= hex
+      objectName <- at "objectName" o >>= text
       expected <- (,) <$> (at "length" envelope >>= integer) <*> (at "sha256" envelope >>= hex)
       pure $ testCase (unpack name) do
         checkContent
-        let bytes = seal keys SegmentKind salt (toStrict content)
+        let bytes = seal keys SegmentKind salt objectName (toStrict content)
         (toInteger (length bytes), contentHash bytes) @?= expected
     pure $
       testGroup
@@ -437,7 +439,7 @@ sealedVector keys o = do
   size <- at "length" o >>= integer
   digest <- at "sha256" o >>= hex
   whole <- traverse hex (optionalAt "envelope" o)
-  let envelope = seal keys kind salt content
+  let envelope = seal keys kind salt objectName content
   pure . (name,envelope,) $ do
     checkContent
     (toInteger (length envelope), contentHash envelope) @?= (size, digest)
@@ -482,10 +484,11 @@ refusedVector keys objects o = do
           given <- object v
           kind <- at "kind" given >>= kindNumbered
           salt <- at "salt" given >>= hex
+          sealedFor <- at "objectName" given >>= text
           (content, checkContent) <- at "content" given >>= object >>= contentIn
           size <- at "length" given >>= integer
           digest <- at "sha256" given >>= hex
-          let sealed = seal keys kind salt content
+          let sealed = seal keys kind salt sealedFor content
           pure . (sealed,) $ do
             checkContent
             (toInteger (length sealed), contentHash sealed) @?= (size, digest)
