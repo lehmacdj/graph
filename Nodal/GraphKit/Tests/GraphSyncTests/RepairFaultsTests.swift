@@ -150,10 +150,19 @@ import Testing
 
     /// Without the notice, nobody would look for the device that can't send the change. A
     /// repair can't bring it, so it must not end the notice either.
-    @Test func changeThatIsHeldBack() async throws {
+    @Test(arguments: ["file", "validation"])
+    func changeThatIsHeldBack(by reason: String) async throws {
         let device = try await base.device(), other = try await base.device()
         let path = base.file(try await base.addFile(device, 1), of: device).path
-        #expect(chmod(path, 0) == 0)
+        let number = try await device.store.syncState().newestChange
+        let id = try #require(try await device.store.unsentIDs().first)
+        let whole = try #require(try await device.store.change(ChangeID(uncheckedBytes: id)))
+        if reason == "file" {
+            #expect(chmod(path, 0) == 0)
+        } else {
+            try await device.store.run(
+                "UPDATE change SET bytes = zeroblob(length) WHERE n = \(number)")
+        }
         try await device.addNode()
         _ = try await device.engine.completeCycle()
         let heldBack = try await device.store.unsentIDs()
@@ -178,7 +187,12 @@ import Testing
         #expect(try await device.store.unsentIDs() == heldBack)
         try await expectNotice()
 
-        #expect(chmod(path, 0o644) == 0)
+        if reason == "file" {
+            #expect(chmod(path, 0o644) == 0)
+        } else {
+            try await device.store.run(
+                "UPDATE change SET bytes = x'\(whole.hexString)' WHERE n = \(number)")
+        }
         clock.advance(by: .seconds(3_600))
         for one in [device, other] { _ = try await one.engine.completeCycle() }
         try await base.expectNoNotices([device, other])
