@@ -1157,8 +1157,8 @@
         {
           "code": "remote-changed",
           "kind": "repair",
-          "ge": "this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received; 1 unsynced change. If it was merged into the graph there, `ge sync join --merge '/graphs/my notes' 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071 --endpoint https://e --bucket b --prefix q` (and --region if the bucket needs another one than auto) merges this copy too (remote-changed)",
-          "app": "this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received; 1 unsynced change. If it was merged into the graph there, “Merge into another graph” in the sync settings (graph id 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071) merges this copy too (remote-changed)"
+          "ge": "this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received; 1 unsynced change. This device is retired, so it can go there only as a new device. If the graph was moved there, `ge sync join --merge '/graphs/my notes' 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071 --endpoint https://e --bucket b --prefix q` (and --region if the bucket needs another one than auto) does that. If it is to stay where it is, `ge sync add '/graphs/my notes' --endpoint https://e --bucket b --prefix p` (and --region if the bucket needs another one than auto) corrects the configuration, and then `ge sync rejoin '/graphs/my notes'` makes it a new device (remote-changed)",
+          "app": "this graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received; 1 unsynced change. This device is retired, so it can go there only as a new device. If the graph was moved there, “Merge into another graph” in the sync settings (graph id 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071) does that. If it is to stay where it is, “Change the storage” in the sync settings corrects the configuration, and then “Rejoin as a new device” in the sync settings makes it a new device (remote-changed)"
         }
       ]
     },
@@ -1169,7 +1169,7 @@
         "isRetired": true,
         "isConfigured": true,
         "lastErrors": [
-          "This graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received. If it was merged into the graph there, `ge sync join --merge '/graphs/my notes' 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071 --endpoint https://e --bucket b --prefix q` (and --region if the bucket needs another one than auto) merges this copy too (remote-changed)"
+          "This graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received. This device is retired, so it can go there only as a new device. If the graph was moved there, `ge sync join --merge '/graphs/my notes' 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071 --endpoint https://e --bucket b --prefix q` (and --region if the bucket needs another one than auto) does that. If it is to stay where it is, `ge sync add '/graphs/my notes' --endpoint https://e --bucket b --prefix p` (and --region if the bucket needs another one than auto) corrects the configuration, and then `ge sync rejoin '/graphs/my notes'` makes it a new device (remote-changed)"
         ],
         "unsent": 1
       },
@@ -1177,8 +1177,8 @@
         {
           "code": "sync-error",
           "kind": "repair",
-          "ge": "syncing the graph failed: This graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received. If it was merged into the graph there, `ge sync join --merge '/graphs/my notes' 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071 --endpoint https://e --bucket b --prefix q` (and --region if the bucket needs another one than auto) merges this copy too (remote-changed) (sync-error)",
-          "app": "syncing the graph failed: This graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received. If it was merged into the graph there, “Merge into another graph” in the sync settings (graph id 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071) merges this copy too (remote-changed) (sync-error)"
+          "ge": "syncing the graph failed: This graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received. This device is retired, so it can go there only as a new device. If the graph was moved there, `ge sync join --merge '/graphs/my notes' 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071 --endpoint https://e --bucket b --prefix q` (and --region if the bucket needs another one than auto) does that. If it is to stay where it is, `ge sync add '/graphs/my notes' --endpoint https://e --bucket b --prefix p` (and --region if the bucket needs another one than auto) corrects the configuration, and then `ge sync rejoin '/graphs/my notes'` makes it a new device (remote-changed) (sync-error)",
+          "app": "syncing the graph failed: This graph syncs with https://e bucket b prefix p, but its configuration names https://e bucket b prefix q. Nothing is sent or received. This device is retired, so it can go there only as a new device. If the graph was moved there, “Merge into another graph” in the sync settings (graph id 0c1f2a9b3d4c6e8f7a1b2c3d4e5f6071) does that. If it is to stay where it is, “Change the storage” in the sync settings corrects the configuration, and then “Rejoin as a new device” in the sync settings makes it a new device (remote-changed) (sync-error)"
         }
       ]
     },

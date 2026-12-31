@@ -627,6 +627,24 @@ app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#repairAsksA
 
 [[rule]]
 section = "the-place-of-a-graph"
+text = "For a retired device whose graph is the same, `ge sync join --merge` with the entry's bucket, if the graph was moved there"
+ge = ["cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: "]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#waysOutOfARetiredDeviceElsewhere",
+]
+
+[[rule]]
+section = "the-place-of-a-graph"
+text = "`ge sync add` with the bucket that the database records and then `ge sync rejoin`, if the graph is to stay"
+ge = ["cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: "]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#waysOutOfARetiredDeviceElsewhere",
+]
+
+[[rule]]
+section = "the-place-of-a-graph"
 text = "Otherwise `ge sync join --merge` with the entry's graph and bucket, for a graph that was merged there."
 formal = ["test_places.py#test_each_rule_is_needed"]
 gap = "The precise command arguments are unchecked."

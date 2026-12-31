@@ -296,14 +296,27 @@ remoteChanged dir s recorded wanted waiting =
             <> if isNothing recorded.remote
               then ""
               else ". If it is to stay where it is, " <> add <> " corrects the configuration"
+      | isSame && s.isRetired =
+          "This device is retired, so it can go there only as a new device. If the graph was moved there, "
+            <> merge
+            <> " does that"
+            <> if isNothing recorded.remote
+              then ""
+              else
+                ". If it is to stay where it is, "
+                  <> add
+                  <> " corrects the configuration, and then "
+                  <> commandOf "rejoin" dir ""
+                  <> " makes it a new device"
       | otherwise =
           "If it was merged into the graph there, "
-            <> withRemote "join --merge" (" " <> wanted.graph) wanted.remote
+            <> merge
             <> " merges this copy too"
             <> if isSame then "" else ". If it is to sync as a graph of its own, " <> add <> " does that"
     -- another copy of the graph was in the bucket first
     isRefused = s.isFirstSyncPending && any ("(graph-already-exists)" `isInfixOf`) s.lastErrors
     add = withRemote "add" "" recorded.remote
+    merge = withRemote "join --merge" (" " <> wanted.graph) wanted.remote
     withRemote name more = \case
       Nothing -> commandOf name dir more
       Just remote ->

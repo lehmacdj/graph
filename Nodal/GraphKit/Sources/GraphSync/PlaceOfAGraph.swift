@@ -82,9 +82,8 @@ public struct RemoteHasChanged: Error, Sendable, Equatable, CustomStringConverti
     var isSynced: Bool
     /// Whether the graph is still incomplete, so that it can't go anywhere.
     var isJoining: Bool
-    /// Whether the device is retired, or another copy of the graph was in the bucket first. Then
-    /// the graph can only get to another place as a new device.
-    var needsMerge: Bool
+    /// If either is so, the graph can only get to another place as a new device.
+    var isRetired, isRefused: Bool
 
     /// Nil if the places are the same.
     public init?(_ directory: URL, _ state: SyncState, configured: GraphPlace) {
@@ -92,15 +91,16 @@ public struct RemoteHasChanged: Error, Sendable, Equatable, CustomStringConverti
         self.init(
             directory: directory, recorded: state.place, configured: configured,
             isSynced: state.mode == .synced, isJoining: state.maintenance == .joining,
-            needsMerge: state.isRetired || state.isRefused)
+            isRetired: state.isRetired, isRefused: state.isRefused)
     }
 
     init(
         directory: URL, recorded: GraphPlace, configured: GraphPlace, isSynced: Bool,
-        isJoining: Bool, needsMerge: Bool
+        isJoining: Bool, isRetired: Bool, isRefused: Bool
     ) {
         (self.directory, self.recorded, self.configured) = (directory, recorded, configured)
-        (self.isSynced, self.isJoining, self.needsMerge) = (isSynced, isJoining, needsMerge)
+        (self.isSynced, self.isJoining) = (isSynced, isJoining)
+        (self.isRetired, self.isRefused) = (isRetired, isRefused)
     }
 
     static let code = "(remote-changed)"
@@ -126,7 +126,7 @@ public struct RemoteHasChanged: Error, Sendable, Equatable, CustomStringConverti
                 + "the directory away, and join the other one again. Nothing is lost then, since "
                 + "nothing was written here"
         }
-        if isSame, isSynced, !needsMerge {
+        if isSame, isSynced, !isRetired, !isRefused {
             return text + "If the graph was moved there, \(shellCommand("ge sync repair", word)) moves this "
                 + "copy too"
                 + (recorded.remote == nil ? "" : ". If it is to stay where it is, \(add) corrects the "
@@ -134,6 +134,13 @@ public struct RemoteHasChanged: Error, Sendable, Equatable, CustomStringConverti
         }
         let merge = shellCommand(
             "ge sync join --merge", word, configured.graph.hex, at: configured.remote)
+        if isSame, isRetired {
+            return text + "This device is retired, so it can go there only as a new device. If the "
+                + "graph was moved there, \(merge) does that"
+                + (recorded.remote == nil ? "" : ". If it is to stay where it is, \(add) corrects the "
+                    + "configuration, and then \(shellCommand("ge sync rejoin", word)) makes it a new "
+                    + "device")
+        }
         return text + "If it was merged into the graph there, \(merge) merges this copy too"
             + (isSame ? "" : ". If it is to sync as a graph of its own, \(add) does that")
     }

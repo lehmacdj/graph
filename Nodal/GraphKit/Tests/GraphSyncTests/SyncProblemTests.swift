@@ -74,7 +74,8 @@ import Testing
                 state.remoteHasChanged = RemoteHasChanged(
                     directory: URL(filePath: all.directory), recorded: recorded,
                     configured: configured, isSynced: state.isSynced,
-                    isJoining: given.isJoining ?? false, needsMerge: state.isRetired || isRefused)
+                    isJoining: given.isJoining ?? false, isRetired: state.isRetired,
+                    isRefused: isRefused)
             }
             state.isConfigured = given.isConfigured ?? false
             state.pausedSince = given.pausedSince

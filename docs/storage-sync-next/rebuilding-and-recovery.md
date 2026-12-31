@@ -62,6 +62,7 @@ Two places are the same only if the graph id, the endpoint, the bucket and the p
 The message names both places and the ways out: [AGENT CHOICE: remote-changed]
 
 - `ge sync repair`, which moves the graph to the entry's place. It is named only if the graph is the same and the database is synced, and neither retired nor stopped by `graph-already-exists`. Beside it, the message names `ge sync add` with the bucket that the database records, which lets the graph stay there: the entry can be the one that is out of date.
+- For a retired device whose graph is the same, `ge sync join --merge` with the entry's bucket, if the graph was moved there: a retired device can only go there as a new one. Beside it, `ge sync add` with the bucket that the database records and then `ge sync rejoin`, if the graph is to stay, since a rejoin is refused until the two places are the same. [AGENT CHOICE: remote-changed]
 - Otherwise `ge sync join --merge` with the entry's graph and bucket, for a graph that was merged there. If the database holds another graph than the entry names, the message also names `ge sync add`, for one that is to sync as a graph of its own. The program can't know which is right.
 - For an unfinished join neither, since both refuse (see [New devices](#new-devices)).
 

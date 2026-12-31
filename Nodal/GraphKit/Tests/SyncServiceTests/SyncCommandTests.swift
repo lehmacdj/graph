@@ -2164,6 +2164,36 @@ func eventually(
         }
     }
 
+    /// The configuration names the bucket that the graph has moved to, or one by mistake. Each of the
+    /// ways that the warning names makes this a new device, which sends what was changed here.
+    @Test(arguments: [true, false]) func waysOutOfARetiredDeviceElsewhere(hasMoved: Bool) async throws {
+        try await pair { mac, one, other, two in
+            #expect(try await other.run(["retire", "g"]).status == 0)
+            let new = Array(mac.remote.dropLast()) + ["new"]
+            if hasMoved {
+                let move = try await mac.run(["repair", "g", "--yes"] + new)
+                #expect(move.status == 0, "\(move.text)")
+            }
+            let node = try await two.write { try $0.createNode() }
+            #expect(try await other.run(["add", "g"] + new).status == 0)
+            try await eventually {
+                try await two.syncState().lastError?.contains("(remote-changed)") == true
+            }
+            let refused = try await other.run(["rejoin", "g"])
+            #expect(refused.status == 1 && refused.text.hasSuffix("(remote-changed)\n"), "\(refused.text)")
+            let commands = refused.text.matches(of: /`ge sync ([^`]*)`/).map {
+                $0.1.replacing("'", with: "").split(separator: " ").map(String.init)
+            }
+            try #require(commands.map(\.first) == ["join", "add", "rejoin"], "\(refused.text)")
+            for command in hasMoved ? [commands[0] + ["--yes"]] : Array(commands[1...]) {
+                let done = try await other.run(command)
+                #expect(done.status == 0, "\(done.text)")
+            }
+            #expect(try await !two.syncState().isRetired)
+            try await eventually { try await one.nodes().contains(node) }
+        }
+    }
+
     @Test func retiresThisDevice() async throws {
         try await pair { mac, one, other, two in
             let old = try await two.deviceID()
