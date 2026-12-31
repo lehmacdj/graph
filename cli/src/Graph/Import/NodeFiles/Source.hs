@@ -276,7 +276,7 @@ describeConflictCopies dir files =
               pure (False, " is the only one, since " <> pack original <> " is " <> what)
         Just o
           | Evicted `elem` [f.kind, o.kind] ->
-              pure (False, " can't be compared with " <> pack original <> ", since iCloud hasn't downloaded both")
+              pure (False, " can't be compared with " <> pack original <> ", since not both are downloaded")
         Just o ->
           try (if o.size == f.size then sameBytes (dir </> name) (dir </> original) else pure False) <&> \case
             Right True -> (True, " has the same content as " <> pack original)
@@ -349,7 +349,7 @@ spec_sourceFiles = do
       for_ [original, copy] \evicted -> do
         files <- sourceFiles (pure . (== dir </> evicted)) dir
         describeConflictCopies dir files
-          `shouldReturn` [(False, shownName copy <> " can't be compared with " <> pack original <> ", since iCloud hasn't downloaded both")]
+          `shouldReturn` [(False, shownName copy <> " can't be compared with " <> pack original <> ", since not both are downloaded")]
   it "counts all else but what macOS puts there, and the copies that fix kept apart" $
     withSystemTempDirectory "other-files" \dir -> do
       for_

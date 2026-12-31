@@ -456,17 +456,19 @@ spec_sqliteGraph = againIfGeIsKilled do
       refuses ["--new", "--sqlite", dir, "-e", "nid"]
     listDirectory drive `shouldReturn` ["empty"]
     listDirectory (drive </> "empty") `shouldReturn` []
-  it "warns that a graph in iCloud Drive may not have arrived whole" $ inScratch \scratch -> do
+  it "warns that a graph in a synced folder may not have arrived whole" $ inScratch \scratch -> do
     let drive = scratch </> "Library/Mobile Documents/com~apple~CloudDocs"
         warns source target = do
           (code, _, err) <- geNewWith [("HOME", scratch)] ["--import-node-files", source, scratch </> target, "-e", "nid"]
           code `shouldBe` 0
-          pure (("(source-in-icloud)" :: Text) `isInfixOf` decodeUtf8 err)
-    createDirectoryIfMissing True drive
+          pure (("(source-synced)" :: Text) `isInfixOf` decodeUtf8 err)
+        other = scratch </> "Library/CloudStorage/Other"
+    for_ [drive, other] (createDirectoryIfMissing True)
     createDirectoryLink drive (scratch </> "drive")
-    for_ [drive </> "s.g", scratch </> "s.g"] \source -> geNew ["--new", source, "-e", "mk a"]
+    for_ [drive </> "s.g", other </> "s.g", scratch </> "s.g"] \source -> geNew ["--new", source, "-e", "mk a"]
     warns (scratch </> "drive" </> "s.g") "a" `shouldReturn` True
-    warns (scratch </> "s.g") "b" `shouldReturn` False
+    warns (other </> "s.g") "b" `shouldReturn` True
+    warns (scratch </> "s.g") "c" `shouldReturn` False
   -- (elsewhere ge can't tell, see 'isOnLocalDisk')
   onMacOS . it "makes no SQLite graph on a network drive" $ inScratch \scratch -> do
     let source = scratch </> "s.g"

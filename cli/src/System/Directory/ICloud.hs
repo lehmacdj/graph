@@ -2,8 +2,10 @@
 
 -- | What iCloud Drive keeps from who only lists a directory.
 module System.Directory.ICloud
-  ( isEvicted,
+  ( isInICloud,
+    isEvicted,
     conflictVersions,
+    spec_isInICloud,
     spec_isEvicted,
     spec_conflictVersions,
   )
@@ -19,10 +21,25 @@ import Foreign.C.Error (throwErrnoPathIfMinus1_)
 import Foreign.C.String (CString)
 import Foreign.C.Types (CInt (..), CUInt (..))
 import Foreign.Marshal.Alloc (allocaBytes)
+import Foreign.Marshal.Utils (toBool)
 import Foreign.Ptr (Ptr)
 import Foreign.Storable (peekByteOff)
-import System.MacOS.NSFileCoordinator.RawBindings (countUnresolvedConflictVersions)
+import System.Directory (canonicalizePath)
+import System.MacOS.NSFileCoordinator.RawBindings (countUnresolvedConflictVersions, isUbiquitousItem)
 import System.Process.Typed (proc, runProcess_)
+#endif
+
+-- | Whether the system says that iCloud syncs this file or directory, which can
+-- be anywhere: also in Documents and on the Desktop. Always False on other
+-- systems than macOS.
+isInICloud :: FilePath -> IO Bool
+#ifdef darwin_HOST_OS
+isInICloud path = do
+  -- (it says of a link whether that is synced)
+  target <- canonicalizePath path
+  toBool <$> useAsCString (encodeUtf8 (pack target)) isUbiquitousItem
+#else
+isInICloud _ = pure False
 #endif
 
 -- | Whether the content of the file (or of what a symbolic link leads to) isn't
@@ -61,6 +78,14 @@ conflictVersions path =
 #else
 conflictVersions _ = pure 0
 #endif
+
+-- | Only a directory of iCloud can give the other answer
+spec_isInICloud :: Spec
+spec_isInICloud =
+  it "says that iCloud doesn't sync a directory outside of it" $
+    withSystemTempDirectory "é" \dir -> do
+      isInICloud dir `shouldReturn` False
+      isInICloud (dir </> "missing") `shouldReturn` False
 
 -- | Only the system can take the content of a file away, so this looks at
 -- another flag

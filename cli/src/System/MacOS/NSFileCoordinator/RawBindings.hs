@@ -228,6 +228,21 @@ m_NSFileCoordinator_cancel :: Ptr NSFileCoordinator -> IO ()
 m_NSFileCoordinator_cancel fileCoordinator =
   [C.exp| void { [$(NSFileCoordinator *fileCoordinator) cancel] } |]
 
+-- | Whether iCloud syncs what is at the path (@NSURLIsUbiquitousItemKey@)
+isUbiquitousItem :: CString -> IO CBool
+isUbiquitousItem path =
+  [C.block| bool {
+    @autoreleasepool {
+      NSURL *url =
+        [NSURL fileURLWithFileSystemRepresentation: $(char *path)
+          isDirectory: NO
+          relativeToURL: nil];
+      id answer = nil;
+      [url getResourceValue: &answer forKey: NSURLIsUbiquitousItemKey error: NULL];
+      return [answer boolValue];
+    }
+  } |]
+
 -- | + (nullable NSArray<NSFileVersion *> *)unresolvedConflictVersionsOfItemAtURL:(NSURL *)url;
 --
 -- How many there are of the file. None if it isn't there.

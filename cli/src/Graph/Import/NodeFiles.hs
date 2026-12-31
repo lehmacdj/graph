@@ -20,7 +20,7 @@ import DAL.Log.Database
 import DAL.Log.Labels (ensureSystemNodes, plainLabelFor)
 import DAL.Log.NewGraph
 import DAL.Log.Operation (Content)
-import DAL.Log.Places (isInICloudDrive)
+import DAL.Log.Places (isInSyncedFolder)
 import DAL.Log.Store qualified as Store
 import DAL.RawGraph (runRawGraphWithPath)
 import DAL.SQLite.Database (Hlc (..), SQLData (..), isSQLiteGraph, query, refuseMissingDatabase)
@@ -66,22 +66,28 @@ data Stage
     GraphBuilt
   deriving stock (Eq, Show)
 
--- | What the system says to an import. Tests say something else.
+-- | What the system says to an import, and what takes what the import says.
+-- Tests have others.
 data System = System
   { -- | what the times of the source are checked with
     clock :: IO POSIXTime,
+    -- | whether iCloud syncs the directory
+    isInICloud :: FilePath -> IO Bool,
     -- | whether iCloud has taken the content of the file off this device
     isEvicted :: FilePath -> IO Bool,
     -- | how many other versions of the file iCloud keeps after a conflict
-    conflictVersions :: FilePath -> IO Int
+    conflictVersions :: FilePath -> IO Int,
+    say :: Text -> IO ()
   }
 
 theSystem :: System
 theSystem =
   System
     { clock = getPOSIXTime,
+      isInICloud = ICloud.isInICloud,
       isEvicted = ICloud.isEvicted,
-      conflictVersions = ICloud.conflictVersions
+      conflictVersions = ICloud.conflictVersions,
+      say = sayErr
     }
 
 -- | Make a SQLite graph in the second directory, where nothing may be, from
@@ -124,12 +130,13 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
       <> " is a SQLite graph, not one of node files (not-node-files)"
   unlessM (doesDirectoryExist source) $ noGraphAt source
   checkPlaces Import source target
-  whenM (isInICloudDrive source) . sayErr $
+  isSynced <- (||) <$> isInSyncedFolder source <*> system.isInICloud source
+  when isSynced . system.say $
     "warning: "
       <> pack source
-      <> " is in iCloud Drive, so only what has arrived on this device is imported (source-in-icloud).\
-         \ First let iCloud finish on every device where the graph was changed. What is changed in it\
-         \ from now on, on any device, isn't in the new graph"
+      <> " is in a folder that iCloud or another service syncs, so only what has arrived on this\
+         \ device is imported (source-synced). First let that finish on every device where the graph\
+         \ was changed. What is changed in it from now on, on any device, isn't in the new graph"
   session <- newIORef (Session noAnswers Nothing)
   isDone <- newIORef False
   -- the same for every reading, so that the answers fit

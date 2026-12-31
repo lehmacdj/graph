@@ -617,9 +617,19 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "So the import warns of a source in iCloud Drive, and the question about damage says that what is missing may still be coming."
+text = "So the import warns of a source that a cloud service syncs"
 ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#warns that a graph in iCloud Drive may not have arrived whole",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#warns that a graph in a synced folder may not have arrived whole",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#warns of a source that iCloud syncs, wherever it is",
+  "cli/src/System/Directory/ICloud.hs#says that iCloud doesn't sync a directory outside of it",
+]
+app = "-"
+gap = "Only the system knows what iCloud syncs, so the tests say that it does."
+
+[[rule]]
+section = "importing-node-files"
+text = "And the question about damage says that what is missing may still be coming."
+ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#says beside damage that changes may still be coming",
 ]
 app = "-"

@@ -477,7 +477,7 @@ incompatible-options invalid-changes invalid-directory key-not-here keychain-err
 label-text-missing label-with-nul large-change merge-needed merge-pending needs-confirmation
 newer-database no-credentials no-file-type no-graph-directory no-parent-directory
 nodes-left-out-in-use not-a-sqlite-graph not-configured not-node-files protected-folder
-prototype-database recovery-unfinished remote-changed several-types source-changed source-in-icloud
+prototype-database recovery-unfinished remote-changed several-types source-changed source-synced
 stopped-waiting sync-error sync-notice sync-service-not-found sync-service-not-running
 sync-service-not-started sync-service-stopped system-name-in-use system-node-data tags-without-name target-exists
 target-in-icloud target-inside-source target-not-writable times-in-the-future

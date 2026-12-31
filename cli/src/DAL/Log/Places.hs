@@ -6,6 +6,7 @@ module DAL.Log.Places
     warnOfProtectedFolder,
     isWithin,
     isInICloudDrive,
+    isInSyncedFolder,
 
     -- * Tests
     inICloudDrive,
@@ -34,6 +35,12 @@ refuseUnfitPlace target = do
 
 isInICloudDrive :: FilePath -> IO Bool
 isInICloudDrive target = isWithin target . (</> "Library/Mobile Documents") =<< getHomeDirectory
+
+-- | Whether iCloud Drive or the program of another cloud service has the path
+isInSyncedFolder :: FilePath -> IO Bool
+isInSyncedFolder target = do
+  home <- getHomeDirectory
+  (||) <$> isInICloudDrive target <*> (target `isWithin` (home </> "Library/CloudStorage"))
 
 inICloudDrive :: FilePath -> Text
 inICloudDrive target =

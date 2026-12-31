@@ -182,7 +182,7 @@ spec_importNodeFiles = do
     message <- (importing' *> fail "imported") `catch` \(e :: UserError) -> pure (tshow e)
     lines message
       `shouldBe` [ pack source <> " wasn't imported. In a terminal, the import asks what to do about:",
-                   "- 2 files not downloaded from iCloud (unreadable-files), such as the data of " <> tshow (n 2),
+                   "- 2 files not downloaded from iCloud or another service (unreadable-files), such as the data of " <> tshow (n 2),
                    "- 1 data file without permission to read (data-not-imported), such as the data of " <> tshow (n 1),
                    "- 1 data file that is no file (unreadable-files), such as the data of " <> tshow (n 3) <> " is a directory",
                    "- 1 field that ge doesn't know (unknown-fields), such as " <> tshow (n 3) <> " has the field \"title\"",
@@ -208,7 +208,7 @@ spec_importNodeFiles = do
         whenRead stage = when (stage == NodeFilesRead) (fail "read node files")
     evict [nodeFile, dataFile]
     importing' whenRead Nothing
-      `shouldThrow` says ["- 2 files not downloaded from iCloud (unreadable-files), such as the data of " <> show (n 1)]
+      `shouldThrow` says ["- 2 files not downloaded from iCloud or another service (unreadable-files), such as the data of " <> show (n 1)]
     listDirectory dir `shouldReturn` ["source.g"]
     asked <- newIORef []
     let answer replies = Just \text -> do
@@ -220,14 +220,14 @@ spec_importNodeFiles = do
     -- node files can't be left out
     importing' noStage (answer [pure "w", download $> ""])
     [question, _] <- questions
-    lines question `shouldSatisfy` \ls -> all (`elem` ls) ["2 files not downloaded from iCloud (unreadable-files)", "  Enter  look again"]
+    lines question `shouldSatisfy` \ls -> all (`elem` ls) ["2 files not downloaded from iCloud or another service (unreadable-files)", "  Enter  look again"]
     question `shouldSatisfy` isInfixOf command
     removePathForcibly target
     evict [dataFile]
     importing' noStage (answer [pure "", download $> ""])
     said <- questions
     length said `shouldBe` 2
-    for_ said (`shouldSatisfy` \q -> all (`isInfixOf` q) ["Question 1 of 1: 1 file not downloaded from iCloud (unreadable-files)", command])
+    for_ said (`shouldSatisfy` \q -> all (`isInfixOf` q) ["Question 1 of 1: 1 file not downloaded from iCloud or another service (unreadable-files)", command])
     contents <- sqliteContents target
     lookup (n 1) contents.nodeData `shouldBe` Just "text"
   it "takes it for no change if iCloud takes the content of a file away or brings it" $ inDirectory \dir -> do
@@ -238,6 +238,15 @@ spec_importNodeFiles = do
         stage s = when (s == GraphBuilt) (writeIORef evicted True)
     void (importNodeFilesWith system stage Nothing "ge test" False source target)
     doesPathExist target `shouldReturn` True
+  it "warns of a source that iCloud syncs, wherever it is" $ inDirectory \dir -> do
+    let source = dir </> "source.g"
+    simple source
+    for_ [True, False] \isSynced -> do
+      (out, said) <- saying
+      let system = theSystem {isInICloud = pure . (&& isSynced) . (== source), say = out}
+      importNodeFilesWith system (\_ -> pure ()) Nothing "ge test" False source (dir </> show isSynced)
+        `shouldReturn` []
+      any ("(source-synced)" `isInfixOf`) <$> said `shouldReturn` isSynced
   it "says beside damage that changes may still be coming" $ inDirectory \dir -> do
     let source = dir </> "source.g"
         importing' = importing source (dir </> "new.g")
@@ -567,7 +576,7 @@ spec_importNodeFiles = do
       [ ["- 1 data file of no node, not imported (data-without-node)", "  AbCdEfGhIjKl.data"],
         ["- 1 file that fix kept, since it couldn't read it, not imported: edges may be only there", "  \"aBcDeFgHiJkL.json.unparsable\""],
         ["- 4 files that ge doesn't know, not imported", "  \".gitignore\"", "  \"b\"", "  \"c\"", "  \"photo.jpg\", not downloaded from iCloud"],
-        ["- 1 file not downloaded from iCloud: left out", "  the data of @aBcDeFgHiJkL"]
+        ["- 1 file not downloaded from iCloud or another service: left out", "  the data of @aBcDeFgHiJkL"]
       ]
       \part -> written `shouldSatisfy` isInfixOf (unlines part :: Text)
   it "calls a new node by what it stands for while it asks" $ inDirectory \dir -> do
@@ -843,6 +852,12 @@ spec_importNodeFiles = do
 
 inDirectory :: (FilePath -> IO a) -> IO a
 inDirectory = withSystemTempDirectory "import-node-files"
+
+-- | What takes what an import says, and the lines that it was told so far
+saying :: IO (Text -> IO (), IO [Text])
+saying = do
+  said <- newIORef []
+  pure (\text -> modifyIORef' said (<> lines text), readIORef said)
 
 -- | Make a graph of node files
 write :: FilePath -> [Edge Text] -> [(NID, ByteString)] -> IO ()
