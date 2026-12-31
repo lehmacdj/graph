@@ -775,6 +775,21 @@ extension LogStore {
         #expect(await bucket.object(blobKey(hash)) != nil)
     }
 
+    /// The report says so from the end of the first stage on, also of a change that comes later.
+    @Test(arguments: [false, true]) func waitingChangesInTheReport(comesLater: Bool) async throws {
+        let store = try await device().store
+        try await store.write { _ = try $0.createNode() }
+        func wait() async throws { try await store.run("UPDATE change SET state = 2") }
+        if !comesLater { try await wait() }
+        try await store.requestRepair()
+        try await store.beginRepair()
+        #expect(try await store.markWhatTheBucketLacks(isAllKnown: true, needsUpgrade: false))
+        #expect(try await store.repairReport()?.waiting == (comesLater ? 0 : 1))
+        if comesLater { try await wait() }
+        #expect(try await store.finishRepair(found: [], missing: [], blocked: [], readAll: false))
+        #expect(try await store.repairReport()?.waiting == 1)
+    }
+
     // MARK: Beside other work
 
     /// Edits at every request are sent too, and none makes the repair begin

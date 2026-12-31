@@ -334,6 +334,40 @@ import Testing
         #expect(seconds <= 120)
     }
 
+    /// The repair can't list the files. It says so, and tries again only after a while.
+    @Test func listingOfFilesThatFails() async throws {
+        let device = try await base.device()
+        try await base.addFile(device, 1)
+        _ = try await device.engine.completeCycle()
+        try await device.store.requestRepair()
+        let listings = Shared(0)
+        front.before { request, key in
+            guard request == .list, key.hasSuffix("/blobs/v1/") else { return }
+            listings.change { $0 += 1 }
+            throw Self.lost
+        }
+        var error: String?
+        for _ in 0..<10 where listings.value == 0 {
+            error = await device.engine.cycle(.due).error
+            clock.advance(by: .seconds(1))
+        }
+        #expect(error?.contains("connection lost") == true)
+        let first = listings.value
+        #expect(first > 0)
+        for _ in 0..<5 { _ = await device.engine.cycle(.due) }
+        #expect(listings.value == first)
+        // The pauses get longer.
+        for _ in 0..<400 {
+            clock.advance(by: .seconds(10))
+            _ = await device.engine.cycle(.due)
+        }
+        #expect(listings.value > first)
+        #expect(listings.value <= 10 * first)
+        front.before(nil)
+        try await device.store.requestRepair()
+        #expect(try await secondsUntilRepaired(device) <= 120)
+    }
+
     /// The bucket refused a file for a while, and works again.
     @Test func endsSoonAfterFailuresOfAFile() async throws {
         let device = try await base.device()

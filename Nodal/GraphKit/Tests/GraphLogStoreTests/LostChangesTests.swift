@@ -93,6 +93,18 @@ import Testing
         #expect(try await !store.rebuildFromLog())
     }
 
+    /// After it has given up a change, the database loses the numbers too. The graph is as damaged as
+    /// before, and that is said once.
+    @Test func givenUpBeforeTheNumbers() async throws {
+        let store = try scratch.store("g")
+        for n in 1...3 { try await store.write { try $0.addNode(node(n)) } }
+        try await lose(3, of: store)
+        #expect(try await store.count("meta WHERE key = 'given_up'") == 1)
+        try await store.run("DELETE FROM sqlite_sequence")
+        #expect(try await store.rebuildFromLog())
+        #expect(try await !store.rebuildFromLog())
+    }
+
     /// Whichever row is lost after whichever transaction, the graph becomes what the others give.
     @Test(arguments: 1...11) func afterAnyTransaction(lost: Int) async throws {
         struct Stopped: Error {}
@@ -165,10 +177,13 @@ import Testing
     }
 
     /// The bucket can be reached, but no segment that was read names the change: it wasn't sent yet.
-    /// The next change names the first, and the settings name the second.
-    @Test(arguments: 1...2) func notInTheBucket(lost: Int) async throws {
+    /// The next change names each, and the settings name the last. The tables show nothing of any.
+    @Test(arguments: 1...4) func notInTheBucket(lost: Int) async throws {
         let store = try scratch.store("g", mode: .synced)
-        for n in 1...2 { try await store.write { try $0.addNode(node(n)) } }
+        for n in 1...2 {
+            try await store.write { try $0.addNode(node(n)) }
+            try await store.write { try $0.deleteNode(node(n)) }
+        }
         try await store.run("DELETE FROM change WHERE n = \(lost)")
         let before = try await store.state()
         await #expect { try await store.rebuildFromLog() } throws: {

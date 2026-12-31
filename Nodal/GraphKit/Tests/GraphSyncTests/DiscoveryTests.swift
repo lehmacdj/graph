@@ -529,6 +529,44 @@ import Testing
         }
     }
 
+    /// Another device has merged it into another segment, which a listing shows at once. Only if that
+    /// doesn't help does the log have a pause.
+    @Test func listsAtOnceWhatIsGone() async throws {
+        _ = try await discovery.run()
+        let all = try changes(1, 1...2)
+        let first = try await remote.putSegment(1, from: 1, [all[0]])
+        try await announce(testStatus(1, count: 1))
+        let times = Shared<[Int64]>([])
+        front.before { [bucket, remote, clock] request, key in
+            if request == .get, key == remote.key(first), times.value.isEmpty {
+                times.change { $0.append(clock.wall) }
+                try await bucket.delete(key)
+                try await remote.putSegment(1, from: 1, all)
+            } else if request == .list, key.contains("/ops/v1/"), times.value.count == 1 {
+                times.change { $0.append(clock.wall) }
+            }
+        }
+        #expect(try await discovery.run() == .init())
+        #expect(times.value.count == 2)
+        #expect(times.value.first == times.value.last)
+        for change in all { #expect(try await holds(change)) }
+    }
+
+    /// The bucket counts as out of reach after 20 failures in a row, and one answer begins that
+    /// count again.
+    @Test func answersBetweenFailures() async throws {
+        let all = try changes(1, 1...40)
+        for (index, change) in all.enumerated() {
+            let segment = try await remote.putSegment(1, from: UInt64(index + 1), [change])
+            guard (index + 1) % 20 != 0 else { continue }
+            for _ in 0..<10 { await bucket.inject(.init(.get, keyPrefix: remote.key(segment))) }
+        }
+        try await announce(testStatus(1, count: 40))
+        #expect(try await discovery.run().failureCount == 38)
+        #expect(try await holds(all[19]))
+        #expect(try await holds(all[39]))
+    }
+
     /// The listing goes on showing what is gone, so the log is given up for now.
     @Test func segmentsThatStayGone() async throws {
         _ = try await discovery.run()
