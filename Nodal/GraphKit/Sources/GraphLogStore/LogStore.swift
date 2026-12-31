@@ -133,6 +133,8 @@ public actor LogStore {
     var pinFlushes = 0
     /// How often `want` was called here.
     var wantsAsked: Int64 = 0
+    /// What `rareCounts` has counted.
+    var lastRareCounts: (version: StatusVersion, counts: (missing: Int, invalid: Int))?
 
     // MARK: Creating and opening
 

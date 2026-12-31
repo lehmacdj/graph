@@ -123,11 +123,8 @@ public struct GraphSyncState: Sendable, Equatable {
         // By the index, since the app reads this after each change of the database, and an exact
         // count reads the whole table. `ge sync status` has that.
         unsent = try await store.unsentChanges().count
-        missing = try await store.missingChangesHeld()
+        (missing, invalidChanges) = try await store.rareCounts()
         repair = state.repair
         clockOffset = try await store.clockOffset()
-        if notices.contains(where: { $0.hasPrefix("\(NoticeKind.invalidChange.rawValue): ") }) {
-            invalidChanges = try await store.invalidChanges()
-        }
     }
 }

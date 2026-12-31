@@ -77,11 +77,23 @@ extension LogStore {
     /// The same, cheap enough to ask after every change, but it doesn't find every loss.
     public func showsLostChanges() throws -> Bool { try read { try tables.showsLostNumbers() } }
 
-    public func invalidChanges() throws -> Int {
+    private func invalidChanges() throws -> Int {
         try read {
             Int(try db.row(
                 "SELECT count(*) FROM change WHERE state = ?", [ChangeState.invalid.rawValue])!.int(0))
         }
+    }
+
+    /// `missingChangesHeld`, and how many changes are invalid if a notice is about one. Both read much of the log
+    /// if there are many, so they are counted anew only if the `statusVersion` differs.
+    public func rareCounts() throws -> (missing: Int, invalid: Int) {
+        let hasInvalid = try !read { try tables.notices(.invalidChange) }.isEmpty
+        if !hasInvalid, try read({ try tables.ranges(SyncStateKey.missingChanges) }).isEmpty { return (0, 0) }
+        let version = try statusVersion()
+        if let last = lastRareCounts, last.version == version { return last.counts }
+        let counts = (try missingChangesHeld(), hasInvalid ? try invalidChanges() : 0)
+        lastRareCounts = (version, counts)
+        return counts
     }
 
     public func syncStatus() throws -> SyncStatus {

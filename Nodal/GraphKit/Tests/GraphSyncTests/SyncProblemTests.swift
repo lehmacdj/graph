@@ -120,6 +120,42 @@ import Testing
         #expect(try await store.syncText("last_error_kinds") == nil)
     }
 
+    /// The app reads the state after each change of the database, also of the engine's progress.
+    @Test func readsTheLogOnlyIfItHasChanged() async throws {
+        let store = try LogStore.create(
+            at: temporaryGraphDirectory(), mode: .synced, graph: testGraph, options: .test())
+        // The last one hasn't come.
+        try await store.run(
+            """
+            WITH RECURSIVE i(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM i WHERE n < 20000)
+            INSERT INTO change (id, state, not_sent)
+            SELECT randomblob(16), CASE n WHEN 20000 THEN 0 WHEN 1 THEN 4 ELSE 3 END, 0 FROM i
+            """)
+        try await store.run(
+            "INSERT INTO sync_state (key, value) VALUES ('missing_changes', '[[1,20000]]')")
+        try await store.addNotice(.invalidChange, "a change (x)")
+        func read() async throws -> (missing: Int, invalid: Int, steps: Int) {
+            let before = await store.stepsRun()
+            let state = try await GraphSyncState(of: store, nil)
+            return (state.missing, state.invalidChanges, await store.stepsRun() - before)
+        }
+        let first = try await read()
+        #expect(first.missing == 19_999 && first.invalid == 1, "\(first)")
+        for file in 1...3 {
+            try await store.setActivity(EngineActivity(sending: .init(done: file, all: 9)))
+            let next = try await read()
+            #expect(next.missing == 19_999 && next.invalid == 1 && next.steps < 2_000, "\(next)")
+        }
+        // It comes, and is invalid.
+        try await store.run("UPDATE change SET state = 1 WHERE state = 0")
+        #expect(try await read().missing == 20_000)
+        try await store.run("UPDATE change SET state = 4 WHERE state = 1")
+        #expect(try await read().invalid == 2)
+        try await store.run("DELETE FROM sync_state WHERE key IN ('missing_changes', 'notices')")
+        let last = try await read()
+        #expect(last.missing == 0 && last.invalid == 0, "\(last)")
+    }
+
     /// The first error says since when, however it changes, until there is none.
     @Test func failingSince() async throws {
         let time = Mutex<Int64>(1_000)
