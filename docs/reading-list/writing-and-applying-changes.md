@@ -352,7 +352,7 @@ After an upgrade, the engine <b>classifies the changes in state 2 again and appl
 
 An import of node files writes its graph <b>in a directory that no other process opens until the graph is complete</b>, so it blocks nobody.
 
-- ge: [leaves alone what appears at the target during the import](../../cli/src/Graph/Import/NodeFilesSpec.hs#L622)
+- ge: [leaves alone what appears at the target during the import](../../cli/src/Graph/Import/NodeFilesSpec.hs#L801)
 
 <b>Before the engine applies a large change, it checks that the volume has about that much free space.</b>
 
@@ -488,7 +488,7 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 <b>An edit says after 5 seconds that it waits, and fails after about 30 seconds with a readable error.</b>
 
 - ge: [waits for a large change of another program, and for no other](../../cli/src/DAL/Log/StoreSpec.hs#L294)
-- ge: [reads while another program writes, and says to try again a write that waited](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1384)
+- ge: [reads while another program writes, and says to try again a write that waited](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1405)
 - app: [waiting for a long write](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1463)
 - Not checked: The waits are counted at 10 ms each; no clock is read.
 
@@ -510,7 +510,7 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 
 <b>The message says that a lot is being written to the graph and that this can take minutes.</b>
 
-- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1621)
+- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1642)
 - app: **no test**
 - Not checked: Only the start of the message is checked in ge, and nothing in the app.
 
@@ -535,7 +535,7 @@ Failed edits in the app <b>are told over any screen until the user dismisses the
 <b>In `ge`, the user can interrupt it.</b>
 
 - ge: [says that it waits, so that the engine lets it write first](../../cli/src/DAL/Log/StoreSpec.hs#L331)
-- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1621)
+- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1642)
 
 <a name="no-test-7"></a><b>In the app, an edit that waits can't be cancelled.</b>
 

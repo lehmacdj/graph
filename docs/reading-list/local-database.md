@@ -27,19 +27,19 @@
 
 <b>The database is gone if a directory has no node files, but something that only a SQLite graph has beside its database: a `-wal`, `-shm` or `-journal` of it, one of the lock files, or a blob under its hash.</b>
 
-- ge: [refuses a graph whose database is gone, and no other directory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L705) – GraphKit has the same cases (LogStoreTests.swift)
+- ge: [refuses a graph whose database is gone, and no other directory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L726) – GraphKit has the same cases (LogStoreTests.swift)
 - app: [tells a graph without its database](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L85) – `ge` has the same cases (SQLiteGraphSpec.hs).
 - app: [a graph without its database is no graph of node files](../../Nodal/NodalTests/Tests.swift#L49) – Only the directory of a SQLite graph whose database is gone is refused, and nothing is written.
 
 <b>Then every program refuses the directory without writing (`database-missing`)</b>, since new system nodes would make it a node-file graph and hide the loss.
 
-- ge: [refuses a graph whose database is gone, and no other directory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L705)
+- ge: [refuses a graph whose database is gone, and no other directory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L726)
 - app: [tells a graph without its database](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L85)
 - app: [refuses a graph without its database](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L264)
 
 So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `ge sync` and the app refuse it with `target-in-icloud`</b>, and a network drive with `target-on-network-drive`.
 
-- ge: [makes no SQLite graph in iCloud Drive, by any name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L433)
+- ge: [makes no SQLite graph in iCloud Drive, by any name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L441)
 - ge: [refuses iCloud Drive and network drives and warns of folders in the shared words](../../cli/src/DAL/Log/PlacesSpec.hs#L13)
 - app: [places of graphs](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L298) – The rest is tested in GraphPlacesTests.
 - app: [creates nothing in i cloud drive](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L133)
@@ -47,7 +47,7 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 … <b>a network drive with `target-on-network-drive`</b>.
 
-- ge: [makes no SQLite graph on a network drive](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L456) – (elsewhere ge can't tell, see 'isOnLocalDisk')
+- ge: [makes no SQLite graph on a network drive](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L477) – (elsewhere ge can't tell, see 'isOnLocalDisk')
 - ge: [refuses iCloud Drive and network drives and warns of folders in the shared words](../../cli/src/DAL/Log/PlacesSpec.hs#L13)
 - app: [places of graphs](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L298)
 - app: [refuses network drives by any name](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphPlacesTests.swift#L54)
@@ -56,8 +56,8 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 <b>`ge backup` refuses both too</b>: a backup for such a place is made on a local disk and copied there.
 
-- ge: [makes no SQLite graph in iCloud Drive, by any name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L433)
-- ge: [makes no SQLite graph on a network drive](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L456)
+- ge: [makes no SQLite graph in iCloud Drive, by any name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L441)
+- ge: [makes no SQLite graph on a network drive](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L477)
 
 ## [Connections and transactions](../../docs/storage-sync-next/local-database.md#connections-and-transactions)
 
@@ -89,8 +89,8 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 <b>While a program has a graph open, it opens `graph.sqlite3` and its `-wal` and `-shm` files in no other way, not even to read, copy or hash them.</b>
 
-- ge: [refuses :import of the open graph's own database, by whatever path, before it opens a file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1194)
-- ge: [keeps the edits of another program after an :import of its own directory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1232)
+- ge: [refuses :import of the open graph's own database, by whatever path, before it opens a file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1215)
+- ge: [keeps the edits of another program after an :import of its own directory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1253)
 - app: **no test**
 - Not checked: Only `:import` is tried in ge, and nothing in the app or the service.
 
@@ -131,7 +131,7 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 <b>It refuses to write, with a readable message, if the version is newer than it knows or if maintenance is in progress.</b>
 
 - ge: [refuses to write once a newer program has raised the version](../../cli/src/DAL/Log/StoreSpec.hs#L702)
-- ge: [reads a graph that the sync service maintains, saying it may be incomplete](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1346)
+- ge: [reads a graph that the sync service maintains, saying it may be incomplete](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1367)
 - app: [refuses newer schema and maintenance](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L384)
 
 <b>A transaction that only reads checks `user_version` in the same way</b>, so that a program that has been open for long doesn't misread what a newer one wrote.
@@ -152,7 +152,7 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 So <b>a program may read tags in one transaction and write them in a later one</b>, as `vi` and the app do.
 
-- ge: [sets the data that vi edited also when the graph is rebuilt meanwhile](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1493)
+- ge: [sets the data that vi edited also when the graph is rebuilt meanwhile](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1514)
 - app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L708) – An edit replaces the versions that the user saw, not one that arrived while they edited.
 
 <b>A program refuses to open a database whose `user_version` is newer than it knows.</b>
@@ -180,16 +180,16 @@ The one exception is the index of the changes that aren't sent: <b>the service m
 
 <b>A command collects what it prints and writes it after its transaction ends.</b>
 
-- ge: [prints what a command prints after its transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L831)
+- ge: [prints what a command prints after its transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L852)
 
 <b>It fetches URLs and asks questions before its transaction.</b>
 
-- ge: [lists a path with a URL after its transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L848)
-- ge: [asks about a dualized graph before a URL's transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L868)
+- ge: [lists a path with a URL after its transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L869)
+- ge: [asks about a dualized graph before a URL's transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L889)
 
 <b>A command that needs a blob it doesn't have, or that edits data in an editor, does that before its write transaction.</b>
 
-- ge: [keeps what is written while the editor runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3298)
+- ge: [keeps what is written while the editor runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3319)
 - Not checked: Nothing looks whether the wait for a blob holds a lock.
 
 <b>A transaction holds the write lock for at most about a second</b>, except for the long transactions listed under Long transactions (see Writing …
@@ -230,7 +230,7 @@ In the other direction, <b>it flushes a changed configuration file before it com
 
 <b>A `graph.sqlite3` with `user_version` 0 and no tables is an interrupted creation and counts as no graph.</b>
 
-- ge: [goes on with an interrupted creation, which is no graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L684)
+- ge: [goes on with an interrupted creation, which is no graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L705)
 - app: [interrupted creation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L61) – What a creation leaves that was interrupted, before and after the first page was written.
 
 <b>The app doesn't list it.</b>
@@ -568,4 +568,4 @@ Nothing is rewritten: <b>no tag changes, and every fact keeps the change that cr
 
 <b>The whole import is the first change of its log</b> (see Imports, types and migration).
 
-- ge: [carries over nodes, edges, data, times, types and URLs](../../cli/src/Graph/Import/NodeFilesSpec.hs#L76)
+- ge: [carries over nodes, edges, data, times, types and URLs](../../cli/src/Graph/Import/NodeFilesSpec.hs#L77)

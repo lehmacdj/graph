@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-1937 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+1939 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -406,12 +406,13 @@
 
 </details>
 
-<details><summary>cli/src/Error/SystemFailure.hs: 4 of 4</summary>
+<details><summary>cli/src/Error/SystemFailure.hs: 5 of 5</summary>
 
-- [says what each code means, and what to do](../../cli/src/Error/SystemFailure.hs#L74)
-- [gives the system's text and the number of a code without words](../../cli/src/Error/SystemFailure.hs#L83)
-- [gives the kind of an error without a code](../../cli/src/Error/SystemFailure.hs#L90)
-- [names no function in any of them](../../cli/src/Error/SystemFailure.hs#L93)
+- [says what each code means, and what to do](../../cli/src/Error/SystemFailure.hs#L83)
+- [names iCloud for a file whose content is only there, and for nothing else](../../cli/src/Error/SystemFailure.hs#L92)
+- [gives the system's text and the number of a code without words](../../cli/src/Error/SystemFailure.hs#L96)
+- [gives the kind of an error without a code](../../cli/src/Error/SystemFailure.hs#L103)
+- [names no function in any of them](../../cli/src/Error/SystemFailure.hs#L106)
 
 </details>
 
@@ -614,7 +615,7 @@
 
 </details>
 
-<details><summary>cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs: 35 of 164</summary>
+<details><summary>cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs: 35 of 165</summary>
 
 
 **sqlite graph**
@@ -625,56 +626,56 @@
 - [names the nodes that a repair rebuilt, and files that it doesn't know](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L370)
 - [lists every repair of a damaged graph, and the nodes that nothing leads to after it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L383)
 - [says what looks different after an import, and what a killed one left](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L394)
-- [names what a failed import can't remove](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L596)
-- [says that an import is complete if a signal ends it then](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L614)
-- [puts what is too long for the summary of an import into a file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L640)
-- [writes each line of what it says at once](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L665)
-- [refuses --new --sqlite where something is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L773)
-- [refuses a dry run that would create a SQLite graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L778)
-- [stores no blob in a dry run, of an import or a URL](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L888)
-- [keeps the creation time of a node that an :import uses again](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1131)
-- [removes the data when vi's editor removes the file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1422)
-- [keeps what the editor saved when vi can't set it, and says where](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1510)
-- [says where the edit is also when the editor failed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1593)
-- [says where the edit is also when the editor was interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1603)
-- [stores what the editor saved when it is interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1612)
+- [names what a failed import can't remove](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L617)
+- [says that an import is complete if a signal ends it then](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L635)
+- [puts what is too long for the summary of an import into a file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L661)
+- [writes each line of what it says at once](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L686)
+- [refuses --new --sqlite where something is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L794)
+- [refuses a dry run that would create a SQLite graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L799)
+- [stores no blob in a dry run, of an import or a URL](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L909)
+- [keeps the creation time of a node that an :import uses again](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1152)
+- [removes the data when vi's editor removes the file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1443)
+- [keeps what the editor saved when vi can't set it, and says where](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1531)
+- [says where the edit is also when the editor failed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1614)
+- [says where the edit is also when the editor was interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1624)
+- [stores what the editor saved when it is interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1633)
 
 **changes of commands**
 
-- [imports a directory in one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1907)
-- [writes nothing to look at a URL that was imported](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1971)
-- [reads what its paths reach in the transaction that writes](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2015)
+- [imports a directory in one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1928)
+- [writes nothing to look at a URL that was imported](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1992)
+- [reads what its paths reach in the transaction that writes](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2036)
 
 **labels in commands**
 
-- [has no labels or plain-labels in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2343)
-- [writes no types in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2361)
-- [has the sync service bring only the label texts that it can](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2492)
-- [fails if too many files are open to read a label text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2506)
-- [finds a label by its id and a text that is too long to be read](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2552)
-- [changes and deletes edges only by what it knows of a label without its text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2562)
-- [waits for data that the sync service downloads](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2964)
+- [has no labels or plain-labels in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2364)
+- [writes no types in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2382)
+- [has the sync service bring only the label texts that it can](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2513)
+- [fails if too many files are open to read a label text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2527)
+- [finds a label by its id and a text that is too long to be read](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2573)
+- [changes and deletes edges only by what it knows of a label without its text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2583)
+- [waits for data that the sync service downloads](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2985)
 
 **versions in commands**
 
-- [keeps and gives away no content that is damaged, and says which one is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3317)
-- [merges nothing into a node whose data is damaged](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3352)
+- [keeps and gives away no content that is damaged, and says which one is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3338)
+- [merges nothing into a node whose data is damaged](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3373)
 
 **going to a hub**
 
-- [goes to a node and shows its data without reading its links](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3495)
+- [goes to a node and shows its data without reading its links](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3516)
 
 **memory of matches**
 
-- [keeps of the matches of a path only the walks of its first route](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3525)
+- [keeps of the matches of a path only the walks of its first route](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3546)
 
 **unreached nodes**
 
-- [refuses a graph of node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3757)
+- [refuses a graph of node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3778)
 
 **goldens on SQ lite**
 
-- [named only while it runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3787)
+- [named only while it runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3808)
 
 </details>
 
@@ -973,35 +974,36 @@
 
 </details>
 
-<details><summary>cli/src/Graph/Import/NodeFiles/Source.hs: 2 of 4</summary>
+<details><summary>cli/src/Graph/Import/NodeFiles/Source.hs: 3 of 7</summary>
 
-- [knows node files and data files under their exact names only](../../cli/src/Graph/Import/NodeFiles/Source.hs#L290)
-- [counts all else but what macOS puts there, and the copies that fix kept apart](../../cli/src/Graph/Import/NodeFiles/Source.hs#L324)
+- [knows node files and data files under their exact names only](../../cli/src/Graph/Import/NodeFiles/Source.hs#L331)
+- [names each file to download, or has the shell find them if they are many](../../cli/src/Graph/Import/NodeFiles/Source.hs#L371)
+- [counts all else but what macOS puts there, and the copies that fix kept apart](../../cli/src/Graph/Import/NodeFiles/Source.hs#L383)
 
 </details>
 
-<details><summary>cli/src/Graph/Import/NodeFilesSpec.hs: 14 of 35</summary>
+<details><summary>cli/src/Graph/Import/NodeFilesSpec.hs: 14 of 43</summary>
 
 
 **import node files**
 
-- [takes a node file that is no file for damage](../../cli/src/Graph/Import/NodeFilesSpec.hs#L245)
-- [asks nothing about a graph that it can import as it is](../../cli/src/Graph/Import/NodeFilesSpec.hs#L257)
-- [refuses an edge from system-nodes that has the name of another system node](../../cli/src/Graph/Import/NodeFilesSpec.hs#L446)
-- [takes a URL with a domain of any length](../../cli/src/Graph/Import/NodeFilesSpec.hs#L460)
-- [refuses data whose name differs from its node's only in capitals](../../cli/src/Graph/Import/NodeFilesSpec.hs#L477)
-- [gives a node no other data while its own isn't downloaded, and names what it doesn't import](../../cli/src/Graph/Import/NodeFilesSpec.hs#L486)
-- [calls a new node by what it stands for while it asks](../../cli/src/Graph/Import/NodeFilesSpec.hs#L505)
-- [refuses times that are later than the change since the clock was set back](../../cli/src/Graph/Import/NodeFilesSpec.hs#L549)
-- [says that the new graph failed, not the data, when that can't be written](../../cli/src/Graph/Import/NodeFilesSpec.hs#L666)
-- [names what a killed import left, and leaves it alone](../../cli/src/Graph/Import/NodeFilesSpec.hs#L680)
-- [uses the types given by hand, under any of several nodes](../../cli/src/Graph/Import/NodeFilesSpec.hs#L687)
-- [finds the extension of a name after NFC](../../cli/src/Graph/Import/NodeFilesSpec.hs#L718)
+- [takes a node file that is no file for damage](../../cli/src/Graph/Import/NodeFilesSpec.hs#L424)
+- [asks nothing about a graph that it can import as it is](../../cli/src/Graph/Import/NodeFilesSpec.hs#L436)
+- [refuses an edge from system-nodes that has the name of another system node](../../cli/src/Graph/Import/NodeFilesSpec.hs#L625)
+- [takes a URL with a domain of any length](../../cli/src/Graph/Import/NodeFilesSpec.hs#L639)
+- [refuses data whose name differs from its node's only in capitals](../../cli/src/Graph/Import/NodeFilesSpec.hs#L656)
+- [gives a node no other data while its own isn't downloaded, and names what it doesn't import](../../cli/src/Graph/Import/NodeFilesSpec.hs#L665)
+- [calls a new node by what it stands for while it asks](../../cli/src/Graph/Import/NodeFilesSpec.hs#L684)
+- [refuses times that are later than the change since the clock was set back](../../cli/src/Graph/Import/NodeFilesSpec.hs#L728)
+- [says that the new graph failed, not the data, when that can't be written](../../cli/src/Graph/Import/NodeFilesSpec.hs#L845)
+- [names what a killed import left, and leaves it alone](../../cli/src/Graph/Import/NodeFilesSpec.hs#L859)
+- [uses the types given by hand, under any of several nodes](../../cli/src/Graph/Import/NodeFilesSpec.hs#L866)
+- [finds the extension of a name after NFC](../../cli/src/Graph/Import/NodeFilesSpec.hs#L897)
 
 **imported tags**
 
-- [keep what the type that the import gives a file keeps](../../cli/src/Graph/Import/NodeFilesSpec.hs#L862)
-- [are tested in all of these cases](../../cli/src/Graph/Import/NodeFilesSpec.hs#L867)
+- [keep what the type that the import gives a file keeps](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1047)
+- [are tested in all of these cases](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1052)
 
 </details>
 
@@ -2543,10 +2545,10 @@
 
 - [says what a failure of SQ lite means](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L6)
 - [says what an error of the system means](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L32)
-- [says who finishes removing a graph](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L46)
-- [describes errors of foundation](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L52)
-- [describes JSON without the types of the program](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L68)
-- [describes other errors by their words or their code](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L84)
+- [says who finishes removing a graph](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L49)
+- [describes errors of foundation](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L55)
+- [describes JSON without the types of the program](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L71)
+- [describes other errors by their words or their code](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphStoreErrorTests.swift#L87)
 
 </details>
 

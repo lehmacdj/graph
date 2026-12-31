@@ -299,7 +299,7 @@ A wall time is <b>milliseconds since the Unix epoch</b>, at least −2^63 and be
 
 A command may read it, though: where data is in conflict, <b>`split` leaves the oldest content on the node</b>.
 
-- ge: [gives each content its own node with split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3362)
+- ge: [gives each content its own node with split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3383)
 
 <b>A change that could have seen another has a larger timestamp, as long as every device's clock is always within half of `maxDrift` of the real time.</b>
 
@@ -362,7 +362,7 @@ If the clock was behind, <b>the creation time of the nodes that the edit added i
 
 The engine and the CLI <b>warn when the offset exceeds half of `maxDrift`</b>.
 
-- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2878)
+- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2899)
 - app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L283)
 - app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L53)
 
@@ -382,7 +382,7 @@ The engine and the CLI <b>warn when the offset exceeds half of `maxDrift`</b>.
 
 It says that this device's <b>edits will show a time that is wrong by about that much</b>.
 
-- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2878)
+- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2899)
 - app: [in short](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L283)
 - app: [new credentials reach the service](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L727) – The service has no credentials at first, and gets others later. It also records how far the clock is off.
 

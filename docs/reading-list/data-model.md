@@ -56,14 +56,14 @@ A graph is the set of its operations, and <b>every graph keeps its log, local gr
 <b>Each edge is stored once, by its source, with a row for each live tag. Queries see it as one triple, however many tags it has.</b>
 
 - ge: [writes nothing when nothing changes, or when the change fails](../../cli/src/DAL/Log/StoreSpec.hs#L124)
-- ge: [lists an edge that two devices added once](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3648)
+- ge: [lists an edge that two devices added once](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3669)
 - app: [explicit adds survive removals](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L617) – Only an add that the user asks for is written again.
 - app: [removes every tag of an edge](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L691) – Two devices add an edge at once. A tag that the removal didn't list would bring the edge back on every device.
 - shared case: [two tags of one edge](../../docs/storage-sync-vectors/merge.json#L259)
 
 <b>That is never a reason to refuse a write that came from another device.</b>
 
-- ge: [reads and edits a graph in which system nodes have an unexpected shape](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3659)
+- ge: [reads and edits a graph in which system nodes have an unexpected shape](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3680)
 - app: [takes what an edit refuses](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L136) – An edit refuses these, but another device has written them already. Without its changes this device would show another graph for good.
 
 ## [Labels are nodes](../../docs/storage-sync-next/data-model.md#labels-are-nodes)
@@ -74,7 +74,7 @@ A graph is the set of its operations, and <b>every graph keeps its log, local gr
 
 <b>Every label's text is stored on every device when it travels inline; a longer text is a blob, fetched when it is used.</b>
 
-- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2725)
+- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2746)
 - app: [long label texts](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L299)
 - Not checked: No test has a second device fetch the text of a label.
 

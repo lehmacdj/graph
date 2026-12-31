@@ -26,12 +26,12 @@ What storage and sync and the language of paths promise, and what checks it. Eac
 | [Labels and system nodes](labels-and-system-nodes.md) | 124 | 6 |
 | [Commands that rearrange facts](commands-that-rearrange-facts.md) | 99 | 6 |
 | [Data conflicts in use](data-conflicts-in-use.md) | 58 | 3 |
-| [Imports, types and migration](imports-types-and-migration.md) | 82 | 3 |
+| [Imports, types and migration](imports-types-and-migration.md) | 87 | 3 |
 | [Commands and configuration](commands-and-configuration.md) | 101 | 15 |
 | [Commands and paths](commands.md) | 366 | 12 |
 | [The path language](path-language.md) | 279 | 1 |
-| **All** | **3011** | **154** |
+| **All** | **3016** | **154** |
 
-[Tests that no rule names](tests-that-no-rule-names.md): 1937.
+[Tests that no rule names](tests-that-no-rule-names.md): 1939.
 
 scripts/merge.sh makes these pages at each landing. Don't edit them.

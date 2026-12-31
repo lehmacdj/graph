@@ -71,7 +71,7 @@
 
 <b>One command is one change</b>, and so is one user action in the app.
 
-- ge: [runs tag, mg and a command with a URL in two paths, each as one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1983)
+- ge: [runs tag, mg and a command with a URL in two paths, each as one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2004)
 - Not checked: Only selected commands are counted.
 
 … <b>one user action in the app</b>.
@@ -80,29 +80,29 @@
 
 <b>Each command of a `;` sequence is its own change.</b>
 
-- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1917)
+- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1938)
 
 `at p cmd` runs `cmd` at each target of `p`, <b>as a change of its own for each target</b>.
 
-- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1917)
+- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1938)
 
 <b>A URL import belongs to the change of the command that names the URL.</b>
 
-- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1788)
+- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1809)
 
 <b>Inside `at`, each target's import belongs to that target's change.</b>
 
-- ge: [imports the URL of sd and swd in their one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1998)
+- ge: [imports the URL of sd and swd in their one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2019)
 - Not checked: Only one target at a time is checked.
 
 <b>A URL in the path of `at` itself is imported in a change of its own, before the targets are run.</b>
 
-- ge: [stores what at imports from a URL before the transaction that imports it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1288)
+- ge: [stores what at imports from a URL before the transaction that imports it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1309)
 - Not checked: That it is a change of its own is unchecked.
 
 So <b>a failed command leaves nothing in the log</b>.
 
-- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1788)
+- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1809)
 
 ## [Encoding](../../docs/storage-sync-next/operations.md#encoding)
 
@@ -519,16 +519,16 @@ The import flag says that <b>the change's clock counts for no node's times</b>.
 <b>Only the import of node files sets it.</b>
 
 - ge: [read, in formalization/import/result.py](../../formalization/import/result.py#L34)
-- ge: [carries over nodes, edges, data, times, types and URLs](../../cli/src/Graph/Import/NodeFilesSpec.hs#L76)
+- ge: [carries over nodes, edges, data, times, types and URLs](../../cli/src/Graph/Import/NodeFilesSpec.hs#L77)
 - Not checked: Node times expose missing import treatment, but other commands could set the flag.
 
 <b>`mg` does not.</b>
 
-- ge: [flags no change of a command as an import of node files, such as one of mg or :import](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1870)
+- ge: [flags no change of a command as an import of node files, such as one of mg or :import](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1891)
 
 <b>The import of an ordinary folder doesn't either.</b>
 
-- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1028)
+- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1049)
 - Not checked: The modification time indirectly checks that the folder import uses the change clock.
 
 <b>The change's timestamp still orders it.</b>
@@ -682,7 +682,7 @@ The field is <b>key 5, and its value is `[wall (int), counter (uint, below 2^32)
 
 <b>The writers of this field are the two imports</b> (see Imports, types and migration) and `mg` (see Commands that rearrange facts).
 
-- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1028)
+- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1049)
 - Not checked: Only folder import is checked, on systems with a creation date.
 
 <b>The writers of this field are the two imports (see Imports, types and migration) and `mg`</b> …
@@ -691,7 +691,7 @@ The field is <b>key 5, and its value is `[wall (int), counter (uint, below 2^32)
 
 <b>Key 6 is the modification date that an imported file or folder had</b>, as a wall time.
 
-- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1028)
+- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1049)
 - shared case: [add node file modified](../../docs/storage-sync-vectors/operations.json#L264) – An imported file with its creation and modification dates.
 - Not checked: Only the presence of a folder date is checked.
 

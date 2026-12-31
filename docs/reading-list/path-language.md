@@ -57,7 +57,7 @@
 <b>a step along an edge whose label is this node</b> (1.2)
 
 - ge: [reads as the grammar does: …](../../cli/src/Models/Command/SyntaxSpec.hs#L29)
-- ge: [finds a label whose text hasn't arrived by its id, and by no text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2683)
+- ge: [finds a label whose text hasn't arrived by its id, and by no text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2704)
 - other check: [label by id, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L105)
 - other check: [member, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L139)
 
@@ -229,7 +229,7 @@ So <b>`~a/b & c | d` is `((~a)/b & c) | d`</b>.
 
 … <b>`label-texts = wait` or `label-texts = skip`, what a regex does with a label whose text it can't read</b> …
 
-- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2725)
+- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2746)
 
 <b>`%override({}, p)` is `p`</b>
 
@@ -261,7 +261,7 @@ So <b>`~a/b & c | d` is `((~a)/b & c) | d`</b>.
 <b>imports the resource and becomes its node</b>; a URL extends to the next space, `{`, `}` or `|` (commands.md)
 
 - ge: [reads as the grammar does: …](../../cli/src/Models/Command/SyntaxSpec.hs#L29)
-- ge: [fetches a URL and labels its edge exactly as it was typed, in both stores](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L918)
+- ge: [fetches a URL and labels its edge exactly as it was typed, in both stores](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L939)
 - other check: [url, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L127)
 
 … <b>a URL extends to the next space, `{`, `}` or `|`</b> …
@@ -330,7 +330,7 @@ Only a `.` alone is something else (1.2): <b>the label `.` is written `"."`</b>.
 
 <b>It is searched for in the label</b>: `regex:"a"` matches every label with an `a` in it, and `regex:"^a$"` the label `a` alone.
 
-- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2725)
+- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2746)
 - ge: [$ is the very end of a label, not the place before a last newline, in cli/src/Executable/GraphEditor/GoldenSpec.hs](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L633)
 
 <b>`$` is the very end of the label, also when that ends in a newline</b>; with `(?m)` in the regex, `^` and `$` are the start and end of each line.
@@ -362,30 +362,30 @@ The parser's messages for <b>a regex that does not compile and for an `@` follow
 
 <b>In a graph kept in a log (`DAL.Log`), the label of an edge is a node, and a text finds the plain labels with that text and the labels indexed under it</b>.
 
-- ge: [finds both the plain label and what the index has under a text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2237)
+- ge: [finds both the plain label and what the index has under a text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2258)
 - ge: [follows an edge with any label that the text finds](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L739)
 
 <b>A new edge gets the one label found that isn't plain, or else the plain one; several that aren't plain are refused</b>.
 
-- ge: [finds both the plain label and what the index has under a text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2237)
+- ge: [finds both the plain label and what the index has under a text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2258)
 - ge: [prefers the one label that isn't plain](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L734)
 - ge: [uses the plain label that there is](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L730)
 - ge: [doesn't choose from several that aren't plain](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L736)
 
 `text@N` <b>is the label `N`, which must have this text (as its text, as a name or as an index key); otherwise the path is refused</b>.
 
-- ge: [refuses a text with the id of a label that doesn't have it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2250)
-- ge: [writes a label that a text doesn't find with its id, and takes it back](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2228)
-- ge: [finds a label by its text and id also without the file of the text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2543)
+- ge: [refuses a text with the id of a label that doesn't have it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2271)
+- ge: [writes a label that a text doesn't find with its id, and takes it back](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2249)
+- ge: [finds a label by its text and id also without the file of the text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2564)
 - Not checked: An index key as the text is not checked.
 
 `*@N` <b>is the label `N`, whatever its texts are</b>.
 
-- ge: [finds a label whose text hasn't arrived by its id, and by no text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2683)
+- ge: [finds a label whose text hasn't arrived by its id, and by no text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2704)
 
 <b>`.` is the label of membership: `tag p q` creates a `.` edge from the node of `p`, the tag, to the node of `q`</b>.
 
-- ge: [writes membership as .](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3010)
+- ge: [writes membership as .](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3031)
 - ge: [cli/test/golden/ge/directives/mk-tag-targets.golden](../../cli/test/golden/ge/directives/mk-tag-targets.golden)
 
 So <b>the nodes tagged `t` are `#t/.`, and `~.` leads from a node to its tags</b>.
@@ -404,9 +404,9 @@ So <b>the nodes tagged `t` are `#t/.`, and `~.` leads from a node to its tags</b
 
 <b>`ls` writes each label as typing it back needs: a text alone where it finds that label and no other label of the listing is shown by the same text, and `text@N` or `*@N` otherwise</b>.
 
-- ge: [writes a label that a text doesn't find with its id, and takes it back](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2228)
-- ge: [finds both the plain label and what the index has under a text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2237)
-- ge: [finds a label whose text hasn't arrived by its id, and by no text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2683)
+- ge: [writes a label that a text doesn't find with its id, and takes it back](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2249)
+- ge: [finds both the plain label and what the index has under a text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2258)
+- ge: [finds a label whose text hasn't arrived by its id, and by no text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2704)
 
 <b>In a graph of node files a label is a text, and `.` is the empty label, which is how those graphs store membership; `ls` shows it as `""`</b>.
 
