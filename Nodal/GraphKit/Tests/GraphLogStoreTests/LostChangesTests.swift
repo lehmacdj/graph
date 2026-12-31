@@ -164,6 +164,20 @@ import Testing
         #expect(try await store.nodes() == Set([.origin] + (1...4).map(node)))
     }
 
+    /// The bucket can be reached, but no segment that was read names the change: it wasn't sent yet.
+    /// The next change names the first, and the settings name the second.
+    @Test(arguments: 1...2) func notInTheBucket(lost: Int) async throws {
+        let store = try scratch.store("g", mode: .synced)
+        for n in 1...2 { try await store.write { try $0.addNode(node(n)) } }
+        try await store.run("DELETE FROM change WHERE n = \(lost)")
+        let before = try await store.state()
+        await #expect { try await store.rebuildFromLog() } throws: {
+            "\($0)".hasSuffix("(log-incomplete)")
+        }
+        #expect(try await store.state() == before)
+        #expect(try await store.maintenance() == nil)
+    }
+
     /// Without the bucket, a rebuild would only take away what the graph still shows.
     @Test(arguments: ["", "retired", "local"]) func unreachable(what: String) async throws {
         struct Stopped: Error {}

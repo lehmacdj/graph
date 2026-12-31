@@ -2603,6 +2603,7 @@ text = "Refuse with `log-incomplete` if the log has lost changes that can't come
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#refusal",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#unreachable",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#notInTheBucket",
 ]
 ge = "-"
 
