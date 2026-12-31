@@ -470,7 +470,7 @@ extension LogStore {
             let isInConflict =
                 if case .conflict = NodeData(try tables.dataVersions(node)) { true } else { false }
             return NodeSummary(
-                tags: Set(try reader.labels(Set(names.map { NodeID($0.text(0))! })).values),
+                tags: Set(try reader.labels(Set(names.map { try $0.node(0) })).values),
                 isInConflict: isInConflict,
                 isReappearedStub: try reader.isReappearedStub(node))
         }

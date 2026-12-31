@@ -337,6 +337,6 @@ struct LabelReader {
     }
 
     private func nodes(_ sql: String, _ arguments: [any SQLBindable]) throws -> [NodeID] {
-        try tables.db.rows(sql, arguments).map { NodeID($0.text(0))! }
+        try tables.db.rows(sql, arguments).map { try $0.node(0) }
     }
 }

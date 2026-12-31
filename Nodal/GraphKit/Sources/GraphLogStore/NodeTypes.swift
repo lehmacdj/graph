@@ -34,12 +34,12 @@ extension LabelReader {
         }
         var types: [NodeID: Set<MediaType>] = [:]
         for row in rows {
-            guard let type = try text(NodeID(row.text(1))!),
-                let subtype = try text(NodeID(row.text(2))!),
+            guard let type = try text(row.node(1)),
+                let subtype = try text(row.node(2)),
                 // an edge without a text names nothing
                 !type.isEmpty, !subtype.isEmpty
             else { continue }
-            types[NodeID(row.text(0))!, default: []].insert(MediaType(type, subtype))
+            types[try row.node(0), default: []].insert(MediaType(type, subtype))
         }
         return types.mapValues {
             $0.sorted { $0.description.utf8.lexicographicallyPrecedes($1.description.utf8) }

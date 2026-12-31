@@ -981,7 +981,7 @@ public actor LogStore {
                 UNION SELECT l FROM edge UNION SELECT n FROM data WHERE hash IS NOT NULL
                 """)
         }
-        return Set(rows.map { NodeID($0.text(0))! }).union([.origin])
+        return Set(try rows.map { try $0.node(0) }).union([.origin])
     }
 
     public func dataVersions(of node: NodeID) throws -> [DataVersion] {

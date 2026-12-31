@@ -19,8 +19,8 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     case damagedChange(String)
     /// The bytes of a change weren't the same when they were read again.
     case changedWhileRead(ChangeID)
-    /// Something in the database besides the changes would stop a rebuild halfway. The code
-    /// is the one that `ge`'s fsck gives it.
+    /// Something in the database besides the changes is damaged. The code is the one that
+    /// `ge`'s fsck gives it.
     case damagedDatabase(String, code: String)
     /// What the index of the changes that aren't sent lacks may never be sent.
     case unsentMarksNotMended(reason: String)

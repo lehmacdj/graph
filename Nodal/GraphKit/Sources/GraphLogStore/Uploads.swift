@@ -454,7 +454,7 @@ extension LogTables {
             for row in try db.rows(
                 "SELECT DISTINCT n FROM data WHERE hash = ? ORDER BY n LIMIT 4", [blob])
             {
-                nodes.insert(NodeID(row.text(0))!)
+                nodes.insert(try row.node(0))
             }
         }
         let shown = nodes.sorted { $0.text < $1.text }.map { "@\($0.text)" }

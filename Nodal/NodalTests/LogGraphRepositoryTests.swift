@@ -129,10 +129,12 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
     /// A node that is watched already isn't read for a new watcher, unless reading it failed.
     @Test func laterWatchersOfANode() async throws {
         try execute("PRAGMA user_version = 99")
-        let first = await recorder(a)
-        try await Task.sleep(for: .milliseconds(200))
+        let failed = await recorder(a)
+        await #expect(throws: DependencyUnavailable.self) {
+            try await failed.value("the failure") { _ in true }
+        }
         try execute("PRAGMA user_version = 4")
-        let second = await recorder(a)
+        let (first, second) = (await recorder(a), await recorder(a))
         for recorder in [first, second] { _ = try await recorder.value("no edges") { $0.outgoing.isEmpty } }
 
         try await insertEdge(from: a, to: b, via: "link")
@@ -807,6 +809,79 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         _ = try store.content(data)
         await repository.retryData(of: a, at: url)
         try await eventually("the data") { vm.state.loaded?.data.loaded != nil }
+    }
+
+    /// Whether data that isn't here may be downloaded can depend on what can't be read.
+    @MainActor @Test func theNodeShowsAlthoughAskingForItsDataFails() async throws {
+        let data = Data(repeating: 1, count: 2_000)
+        try FileManager.default.removeItem(at: try await setBlob(data))
+        try execute("UPDATE meta SET value = 'none' WHERE key = 'mode'")
+        let small = await LogGraphRepository(store: store, automaticDownloadLimit: 1)
+        let vm = GraphRepositoryNodeVM(nid: a, graphRepository: small)
+        let subscription = Task { await vm.subscribe() }
+        defer { subscription.cancel() }
+        try await eventually("the node without its data") {
+            if case .unavailable? = vm.state.loaded?.data { true } else { false }
+        }
+    }
+
+    // MARK: Damage
+
+    @MainActor @Test func aNodeThatCannotBeReadFails() async throws {
+        try await insertEdge(from: a, to: b, via: "child")
+        try execute("UPDATE edge SET o = 'bad' WHERE s = '\(a.representation)'")
+        let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)
+        await vm.subscribe()
+        guard case .failed(let error) = vm.state else {
+            Issue.record("\(vm.state)")
+            return
+        }
+        #expect("\(error)".contains("(invalid-row)"))
+    }
+
+    @MainActor @Test func aRowWhoseNodeCannotBeReadFails() async throws {
+        try execute("PRAGMA user_version = 99")
+        let row = row(to: a)
+        let subscription = Task { await row.subscribe() }
+        defer { subscription.cancel() }
+        try await eventually("the failures") {
+            if case (.failed, .failed) = (row.tags, row.thumbnail) { true } else { false }
+        }
+    }
+
+    /// Reading the node can start to fail after it was read for where its data is.
+    @Test(.timeLimit(.minutes(1))) func dataThatCannotBeReadIsUnavailable() async throws {
+        let url = try await setBlob(Data(repeating: 1, count: 2_000))
+        let availability = try await repository.dataAvailabilityUpdates(for: a)
+        defer { withExtendedLifetime(availability) {} }
+        try await wait(for: .availableLocally(url), in: availability)
+        try execute("PRAGMA user_version = 99")
+        for try await update in try await repository.dataUpdates(for: a).values {
+            guard case .unavailable(url, _) = update else {
+                Issue.record("\(update)")
+                return
+            }
+            break
+        }
+        try execute("PRAGMA user_version = 4")
+        for try await update in try await repository.dataUpdates(for: a).values {
+            if case .content(_, url) = update { return }
+        }
+        Issue.record("the updates ended without the data")
+    }
+
+    /// It stays, and what comes later shows.
+    @Test func aShownNodeOutlivesAFailedReading() async throws {
+        try await insertEdge(from: a, to: b, via: "child")
+        let recorder = await recorder(a)
+        _ = try await recorder.value("the edge") { $0.outgoing.count == 1 }
+        let readings = await repository.readings
+        try execute("UPDATE edge SET o = 'bad' WHERE s = '\(a.representation)'")
+        try await insertEdge(from: b, to: b, via: "other")
+        try await eventually("another reading") { await repository.readings > readings }
+        try execute("UPDATE edge SET o = '\(b.representation)' WHERE o = 'bad'")
+        try await insertEdge(from: a, to: a, via: "child")
+        _ = try await recorder.value("the new edge") { $0.outgoing.values.contains([a, b]) }
     }
 
     // MARK: Refusals

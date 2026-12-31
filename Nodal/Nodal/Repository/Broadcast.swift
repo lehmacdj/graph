@@ -57,4 +57,13 @@ final class Broadcast<Element: Equatable & Sendable> {
             continuation.yield(value)
         }
     }
+
+    /// Ends the streams if they have no value yet. Otherwise they keep the latest until the next.
+    func fail(_ error: any Error) {
+        guard latest == nil else { return }
+        for continuation in continuations.values {
+            continuation.finish(throwing: error)
+        }
+        continuations = [:]
+    }
 }

@@ -353,9 +353,9 @@ struct LogTables {
             WHERE modified_wall IS NOT NULL AND n IN
               (SELECT o FROM edge WHERE s = ?1 UNION SELECT s FROM edge WHERE o = ?1)
             """, [node])
-        return Dictionary(uniqueKeysWithValues: rows.map { row in
+        return Dictionary(uniqueKeysWithValues: try rows.map { row in
             let counter = UInt32(truncatingIfNeeded: row.uint(2))
-            return (NodeID(row.text(0))!, HLC(wall: row.int(1), counter: counter))
+            return (try row.node(0), HLC(wall: row.int(1), counter: counter))
         })
     }
 
@@ -411,7 +411,7 @@ struct LogTables {
             FROM json_each(?) wanted CROSS JOIN data ON data.n = wanted.value
               JOIN change ON change.n = data.change
             """, [Self.list(nodes)]
-        ) { versions[NodeID($0.text(8))!, default: []].append(Self.dataVersion($0)) }
+        ) { versions[try $0.node(8), default: []].append(Self.dataVersion($0)) }
         return versions
     }
 
@@ -440,9 +440,18 @@ struct LogTables {
         LocalTag(change: row.int(0), index: row.uint(1))
     }
 
-    static func edge(_ row: SQLRow) -> LogEdge {
-        // The tables hold only valid node ids.
-        LogEdge(
-            source: NodeID(row.text(0))!, label: NodeID(row.text(1))!, sink: NodeID(row.text(2))!)
+    static func edge(_ row: SQLRow) throws -> LogEdge {
+        LogEdge(source: try row.node(0), label: try row.node(1), sink: try row.node(2))
+    }
+}
+
+extension SQLRow {
+    /// No program writes anything else than a node id, but damage can.
+    func node(_ index: Int) throws -> NodeID {
+        guard let node = NodeID(text(index)) else {
+            throw LogStoreError.damagedDatabase(
+                "it has \"\(text(index).prefix(100))\" where a node id belongs", code: "invalid-row")
+        }
+        return node
     }
 }

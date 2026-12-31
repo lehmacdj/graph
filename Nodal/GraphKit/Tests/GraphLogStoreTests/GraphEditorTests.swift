@@ -399,6 +399,32 @@ import Testing
         #expect(try await store.view(of: node(1)).outgoing.count == 1)
     }
 
+    /// Taking what a damaged row has in its place for a node id would end the app.
+    @Test(arguments: ["s = 'bad' WHERE o", "l = 'bad' WHERE s", "o = 'bad' WHERE s"])
+    func damagedNodeID(damage: String) async throws {
+        try await store.edit {
+            try $0.insertEdge(from: node(1), .text("a"), to: node(2))
+            try $0.insertEdge(from: node(2), .text("b"), to: node(1))
+            try $0.write("text", to: node(3))
+            try $0.insertEdge(from: SystemNodes.tags, .text("tag"), to: node(5))
+            try $0.insertEdge(from: node(5), .node(SystemNodes.member), to: node(6))
+        }
+        try await store.run(
+            """
+            UPDATE edge SET \(damage) = '\(node(1))';
+            UPDATE edge SET l = 'bad' WHERE o = '\(node(5))';
+            UPDATE edge SET l = 'bad' WHERE o IN (SELECT s FROM edge WHERE o = '\(node(3))')
+            """)
+        let error = LogStoreError.damagedDatabase(
+            "it has \"bad\" where a node id belongs", code: "invalid-row")
+        await #expect(throws: error) { try await store.view(of: node(1)) }
+        await #expect(throws: error) { try await store.summary(of: node(6)) }
+        await #expect(throws: error) { try await store.types(of: [node(3)]) }
+        await #expect(throws: error) { try await store.nodes() }
+        await #expect(throws: error) { try await store.edges() }
+        #expect(try await store.view(of: node(4)).outgoing.isEmpty)
+    }
+
     /// The label is shown by its id, and all else goes by the hash of its text.
     @Test func textsThatAreNotRead() async throws {
         let texts = [65_536, 65_537].map { String(repeating: "x", count: $0) }

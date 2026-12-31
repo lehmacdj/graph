@@ -326,13 +326,21 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
             if watch.availability.isEmpty && watch.data.isEmpty { return }
             if current == nil { current = try await store.data(of: nid.node) }
             guard isLatest(), let current else { return }
-            let (availability, data) = try await self.data(of: nid, current, watch)
+            let (availability, data) = await self.data(of: nid, current, watch)
             guard isLatest() else { return }
             watch.availability.publish(availability)
             if let data, !watch.data.isEmpty { watch.data.publish(data) }
         } catch {
             logError("reading \(nid) failed: \(error)")
+            guard isLatest() else { return }
             watch.hasFailed = true
+            watch.metadata.fail(error)
+            watch.linked.fail(error)
+            watch.availability.fail(error)
+            // who follows the data has its availability already, and can show the rest without it
+            if let url = watch.availability.latest?.url, watch.data.latest?.url != url {
+                watch.data.publish(.unavailable(url: url, DataProblem(describe(error))))
+            }
         }
     }
 
@@ -360,7 +368,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
     /// without data has none.
     private func data(
         of nid: NID, _ current: NodeData, _ watch: NodeWatch
-    ) async throws -> (DataAvailability, DataUpdate?) {
+    ) async -> (DataAvailability, DataUpdate?) {
         if watch.download?.hash != current.missingFile { watch.download = nil }
         let generation = watch.generation
         switch current {
@@ -391,7 +399,12 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
                     return (.availableRemotely(url), .unavailable(url: url, DataProblem(describe(error))))
                 }
             }
-            let mayDownload = try await mayDownload(hash, size, watch)
+            let mayDownload: Bool
+            do {
+                mayDownload = try await self.mayDownload(hash, size, watch)
+            } catch {
+                return (.availableRemotely(url), .unavailable(url: url, DataProblem(describe(error))))
+            }
             // a refresh that isn't the latest may have read earlier data
             if watch.data.isEmpty || watch.generation != generation { return (.availableRemotely(url), nil) }
             if !mayDownload { return (.availableRemotely(url), .offered(url: url, size: size)) }

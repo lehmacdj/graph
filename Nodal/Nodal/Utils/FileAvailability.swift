@@ -11,4 +11,11 @@ enum FileAvailability: Equatable {
     case noData
     case availableRemotely(URL)
     case availableLocally(URL)
+
+    var url: URL? {
+        switch self {
+        case .noData: nil
+        case .availableRemotely(let url), .availableLocally(let url): url
+        }
+    }
 }
