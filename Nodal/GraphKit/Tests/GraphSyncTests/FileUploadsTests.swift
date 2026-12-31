@@ -246,12 +246,7 @@ import Testing
     @Test(.timeLimit(.minutes(1))) func someAlwaysFail() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 1)
-        let hashes = try (1...10).map {
-            try #require(try device.store.content(Data(repeating: $0, count: 2_000)).hash)
-        }
-        for (number, hash) in hashes.enumerated() {
-            try await uploads.add(Int64(number), waitingFor: [hash])
-        }
+        let hashes = try await add(Array(repeating: 2_000, count: 10), to: uploads, of: device)
         let bad = Set(hashes[..<5].map(blobKey))
         front.before { request, key in
             if request == .put, bad.contains(key) { throw InMemoryObjectStore.Fault(.put).error }
@@ -301,24 +296,20 @@ import Testing
     @Test(.timeLimit(.minutes(1))) func oneAlwaysFails() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 4)
-        let hashes = try (1...2).map {
-            try #require(try device.store.content(Data(repeating: $0, count: 2_000)).hash)
-        }
-        let bad = blobKey(hashes[0])
+        let bad = blobKey(try await add([2_000], to: uploads, of: device)[0])
         front.before { request, key in
             guard request == .put, key == bad else { return }
             throw ObjectStoreError.http(
                 status: 400, code: "InvalidRequest", message: nil, request: "PUT")
         }
-        try await uploads.add(1, waitingFor: [hashes[0]])
         await uploads.serve()
         for _ in 1...5 {
             clock.advance(by: try #require(await uploads.nextRetry) - clock.now)
             await uploads.serve()
         }
-        try await uploads.add(2, waitingFor: [hashes[1]])
+        let good = try await add([2_000], from: 1, to: uploads, of: device)
         await uploads.serve()
-        #expect(await uploads.snapshot().settled == [hashes[1]])
+        #expect(await uploads.snapshot().settled == Set(good))
     }
 
     /// A person may have corrected the bucket just before. So one file is tried when they ask, also if
@@ -332,8 +323,7 @@ import Testing
         front.before { request, key in
             guard request == .put, key.contains("/blobs/") else { return }
             tries.change { $0 += 1 }
-            throw ObjectStoreError.http(
-                status: 403, code: "AccessDenied", message: nil, request: "PUT")
+            throw Self.refusal
         }
         let next = try #require(try await device.engine.serveFiles())
         let before = tries.value
@@ -493,9 +483,7 @@ import Testing
         front.before { request, key in
             guard request == .put, key.contains("/blobs/") else { return }
             tried.change { $0.append(key) }
-            guard refused.value.contains(key) else { return }
-            throw ObjectStoreError.http(
-                status: 403, code: "AccessDenied", message: nil, request: "PUT")
+            if refused.value.contains(key) { throw Self.refusal }
         }
         _ = await device.engine.cycle(.flush)
         #expect(tried.value == Array(keys[..<3]))
