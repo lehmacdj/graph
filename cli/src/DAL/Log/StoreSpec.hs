@@ -133,9 +133,14 @@ spec_logStore = do
       `shouldThrow` \(_ :: IOException) -> True
     rows g "SELECT n FROM change" `shouldReturn` [[SQLInteger 1]]
     reading g allEdges `shouldReturn` setFromList [Edge n1 n2 n3]
-    -- an add that the user asks for is written again
-    withChange g False \c -> insertEdge c (Edge n1 n2 n3)
+    -- an add that the user asks for is written again, but not its nodes
+    withChange g False \c -> do
+      insertEdge c (Edge n1 n2 n3)
+      setData c n1 (inlineContent "hi")
     rows g "SELECT count(*) FROM edge" `shouldReturn` [[SQLInteger 2]]
+    (_, op) <- operationOf g 2
+    op.actions
+      `shouldBe` [AddEdge (Edge n1 n2 n3), SetData n1 (inlineContent "hi") []]
 
   it "removes an edge with every tag that it has" $ inGraph \g -> do
     let edge = Edge n1 n2 n3

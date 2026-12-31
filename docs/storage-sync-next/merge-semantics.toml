@@ -125,10 +125,12 @@ text = "These are the system nodes and their edges, a plain label for a text, an
 ge = [
   "cli/src/DAL/Log/LabelsSpec.hs#creates a plain label once for a text, compared in NFC",
   "cli/src/DAL/Log/LabelsSpec.hs#adds the system nodes once",
+  "cli/src/DAL/Log/StoreSpec.hs#writes nothing when nothing changes, or when the change fails",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#createsAPlainLabelOnce",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#systemNodes",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
 ]
 
 [[rule]]

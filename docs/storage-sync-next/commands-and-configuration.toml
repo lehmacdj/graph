@@ -187,8 +187,17 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#listingsThatFailAtOnePage",
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#notesProgress",
   "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#largeDownload",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#changesKeepACommandWaiting",
 ]
-gap = "A temporary file timestamp stands for download progress. Changes in the database aren't tried."
+gap = "A temporary file timestamp stands for download progress."
+
+[[rule]]
+section = "ge-sync"
+text = "What the engine only notes about itself, such as when it last looked into the bucket, doesn't"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#looksDontKeepACommandWaiting",
+]
 
 [[rule]]
 section = "ge-sync"

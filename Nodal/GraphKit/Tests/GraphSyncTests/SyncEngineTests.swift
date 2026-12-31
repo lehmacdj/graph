@@ -1484,6 +1484,32 @@ extension LogStore {
         guard case .tooLong("refused") = wait else { throw CancellationError() }
     }
 
+    /// Any other change of the database is progress, also if the caller sees no difference.
+    @Test(.timeLimit(.minutes(5))) func changesKeepACommandWaiting() async throws {
+        let device = try await TestDevice(front, clock)
+        defer { withExtendedLifetime(device) {} }
+        let patience = Duration.seconds(1)
+        var (first, last): (ContinuousClock.Instant?, ContinuousClock.Instant?)
+        var change: Task<Void, any Error>?
+        let wait = try await LogStore.waitForEngine(of: device.store, patience: patience) {
+            let now = ContinuousClock.now
+            // Before the alarm can go off, only a change makes it look.
+            if let first, now - first < patience { last = now }
+            if first == nil {
+                first = now
+                change = Task {
+                    try await Task.sleep(for: patience / 2)
+                    try await device.addNode()
+                }
+            }
+            return (EngineProgress<Void>.waiting(problem: "offline"), left: 1)
+        }
+        guard case .tooLong = wait else { throw CancellationError() }
+        // Under heavy load the change can come too late. Then this tests nothing.
+        if let last { #expect(ContinuousClock.now - last >= patience) }
+        try await change?.value
+    }
+
     /// Nothing tells the wait of a change here. It finds what the engine has done before
     /// it gives up, goes on as long as each look finds something new, and otherwise says
     /// what the last one found.

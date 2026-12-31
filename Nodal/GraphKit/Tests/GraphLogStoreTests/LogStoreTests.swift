@@ -465,6 +465,16 @@ import Testing
         #expect(second.actions == [.removeEdge(edge(1, 2, 3), removed: [.other(id(bytes), 2)])])
         #expect(try await store.column("SELECT value FROM meta WHERE key = 'previous'")
             == [.integer(2)])
+        // Nodes that exist aren't added again.
+        try await store.write { change in
+            try change.insertEdge(edge(1, 2, 3))
+            try change.setData(.inline(Data("ho".utf8)), of: node(1))
+        }
+        let third = try #require(LogOperation.decode(try await store.ownChanges()[2]).valid)
+        #expect(third.actions == [
+            .addEdge(edge(1, 2, 3)),
+            .setData(node(1), .inline(Data("ho".utf8)), replaces: [.other(id(bytes), 3)]),
+        ])
     }
 
     /// What a change makes and removes again is named by its place in the
