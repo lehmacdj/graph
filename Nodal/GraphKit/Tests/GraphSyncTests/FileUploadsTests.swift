@@ -321,6 +321,46 @@ import Testing
         #expect(await uploads.snapshot().settled == [hashes[1]])
     }
 
+    /// A person may have corrected the bucket just before. So one file is tried when they ask, also if
+    /// it is the only one and only waits for itself, and a failure makes no wait longer. The look of a
+    /// program makes nothing due.
+    @Test(.timeLimit(.minutes(1)), arguments: [1, 5]) func aPersonAsks(count: Int) async throws {
+        let device = try await TestDevice(front, clock), store = device.store
+        for byte in 1...UInt8(count) { try await addFile(device, byte) }
+        _ = await device.engine.cycle(.now)
+        let tries = Shared(0)
+        front.before { request, key in
+            guard request == .put, key.contains("/blobs/") else { return }
+            tries.change { $0 += 1 }
+            throw ObjectStoreError.http(
+                status: 403, code: "AccessDenied", message: nil, request: "PUT")
+        }
+        let next = try #require(try await device.engine.serveFiles())
+        let before = tries.value
+        clock.advance(by: .seconds(1))
+        #expect(try await store.requestLookInPassing(unlessWithin: .zero))
+        #expect(await device.engine.cycle().hasDiscovered)
+        #expect(try await device.engine.serveFiles() == next)
+        #expect(tries.value == before)
+
+        try await store.requestLook()
+        #expect(await device.engine.cycle().hasDiscovered)
+        for _ in 1...2 {
+            #expect(try await device.engine.serveFiles() == next)
+            #expect(tries.value == before + 1)
+            _ = await device.engine.cycle()
+        }
+        clock.advance(by: next - clock.now)
+        #expect(try await device.engine.serveFiles() == clock.now + .seconds(60))
+        #expect(tries.value == before + 2)
+
+        front.before(nil)
+        try await store.requestLook()
+        #expect(await device.engine.cycle().hasDiscovered)
+        #expect(try await device.engine.serveFiles() == nil)
+        #expect(await bucket.keys.filter(isBlob).count == count)
+    }
+
     /// A flush tries no more files than it takes to see that the bucket takes none, and the next
     /// one begins with others.
     @Test(.timeLimit(.minutes(1))) func flushDuringAPause() async throws {

@@ -225,6 +225,35 @@ import Testing
         await engine.value
     }
 
+    /// While only files don't go up, and everything else goes on, the user learns when they are tried.
+    @Test(.timeLimit(.minutes(5))) func theNextTryOfFiles() async throws {
+        let running = try await device(), store = running.store
+        _ = try await running.device.engine.completeCycle()
+        front.before { request, key in
+            guard request == .put, key.contains("/blobs/") else { return }
+            throw ObjectStoreError.http(
+                status: 403, code: "AccessDenied", message: nil, request: "PUT")
+        }
+        for byte in 1...4 as ClosedRange<UInt8> {
+            let content = try running.device.store.content(Data(repeating: byte, count: 3_000))
+            try await running.device.store.write {
+                try $0.setData(content, of: try $0.createNode())
+            }
+        }
+        let engine = Task { await running.device.engine.run() }
+        defer { engine.cancel() }
+        try await eventually { try await store.activity().nextTry != nil }
+        let kinds = try await store.syncState().lastErrorKinds
+        #expect(!kinds.isEmpty && kinds.allSatisfy { $0 == "files" })
+        let state = try await GraphSyncState(of: store, nil)
+        let now = Date(timeIntervalSince1970: Double(clock.wall) / 1_000)
+        let problems = state.problems(of: store.directory, advice: .ge, now: now)
+        #expect(state.line(problems, now: now)
+            == "Syncing failed. 4 unsynced changes, retry within a minute")
+        engine.cancel()
+        await engine.value
+    }
+
     /// The end of an engine waits for nothing that is only shown, so the next one of the process
     /// clears it.
     @Test(.timeLimit(.minutes(5))) func ofTheEngineBefore() async throws {

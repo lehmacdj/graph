@@ -1002,7 +1002,7 @@ ge = "-"
 
 [[rule]]
 section = "when-discovery-runs"
-text = "That makes nothing else due, so a failed upload keeps its own waiting time;"
+text = "That makes no change due, so an upload that failed keeps its own waiting time."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#looksWhenItIsAsked",
 ]

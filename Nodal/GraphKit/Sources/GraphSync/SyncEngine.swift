@@ -669,6 +669,7 @@ public actor SyncEngine {
             }
             (discoveryFailed, wrongKey) = (false, nil)
             cycle.hasDiscovered = true
+            if state.isLookOfPerson, try await filesToServe() != nil { await parts.files.tryOne() }
             if try await store.syncState().isRetired {
                 // It has found that out, and has read no further.
                 problem = "\(DeviceIsRetired())"

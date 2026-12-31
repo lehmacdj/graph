@@ -245,6 +245,17 @@ actor FileUploads {
     /// The bucket has taken something else, so one file may be tried.
     func endPause() { brake.end = nil }
 
+    /// Begins with one file although a pause or its own wait isn't over, since a person asks, who
+    /// may have corrected the bucket. If it fails, both go on as they were. Otherwise all may go.
+    func tryOne() {
+        let now = options.now()
+        let isTrying = files.inFlight.contains { !files[$0]!.isLarge }
+        if isStopped || isTrying || files.inFlight.count >= options.filesInFlight { return }
+        // It begins anyway.
+        if mayStart(at: now), files.next(at: now) != nil { return }
+        if let hash = files.nextOrWaiting(at: now) { start(hash, isExtra: true) }
+    }
+
     /// Forgets the waits after failures.
     func retryNow() {
         brake = Brake()
@@ -352,7 +363,8 @@ actor FileUploads {
 
     // MARK: One file
 
-    private func start(_ hash: ContentHash) {
+    /// - Parameter isExtra: whether it isn't due (see `tryOne`).
+    private func start(_ hash: ContentHash, isExtra: Bool = false) {
         let sent = FilesToUpload.SentBytes()
         files[hash]?.sent = sent
         files[hash]?.upload = Task {
@@ -362,11 +374,13 @@ actor FileUploads {
             } catch {
                 result = .failure(error)
             }
-            finish(hash, result)
+            finish(hash, result, isExtra: isExtra)
         }
     }
 
-    private func finish(_ hash: ContentHash, _ result: Result<Outcome, any Error>) {
+    private func finish(
+        _ hash: ContentHash, _ result: Result<Outcome, any Error>, isExtra: Bool
+    ) {
         guard var file = files[hash] else { return }
         defer {
             files[hash] = file
@@ -380,6 +394,7 @@ actor FileUploads {
             if outcome == .inBucket {
                 arrived.insert(hash)
                 brake = Brake()
+                if isExtra { retryNow() }
             }
         case .failure(let error):
             // It was only stopped.
@@ -389,11 +404,13 @@ actor FileUploads {
                 progress += 1
             }
             let now = options.now()
-            if failure.isTemporary { brake.addFailure(of: hash, at: now) }
             countOfFailures += 1
-            file.lastFailure = countOfFailures
-            (file.failure, file.retry) = (failure, now + Self.backoff(file.failures))
-            file.failures += 1
+            (file.failure, file.lastFailure) = (failure, countOfFailures)
+            if !isExtra {
+                if failure.isTemporary { brake.addFailure(of: hash, at: now) }
+                file.retry = now + Self.backoff(file.failures)
+                file.failures += 1
+            }
         }
         onProgress()
     }

@@ -133,6 +133,8 @@ enum SyncStateKey {
     static let lastLook = "looked_ms"
     /// The number of the last request for a look.
     static let lookRequested = "look_requested"
+    /// The number of the last such request that a person made.
+    static let lookOfPerson = "look_of_person"
     /// See `LookAnswer`.
     static let lookAnswer = "look_answer"
     /// See `EngineActivity`.

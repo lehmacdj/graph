@@ -198,13 +198,14 @@ Engine caches are not part of the schema. Examples are the retry schedules and E
 
 ### Sync state
 
-`sync_state` belongs to the engine. Clients only read it, apart from raising `look_requested`, deleting `notices` and writing `missing_dismissed`, when the user dismisses them, setting, renewing and deleting `rejoin_requested`, and setting `repair`, which also deletes `repair_report`.
+`sync_state` belongs to the engine. Clients only read it, apart from raising `look_requested`, writing `look_of_person`, deleting `notices` and writing `missing_dismissed`, when the user dismisses them, setting, renewing and deleting `rejoin_requested`, and setting `repair`, which also deletes `repair_report`.
 
 | Key | Value |
 |---|---|
 | `listed_ms` | INTEGER: when the engine last finished a complete listing and had read every segment in it. Absent until the first one |
 | `looked_ms` | INTEGER: when the last complete look into the bucket began, by this device's clock. The beginning, since what came into the bucket after it can be missing here. A device that finds itself retired doesn't write it. Only for display, so the engine goes on if it can't write it [AGENT CHOICE: look-now] |
 | `look_requested` | INTEGER: the number of the last request for a look before the next one is due. A client raises it, and nothing deletes it [AGENT CHOICE: look-now] |
+| `look_of_person` | INTEGER: the number of the last such request that a person made, written with it. A program that doesn't know this key makes requests that count as a program's own, and an engine that doesn't know it only looks [AGENT CHOICE: look-now] |
 | `look_answer` | TEXT: the request that the engine had read before its last look began, and why that look isn't complete, if so. It answers that request and all before it. Numbers, not times, since a clock can jump [AGENT CHOICE: look-now] |
 | `activity` | TEXT: the files that the engine sends and receives, and when it tries again after a failure, as JSON, with the id of the process that wrote it. While files are under way it is written at most every 10 seconds, since each write wakes the programs that show it. An engine leaves it at its end, killed or not, and the next one replaces it, so readers believe it only while that process lives and the engine lock is held. Only for display, like `looked_ms` [AGENT CHOICE: engine-activity] |
 | `repair` | INTEGER. 1: the bucket is to be repaired, and the engine doesn't know yet what it lacks, so it uploads nothing and writes no status of its own. [AGENT CHOICE: nothing-sent-before-the-mark] A client sets it, and so does everything that uses the repair (see Rebuilding and recovery). 2: the engine has marked what the bucket lacks. The engine deletes the key when the repair is done |

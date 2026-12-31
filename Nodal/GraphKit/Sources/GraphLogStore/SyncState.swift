@@ -41,6 +41,8 @@ public struct SyncState: Sendable {
     public var lastLook: Int64?
     /// The last request for a look, if no look has answered it.
     public var lookRequested: Int64?
+    /// Whether a person asked for it.
+    public var isLookOfPerson: Bool
     /// By this device's clock, in milliseconds.
     public var now: Int64
     /// The largest number that a change has.
@@ -108,6 +110,11 @@ extension LogTables {
         return try lookAnswer().map { $0.request >= request } == true ? nil : request
     }
 
+    fileprivate func isLookOfPerson() throws -> Bool {
+        guard let request = try syncState(SyncStateKey.lookOfPerson)?.int64 else { return false }
+        return try lookAnswer().map { $0.request < request } ?? true
+    }
+
     @discardableResult
     fileprivate func addLookRequest() throws -> Int64 {
         let request = (try syncState(SyncStateKey.lookRequested)?.int64 ?? 0) + 1
@@ -142,6 +149,7 @@ extension LogStore {
                 lastListing: try tables.syncState(SyncStateKey.lastListing)?.int64,
                 lastLook: try tables.syncState(SyncStateKey.lastLook)?.int64,
                 lookRequested: try tables.lookRequested(),
+                isLookOfPerson: try tables.isLookOfPerson(),
                 now: options.now(),
                 newestChange: try db.row("SELECT max(n) FROM change")?.int(0) ?? 0,
                 version: try ["PRAGMA data_version", "SELECT total_changes()"].map {
@@ -162,15 +170,20 @@ extension LogStore {
         tellOtherPrograms()
     }
 
-    /// Asks the engine for a look into the bucket before the next one is due. That makes nothing
-    /// else due.
+    /// Asks the engine for a look into the bucket before the next one is due, because a person wants
+    /// it, who may have corrected something there. So one file is tried too, also if uploads pause.
+    /// Nothing else becomes due.
     /// - Parameter end: until when it tries while the database isn't free. No edit waits behind it.
     /// - Returns: the number of the request, for `lookAnswer`.
     @discardableResult
     public func requestLook(by end: ContinuousClock.Instant = .now) async throws -> Int64 {
         while true {
             do {
-                let request = try await transaction(by: .passing) { try tables.addLookRequest() }
+                let request = try await transaction(by: .passing) {
+                    let request = try tables.addLookRequest()
+                    try tables.setSyncState(SyncStateKey.lookOfPerson, request)
+                    return request
+                }
                 announceChange()
                 return request
             } catch GraphStoreError.sqlite(let code, _, _)
@@ -181,7 +194,8 @@ extension LogStore {
         }
     }
 
-    /// The same for somebody who doesn't wait for it. It throws if the database isn't free, and
+    /// Asks for a look on behalf of a program, for which nobody waits, and which makes nothing else
+    /// due. It throws if the database isn't free, and
     /// asks for nothing if a look was complete within that time, or if one is asked for already.
     /// - Returns: whether it has asked.
     @discardableResult

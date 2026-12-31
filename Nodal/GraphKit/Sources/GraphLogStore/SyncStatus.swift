@@ -133,8 +133,8 @@ extension LogStore {
     /// engine's progress.
     public func statusVersion() throws -> StatusVersion {
         let ofProgress = [
-            SyncStateKey.lastLook, SyncStateKey.lookRequested, SyncStateKey.lookAnswer,
-            SyncStateKey.activity, SyncStateKey.uploadProgress,
+            SyncStateKey.lastLook, SyncStateKey.lookRequested, SyncStateKey.lookOfPerson,
+            SyncStateKey.lookAnswer, SyncStateKey.activity, SyncStateKey.uploadProgress,
         ]
         let devices = try devices()
         return try read {

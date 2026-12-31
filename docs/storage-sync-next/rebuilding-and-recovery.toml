@@ -1345,7 +1345,7 @@ gap = "The unusable_objects key is unchecked."
 
 [[rule]]
 section = "moving-a-graph"
-text = "`look_requested` and `look_answer` stay, and the engine answers a request in the new bucket."
+text = "`look_requested`, `look_of_person` and `look_answer` stay, and the engine answers a request in the new bucket."
 ge = "-"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#forgetsTheLastLookIntoAnotherBucket"]
 

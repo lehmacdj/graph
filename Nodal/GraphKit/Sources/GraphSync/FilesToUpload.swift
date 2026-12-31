@@ -136,6 +136,13 @@ struct FilesToUpload {
         return candidates.compactMap(\.self).min(by: Entry.isBefore)?.hash
     }
 
+    /// The first that may begin, or else the one whose time comes first.
+    mutating func nextOrWaiting(at now: ContinuousClock.Instant) -> ContentHash? {
+        if let hash = next(at: now) { return hash }
+        guard let entry = later.first else { return nil }
+        return entry.isLarge && inFlight.contains { all[$0]!.isLarge } ? nil : entry.hash
+    }
+
     /// When the next of those that wait for their time is due, if that is after this one.
     mutating func nextRetry(after now: ContinuousClock.Instant) -> ContinuousClock.Instant? {
         takeDue(at: now)

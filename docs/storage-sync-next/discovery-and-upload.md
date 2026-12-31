@@ -45,7 +45,7 @@ The engine records the missing changes in `sync_state.missing_changes`. The user
 ### When discovery runs
 
 - when the app comes to the foreground, or the service starts;
-- when somebody asks for it: `ge sync now`, "Look now", or a person who comes back to the app, but then at most every 30 seconds. That makes nothing else due, so a failed upload keeps its own waiting time; [AGENT CHOICE: look-now]
+- when somebody asks for it: `ge sync now`, "Look now", or a person who comes back to the app, but then at most every 30 seconds. That makes no change due, so an upload that failed keeps its own waiting time. If a person asks, and not only comes back, one waiting blob is tried (see Blobs: Blobs the remote lacks); [AGENT CHOICE: look-now]
 - after the device uploads, except for the last upload before an engine stops or pauses, which has only 15 seconds;
 - regularly while the app is in the foreground or the service runs. On macOS the interval after a discovery is 30 seconds if the graph changed here or remotely since the previous discovery. Otherwise it doubles, up to 5 minutes.
 
