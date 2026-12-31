@@ -354,6 +354,36 @@ import Testing
         try await store.write { try $0.addNode(node(10)) }
     }
 
+    private func damaged(
+        _ name: String, then sql: String = "SELECT 1"
+    ) async throws -> LogStore {
+        var original = try await original(then: sql)
+        _ = try #require(Self.damages.first { $0.testDescription == name }).apply(&original)
+        let directory = try directory("damaged", of: original.pages)
+        return try LogStore(at: directory, options: scratch.options)
+    }
+
+    @Test func rebuildInPlaceNamesAWrongLength() async throws {
+        let store = try await damaged("the length of the bytes in a row")
+        let before = try await store.state()
+        await #expect {
+            try await store.rebuildFromLog()
+        } throws: {
+            "\($0)".contains(" --into ") && "\($0)".hasSuffix("(damaged-change)")
+        }
+        #expect(try await store.state() == before)
+        #expect(try await store.maintenance() == nil)
+    }
+
+    /// It holds up no other.
+    @Test func uploadsBesideAWrongLength() async throws {
+        let store = try await damaged("the length of the bytes in a row")
+        let (segment, heldBack) = try await store.nextSegment(
+            after: 98, at: 1, file: scratch.root.appending(path: "segment"))
+        #expect(segment != nil && heldBack.map(\.change) == [100])
+        #expect(heldBack.allSatisfy { $0.reason.hasSuffix("(damaged-change)") })
+    }
+
     @Test func nothingToRead() async throws {
         let original = try await original()
         var pages = original.pages

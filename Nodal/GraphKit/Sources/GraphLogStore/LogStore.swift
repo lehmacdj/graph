@@ -885,7 +885,10 @@ public actor LogStore {
             let verdict = try LogOperation.read(bytes, onAction: onAction)
             guard verdict.id == id else { throw LogStoreError.damagedChange(name) }
             return (bytes, verdict)
-        } catch GraphStoreError.sqlite(let code, _, _) where code & 0xff == 11 /* SQLITE_CORRUPT */ {
+        } catch GraphStoreError.sqlite(let code, _, _)
+            where [11 /* SQLITE_CORRUPT */, 18 /* SQLITE_TOOBIG */].contains(code & 0xff)
+        {
+            // No program stores a value that SQLite finds too long to read.
             throw LogStoreError.damagedChange(name)
         }
     }
