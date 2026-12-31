@@ -479,6 +479,42 @@ import Testing
         #expect(await bucket.keys.filter(isBlob).count == 5)
     }
 
+    /// That the bucket can be reached again doesn't say that the connection holds for a large file.
+    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    func aLargeFileAfterALostConnection(wasCutOff: Bool) async throws {
+        let device = try await TestDevice(front, clock), store = device.store
+        try await addFile(device, size: Int(FileUploads.largeSize) + 1)
+        _ = await device.engine.cycle(.now)
+        let lost = Shared<InMemoryObjectStore.Request?>(wasCutOff ? .put : .head), puts = Shared(0)
+        let isOffline = Shared(false)
+        front.before { request, key in
+            if request == .put, isBlob(key) { puts.change { $0 += 1 } }
+            if isOffline.value || request == lost.value, isBlob(key) || isOffline.value {
+                throw InMemoryObjectStore.Fault(request).error
+            }
+        }
+        let next = try #require(try await device.engine.serveFiles())
+        let before = puts.value
+        #expect(before == (wasCutOff ? 1 : 0))
+        lost.change { $0 = nil }
+        var end = next
+        for isLost in [true, false] {
+            isOffline.change { $0 = isLost }
+            clock.advance(by: isLost ? next - clock.now : .seconds(1))
+            #expect(try await store.requestLookInPassing(unlessWithin: .zero))
+            #expect(await device.engine.cycle().hasDiscovered == !isLost)
+            // Its next try is the HEAD that fails without a connection.
+            if isLost { end = try #require(try await device.engine.serveFiles()) }
+        }
+        #expect(try await device.engine.serveFiles() == (wasCutOff ? end : nil))
+        #expect(puts.value == (wasCutOff ? before : 1))
+        // A person can know better.
+        try await store.requestLook()
+        #expect(await device.engine.cycle().hasDiscovered)
+        #expect(try await device.engine.serveFiles() == nil)
+        #expect(await bucket.keys.filter(isBlob).count == 1)
+    }
+
     /// Files of these sizes, each named by a change of its own.
     private func add(
         _ sizes: [Int], from number: Int = 0, to uploads: FileUploads, of device: TestDevice

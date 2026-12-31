@@ -291,11 +291,13 @@ actor FileUploads {
 
     /// Forgets the waits after failures.
     /// - Parameter isBucketBack: whether the failures are over too.
-    func retryNow(isBucketBack: Bool = false) {
+    /// - Parameter isStable: whether the connection may hold for a file that was cut off.
+    func retryNow(isBucketBack: Bool = false, isStable: Bool = true) {
         brake = Brake(wasOn: brake.isRefusing && !isBucketBack)
         for (hash, file) in files.all where file.failure != nil || file.failures > 0 {
+            if file.wasCutOff, !isStable { continue }
             var file = file
-            (file.failures, file.retry) = (0, nil)
+            (file.failures, file.retry, file.wasCutOff) = (0, nil, false)
             if isBucketBack { (file.failuresInARow, file.firstRetry) = (0, nil) }
             files[hash] = file
         }
@@ -434,6 +436,7 @@ actor FileUploads {
             files[hash] = file
             settleRepair(of: hash)
         }
+        let isSending = file.sent?.bytes != nil
         (file.upload, file.sent) = (nil, nil)
         switch result {
         case .success((let outcome, let isSent)):
@@ -457,6 +460,9 @@ actor FileUploads {
             countOfFailures += 1
             (file.failure, file.lastFailure) = (failure, countOfFailures)
             file.failuresInARow += 1
+            if isSending, file.isLarge, (error as? ObjectStoreError)?.mayHaveWritten == true {
+                file.wasCutOff = true
+            }
             if !isExtra {
                 if failure.isTemporary {
                     brake.addFailure(of: hash, wasTry: wasTry, at: now, newest: newestChange)
@@ -489,6 +495,7 @@ actor FileUploads {
         // Each attempt sends the whole file, also if only the answer was lost. The next try finds
         // that out first, with a HEAD.
         if size(of: hash) > Self.largeSize { remote.retries.attempts = 1 }
+        sent.set(0)
         if try await remote.upload(hash, from: blobs, cache: options.cache, onSent: sent.set) {
             try await store.addUploadedBlob(tag(hash))
             return (.inBucket, true)

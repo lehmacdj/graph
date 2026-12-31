@@ -565,6 +565,22 @@ ge = "-"
 
 [[rule]]
 section = "blobs-the-remote-lacks"
+text = "A blob of over 16 MiB whose sending was cut off keeps its own backoff then."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#aLargeFileAfterALostConnection",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "one that has failed only at the HEAD doesn't wait."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#aLargeFileAfterALostConnection",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
 text = "When a person asks for a look, who may just have corrected the bucket, one blob is tried at once, although a pause or its own backoff isn't over. If that fails, both go on as they were. Otherwise all may go. The app's own look at a return does none of this"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#aPersonAsks",

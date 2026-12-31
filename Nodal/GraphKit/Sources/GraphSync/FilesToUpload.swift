@@ -28,6 +28,8 @@ struct FilesToUpload {
         var retry: ContinuousClock.Instant?
         /// What `retry` was after its last failure.
         var firstRetry: ContinuousClock.Instant?
+        /// Whether the connection once didn't hold until all of a large file was sent.
+        var wasCutOff = false
         /// The number of its last failure among those of all files. Whatever has failed goes behind
         /// the others, so that files which always fail don't keep them from their turn.
         var lastFailure = 0
@@ -49,10 +51,10 @@ struct FilesToUpload {
         }
     }
 
-    /// Grows while a request sends a file.
+    /// Grows while a request sends a file. Nil before that.
     final class SentBytes: Sendable {
-        private let value = Mutex<Int64>(0)
-        var bytes: Int64 { value.withLock { $0 } }
+        private let value = Mutex<Int64?>(nil)
+        var bytes: Int64? { value.withLock { $0 } }
         func set(_ bytes: Int64) { value.withLock { $0 = bytes } }
     }
 

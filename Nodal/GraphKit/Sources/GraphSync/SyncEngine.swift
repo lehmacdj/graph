@@ -676,7 +676,7 @@ public actor SyncEngine {
                 (nextUpload, failures) = (nil, 0)
                 (nextRepair, repairFailures) = (nil, 0)
                 await parts.uploader.retryNow()
-                await parts.files.retryNow(isBucketBack: true)
+                await parts.files.retryNow(isBucketBack: true, isStable: false)
             }
             (discoveryFailed, wrongKey) = (false, nil)
             cycle.hasDiscovered = true
