@@ -261,6 +261,30 @@ import Testing
         try await expectEqual(a, b)
     }
 
+    /// The bucket that has the change is no longer the one that the next engine would read.
+    @Test(arguments: [false, true]) func onItsWayElsewhere(isAsked: Bool) async throws {
+        let (a, b) = try await base.pair()
+        _ = try await lose(.newest, from: a, writtenBy: b)
+        let before = await a.entry
+        let place = try await a.store.syncState().place, id = try await a.id()
+        try await a.change { entry in
+            entry?.remote = newOptions
+            guard isAsked, let new = entry?.place else { return }
+            entry?.origin = GraphOrigin(.move, from: place, to: new, device: id)
+        }
+        await a.stopEngine()
+        await #expect {
+            _ = try await a.recovery.rebuild()
+        } throws: {
+            "\($0)".contains(isAsked ? "asked for already" : "its configuration names ")
+                && "\($0)".hasSuffix("(log-incomplete)")
+        }
+        await a.set(before)
+        #expect(try await a.recovery.rebuild())
+        try await base.world.settle([a, b])
+        try await expectEqual(a, b)
+    }
+
     /// The engine goes on with a rebuild that nobody asked it for, so a notice tells the user, also
     /// if the program was killed after any of its transactions.
     @Test(arguments: 1...5) func whileItIsInterrupted(commitsBeforeKill: Int) async throws {

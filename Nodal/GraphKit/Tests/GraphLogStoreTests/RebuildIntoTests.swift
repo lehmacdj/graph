@@ -151,6 +151,22 @@ import Testing
             reason: "it is missing, and it may not be uploaded (blob-missing)")])
     }
 
+    /// The files are kept as before. A retired device is out of the graph already, so the user
+    /// isn't told to retire it.
+    @Test func whatTheOldDeviceWas() async throws {
+        let old = try await graph()
+        try await old.run("""
+            UPDATE meta SET value = 'synced' WHERE key = 'mode';
+            UPDATE meta SET value = 1 WHERE key = 'pin_all';
+            INSERT INTO device (device, count, read_to, retired_ms)
+              SELECT value, 0, 0, 1 FROM meta WHERE key = 'device_id'
+            """)
+        let made = try await rebuild()
+        #expect(made.device == nil)
+        let new = try LogStore(at: target, options: scratch.options)
+        #expect(try await new.keepsAllFiles())
+    }
+
     /// Whatever isn't sure to be in the bucket is named.
     @Test(arguments: [
         ("INSERT INTO sync_state VALUES ('missing_files', '[\"HASH\"]')", "lacked it"),
