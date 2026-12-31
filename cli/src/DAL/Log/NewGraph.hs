@@ -32,7 +32,7 @@ import System.Directory
     listDirectory,
     renameDirectory,
   )
-import System.FilePath (takeDirectory, takeFileName)
+import System.FilePath (takeDirectory, takeExtension, takeFileName)
 
 -- | What makes the graph
 data Making = Import | Backup
@@ -108,13 +108,16 @@ checkNothingAt making target =
 -- | The name of the directory in which a graph is built, up to a number: whoever
 -- finds it after a loss of power knows from it what it is
 buildPrefix :: Making -> FilePath -> FilePath
-buildPrefix making target =
-  "." <> takeFileName target <> case making of
-    Import -> ".importing"
-    Backup -> ".backing-up"
+buildPrefix making target = "." <> takeFileName target <> extension making
+
+extension :: Making -> FilePath
+extension = \case
+  Import -> ".importing"
+  Backup -> ".backing-up"
 
 -- | Refuse a place for the new graph that can't be used, before any work, and
--- name what a killed import or backup to the same place left. Both paths are
+-- name what killed imports or backups left beside it, under any name, since
+-- somebody who tries again may choose another one. Both paths are
 -- absolute, and there is a directory at the source. Warn of a place that isn't a
 -- good one.
 checkPlaces :: Making -> FilePath -> FilePath -> IO ()
@@ -152,14 +155,18 @@ checkPlaces making source target = do
         <> pack (parent </> name)
         <> " is left from "
         <> article
-        <> " that was killed, unless one to the same place is running now (unfinished-"
+        <> " that was killed, unless one is running now (unfinished-"
         <> name' making
         <> "). Nothing uses it, so you can delete it"
   warnOfProtectedFolder target
   where
     parent = takeDirectory target
     article = (if making == Import then "an " else "a ") <> name' making
-    isLeft name = maybe False (all isDigit) (stripPrefix (buildPrefix making target) name)
+    isLeft name =
+      "." `isPrefixOf` name
+        && any
+          (\number -> not (null number) && all isDigit number)
+          (stripPrefix (extension making) (takeExtension name))
 
 -- | Have the action make the graph in the directory that it is given, which
 -- isn't there yet, and move that to the target once it is complete. The action

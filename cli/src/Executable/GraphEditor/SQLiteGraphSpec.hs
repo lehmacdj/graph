@@ -394,9 +394,11 @@ spec_sqliteGraph = againIfGeIsKilled do
   it "says what looks different after an import, and what a killed one left" $ inScratch \scratch -> do
     -- with a source whose path file(1) would take for an option
     let (source, dir) = (scratch </> "-s.g", scratch </> "g")
-        left = scratch </> ".g.importing1"
+        left = [".g.importing1", ".other.sqlite.importing23"]
+        -- of a user, or of something else
+        others = [".g.importing", "g.importing1", ".g.backing-up1"]
     _ <- geNew ["--new", source, "-e", "mk #book/first/x; mk #book/description"]
-    createDirectory left
+    for_ (left <> others) (createDirectory . (scratch </>))
     environment <- getEnvironment
     (code, out, err) <-
       withSystemTempDirectory "ge-data" \dataHome ->
@@ -408,11 +410,13 @@ spec_sqliteGraph = againIfGeIsKilled do
     (code, null out) `shouldBe` (ExitSuccess, False)
     doesPathExist (dir </> "graph.sqlite3") `shouldReturn` True
     decodeUtf8 (toStrict err) `shouldSatisfy` \said ->
-      all (`isInfixOf` said) [", 11 edges and", "nothing needs you", "(edges-not-members)", ".g.importing1 is left", "(unfinished-import)", "details: " :: Text]
+      all (`isInfixOf` said) [", 11 edges and", "nothing needs you", "(edges-not-members)", "(unfinished-import)", "details: " :: Text]
+    [name | line <- lines (decodeUtf8 (toStrict err)), " is left from an import " `isInfixOf` line, name <- left <> others, ("/" <> pack name <> " is left") `isInfixOf` line]
+      `shouldBe` left
     written <- readFile (dir <> ".import.txt")
     decodeUtf8 written `shouldSatisfy` \text ->
       all (`isInfixOf` text) ["- 1 member edge added where a tag", "-\"description\"-> " :: Text]
-    listDirectory scratch >>= (`shouldMatchList` ["-s.g", "g", "g.import.txt", ".g.importing1"])
+    listDirectory scratch >>= (`shouldMatchList` (["-s.g", "g", "g.import.txt"] <> left <> others))
   -- (ge warns only where these folders are protected)
   onMacOS . it "warns of a new SQLite graph where macOS may sync it or keep the service out" $ inScratch \scratch -> do
     let source = scratch </> "s.g"
