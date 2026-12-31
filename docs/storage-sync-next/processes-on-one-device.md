@@ -20,6 +20,7 @@ Every program on a device opens the same copy of a graph. On a Mac these are `ge
 - APFS refuses to write while it still shows about 34 MB as free, so 0 would never be seen. Between the two, syncing can still work although the status says that it doesn't. [AGENT CHOICE: full-disk-by-free-space]
 - How long ago the engine last wrote is no sign of it, since a Mac that slept and a slow download look the same. [AGENT CHOICE: full-disk-by-free-space]
 - Once there is room, the next cycle of the engine tries at once what failed meanwhile, whose pause can have grown to an hour. [AGENT CHOICE: full-disk-by-free-space]
+- For that, the engine counts its own temporary files as free. Otherwise, the end of a sealed file that couldn't be sent would look like new room, and it would be sealed and sent again without a pause. [AGENT CHOICE: full-disk-by-free-space]
 
 `sync.lock`, `long-write.lock` and `waiting-edit.lock` aren't channels either. They are lock files because the kernel releases them if their holder crashes. A row in the database couldn't do that. `sync.lock` keeps engines and recoveries apart, and shows clients whether one of them is running. The other two are described in Writing and applying changes: Waiting writers. [AGENT CHOICE: long-write-lock]
 

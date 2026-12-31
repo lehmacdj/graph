@@ -830,6 +830,75 @@ import Testing
         #expect(try await device.engine.serveFiles() == end)
     }
 
+    /// No file can be sealed, as on a full disk, so not each of them is tried, and no change is blocked
+    /// because of its own file.
+    @Test(.timeLimit(.minutes(1))) func pausesWhileNothingCanBeSealed() async throws {
+        let device = try await TestDevice(front, clock)
+        for byte in 1...12 as ClosedRange<UInt8> { try await addFile(device, byte) }
+        _ = await device.engine.cycle(.now)
+        let heads = Shared(0), cache = device.cache.path
+        front.before { request, key in
+            if request == .head, key.contains("/blobs/") { heads.change { $0 += 1 } }
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: cache)
+        defer {
+            try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cache)
+        }
+        for (count, wait) in [(3, 30), (4, 60), (5, 120)] {
+            #expect(try await device.engine.serveFiles() == clock.now + .seconds(wait))
+            #expect(heads.value == count)
+            let cycle = await device.engine.cycle()
+            #expect(cycle.error?.contains("there is no permission for it (errno 13)") == true)
+            #expect(try await device.store.notices() == [])
+            clock.advance(by: .seconds(wait))
+        }
+        try FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: cache)
+        #expect(try await device.engine.serveFiles() == nil)
+        #expect(await bucket.keys.filter(isBlob).count == 12)
+    }
+
+    /// A sealed file fills the disk until it has failed. That isn't room that somebody made, so its
+    /// wait goes on.
+    @Test(.timeLimit(.minutes(1))) func aSealedFileFillsTheDisk() async throws {
+        let cache = Shared(URL?.none), others = Shared<Int64>(0), size = Int(FileUploads.largeSize) + 1
+        let device = try await TestDevice(front, clock, ofStore: {
+            $0.availableSpace = { _ in
+                let files = try? cache.value.map {
+                    try FileManager.default.contentsOfDirectory(
+                        at: $0, includingPropertiesForKeys: nil)
+                }
+                let sizes = (files ?? []).map { Int64((try? Data(contentsOf: $0))?.count ?? 0) }
+                return LogStore.leastFreeSpace + 10_000_000 - sizes.reduce(0, +) - others.value
+            }
+        })
+        cache.change { [url = device.cache] in $0 = url }
+        try await addFile(device, size: size)
+        _ = await device.engine.cycle(.now)
+        let puts = Shared(0), wasFull = Shared(false), engine = device.engine, store = device.store
+        front.before { request, key in
+            guard request == .put, key.contains("/blobs/") else { return }
+            puts.change { $0 += 1 }
+            wasFull.change { $0 = store.isDiskFull() }
+            _ = await engine.cycle()
+            throw Self.refusal
+        }
+        let next = clock.now + .seconds(30)
+        for _ in 1...3 {
+            #expect(try await device.engine.serveFiles() == next)
+            _ = await device.engine.cycle()
+        }
+        #expect(wasFull.value)
+        #expect(puts.value == 1)
+
+        // Room that somebody made ends it.
+        for space in [20_000_000, 0] as [Int64] {
+            others.change { $0 = space }
+            _ = await device.engine.cycle()
+        }
+        _ = try await device.engine.serveFiles()
+        #expect(puts.value == 2)
+    }
+
     /// Without a connection, no try seals a large file, which would write it to the disk.
     @Test(.timeLimit(.minutes(1))) func largeFileOffline() async throws {
         let device = try await TestDevice(front, clock)

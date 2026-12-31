@@ -102,6 +102,12 @@ ge = "-"
 
 [[rule]]
 section = "the-database-is-the-channel"
+text = "For that, the engine counts its own temporary files as free."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#aSealedFileFillsTheDisk"]
+ge = "-"
+
+[[rule]]
+section = "the-database-is-the-channel"
 text = "On receiving it, a process compares `PRAGMA data_version`, which changes only when another connection commits, and reads again whatever it watches."
 app = [
   "Nodal/NodalTests/LogGraphRepositoryTests.swift#followsChangesOfThisStoreAndOthers",

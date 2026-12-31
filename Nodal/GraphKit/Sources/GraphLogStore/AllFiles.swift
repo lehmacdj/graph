@@ -43,7 +43,10 @@ extension LogStore {
     static let leastFreeSpace: Int64 = 50_000_000
 
     /// Whether the engine may be unable to write the database, so that it can't say so there.
-    public nonisolated func isDiskFull() -> Bool { freeSpace().map { $0 < Self.leastFreeSpace } ?? false }
+    /// - Parameter temporary: how many bytes of the disk will be free again without anybody's help.
+    public nonisolated func isDiskFull(besides temporary: Int64 = 0) -> Bool {
+        freeSpace().map { $0 + temporary < Self.leastFreeSpace } ?? false
+    }
 
     public func keepsAllFiles() throws -> Bool { try read { try tables.keepsAllFiles() } }
 

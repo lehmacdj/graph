@@ -205,8 +205,17 @@ public actor SyncEngine {
 
     /// The database can't tell others that the disk has become full, nor always that it has room
     /// again. With room, what failed for the lack of it can work now, and waits no longer.
+    ///
+    /// The engine's own temporary files don't count. If a sealed file filled the disk and couldn't be
+    /// sent, its end would look like new room, and all files would be sealed and sent again at once.
     private func lookAtTheDisk() async {
-        if store.isDiskFull() == isDiskFull { return }
+        let keys: Set<URLResourceKey> = [.fileAllocatedSizeKey]
+        let files = try? FileManager.default.contentsOfDirectory(
+            at: options.cache, includingPropertiesForKeys: Array(keys))
+        let sizes = (files ?? []).map {
+            Int64((try? $0.resourceValues(forKeys: keys))?.fileAllocatedSize ?? 0)
+        }
+        if store.isDiskFull(besides: sizes.reduce(0, +)) == isDiskFull { return }
         isDiskFull.toggle()
         DarwinNotification.post(Self.startedNotification)
         if !isDiskFull { await endWaits() }

@@ -617,6 +617,15 @@ ge = "-"
 
 [[rule]]
 section = "blobs-the-remote-lacks"
+text = "That a blob can't be sealed because of the engine's cache, as on a full disk, counts like a failure of the bucket"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#pausesWhileNothingCanBeSealed",
+]
+ge = "-"
+gap = "The test takes the permission away instead of filling the disk."
+
+[[rule]]
+section = "blobs-the-remote-lacks"
 text = "The status says such a failure of a blob until the blob's own backoff is over, and longer only while the bucket takes no blobs, or once the blob has failed three times."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#errorsThatAreOver",
