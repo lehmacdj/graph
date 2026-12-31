@@ -599,8 +599,10 @@ extension LogStore {
                 == "“Enable sync” in the sync settings replaces it")
         }
         let key = GraphKeys(graph: graph, key: try GraphKey.random()).id
-        #expect(app(WrongGraphKey(object: "o", found: key, expected: key)).contains(
-            "with “Merge into another graph” in the sync settings. Otherwise"))
+        #expect(app(WrongGraphKey(object: "o", found: key, expected: key)).hasSuffix(
+            "with “Merge into another graph” in the sync settings. Otherwise, if no other device syncs "
+                + "with this bucket and you need nothing that is in it, delete the object o "
+                + "(wrong-graph-key)"))
         #expect(SyncAdvice.app.adapted("It waits until `ge sync resume '/graphs/my notes'`", of: directory)
             == "It waits until you choose “Resume” in the sync settings")
         #expect(SyncAdvice.app.adapted(

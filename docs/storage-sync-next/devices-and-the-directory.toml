@@ -489,10 +489,12 @@ ge = "-"
 
 [[rule]]
 section = "the-directory"
-text = "The text says that the user can merge into the graph that is there if they have its key, and otherwise delete the object, if nothing in the bucket is needed."
+text = "The text says that the user can merge into the graph that is there if they have its key, and otherwise delete the object, if no other device syncs with the bucket and nothing in it is needed."
 ge = "-"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#directoryOfAnotherKeyIsLeftAlone"]
-gap = "Two words of the text are checked, not what it says."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#directoryOfAnotherKeyIsLeftAlone",
+  "Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#namesTheSettingsInsteadOfCommands",
+]
 
 [[rule]]
 section = "the-directory"

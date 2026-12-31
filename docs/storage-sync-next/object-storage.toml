@@ -1025,14 +1025,12 @@ section = "how-readers-check-a-segment"
 text = "delete it in the bucket, and then run `ge sync repair` on every device"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatCannotBeUsed"]
 ge = "-"
-gap = "Only the repair instruction is asserted."
 
 [[rule]]
 section = "how-readers-check-a-segment"
 text = "If only this device reports it, the downloads were probably damaged, and nothing should be deleted."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#invalidSegmentIsTriedAgain"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatCannotBeUsed"]
 ge = "-"
-gap = "Only the beginning of the advice is asserted."
 
 [[rule]]
 section = "how-readers-check-a-segment"

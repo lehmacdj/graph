@@ -481,11 +481,14 @@ func testStatus(
         await #expect(throws: error) { try await remote.directory() }
         await #expect(throws: error) { try await remote.addToDirectory([testDevice(1)]) }
         #expect(await store.object(key) == bytes)
-        for part in [
-            key, other.id.hex, testKeys().id.hex, "(wrong-graph-key)", "--merge", "delete",
-        ] {
-            #expect("\(error)".contains(part))
-        }
+        let text = """
+            The list of the graph's devices in the bucket was encrypted with the key \(other.id.hex), \
+            but this device has the key \(testKeys().id.hex) for the graph, so it doesn't sync. If you \
+            have the other key, you can merge into the graph that is there, with ge sync join --merge. \
+            Otherwise, if no other device syncs with this bucket and you need nothing that is in it, \
+            delete the object \(key) (wrong-graph-key)
+            """
+        #expect("\(error)" == text)
 
         let status = try other.seal(testStatus(1).encoded(), as: .status(testDevice(1)))
         try await store.put(remote.key(.status(testDevice(1))), .data(status))

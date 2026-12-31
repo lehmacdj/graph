@@ -418,7 +418,6 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#objectsThatCantBeUsed",
 ]
 ge = "-"
-gap = "Only repair of a damaged remote file is checked."
 
 [[rule]]
 section = "uploading"

@@ -460,7 +460,7 @@ actor Discovery {
         guard try await store.noteFailure(of: segment, isJunk: error is JunkObject) else {
             return false
         }
-        try await reportInvalid(segment, describe(error))
+        try await reportInvalid(segment, (error as? JunkObject)?.reason ?? describe(error))
         return true
     }
 

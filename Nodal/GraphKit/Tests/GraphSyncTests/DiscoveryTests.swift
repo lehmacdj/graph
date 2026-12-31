@@ -335,8 +335,11 @@ import Testing
         #expect(try await readTo(1) == 4)
         let notices = try await notices(.invalidSegment)
         #expect(notices.count == 2)
-        #expect(notices[1].contains(remote.key(junk)))
-        #expect(notices[1].contains("ge sync repair on every device"))
+        #expect(notices[1].hasSuffix(
+            "the object \(remote.key(junk)) can't be used: it is too short (8 bytes). If other devices "
+                + "report it too, delete it in the bucket, then run ge sync repair on every device. If "
+                + "only this one does, its downloads were probably damaged, and nothing should be deleted "
+                + "(invalid-segment)"))
         // Each is fetched only once more, however often discovery runs.
         try await announce(testStatus(1, count: 5))
         let before = await bucket.requestCounts

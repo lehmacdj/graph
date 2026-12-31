@@ -279,8 +279,8 @@ public struct WrongGraphKey: Error, Equatable, CustomStringConvertible, Localize
         "The list of the graph's devices in the bucket was encrypted with the key \(found.hex), but "
             + "this device has the key \(expected.hex) for the graph, so it doesn't sync. If you "
             + "have the other key, you can merge into the graph that is there, with ge sync join "
-            + "--merge. Otherwise delete the object \(object), if you need nothing that is in the "
-            + "bucket (wrong-graph-key)"
+            + "--merge. Otherwise, if no other device syncs with this bucket and you need nothing that "
+            + "is in it, delete the object \(object) (wrong-graph-key)"
     }
 
     public var errorDescription: String? { description }
