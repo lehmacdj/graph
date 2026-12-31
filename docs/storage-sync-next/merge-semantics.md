@@ -73,17 +73,15 @@ Data conflicts in use says how nodes that survive a deletion are shown, and Labe
 
 So two devices that concurrently write the same content, or that both delete, make no conflict. The register still keeps both tags, and the next write replaces both. This is a rule for reading, not part of the format. A replaces list names tags and not contents, because naming contents would also kill a version with that content that the writer never saw.
 
-Conflicting data is shown with every version and never resolved silently.
-
 **What writers write:**
 
 - A set-data replaces exactly the versions of its node that its writer saw. A command that reads and writes in one transaction lists the versions current in that transaction. `vi` lists the versions that it read before the editor started. The app lists the versions it showed when the user acted. A version that arrived meanwhile stays current, and the node is in conflict.
 - A writer never lists a version that it did not see, since that would silently drop a concurrent edit.
 - A write that would not change the value writes nothing, provided the node is not in conflict. The one exception is `mg --keep`. On a conflicted node, choosing a version always writes, even when that version is already one of the current ones. Deleting a node's data writes nothing when it has none. Deleting the node itself follows Deleting a node.
-- Resolving a conflict writes one new version with the chosen content, or a deletion, that replaces all the versions the writer saw. It needs no download. It does not only kill the other versions: two devices that resolved one conflict in opposite ways would then kill each other's choice and leave no data. With new versions, their two choices are in conflict again.
+- Resolving a conflict writes one new version with the chosen content, or a deletion, that replaces all the versions the writer saw. Data conflicts in use (`ge`) says why it must not only kill the other versions.
 - A change may hold several set-data actions for one node, each with its own replaces list.
 
-A conflict is never represented as an automatic split into several nodes. Splitting is an explicit command. Data conflicts in use says how versions are named, shown, resolved and split.
+Data conflicts in use says how versions are named, shown, resolved and split.
 
 **Lone deletions are kept.** A node whose only current versions are deletions keeps them in the local tables. No device drops them on its own. [AGENT CHOICE: lone-deletion-versions] A device that dropped one could no longer name it in the replaces list of its next version, and a device that still held it would then show a conflict that the first one doesn't. So dropping them can't be a local step. [AGENT CHOICE: lone-deletion-versions]
 
@@ -102,16 +100,14 @@ They are defined by `IsCreated` and `IsModified` in Graph.lean, for changes that
 
 The original creation of every node must stay in the history, so that creation times remain part of it.
 
-The node-file import writes every instant that the date tree has for a node, so the earliest is its creation time and the latest its modification time (see Imports, types and migration: Importing node files).
-
 ## Label text and twins
 
-**Writers normalize.** A label's text is the data of a node: of the plain label itself, or of a name node. Every writer converts label text to Unicode NFC before writing it. The data is exactly the UTF-8 bytes of that text, with no U+0000. The text may have any length. Beyond the writers' 1 KiB default for inline content, it is a blob like any other data. Tag names are label text, so they are normalized too, in the app as well.
+**Writers normalize.** A label's text is the data of a node: of the plain label itself, or of a name node. Every writer converts label text to Unicode NFC before writing it. The data is exactly the UTF-8 bytes of that text, with no U+0000. For its length, see Labels and system nodes: Label texts on a device. Tag names are label text, so they are normalized too, in the app as well.
 
 After that, texts are compared exactly, as their bytes. Labels that are not NFC in node files change when they are imported. This rule binds writers and is not checked by the format. A label's text can also be edited as ordinary data, and Labels and system nodes says what happens to text that is not normalized, and which bytes count as a label's text.
 
-**Matching by hash.** A typed text is converted to NFC and matched by its SHA-256 hash, through the index on the hashes of current versions. So a label is found, used and not duplicated even where its content hasn't been downloaded. Showing the text, or testing it against a pattern, needs the content.
+**Matching by hash.** A typed text is converted to NFC and matched by its SHA-256 hash, through the index on the hashes of current versions (see Labels and system nodes: Typing labels). Showing the text, or testing it against a pattern, needs the content.
 
 **Twins.** Two plain labels with the same text are **twins**. They arise when two devices create the same plain label concurrently, or when two graphs are put together. The merge knows nothing of twins: they are separate nodes with separate ids, data and edges, and `(s, P1, o)` and `(s, P2, o)` are two edges with their own tags. Nothing merges twins automatically.
 
-Readers compare plain labels by hash, count twins as one label and read them together. A writer uses one of them, the one whose id comes first in code point order. Because this is a rule for reading, it can't affect whether devices converge. `mg` folds twins by hand (see Commands that rearrange facts). Labels and system nodes says how commands treat them.
+Readers compare plain labels by hash, count twins as one label and read them together. A writer uses one of them, the one whose id comes first in code point order. Because this is a rule for reading, it can't affect whether devices converge. Labels and system nodes says how commands treat them.
