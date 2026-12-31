@@ -602,7 +602,10 @@ gap = "The test drives the embedded service directly."
 [[rule]]
 section = "the-ios-app"
 text = "When the app goes to the background, the engine cuts a segment and finishes uploading it under `beginBackgroundTask`."
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#stopsAndStartsAgain"]
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#stopsAndStartsAgain",
+  "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#stopWaitsForTheLastUpload",
+]
 ge = "-"
 gap = "The final upload is checked without the UIKit background task."
 

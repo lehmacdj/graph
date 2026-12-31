@@ -76,11 +76,12 @@ private struct App {
     }
 }
 
-/// A bucket in memory whose uploads never end while `hangs`, and whose files can't be downloaded
+/// A bucket in memory whose uploads take `time` while `hangs`, by default for ever, and whose files can't be downloaded
 /// any more after `filesToRead`.
 private final class HangingBucket: ObjectStore {
     let objects = InMemoryObjectStore()
     let hangs = Mutex(false)
+    let time = Mutex(Duration.seconds(1_000))
     let filesToRead = Mutex(Int.max)
     /// How many of those requests hang now.
     let hangingReads = Mutex(0)
@@ -92,7 +93,7 @@ private final class HangingBucket: ObjectStore {
     ) async throws -> WriteResult {
         if hangs.withLock({ $0 }) {
             isHanging.withLock { $0 = true }
-            try await Task.sleep(for: .seconds(1_000))
+            try await Task.sleep(for: time.withLock { $0 })
         }
         return try await objects.put(key, content, if: condition, onProgress: onProgress)
     }
@@ -178,6 +179,20 @@ private final class HangingBucket: ObjectStore {
         await service.stop().value
         let own = try await store.syncState().device
         #expect(try await store.devices().first { $0.device == own }?.name == "phone")
+    }
+
+    /// Nothing is cut short unless the system says that the time is up.
+    @Test func stopWaitsForTheLastUpload() async throws {
+        let app = App(), store = try await app.create("g"), service = app.service
+        await service.start().value
+        try await eventually("everything is sent") { try await store.unsentChanges().count == 0 }
+        app.bucket.time.withLock { $0 = .seconds(1) }
+        app.bucket.hangs.withLock { $0 = true }
+        try await store.write { _ = try $0.createNode() }
+        try await eventually("an upload is under way") { app.bucket.isHanging.withLock { $0 } }
+        #expect(try await store.unsentChanges().count == 1)
+        await service.stop().value
+        #expect(try await store.unsentChanges().count == 0)
     }
 
     /// Reading works, so nothing else would say why the graph doesn't sync.
