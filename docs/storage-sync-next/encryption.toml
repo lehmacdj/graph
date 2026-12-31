@@ -356,12 +356,21 @@ formal = [
 
 [[rule]]
 section = "envelope"
-text = "a swapped object is noticed at its first chunk"
+text = "a swapped object fails at its first chunk"
 formal = ["encryption.json#moved-large-blob"]
-app = [
-  "Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#movedObjectFailsAtItsFirstChunk",
-  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#movedObjectIsNotReadToItsEnd",
-]
+app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#movedObjectFailsAtItsFirstChunk"]
+
+[[rule]]
+section = "envelope"
+text = "a reader that fetches it in parts needs only the first part to notice"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#movedObjectIsNotReadToItsEnd"]
+ge = "-"
+
+[[rule]]
+section = "envelope"
+text = "the folder of a graph can then be copied to another prefix"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#copiedToAnotherPrefix"]
+ge = "-"
 
 [[rule]]
 section = "envelope"
