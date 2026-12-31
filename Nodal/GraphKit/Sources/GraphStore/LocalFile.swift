@@ -84,6 +84,8 @@ package struct FileID: Hashable {
         guard stat(path, &status) == 0 else { return nil }
         (device, file) = (status.st_dev, status.st_ino)
     }
+
+    package func isOnVolume(of other: FileID) -> Bool { device == other.device }
 }
 
 /// An absolute path with symbolic links, `.` and `..` resolved, and spelled as the file

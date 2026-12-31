@@ -220,16 +220,23 @@ public actor SyncEngine {
     /// The engine's own temporary files don't count. If a sealed file filled the disk and couldn't be
     /// sent, its end would look like new room, and all files would be sealed and sent again at once.
     private func lookAtTheDisk() async {
-        let keys: Set<URLResourceKey> = [.fileAllocatedSizeKey]
-        let files = try? FileManager.default.contentsOfDirectory(
-            at: options.cache, includingPropertiesForKeys: Array(keys))
-        let sizes = (files ?? []).map {
-            Int64((try? $0.resourceValues(forKeys: keys))?.fileAllocatedSize ?? 0)
-        }
-        if store.isDiskFull(besides: sizes.reduce(0, +)) == isDiskFull { return }
+        let temporary = Self.size(of: options.cache, onVolumeOf: store.directory)
+        if store.isDiskFull(besides: temporary) == isDiskFull { return }
         isDiskFull.toggle()
         DarwinNotification.post(Self.startedNotification)
         if !isDiskFull { await endWaits() }
+    }
+
+    /// What the files in a directory take of the volume that something else is on.
+    static func size(of cache: URL, onVolumeOf directory: URL) -> Int64 {
+        guard let id = FileID(cache.path), let other = FileID(directory.path), id.isOnVolume(of: other)
+        else { return 0 }
+        let keys: Set<URLResourceKey> = [.fileAllocatedSizeKey]
+        let files = try? FileManager.default.contentsOfDirectory(
+            at: cache, includingPropertiesForKeys: Array(keys))
+        return (files ?? []).reduce(0) {
+            $0 + Int64((try? $1.resourceValues(forKeys: keys))?.fileAllocatedSize ?? 0)
+        }
     }
 
     private func recordProblems(_ cycle: inout Cycle) async throws {

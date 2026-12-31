@@ -899,6 +899,16 @@ import Testing
         #expect(puts.value == 2)
     }
 
+    /// The cache of a graph on an external drive is on the Mac's own.
+    @Test func filesOnAnotherVolumeFillNoDisk() throws {
+        let cache = temporaryGraphDirectory("cache")
+        try FileManager.default.createDirectory(at: cache, withIntermediateDirectories: true)
+        try Data(count: 10_000).write(to: cache.appending(path: "sealed-x"))
+        #expect(SyncEngine.size(of: cache, onVolumeOf: cache) >= 10_000)
+        // The system mounts a file system of its own there.
+        #expect(SyncEngine.size(of: cache, onVolumeOf: URL(filePath: "/dev")) == 0)
+    }
+
     /// Without a connection, no try seals a large file, which would write it to the disk.
     @Test(.timeLimit(.minutes(1))) func largeFileOffline() async throws {
         let device = try await TestDevice(front, clock)
