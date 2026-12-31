@@ -533,9 +533,10 @@ ge = "-"
 
 [[rule]]
 section = "blobs-the-remote-lacks"
-text = "The pause is 30 seconds, and doubles up to an hour. Then one blob is tried, of at most 1 MiB if there is one that hasn't failed, and beside one of over 16 MiB, which can take hours, also a smaller one. Those that began before the pause aren't waited for. Once one gets there, all others may go. One that a listing or a HEAD finds there doesn't count"
+text = "The pause is 30 seconds, and doubles up to an hour. Then up to four blobs are tried, at most one of them over 16 MiB. Smaller ones go first, unless they have failed. Those that began before the pause aren't waited for. Once one gets there, all others may go. One that a listing or a HEAD finds there doesn't count"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#filesThatAreThereEndNoPause",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#someAlwaysFailAfterAnOutage",
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#triesASmallFileFirst",
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#triesASmallFileBesideALargeOne",
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#triesOneAtATime",

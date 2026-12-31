@@ -46,7 +46,8 @@ actor FileUploads {
         /// only one or two fail again and again, it can still be because of them, and their own
         /// waits are enough.
         private var failed: Set<ContentHash> = []
-        /// How many pauses there were, and when the last one ends. After it, one file is tried.
+        /// How many pauses there were, and when the last one ends. After it, as many files are tried
+        /// as may be in flight, since some of them can be those that always fail.
         private var pauses = 0
         var end: ContinuousClock.Instant?
         /// Those in flight that began meanwhile, to find out whether the bucket takes files again.
@@ -274,7 +275,7 @@ actor FileUploads {
         return files.next(at: now) == nil ? retry.map { max($0, end) } : end
     }
 
-    /// The bucket has taken a segment, so one file may be tried.
+    /// The bucket has taken a segment, so files may be tried.
     func endPause() { brake.end = nil }
 
     /// Begins with one file although a pause or its own wait isn't over, since a person asks, who
@@ -342,8 +343,8 @@ actor FileUploads {
     private func nextToStart(at now: ContinuousClock.Instant) -> ContentHash? {
         if files.inFlight.count >= options.filesInFlight { return nil }
         if !brake.isOn { return files.next(at: now) }
-        if isTrying { return nil }
         if brake.isPause(at: now) {
+            if isTrying { return nil }
             let hasLarge = files.inFlight.contains { files[$0]!.isLarge }
             return brake.new.lazy.compactMap { [files] hash in files[hash].map { (hash, $0) } }
                 .filter { $1.isWaiting && $1.failure == nil && !(hasLarge && $1.isLarge) }

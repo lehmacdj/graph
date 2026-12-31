@@ -197,8 +197,9 @@ import Testing
         #expect(last.sent == 1 && last.error == nil)
     }
 
-    /// While the bucket takes no files, only one is tried after each of the longer and longer
-    /// pauses, or once a change was sent. When one gets there, the others follow at once.
+    /// While the bucket takes no files, only as many as may be in flight, here one, are tried after
+    /// each of the longer and longer pauses, or once a change was sent. When one gets there, the
+    /// others follow at once.
     @Test(arguments: [
         .http(status: 403, code: "AccessDenied", message: nil, request: "PUT"),
         .http(status: 507, code: "InsufficientStorage", message: nil, request: "PUT"),
@@ -567,8 +568,8 @@ import Testing
         #expect(await uploads.snapshot().settled.count == 5)
     }
 
-    /// With room for four, one goes up at a time: after a pause, of those that come during one, and
-    /// when a person asks twice.
+    /// With room for four, four are tried after a pause, and one at a time of those that come during
+    /// one, and when a person asks twice.
     @Test(.timeLimit(.minutes(1))) func triesOneAtATime() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 4)
@@ -584,15 +585,38 @@ import Testing
         #expect(tries.value == 4)
         clock.advance(by: .seconds(30))
         await uploads.serve()
-        #expect(tries.value == 5)
+        #expect(tries.value == 8)
         _ = try await add([2_000, 2_000, 2_000], from: 12, to: uploads, of: device)
         await uploads.serve()
-        #expect(tries.value == 6)
+        #expect(tries.value == 9)
         mayEnd.change { $0 = false }
         for _ in 1...2 { await uploads.tryOne() }
         mayEnd.change { $0 = true }
         await uploads.serve()
-        #expect(tries.value == 7)
+        #expect(tries.value == 10)
+    }
+
+    /// Some files always fail, and after a long outage the others don't wait for a pause for each.
+    @Test(.timeLimit(.minutes(1))) func someAlwaysFailAfterAnOutage() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 4)
+        let hashes = try await add(Array(repeating: 2_000, count: 13), to: uploads, of: device)
+        let bad = Set(hashes[..<8].map(blobKey)), isOut = Shared(true)
+        front.before { request, key in
+            if request == .put, isOut.value || bad.contains(key) { throw Self.refusal }
+        }
+        let start = clock.now
+        func goOn(until isDone: () async -> Bool) async throws {
+            while await !isDone() {
+                await uploads.serve()
+                clock.advance(by: try #require(await uploads.nextRetry) - clock.now)
+            }
+        }
+        try await goOn { clock.now >= start + .seconds(8 * 3_600) }
+        isOut.change { $0 = false }
+        let end = clock.now
+        try await goOn { await uploads.snapshot().settled.count == 5 }
+        #expect(clock.now <= end + .seconds(2 * 3_600))
     }
 
     /// A large file goes up when the pause begins, and another comes during it.
