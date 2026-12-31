@@ -1028,9 +1028,18 @@ ge = "-"
 
 [[rule]]
 section = "when-discovery-runs"
+text = "If no change waits and only the device's status failed, that is tried"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#aPersonAsksForTheStatus",
+]
+ge = "-"
+
+[[rule]]
+section = "when-discovery-runs"
 text = "If that fails, no wait gets longer"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#aPersonAsks",
+  "Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#aPersonAsksForTheStatus",
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#aPersonAsks",
 ]
 ge = "-"

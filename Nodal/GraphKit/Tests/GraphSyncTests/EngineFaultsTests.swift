@@ -196,6 +196,44 @@ import Testing
         #expect(await device.engine.cycle().sent == 0)
     }
 
+    /// The same for the status of a device that has sent all its changes.
+    @Test func aPersonAsksForTheStatus() async throws {
+        let device = try await TestDevice(front, clock), store = device.store
+        _ = try await device.engine.completeCycle()
+        let name = ObjectName.status(try await store.deviceID())
+        try await bucket.delete(remote.key(name))
+        let tries = Shared(0)
+        front.before { request, _ in
+            guard request == .put else { return }
+            tries.change { $0 += 1 }
+            throw ObjectStoreError.http(
+                status: 403, code: "AccessDenied", message: nil, request: "PUT")
+        }
+        _ = await device.engine.cycle(.now)
+        #expect(tries.value == 1)
+        #expect(try await store.unsentChanges().count == 0)
+        let end = clock.now + .seconds(30)
+        clock.advance(by: .seconds(10))
+        #expect(try await store.requestLookInPassing(unlessWithin: .zero))
+        #expect(await device.engine.cycle().hasDiscovered)
+        #expect(tries.value == 1)
+
+        try await store.requestLook()
+        for _ in 1...3 { _ = await device.engine.cycle() }
+        #expect(tries.value == 2)
+        // The wait goes on as it was, also for a change that comes in it.
+        try await device.addNode()
+        clock.advance(by: end - clock.now - .seconds(1))
+        _ = await device.engine.cycle()
+        #expect(tries.value == 2)
+        front.before(nil)
+        clock.advance(by: SyncEngine.quietTime)
+        #expect(await device.engine.cycle().sent == 1)
+        // Nothing is left of that for the next change.
+        try await device.addNode()
+        #expect(await device.engine.cycle().sent == 0)
+    }
+
     func addLargeChange(_ device: TestDevice, withFile: Bool) async throws {
         let file = try device.store.content(Data(repeating: 1, count: 3_000))
         try await device.store.write { change in

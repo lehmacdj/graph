@@ -142,7 +142,7 @@ public actor SyncEngine {
     private var nextHeldBack: ContinuousClock.Instant?
     /// Its size, which gives no reason to upload the rest at once.
     private var sizeLeftOut: Int64 = 0
-    /// After a failure, nothing is uploaded before this.
+    /// After a failure, nothing is uploaded before this, nor is a status without changes.
     private var nextUpload: ContinuousClock.Instant?
     private var failures = 0
     /// Whether what failed is to be tried once before that, since a person asks.
@@ -360,7 +360,7 @@ public actor SyncEngine {
             return
         }
         cycle.state = parts == nil ? .lacksKey : .syncing
-        let upload = parts == nil || wrongKey != nil || !state.mayUpload ? nil : uploadTime()
+        let upload = parts == nil || wrongKey != nil || !state.mayUpload ? nil : uploadTime() ?? nextUpload
         let repair = state.repair == .sending ? nextRepair : nil
         let discovery = state.isRepairNew ? nil : nextDiscovery
         cycle.next = [discovery ?? options.now(), upload, repair]
@@ -639,15 +639,16 @@ public actor SyncEngine {
             }
         }
         // An upload that is about to come writes the status too.
-        guard wrongKey == nil, occasion != .flush, isDue(nextUpload) else { return }
+        guard wrongKey == nil, occasion != .flush,
+            isUploadAsked ? uploadTime() == nil : isDue(nextUpload)
+        else { return }
         let isRepaired = try await parts.repair.isDone(heldBack: await parts.uploader.heldBack)
         if isRepaired || pending == nil {
-            do {
+            try await tryUpload { _ in
                 try await parts.uploader.updateStatus(always: isRepaired)
                 if isRepaired { try await parts.repair.finish() }
                 problems[.upload] = await parts.uploader.problems
-            } catch {
-                try uploadFailed(error)
+                (nextUpload, failures) = (nil, 0)
             }
         }
     }
@@ -763,7 +764,7 @@ public actor SyncEngine {
         }
     }
 
-    /// Nil if there is nothing to upload.
+    /// Nil if there are no changes to upload.
     private func uploadTime() -> ContinuousClock.Instant? {
         let time: ContinuousClock.Instant?
         if let pending {
@@ -779,12 +780,7 @@ public actor SyncEngine {
     }
 
     private func upload(_ parts: Parts, _ cycle: inout Cycle) async throws {
-        let (isAsked, wait) = (isUploadAsked, (nextUpload, failures))
-        isUploadAsked = false
-        // If what a person asks for fails, the wait goes on as it was.
-        let isEarly = isAsked && !isDue(nextUpload)
-        defer { if isEarly, nextUpload != nil { (nextUpload, failures) = wait } }
-        do {
+        try await tryUpload { isAsked in
             let files = await parts.files.progress
             let report = try await parts.uploader.send(isAsked: isAsked)
             cycle.sent += report.sent
@@ -802,6 +798,19 @@ public actor SyncEngine {
                 heldBack = Unsent(changes: unsent, files: files)
             }
             try await noticeUnsentChanges()
+        }
+    }
+
+    /// Of changes or of the status alone.
+    /// - Parameter body: gets whether a person asks for it.
+    private func tryUpload(_ body: (Bool) async throws -> Void) async throws {
+        let (isAsked, wait) = (isUploadAsked, (nextUpload, failures))
+        isUploadAsked = false
+        // If what a person asks for fails, the wait goes on as it was.
+        let isEarly = isAsked && !isDue(nextUpload)
+        defer { if isEarly, nextUpload != nil { (nextUpload, failures) = wait } }
+        do {
+            try await body(isAsked)
         } catch {
             try uploadFailed(error)
         }
@@ -1089,7 +1098,7 @@ public actor SyncEngine {
             case .database, .updating, .applying: times.append(cycle.next)
             case .discovery: times.append(nextDiscovery)
             case .downloads: times.append(await parts?.transfers.nextRetry ?? nextDiscovery)
-            case .upload: times.append(uploadTime())
+            case .upload: times.append(uploadTime() ?? nextUpload)
             case .files: times.append(await parts?.files.nextRetry)
             case .repair: times.append(nextRepair)
             case .rejoining: break

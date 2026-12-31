@@ -1,4 +1,5 @@
 import Foundation
+import GraphEncryption
 @testable import GraphLogStore
 import GraphStore
 import Testing
@@ -221,6 +222,32 @@ import Testing
         #expect(try await store.syncState().lastErrorKinds == ["upload"])
         let wait = try #require(try await store.activity().nextTry) - clock.wall
         #expect(20_000...31_000 ~= wait)
+        engine.cancel()
+        await engine.value
+    }
+
+    /// No change waits, and only the status of this device doesn't go up.
+    @Test(.timeLimit(.minutes(5))) func theNextTryOfTheStatus() async throws {
+        let running = try await device(), store = running.store
+        _ = try await running.device.engine.completeCycle()
+        // It has to be written again.
+        let name = ObjectName.status(try await store.deviceID())
+        try await bucket.delete(RemoteGraph(store: bucket, prefix: "", keys: testKeys()).key(name))
+        front.before { request, _ in
+            if request == .put { throw InMemoryObjectStore.Fault(.put).error }
+        }
+        let engine = Task { await running.device.engine.run() }
+        defer { engine.cancel() }
+        try await eventually { try await store.activity().nextTry != nil }
+        #expect(try await store.syncState().lastErrorKinds == ["upload"])
+        #expect(try await store.unsentChanges().count == 0)
+        let wait = try #require(try await store.activity().nextTry) - clock.wall
+        #expect(20_000...31_000 ~= wait)
+        front.before(nil)
+        clock.advance(by: .seconds(31))
+        try await running.device.store.requestLook()
+        try await eventually { try await store.activity().isEmpty }
+        #expect(try await store.syncState().lastErrors == [])
         engine.cancel()
         await engine.value
     }
