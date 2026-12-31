@@ -151,6 +151,29 @@ private final class GuardedBucket: Sendable {
         }
     }
 
+    /// Both tries send everything.
+    @Test func countsAnewWhatASecondTrySends() async throws {
+        struct Sending: PassingObjectStore {
+            let base: any ObjectStore
+            func put(
+                _ key: String, _ content: ObjectContent, if condition: WriteCondition,
+                onProgress: @escaping @Sendable (Int64) -> Void
+            ) async throws -> WriteResult {
+                onProgress(5)
+                return try await base.put(key, content, if: condition, onProgress: onProgress)
+            }
+        }
+        let guarded = GuardedBucket(two), sent = Mutex<[Int64]>([])
+        let open: @Sendable (S3Credentials) throws -> any ObjectStore = { used in
+            Sending(base: try guarded.open(.init(endpoint: "https://e", bucket: "b", prefix: "")) { used })
+        }
+        let bucket = EngineBucket(try open(one), one, stored: { [two] in two }, open: open)
+        _ = try await bucket.put("x", .data(Data(count: 5)), if: .none) { count in
+            sent.withLock { $0.append(count) }
+        }
+        #expect(sent.withLock { $0 } == [5, 0, 5])
+    }
+
     /// Requests that are under way at once all go on, and the Keychain is read only once the bucket
     /// has refused one. From then on, it is read before the next try too.
     @Test func asksAgainWithOtherCredentials() async throws {

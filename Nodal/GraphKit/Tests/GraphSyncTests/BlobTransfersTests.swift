@@ -939,6 +939,22 @@ import Testing
         #expect(comparisons.value < 10 * all, "\(comparisons.value)")
     }
 
+    /// An answer that was lost.
+    @Test func countsAnewWhatIsSentAgain() async throws {
+        let front = HookedStore(bucket), sent = Shared<[Int64]>([]), isLost = Shared(true)
+        front.sending { _, onProgress in onProgress(5) }
+        front.after { _, _ in
+            guard isLost.change({ defer { $0 = false }; return $0 }) else { return }
+            throw ObjectStoreError.transport(code: -1005, description: "lost", request: "PUT")
+        }
+        let remote = RemoteGraph(
+            store: front, prefix: "", keys: testKeys(), retries: RetryPolicy(attempts: 2) { _ in })
+        try await remote.put(.data(Data(count: 5)), as: .directory) { count in
+            sent.change { $0.append(count) }
+        }
+        #expect(sent.value == [5, 0, 5])
+    }
+
     /// Each file that is stored could be one that a client asked for meanwhile.
     @Test func readsAllWantsOnlyIfAClientMayHaveAsked() async throws {
         func steps(for files: Int) async throws -> Int {

@@ -28,8 +28,9 @@ final class EngineBucket: ObjectStore {
         self.open = open
     }
 
+    /// - Parameter again: called before the body runs a second time.
     private func request<T: Sendable>(
-        _ body: (any ObjectStore) async throws -> T
+        again: () -> Void = {}, _ body: (any ObjectStore) async throws -> T
     ) async throws -> T {
         var used = access.withLock { $0 }
         if used.isRefused, let other = access(insteadOf: used) { used = other }
@@ -37,6 +38,7 @@ final class EngineBucket: ObjectStore {
             return try await attempt(body, with: used)
         } catch let refusal as ObjectStoreError where refusal.mayBeForTheCredentials {
             guard let other = access(insteadOf: used) else { throw refusal }
+            again()
             return try await attempt(body, with: other)
         }
     }
@@ -78,7 +80,9 @@ final class EngineBucket: ObjectStore {
         _ key: String, _ content: ObjectContent, if condition: WriteCondition,
         onProgress: @escaping @Sendable (Int64) -> Void
     ) async throws -> WriteResult {
-        try await request { try await $0.put(key, content, if: condition, onProgress: onProgress) }
+        try await request(again: { onProgress(0) }) {
+            try await $0.put(key, content, if: condition, onProgress: onProgress)
+        }
     }
 
     func get(_ key: String, unless known: ETag?, limit: Int64?) async throws -> ReadResult {

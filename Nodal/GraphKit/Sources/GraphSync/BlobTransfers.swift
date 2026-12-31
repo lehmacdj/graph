@@ -74,6 +74,7 @@ extension RemoteGraph {
             } catch let error as ObjectStoreError where error.mayHaveWritten {
                 attempt += 1
                 guard attempt < retries.attempts else { throw error }
+                onSent(0)
                 try await retries.pause(attempt)
             }
         }
