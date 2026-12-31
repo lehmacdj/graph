@@ -1,4 +1,3 @@
-import CryptoKit
 import Foundation
 import GraphStore
 import Testing
@@ -135,19 +134,23 @@ import VectorBytes
         #expect(throws: JunkObject.self) { try keys.open(sealed + [0], as: name) }
     }
 
+    /// The first chunk is enough to notice it, so nothing after it is needed.
+    @Test func movedObjectFailsAtItsFirstChunk() throws {
+        let content = pattern(1_000_000)
+        let sealed = try keys.seal(content, as: blobName(content))
+        var opener = try EnvelopeOpener(
+            name: blobName(Data()), length: sealed.count, keys: keys)
+        let firstChunk = EnvelopeHeader.length + Envelope.sealedChunkLength
+        #expect(try opener.open(sealed.prefix(firstChunk - 1)).isEmpty)
+        #expect(throws: JunkObject.chunkDoesNotOpen(index: 0)) {
+            try opener.open(sealed[firstChunk - 1..<firstChunk])
+        }
+    }
+
     /// Seals a record as another program might, without the sealer's checks,
     /// and opens it.
     func openRecord(_ record: CBOR, as name: ObjectName) throws -> Data {
-        let content = record.encoded()
-        let salt = Data(repeating: 7, count: 32)
-        let header = EnvelopeHeader(kind: name.kind, keyID: keys.id, salt: salt).bytes
-        let framed = Envelope.bigEndian(UInt64(content.count)) + content
-        let padded = framed + Data(
-            count: Int(Envelope.padme(UInt64(framed.count))) - framed.count)
-        let box = try ChaChaPoly.seal(
-            padded, using: keys.objectKey(kind: name.kind, salt: salt),
-            nonce: Envelope.nonce(chunk: 0, isLast: true), authenticating: header)
-        return try keys.open(header + box.ciphertext + box.tag, as: name)
+        try keys.open(sealWithoutCheck(record.encoded(), as: name, keys: keys), as: name)
     }
 
     @Test func recordsNameTheirGraphAndDevice() throws {

@@ -813,10 +813,10 @@ extension LogStore {
         #expect(front.gets[key] == 2)
         let error = try await reader.store.want(for: hash)?.error
         #expect(
-            error == "The stored copy, \(key), can't be used: it was altered or encrypted with a wrong key "
-                + "(chunk 0). If the file still opens on another device, delete the object in the "
-                + "bucket, then run `ge sync repair` on that device. Otherwise delete nothing "
-                + "(blob-damaged)")
+            error == "The stored copy, \(key), can't be used: it was altered, belongs under another name, or "
+                + "was encrypted with a wrong key (chunk 0). If the file still opens on another device, "
+                + "delete the object in the bucket, then run `ge sync repair` on that device. Otherwise "
+                + "delete nothing (blob-damaged)")
         #expect(await bucket.object(key) == sound)
 
         front.before(nil)

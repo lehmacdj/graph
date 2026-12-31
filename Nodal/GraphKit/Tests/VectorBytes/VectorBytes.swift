@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import GraphEncryption
 import GraphStore
@@ -77,8 +78,51 @@ public struct VectorContent: Decodable, Sendable {
 
 /// An envelope that is given by what it seals.
 public struct VectorEnvelope: Decodable, Sendable {
-    public let salt: String
-    public let content: VectorContent
-    public let length: Int
-    public let sha256: String
+    let salt: String
+    let objectName: String
+    let content: VectorContent
+    let length: Int
+    let sha256: String
+
+    public func bytes(keys: GraphKeys) throws -> Data {
+        guard let name = ObjectName(path: objectName), let salt = Data(hex: salt) else {
+            throw WrongVectorBytes(reason: "not a name or a salt: \(objectName), \(salt)")
+        }
+        let sealed = try sealWithoutCheck(content.bytes(), as: name, keys: keys, salt: salt)
+        guard sealed.count == length, ContentHash(of: sealed).hex == sha256 else {
+            throw WrongVectorBytes(reason: "sealed, it has another length or hash")
+        }
+        return sealed
+    }
+}
+
+/// Seals content also under a name that it doesn't fit, which `EnvelopeSealer` refuses.
+public func sealWithoutCheck(
+    _ content: Data, as name: ObjectName, keys: GraphKeys,
+    salt: Data = Data(repeating: 7, count: 32)
+) throws -> Data {
+    let kind = name.kind.rawValue
+    let header = Data("gso".utf8) + [1, kind] + keys.id.bytes + salt
+    let encryptionKey = HKDF<SHA256>.deriveKey(
+        inputKeyMaterial: SymmetricKey(data: keys.key.bytes), salt: keys.graph.bytes,
+        info: Data("io.github.lehmacdj.graph v1 object encryption".utf8), outputByteCount: 32)
+    let objectKey = SymmetricKey(
+        data: Data(HMAC<SHA256>.authenticationCode(for: [kind] + salt, using: encryptionKey)))
+
+    let body = EnvelopeHeader.objectLength(forContentOf: content.count) - header.count
+    let (chunkLength, tagLength) = (65_536, 16)
+    let chunks = (body - 1) / (chunkLength + tagLength) + 1
+    var framed = withUnsafeBytes(of: UInt64(content.count).bigEndian) { Data($0) } + content
+    framed.append(Data(count: body - chunks * tagLength - framed.count))
+
+    var sealed = header
+    for index in 0..<chunks {
+        let number = withUnsafeBytes(of: UInt64(index).bigEndian) { Data($0) }
+        let box = try ChaChaPoly.seal(
+            framed.dropFirst(index * chunkLength).prefix(chunkLength), using: objectKey,
+            nonce: .init(data: Data(count: 3) + number + [index == chunks - 1 ? 1 : 0]),
+            authenticating: header + Data(name.path.utf8))
+        sealed += box.ciphertext + box.tag
+    }
+    return sealed
 }

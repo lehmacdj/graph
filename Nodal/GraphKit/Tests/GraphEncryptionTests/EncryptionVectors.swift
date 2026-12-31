@@ -72,12 +72,7 @@ struct EncryptionVectors: Decodable {
                 if let hex = piece.hex {
                     object += try #require(Data(hex: hex))
                 } else if let given = piece.sealed {
-                    let sealed = try vectors.graph.keys.seal(
-                        given.content.bytes(), as: #require(ObjectName(path: objectName)),
-                        salt: #require(Data(hex: given.salt)))
-                    #expect(sealed.count == given.length)
-                    #expect(ContentHash(of: sealed).hex == given.sha256)
-                    object += sealed
+                    object += try given.bytes(keys: vectors.graph.keys)
                 } else {
                     let from = try #require(vectors.envelopes.first { $0.name == piece.from })
                     let start = try #require(piece.offset)

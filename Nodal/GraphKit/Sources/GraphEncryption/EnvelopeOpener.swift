@@ -5,14 +5,14 @@ import Foundation
 /// incomplete chunk.
 ///
 /// The content that `open` returns is authentic but provisional: the object
-/// may still turn out to be cut off, or to belong under another name. Keep it
+/// may still turn out to be cut off, or not to be what its name stands for. Keep it
 /// where nothing uses it, such as a temporary file, until `finish` returns.
 public struct EnvelopeOpener: Sendable {
     private let name: ObjectName
     private let length: Int
     private let keys: GraphKeys
 
-    private var header: (bytes: Data, objectKey: SymmetricKey)?
+    private var header: (associatedData: Data, objectKey: SymmetricKey)?
     private var paddedLength = 0
     private var chunkCount = 0
     private var buffer = Data()
@@ -86,7 +86,9 @@ public struct EnvelopeOpener: Sendable {
         let header = try EnvelopeHeader(of: buffer, expecting: name.kind)
         guard header.keyID == keys.id else { throw JunkObject.otherKey(header.keyID) }
         buffer = buffer.dropFirst(EnvelopeHeader.length)
-        self.header = (header.bytes, keys.objectKey(kind: header.kind, salt: header.salt))
+        self.header = (
+            header.associatedData(for: name),
+            keys.objectKey(kind: header.kind, salt: header.salt))
 
         let body = length - EnvelopeHeader.length
         chunkCount = (body - 1) / Envelope.sealedChunkLength + 1
@@ -105,7 +107,7 @@ public struct EnvelopeOpener: Sendable {
                 ciphertext: sealed.dropLast(Envelope.authenticationTagLength),
                 tag: sealed.suffix(Envelope.authenticationTagLength)),
             var plaintext = try? ChaChaPoly.open(
-                box, using: header.objectKey, authenticating: header.bytes)
+                box, using: header.objectKey, authenticating: header.associatedData)
         else { throw JunkObject.chunkDoesNotOpen(index: nextChunk) }
 
         if nextChunk == 0 {

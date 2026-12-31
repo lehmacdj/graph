@@ -15,6 +15,7 @@ public struct EnvelopeSealer: ~Copyable {
     public let length: Int
 
     private let header: Data
+    private let associatedData: Data
     private let objectKey: SymmetricKey
     private let contentLength: Int
     private let paddedLength: Int
@@ -46,6 +47,7 @@ public struct EnvelopeSealer: ~Copyable {
         precondition(contentLength >= 0)
         let header = EnvelopeHeader(kind: name.kind, keyID: keys.id, salt: salt)
         self.header = header.bytes
+        associatedData = header.associatedData(for: name)
         self.contentLength = contentLength
         self.read = read
         objectKey = keys.objectKey(kind: name.kind, salt: salt)
@@ -91,7 +93,7 @@ public struct EnvelopeSealer: ~Copyable {
         let box = try ChaChaPoly.seal(
             plaintext, using: objectKey,
             nonce: Envelope.nonce(chunk: nextChunk, isLast: nextChunk == chunkCount - 1),
-            authenticating: header)
+            authenticating: associatedData)
         var piece = nextChunk == 0 ? header : Data()
         piece.append(box.ciphertext)
         piece.append(box.tag)

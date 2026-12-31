@@ -358,7 +358,10 @@ formal = [
 section = "envelope"
 text = "a swapped object is noticed at its first chunk"
 formal = ["encryption.json#moved-large-blob"]
-gap = "No test checks that a reader stops at the first chunk."
+app = [
+  "Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#movedObjectFailsAtItsFirstChunk",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#movedObjectIsNotReadToItsEnd",
+]
 
 [[rule]]
 section = "envelope"

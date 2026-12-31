@@ -39,7 +39,7 @@ enum Envelope {
 }
 
 /// The first 53 bytes of an envelope. They aren't secret, but every chunk
-/// authenticates them.
+/// authenticates them, together with the object's name.
 public struct EnvelopeHeader: Sendable, Equatable {
     public static let length = 53
     /// The length of the shortest envelope, with its header.
@@ -81,6 +81,11 @@ public struct EnvelopeHeader: Sendable, Equatable {
     var bytes: Data {
         Self.magic + [Envelope.version, kind.rawValue] + keyID.bytes + salt
     }
+
+    /// What every chunk authenticates. The name lets a reader notice a swapped object at its
+    /// first chunk. The bucket's prefix isn't part of it, so that a graph's folder can be copied
+    /// to another one.
+    func associatedData(for name: ObjectName) -> Data { bytes + Data(name.path.utf8) }
 }
 
 /// Why an object isn't what its name says: it is damaged, or wasn't written
@@ -94,7 +99,7 @@ public enum JunkObject: Error, Equatable {
     case otherKey(KeyID)
     /// No envelope has this length.
     case impossibleLength(Int)
-    /// The chunk was altered, or belongs elsewhere.
+    /// The chunk was altered, or belongs elsewhere: in another place or under another name.
     case chunkDoesNotOpen(index: Int)
     case wrongContentLength(UInt64)
     case paddingNotZero
@@ -132,7 +137,8 @@ extension JunkObject: CustomStringConvertible, LocalizedError {
         case .otherKey(let id): "it was encrypted with another key (\(id))"
         case .impossibleLength(let length): "its length (\(length) bytes) is wrong"
         case .chunkDoesNotOpen(let index):
-            "it was altered or encrypted with a wrong key (chunk \(index))"
+            "it was altered, belongs under another name, or was encrypted with a wrong key "
+                + "(chunk \(index))"
         case .wrongContentLength(let length):
             "the content length inside (\(length) bytes) doesn't fit it"
         case .paddingNotZero: "its padding isn't empty"

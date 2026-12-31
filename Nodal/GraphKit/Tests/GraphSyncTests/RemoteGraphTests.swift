@@ -52,15 +52,15 @@ func testStatus(
             var isRecord: Bool { objectName.hasPrefix("devices/") }
 
             func bytes() throws -> Data {
-                func seal(_ content: VectorContent, _ salt: String) throws -> Data {
-                    try Vectors.shared.graph.keys.seal(
+                let keys = Vectors.shared.graph.keys
+                if let content, let salt {
+                    return try keys.seal(
                         content.bytes(), as: #require(ObjectName(path: objectName)),
                         salt: #require(Data(hex: salt)))
                 }
-                if let content, let salt { return try seal(content, salt) }
                 return try #require(pieces).reduce(into: Data()) { bytes, piece in
                     if let sealed = piece.sealed {
-                        bytes += try seal(sealed.content, sealed.salt)
+                        bytes += try sealed.bytes(keys: keys)
                     } else {
                         bytes += try #require(piece.hex.flatMap { Data(hex: $0) })
                     }

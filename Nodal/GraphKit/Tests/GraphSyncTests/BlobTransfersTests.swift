@@ -5,6 +5,7 @@ import GraphStore
 import ObjectStoreTesting
 import Synchronization
 import Testing
+import VectorBytes
 @testable import GraphLogStore
 @testable import GraphSync
 
@@ -328,14 +329,48 @@ import Testing
     @Test(arguments: [2_000, 9_000_000]) func contentOfAnotherName(size: Int) async throws {
         let store = try makeStore()
         let hash = ContentHash(of: Data(repeating: 1, count: size))
-        let other = try await upload(Self.large.prefix(size))
-        let object = try #require(await bucket.object(key(other)))
+        let object = try sealWithoutCheck(
+            Self.large.prefix(size), as: .blob(testKeys().blobTag(hash)), keys: testKeys())
         try await bucket.put(key(hash), .data(object))
         try await store.want(hash)
         #expect(try await transfers(store, bucket).serveWants() != nil)
-        #expect(try await store.want(for: hash)?.error?.contains("blob-damaged") == true)
+        #expect(
+            try await store.want(for: hash)?.error?.contains(
+                "can't be used: its content belongs under another name.") == true)
         #expect(!store.blobs.contains(hash))
         #expect(temporaryFiles(of: store) == [])
+    }
+
+    /// Of a large object that was sealed for another name, only the first part is fetched.
+    @Test func movedObjectIsNotReadToItsEnd() async throws {
+        let store = try makeStore()
+        let hash = ContentHash(of: Data(repeating: 1, count: Self.large.count))
+        let object = try #require(await bucket.object(key(try await upload(Self.large))))
+        #expect(object.count > 2 * RemoteGraph.partSize)
+        try await bucket.put(key(hash), .data(object))
+        try await store.want(hash)
+        #expect(try await transfers(store, bucket).serveWants() != nil)
+        #expect(try await store.want(for: hash)?.error?.contains("chunk 0") == true)
+        // Twice, as it may have been damaged on the way: the request that tells the size, and
+        // the first part.
+        #expect(await bucket.requestCounts[.get] == 4)
+        #expect(!store.blobs.contains(hash))
+        #expect(temporaryFiles(of: store) == [])
+    }
+
+    /// A graph's folder can be copied to another prefix as it is.
+    @Test(arguments: [Data(repeating: 3, count: 2_000), large])
+    func copiedToAnotherPrefix(content: Data) async throws {
+        let store = try makeStore()
+        let hash = try await upload(content)
+        let copy = RemoteGraph(store: bucket, prefix: "copy", keys: testKeys())
+        let object = try #require(await bucket.object(key(hash)))
+        try await bucket.delete(key(hash))
+        try await bucket.put(copy.key(.blob(testKeys().blobTag(hash))), .data(object))
+        try await store.want(hash)
+        let transfers = BlobTransfers(remote: copy, store: store, cache: cache)
+        #expect(try await transfers.serveWants() == nil)
+        #expect(try store.blobs.read(hash) == content)
     }
 
     /// Somebody is to be told of a failure, and not of a stop.
