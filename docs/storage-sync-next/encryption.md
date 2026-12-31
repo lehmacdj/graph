@@ -207,7 +207,8 @@ Every copy may be lost: iCloud Keychain was reset everywhere, and no code was sa
 - object sizes rounded up by Padmé, which can still identify a known collection of files by its sizes, and the number of blobs;
 - which objects are fetched when, from which address and with which credential; and the order of blob and segment uploads, and so which blobs a segment's upload needed;
 - when a change reuses a blob that is already in the bucket, because the upload's `HEAD` succeeds. From this it learns which stored object was reused and when it was first uploaded, but not its content, hash or node;
-- the key id in each header.
+- the key id in each header;
+- the name and version of the program, the version of the system and the user's languages, which the system adds to each request. They tell a Mac from a phone.
 
 Names are keyed for each graph, so the same file in two graphs has unrelated names.
 
