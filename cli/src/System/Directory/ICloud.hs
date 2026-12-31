@@ -75,16 +75,21 @@ isEvicted _ = pure False
 
 -- | Whether iCloud has a newer version of the file than the content here, as far
 -- as this device knows. Also for a file that 'isEvicted'. This downloads
--- nothing. Always False outside of iCloud, and on other systems than macOS.
-isOutdated :: FilePath -> IO Bool
+-- nothing. Nothing if the system says neither, as outside of iCloud, and on
+-- other systems than macOS.
+isOutdated :: FilePath -> IO (Maybe Bool)
 #ifdef darwin_HOST_OS
-isOutdated path =
-  useAsCString (encodeUtf8 (pack path)) isNotCurrent >>= \case
-    answer
-      | answer < 0 -> throwIO (IOError Nothing SystemError "isOutdated" "it doesn't say whether iCloud has a newer version" Nothing (Just path))
-      | otherwise -> pure (toBool answer)
+isOutdated path = outdatedBy path =<< useAsCString (encodeUtf8 (pack path)) isNotCurrent
+
+-- | Given what 'isNotCurrent' says of the file
+outdatedBy :: FilePath -> CInt -> IO (Maybe Bool)
+outdatedBy path = \case
+  0 -> pure (Just False)
+  1 -> pure (Just True)
+  2 -> pure Nothing
+  _ -> throwIO (IOError Nothing SystemError "isOutdated" "it doesn't say whether iCloud has a newer version" Nothing (Just path))
 #else
-isOutdated _ = pure False
+isOutdated _ = pure Nothing
 #endif
 
 -- | From now on, reading a file that 'isEvicted' fails with EDEADLK, also in the
@@ -157,10 +162,14 @@ foreign import capi unsafe "sys/stat.h value UF_HIDDEN" c_UF_HIDDEN :: CUInt
 -- | Only iCloud can have a newer one
 spec_isOutdated :: Spec
 spec_isOutdated =
-  it "says that there is no newer version of a file outside of iCloud" $
+  it "tells a newer version from none, from no answer and from a failure" $
     withSystemTempDirectory "outdated" \dir -> do
       writeFile (dir </> "é") ("x" :: ByteString)
-      isOutdated (dir </> "é") `shouldReturn` False
+      isOutdated (dir </> "é") `shouldReturn` Nothing
+#ifdef darwin_HOST_OS
+      traverse (outdatedBy dir) [0, 1, 2] `shouldReturn` [Just False, Just True, Nothing]
+      outdatedBy dir (-1) `shouldThrow` ((== Just dir) . ioeGetFileName)
+#endif
 
 -- | Whether the system keeps to it shows only with a file that iCloud evicted
 spec_forbidDownloads :: Spec

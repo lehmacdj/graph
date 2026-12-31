@@ -479,7 +479,7 @@ file-not-copied files-not-on-device fixed-ids-in-use graph-already-exists graph-
 graph-in-maintenance graph-moved graph-not-found graph-not-readable graph-paused
 incompatible-options invalid-changes invalid-directory key-not-here keychain-error
 label-text-missing label-with-nul large-change merge-needed merge-pending needs-confirmation
-newer-database no-credentials no-file-type no-graph-directory no-parent-directory
+newer-database newest-unknown no-credentials no-file-type no-graph-directory no-parent-directory
 nodes-left-out-in-use not-a-sqlite-graph not-configured not-node-files protected-folder
 prototype-database recovery-unfinished remote-changed several-types source-changed source-synced
 stopped-waiting sync-error sync-notice sync-service-not-found sync-service-not-running

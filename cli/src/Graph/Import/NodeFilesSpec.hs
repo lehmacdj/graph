@@ -243,7 +243,7 @@ spec_importNodeFiles = do
     let importing' isSynced stage name =
           void $
             importNodeFilesWith
-              theSystem {isInICloud = \_ -> pure isSynced, isOutdated = \file -> elem file <$> readIORef outdated, say = \_ -> pure ()}
+              theSystem {isInICloud = \_ -> pure isSynced, isOutdated = \file -> Just . elem file <$> readIORef outdated, say = \_ -> pure ()}
               stage
               Nothing
               "ge test"
@@ -266,7 +266,7 @@ spec_importNodeFiles = do
     write source [Edge nilNID (tshow i) i | i <- nodes] [(i, "text") | i <- nodes]
     outdated <- newIORef ([metadataFile source i | i <- nodes] <> [legacyNodeDataFile source i | i <- nodes])
     asked <- newIORef []
-    let system = theSystem {isInICloud = \_ -> pure True, isOutdated = \file -> elem file <$> readIORef outdated, say = \_ -> pure ()}
+    let system = theSystem {isInICloud = \_ -> pure True, isOutdated = \file -> Just . elem file <$> readIORef outdated, say = \_ -> pure ()}
         ask question = do
           modifyIORef' asked (<> [question])
           count <- length <$> readIORef asked
@@ -286,7 +286,7 @@ spec_importNodeFiles = do
     simple source
     for_ [metadataFile source (n 1), legacyNodeDataFile source (n 1)] \file ->
       importNodeFilesWith
-        theSystem {isInICloud = \_ -> pure True, isOutdated = \looked -> if looked == file then fails file else pure False, say = \_ -> pure ()}
+        theSystem {isInICloud = \_ -> pure True, isOutdated = \looked -> if looked == file then fails file else pure (Just False), say = \_ -> pure ()}
         (\_ -> pure ())
         Nothing
         "ge test"
@@ -295,6 +295,26 @@ spec_importNodeFiles = do
         (dir </> "new.g")
         `shouldThrow` says ["(import-failed)", pack file, "no status"]
     listDirectory dir `shouldReturn` ["source.g"]
+  it "names the files of a synced source for which the system doesn't say whether they are the newest" $ inDirectory \dir -> do
+    let source = dir </> "source.g"
+        (nodeFile, dataFile) = (metadataFile source (n 1), legacyNodeDataFile source (n 1))
+        about = "- 2 files of which the system doesn't say whether there is a newer version than the one here, which was read (newest-unknown)"
+        shown file = "  " <> tshow (takeFileName file)
+        status file = if file `elem` [nodeFile, dataFile] then Nothing else Just False
+    simple source
+    for_ [True, False] \isSynced -> do
+      (out, said) <- saying
+      void $
+        importNodeFilesWith
+          theSystem {isInICloud = \_ -> pure isSynced, isOutdated = pure . status, say = out}
+          (\_ -> pure ())
+          Nothing
+          "ge test"
+          False
+          source
+          (dir </> show isSynced)
+      (take 3 . dropWhile (/= about) <$> said)
+        `shouldReturn` if isSynced then about : sort [shown nodeFile, shown dataFile] else []
   it "asks about a file that iCloud takes away while it is imported" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         isAbout question = "newest version" `isInfixOf` question
@@ -341,7 +361,7 @@ spec_importNodeFiles = do
                 [] -> ([], Nothing)
           void $
             importNodeFilesWith
-              system {isInICloud = \_ -> pure isSynced, say = out}
+              system {isInICloud = \_ -> pure isSynced, isOutdated = \_ -> pure (Just False), say = out}
               (\_ -> pure ())
               (Just ask)
               "ge test"

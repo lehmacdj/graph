@@ -78,8 +78,8 @@ data System = System
     forbidDownloads :: IO (),
     -- | whether iCloud has taken the content of the file off this device
     isEvicted :: FilePath -> IO Bool,
-    -- | whether iCloud has a newer version of the file
-    isOutdated :: FilePath -> IO Bool,
+    -- | whether iCloud has a newer version of the file, if the system says it
+    isOutdated :: FilePath -> IO (Maybe Bool),
     -- | how many other versions of the file iCloud keeps after a conflict, if
     -- the system can say it
     conflictVersions :: FilePath -> IO (Maybe Int),
@@ -181,7 +181,7 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
       lacking path =
         system.isEvicted path >>= \case
           True -> pure (Just Evicted)
-          False | isSynced -> (`justIfTrue` Outdated) <$> system.isOutdated path
+          False | isSynced -> (`justIfTrue` Outdated) . (== Just True) <$> system.isOutdated path
           False -> pure Nothing
       unchangedSince noted = do
         now <- filesNow
@@ -265,6 +265,9 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
                 <> counted (length settled.dataFiles) "data file"
                 <> "; this can take minutes"
             when isSynced . system.say $ "asking for other versions of " <> counted (length noted) "file" <> ", which iCloud keeps after a conflict"
+            withoutStatus <-
+              orLookAgain noted . filterM (fmap isNothing . system.isOutdated . (source </>)) $
+                [name | isSynced, (name, f) <- mapToList noted, f.kind == File, isNodeFile name || isDataFile name]
             versions <- for (zip [1 :: Int ..] (keys noted)) \(i, name) -> do
               when (isSynced && i `mod` 10000 == 0) . system.say $ "asked for " <> tshow i
               (name,) <$> system.conflictVersions (source </> name)
@@ -294,6 +297,9 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
                 $ foldMap (repairedLines settled) mended
                   <> [ Line ToSee "a service syncs the source: what hadn't arrived on this device isn't in the new graph, and neither is what changes there from now on, on any device (source-synced)" []
                      | isSynced
+                     ]
+                  <> [ Line ToSee (counted (length withoutStatus) "file" <> " of which the system doesn't say whether there is a newer version than the one here, which was read (newest-unknown)") (map shownName withoutStatus)
+                     | not (null withoutStatus)
                      ]
                   <> [Line (if isMissing then ToSee else Few) what cases | (isMissing, what, cases) <- changes]
                   <> [Line Few ("all new nodes are under migrated-nodes, " <> tshow n) [] | n <- toList settled.migrated]

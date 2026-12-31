@@ -598,6 +598,7 @@ ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#asks for the newest version of a file that iCloud has a newer one of",
   "cli/src/Graph/Import/NodeFilesSpec.hs#never goes on without the newest version of a node file, and says how to download many",
   "cli/src/Graph/Import/NodeFiles/Source.hs#has the shell find outdated files too, if they are many",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#names the files of a synced source for which the system doesn't say whether they are the newest",
   "cli/src/Graph/Import/NodeFilesSpec.hs#fails if the system can't say whether iCloud has a newer version of a file",
   "cli/src/Graph/Import/NodeFilesSpec.hs#takes it for no change if iCloud takes the content of a file away or brings it",
   "cli/src/Graph/Import/NodeFiles/Source.hs#reads no conflict copy to compare it if iCloud has its content or that of the original",
@@ -605,7 +606,7 @@ ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#says that the disk is full, not that files have to be downloaded, if iCloud took some away for it",
   "cli/src/System/Directory/ICloud.hs#tells the system to download no files",
   "cli/src/System/Directory/ICloud.hs#reads the flags of a file",
-  "cli/src/System/Directory/ICloud.hs#says that there is no newer version of a file outside of iCloud",
+  "cli/src/System/Directory/ICloud.hs#tells a newer version from none, from no answer and from a failure",
 ]
 app = "-"
 gap = "Only iCloud can take the content of a file away or have a newer one, so the tests say that it did."

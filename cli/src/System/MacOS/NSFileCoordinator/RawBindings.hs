@@ -245,10 +245,9 @@ isUbiquitousItem path =
     }
   } |]
 
--- | Whether iCloud has another version of the file than the one here, or a
--- negative number if the system doesn't say
--- (@NSURLUbiquitousItemDownloadingStatusKey@, which has no value for a file
--- outside of iCloud)
+-- | 1 if iCloud has another version of the file than the one here, and 0 if not
+-- (@NSURLUbiquitousItemDownloadingStatusKey@). 2 if that has no value, as for a
+-- file outside of iCloud, and a negative number if asking fails.
 isNotCurrent :: CString -> IO CInt
 isNotCurrent path =
   [C.block| int {
@@ -259,7 +258,9 @@ isNotCurrent path =
             forKey: NSURLUbiquitousItemDownloadingStatusKey
             error: NULL])
         return -1;
-      return status && ![status isEqualToString: NSURLUbiquitousItemDownloadingStatusCurrent];
+      if (!status)
+        return 2;
+      return ![status isEqualToString: NSURLUbiquitousItemDownloadingStatusCurrent];
     }
   } |]
 
