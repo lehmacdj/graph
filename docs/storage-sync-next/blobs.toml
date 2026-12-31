@@ -501,7 +501,7 @@ gap = "The three numeric limits are unchecked."
 
 [[rule]]
 section = "blobs-the-remote-lacks"
-text = "After three failures in a row that aren't about one blob, no further blob begins until a pause is over, or a segment was sent."
+text = "Once three blobs have failed since the last one got there, for reasons that aren't about one blob, no further blob begins until a pause is over, or a segment was sent."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#pausesWhileTheBucketTakesNoFiles",
 ]
@@ -509,9 +509,35 @@ ge = "-"
 
 [[rule]]
 section = "blobs-the-remote-lacks"
-text = "The pause is 30 seconds, and doubles up to an hour. Then one blob is tried, and once one gets there, all others may go."
+text = "One or two that always fail pause nothing"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#oneAlwaysFails",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "The pause is 30 seconds, and doubles up to an hour. Then one blob is tried, and beside one of over 16 MiB, which can take hours, also a smaller one. Once one gets there, all others may go."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#pausesWhileTheBucketTakesNoFiles",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#smallFilesPassALargeOneAfterAPause",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#pauseEndsMeanwhile",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "A flush before the engine stops doesn't wait for the end of a pause"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#flushDuringAPause",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "It sends no more once three blobs have failed so."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#flushDuringAPause",
 ]
 ge = "-"
 

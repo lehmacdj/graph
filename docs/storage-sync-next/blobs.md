@@ -51,7 +51,10 @@ Uploading blobs doesn't delay discovery or other changes. Each blob has its own 
 
 **If the bucket takes no blobs,** because it can't be reached, or refuses them all, they aren't all tried again and again, since each try reads, seals and sends a whole one:
 
-- After three failures in a row that aren't about one blob, no further blob begins until a pause is over, or a segment was sent. The pause is 30 seconds, and doubles up to an hour. Then one blob is tried, and once one gets there, all others may go. A discovery that succeeds after one that failed ends the pause too. Any other one doesn't, since a credential may still read and no longer write. [AGENT CHOICE: pause-of-blob-uploads]
+- Once three blobs have failed since the last one got there, for reasons that aren't about one blob, no further blob begins until a pause is over, or a segment was sent. One or two that always fail pause nothing, since the reason can be theirs although it looks like the bucket's, such as a 400 for a large one. [AGENT CHOICE: pause-of-blob-uploads]
+- The pause is 30 seconds, and doubles up to an hour. Then one blob is tried, and beside one of over 16 MiB, which can take hours, also a smaller one. Once one gets there, all others may go. [AGENT CHOICE: pause-of-blob-uploads]
+- A discovery that succeeds after one that failed ends the pause too. Any other one doesn't, since a credential may still read and no longer write. [AGENT CHOICE: pause-of-blob-uploads]
+- A flush before the engine stops doesn't wait for the end of a pause, since that would hold up a note for no other reason than an earlier failure. It sends no more once three blobs have failed so. [AGENT CHOICE: pause-of-blob-uploads]
 - Blobs that have failed go behind all others, so that some that always fail don't hold up the rest. [AGENT CHOICE: pause-of-blob-uploads]
 - A blob of more than 1 MiB is sealed only after the bucket has answered a HEAD for it. Otherwise each try without a connection would write it to the disk once more. [AGENT CHOICE: pause-of-blob-uploads]
 
