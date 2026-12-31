@@ -177,8 +177,20 @@ spec_sqliteGraph = againIfGeIsKilled do
       (== before) <$> rows `shouldReturn` True
   it "writes its version and the time zone into every change" $
     inScratch \scratch -> do
-      -- what the system says of these zones now, some with daylight saving time
-      let zones = ["Asia/Tokyo", "America/New_York", "America/St_Johns", "Asia/Kolkata", "UTC"]
+      -- what the system says of these zones now, some with daylight saving
+      -- time: in January that is Sydney, and in July New York and St. John's
+      let zones =
+            [ "Asia/Tokyo",
+              "America/New_York",
+              "America/St_Johns",
+              "Asia/Kolkata",
+              "Australia/Sydney",
+              "Pacific/Kiritimati",
+              "UTC"
+            ]
+          -- zones with seconds, by the rule that TZ can hold instead of a name;
+          -- behind UTC, either minute is right
+          withSeconds = [("<+0530>-05:30:45", [330]), ("<-0044>00:44:30", [-45, -44])]
           offsetNow zone = do
             environment <- getEnvironment
             out <-
@@ -198,16 +210,17 @@ spec_sqliteGraph = againIfGeIsKilled do
                   Just bytes | Valid _ header <- checkOperation bytes -> pure header
                   other -> fail (show other)
       offsetNow "Asia/Tokyo" `shouldReturn` 540
-      for_ zones \zone -> do
-        let dir = scratch </> filter (/= '/') zone
-        expected <- offsetNow zone
+      offsetNow "Pacific/Kiritimati" `shouldReturn` 840
+      named <- for zones \zone -> (zone,) . pure <$> offsetNow zone
+      for_ (zip [1 :: Int ..] (named <> withSeconds)) \(i, (zone, expected)) -> do
+        let dir = scratch </> show i
         -- one change adds the system nodes, and one the edge
         (code, _, err) <- geWith [("TZ", zone)] dir ["--new", "--sqlite", "-e", "mk a/b"]
         (code, err) `shouldBe` (0, "")
         headers <- written dir
         length headers `shouldBe` 2
         for_ headers \header -> do
-          header.zone `shouldBe` expected
+          header.zone `shouldSatisfy` (`elem` expected)
           unpack header.program `shouldSatisfy` \case
             "ge" -> True
             'g' : 'e' : ' ' : version ->

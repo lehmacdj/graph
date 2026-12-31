@@ -473,11 +473,13 @@ formal = [
 [[rule]]
 section = "the-operation-map"
 text = "local time was ahead of UTC at the moment when it wrote the change, in whole minutes"
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes its version and the time zone into every change"]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#zoneOfAChange"]
 
 [[rule]]
 section = "the-operation-map"
 text = "Any seconds are dropped"
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes its version and the time zone into every change"]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#zoneOfAChange"]
 
 [[rule]]
