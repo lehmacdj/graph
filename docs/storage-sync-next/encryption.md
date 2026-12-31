@@ -2,7 +2,7 @@
 
 Everything in object storage is encrypted and authenticated on the device, with a key the provider never sees. That covers segments, blobs, statuses and the directory. Encrypting only the blobs would leave the hash and size of every content in the clear, and short texts such as labels could be found by hashing guesses. There is no unencrypted mode: tests use a fixed test key.
 
-The local database with its log, the blob files and backups of them are not encrypted by the protocol. The operating system's file protection covers them.
+The local database with its log, the blob files and backups of them are not encrypted by the protocol. The operating system's file protection covers them (on a Mac, FileVault).
 
 ## Primitives
 
@@ -213,7 +213,7 @@ Names are keyed for each graph, so the same file in two graphs has unrelated nam
 
 **Not protected:**
 
-- the local database, its log, the blob files and backups of them;
+- the local database, its log, the blob files and backups of them. On a Mac, the password protects them from somebody who has the computer only if FileVault is on;
 - a device in the wrong hands with its passcode. It holds the key and the graph with its full history;
 - authenticity between devices: any holder of the key can write as any device id;
 - availability: anyone with a credential can delete objects;
