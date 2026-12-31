@@ -273,7 +273,7 @@ import Testing
     }
 
     /// Of a graph that only this device has, no file can come.
-    @Test func localGraphHasNothingToDownload() async throws {
+    @Test(.timeLimit(.minutes(1))) func localGraphHasNothingToDownload() async throws {
         let (_, file, graph) = service("only")
         let store = try await LogGraphRepository.createGraph(at: graph, options: .app)
         var states: [DataDownload] = []
@@ -286,7 +286,7 @@ import Testing
         #expect(problem.description.contains("isn't synced"))
     }
 
-    @Test func aFailedDownloadNamesWhatTheAppHas() async throws {
+    @Test(.timeLimit(.minutes(1))) func aFailedDownloadNamesWhatTheAppHas() async throws {
         let (_, file, graph) = service("only")
         let store = try await LogGraphRepository.createGraph(at: graph, options: .app)
         _ = try await SyncSetup(remote: remote.remote, keys: keys)

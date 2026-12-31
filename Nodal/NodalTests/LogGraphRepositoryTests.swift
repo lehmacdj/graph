@@ -244,7 +244,7 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
     }
 
     /// It is never shown as the data.
-    @Test func dataThatIsDamagedInTheDatabase() async throws {
+    @Test(.timeLimit(.minutes(1))) func dataThatIsDamagedInTheDatabase() async throws {
         let data = await Recorder(repository) { [a] in
             try $0.fetch(nid: a, dataNeed: .needDataEvenIfRemote).data
         }
@@ -342,7 +342,7 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         }
     }
 
-    @Test func keepingAVersionLeavesWhatArrivedSince() async throws {
+    @Test(.timeLimit(.minutes(1))) func keepingAVersionLeavesWhatArrivedSince() async throws {
         for text in ["one", "two"] { try await write(text, a) }
         let recorder = await recorder(a)
         let shown = try await conflict(recorder, 2)
@@ -814,7 +814,7 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
 
     // MARK: Damage
 
-    @MainActor @Test func aNodeThatCannotBeReadFails() async throws {
+    @MainActor @Test(.timeLimit(.minutes(1))) func aNodeThatCannotBeReadFails() async throws {
         try await insertEdge(from: a, to: b, via: "child")
         try execute("UPDATE edge SET o = 'bad' WHERE s = '\(a.representation)'")
         let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)
