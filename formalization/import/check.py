@@ -230,7 +230,8 @@ def check_settled(spec, want, folder):
     start = time.time() * 1000
     code, said = converse(folder, answers, "settled")
     if len(spec.nodes) > 10000:
-        print("exit %d after %.0f s" % (code, time.time() - start / 1000))
+        print("exit %d after %.0f s" % (code, time.time() - start / 1000),
+              flush=True)
     yield from answers.problems
     if code:
         # Where nothing helps but another look, the check ends the input

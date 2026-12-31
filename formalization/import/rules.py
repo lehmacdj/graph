@@ -9,7 +9,9 @@ by what they are: ("label", text), ("domain", text), ("kind", "image") and
 import collections
 import copy
 import datetime
+import functools
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -50,6 +52,22 @@ OF_NODE_FILES = {BY_NAME[n] for n in (
 NOT_IN_NODE_FILES = FIXED - OF_NODE_FILES
 SHAPES = [r"[0-9]{4}\Z", r"[0-9]{2}\Z", r"[0-9]{2}\Z",
           r"[0-9]{2}:[0-9]{2}:[0-9]{2}\.[0-9]{12}\Z"]
+
+
+@functools.lru_cache(maxsize=None)
+def said_by_file_of(files):
+    paths = [path for path, *_ in files]
+    return subprocess.run(
+        ["file", "-L", "--brief", "--mime-type", *paths],
+        capture_output=True, check=True).stdout.decode().split("\n")
+
+
+def said_by_file(paths):
+    """What file(1) says of each. A large graph is judged up to 200 times."""
+    states = [os.stat(path) for path in paths]
+    return said_by_file_of(tuple(
+        (str(path), s.st_ino, s.st_size, s.st_mtime_ns, s.st_ctime_ns)
+        for path, s in zip(paths, states)))
 
 
 def of_ge(edge):
@@ -521,11 +539,8 @@ class Expected:
                 kinds.setdefault(l, []).append(o)
         for i in range(0, len(todo), 200):
             part = todo[i:i + 200]
-            answers = subprocess.run(
-                ["file", "-L", "--brief", "--mime-type",
-                 *map(self.source.data_file, part)],
-                capture_output=True, check=True).stdout.decode().split("\n")
-            for n, said in zip(part, answers):
+            for n, said in zip(part, said_by_file(
+                    [self.source.data_file(n) for n in part])):
                 t = self.found.find(said.strip().lower(),
                                     self.source.data[n], called.get(n, ()))
                 self.edge(self.type_node(t, kinds), MEMBER, n)
