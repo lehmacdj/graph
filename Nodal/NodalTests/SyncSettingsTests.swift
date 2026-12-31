@@ -137,17 +137,26 @@ struct SlowBucket: ObjectStore {
             await settings.lookNow()?.value
             #expect(settings.lookProblem == nil && !settings.isLooking)
             #expect(try await store.syncState().lastLook ?? 0 >= before)
-            // the engine may still have something to send
-            try await eventually("it is done") { try await store.syncState().lookRequested == nil }
-            // whoever comes back now sees that it has looked
-            await settings.lookOnReturn()?.value
-            #expect(try await store.syncState().lookRequested == nil)
-            // and somebody who comes back later doesn't
-            try await store.recordLook(began: 0)
-            await settings.lookOnReturn()?.value
-            #expect(settings.lookOnReturn() == nil)
-            try await eventually("it has looked") { try await store.syncState().lastLook ?? 0 >= before }
         }
+    }
+
+    /// Only the lock is held here, since an engine could look by itself meanwhile.
+    @Test func looksOnReturn() async throws {
+        let store = try await graph("g")
+        let settings = await settings(store)
+        settings.configure(remote)
+        #expect(try await end(settings) == .done)
+        let lock = try await EngineLock.tryAcquire(graph: store.directory)
+        // whoever comes back now sees that it has looked
+        try await store.recordLook(began: try await store.syncState().now)
+        await settings.lookOnReturn()?.value
+        #expect(try await store.syncState().lookRequested == nil)
+        // and somebody who comes back later doesn't
+        try await store.recordLook(began: 0)
+        await settings.lookOnReturn()?.value
+        #expect(try await store.syncState().lookRequested != nil)
+        #expect(settings.lookOnReturn() == nil)
+        withExtendedLifetime(lock) {}
     }
 
     /// Nobody waits for it any longer, so its end changes nothing.
