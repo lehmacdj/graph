@@ -1260,7 +1260,7 @@ ge = [
   "cli/test/golden/ge/directives/all-ambiguous.golden",
   "cli/src/Graph/PathPattern/AllOf.hs#quotes a marked step as the %all it stands for",
 ]
-gap = "A path that is too large is not checked."
+gap = "Of a path that is too large, only the code is checked, with `mk` (GoldenSpec.hs, counts a %all(…) as one step before it is looked up)."
 
 [[rule]]
 section = "211-allp-every-match"

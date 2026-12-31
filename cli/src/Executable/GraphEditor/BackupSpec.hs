@@ -519,6 +519,8 @@ spec_backup = do
       (code, _, err) <- backup graph (dir </> "copy")
       code `shouldBe` 1
       says "graph-not-readable" err
+      for_ ["directory", "writable", "free space"] \part ->
+        err `shouldSatisfy` (part `isInfixOf`)
   it "refuses what is no SQLite graph, and places that can't be used" $ inScratch \dir -> do
     let graph = dir </> "g"
         refused code source target = do

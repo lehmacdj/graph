@@ -180,7 +180,6 @@ text = "Two concurrent runs of `dd` that saw the same targets give the same numb
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#numbers the targets of dd in node id order, the same on two devices",
 ]
-gap = "The model numbers the targets in one order, but no test runs `dd` on two devices."
 
 [[rule]]
 section = "mg"

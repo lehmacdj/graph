@@ -908,7 +908,10 @@ ge = [
 [[rule]]
 section = "label-texts-on-a-device"
 text = "Constructions aren't refused for it, unless a regex step on the way to a single target skipped a label (see above). `mk` goes ahead with a note"
-gap = "No test makes a path at a node whose label has no text here."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds a label whose text hasn't arrived by its id, and by no text",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses to change the one place that a path leads to if a regex skipped a label",
+]
 
 [[rule]]
 section = "label-texts-on-a-device"

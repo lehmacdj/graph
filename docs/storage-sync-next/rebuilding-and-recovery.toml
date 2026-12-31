@@ -1682,7 +1682,7 @@ gap = "Only a read-only graph without a second connection is checked."
 section = "backups"
 text = "The error says that the graph's directory has to be writable and needs some free space."
 app = "-"
-gap = "No test makes a backup of a graph that is read-only."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#says what it needs if SQLite can't make its files"]
 
 [[rule]]
 section = "backups"

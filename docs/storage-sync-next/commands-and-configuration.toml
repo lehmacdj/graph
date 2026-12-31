@@ -96,7 +96,7 @@ app = [
 section = "how-ge-behaves"
 text = "A dry run keeps its request to download a blob"
 app = "-"
-gap = "No test has a dry run that lacks a file."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#keeps the request for a file that a dry run lacks"]
 
 [[rule]]
 section = "how-ge-behaves"

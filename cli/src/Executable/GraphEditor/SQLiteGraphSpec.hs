@@ -2934,6 +2934,10 @@ spec_labelsInCommands = do
       (code'', _, err'') <- ge dir waiting
       code'' `shouldBe` 1
       has "sync-service-not-running" err''
+      -- also for the argument of a %targets(…), which the override is around
+      (inTargets, _, why) <- ge dir "ls %override({label-texts = wait}, %targets(regex:'^x*$'))"
+      inTargets `shouldBe` 1
+      has "sync-service-not-running" why
       -- a part that waits doesn't change what the others do, and the
       -- innermost setting counts
       (_, _, note') <- ge dir ("ls %override({label-texts = wait}, %override({label-texts = skip}, regex:'x'))")
@@ -3149,6 +3153,19 @@ spec_labelsInCommands = do
             `shouldBe` [ "warning: this device's clock is 31 s behind the object storage's, so\
                          \ edits made here will show a wrong time (clock-offset)"
                        ]
+  it "keeps the request for a file that a dry run lacks" $
+    withAuthors \dir _ -> do
+      let content = big "x"
+      withLogGraph "ge test" (pure ()) dir \g -> do
+        stored <- storeBlob dir (fromStrict content)
+        withTransaction g Writing id \tx -> Store.setData tx (smallNID 1) stored
+        execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
+      removeFile (blobPath dir (contentHash content))
+      (code, _, err) <- geWith [] dir ["--dry-run", "-e", "at " <> show (smallNID 1) <> " cat"]
+      (code, "(sync-service-not-running)" `B.isInfixOf` err) `shouldBe` (1, True)
+      withLogGraph "ge test" (pure ()) dir \g ->
+        query g.database "SELECT hash FROM blob_want" []
+          `shouldReturn` [[SQLBlob (contentHash content)]]
   -- (needs change notifications)
   onMacOS . it "waits for data that the sync service downloads" $
     withAuthors \dir _ -> do

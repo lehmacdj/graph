@@ -725,6 +725,22 @@ spec_dryRun = againIfGeIsKilled do
       -- then the path resolves
       (_, out'', _) <- runGe directory ["-e", "mk a/b"] ""
       unpack (decodeUtf8 out'') `shouldContain` "created 0 new nodes and 0 new edges"
+  it "lists the repairs of fix, then says which nodes it would write, and writes nothing" $
+    withEmptyTempGraph \directory -> do
+      let (a, b, c) = ("@Aaaaaaaaaaaa", "@Baaaaaaaaaaa", "@Caaaaaaaaaaa")
+      writeBaseGraph directory . encodeUtf8 . unlines $
+        [ a <> " -a-> " <> b,
+          a <> " -b-> " <> c <> " !in",
+          "missing " <> b
+        ]
+      before <- directoryAsItIs directory
+      (_, out, _) <- runGe directory ["--dry-run", "-e", "fix"] ""
+      let (listed, writes) = span (not . isPrefixOf "Would write node: ") (lines (decodeUtf8 out))
+          repairs = filter ("- " `isPrefixOf`) listed
+      for_ ["rebuild Baaaaaaaaaaa.json", "add the edge " <> a <> " -\"b\"-> " <> c] \repair ->
+        repairs `shouldSatisfy` any (repair `isInfixOf`)
+      sort (map (T.take 13 . snd . T.breakOn "@") writes) `shouldBe` [a, b]
+      directoryAsItIs directory `shouldReturn` before
 
 -- | A directory as it is: the name of everything in it, with what each file
 -- holds (nothing for what can't be read as a file: a directory, a symbolic
@@ -943,6 +959,51 @@ spec_unusableNodeFiles = againIfGeIsKilled do
       createFileLink (directory </> "elsewhere.json") (metadataFile directory n2)
       (code, _, err) <- ge directory "at b mk x ; ls b/x"
       (code, err) `shouldBe` (0, "")
+
+spec_longLists :: Spec
+spec_longLists = againIfGeIsKilled $
+  it "cuts the missing nodes of resolve short if there are more than 20" $
+    withEmptyTempGraph \directory -> do
+      writeBaseGraph directory "0 -a-> 1\n"
+      let missing n = do
+            let path = intercalate " | " [show (smallNID i) <> "/a" | i <- [101 .. 100 + n]]
+            (_, out, _) <- runGe directory ["-e", "resolve " <> path] ""
+            let said = lastEx (lines (decodeUtf8 out))
+            said `shouldSatisfy` ("nonexistent nodes: " `isPrefixOf`)
+            pure (T.count "@" said, "and 1 more" `isSuffixOf` said)
+      missing 20 `shouldReturn` (20, False)
+      missing 21 `shouldReturn` (20, True)
+
+-- | The size that @mk@ estimates of a path with a @%all(…)@
+-- (docs/commands.md, 2.9)
+spec_sizeOfAll :: Spec
+spec_sizeOfAll = againIfGeIsKilled do
+  -- p leads to a node with this many edges, and o back to the origin
+  let withMatches n action = withEmptyTempGraph \directory -> do
+        writeBaseGraph directory . encodeUtf8 . unlines $
+          "0 -o-> 0" : "0 -p-> 1" : ["1 -x" <> tshow i <> "-> " <> tshow (i + 1) | i <- [1 .. n :: Int]]
+        action \command -> do
+          (_, _, err) <- runGe directory ["-e", command] ""
+          pure
+            ( "(ExpansionTooLarge)" `B.isInfixOf` err,
+              "%all(\"zz\") at line 1" `B.isInfixOf` err
+            )
+      fits = (False, False)
+      tooLarge = (True, False)
+      foundNothing = (False, True)
+  it "counts a %all(…) as one step before it is looked up" $
+    withMatches 1 \mk -> do
+      let fork n = "(" <> intercalate " & " ["c" <> show i | i <- [1 .. n :: Int]] <> ")"
+      mk ("mk %all(zz)/" <> fork 128) `shouldReturn` foundNothing
+      mk ("mk %all(zz)/" <> fork 129) `shouldReturn` tooLarge
+  it "counts each match of a %all(…) with the steps before it" do
+    for_ [(128, "p", fits), (129, "p", tooLarge), (85, "o/p", fits), (86, "o/p", tooLarge)] \(n, before, expected) ->
+      withMatches n \mk ->
+        ((n, before),) <$> mk ("mk " <> before <> "/%all(*)") `shouldReturn` ((n, before), expected)
+  it "counts a %all(…) after another as one step until that is expanded" $
+    for_ [(85, foundNothing), (86, tooLarge)] \(n, expected) ->
+      withMatches n \mk ->
+        (n,) <$> mk "mk p/%all(*)/%all(zz)" `shouldReturn` (n, expected)
 
 spec_removeDryRun :: Spec
 spec_removeDryRun = againIfGeIsKilled do
