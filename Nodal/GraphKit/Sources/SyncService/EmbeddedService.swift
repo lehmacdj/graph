@@ -74,6 +74,42 @@ public final class EmbeddedService {
         ).resume(keepsPause: true)
     }
 
+    /// How much of a time in which the app wasn't open still counts for a failure. Not all of it: an
+    /// app that was left without a connection would say later that syncing has failed for a day. But
+    /// some, or a failure that lasts would never count as one in an app that is open for a few minutes
+    /// each day.
+    private nonisolated static let closedTimeThatCounts = Duration.seconds(6 * 3_600)
+
+    /// When the service stopped last, in milliseconds, if it hasn't started since.
+    private nonisolated static func stopTime(_ context: ServiceContext) -> URL {
+        context.configuration.url.deletingLastPathComponent().appending(path: "stopped-ms")
+    }
+
+    private func recordStop() {
+        do {
+            try Data("\(context.storeOptions.now())".utf8).write(to: Self.stopTime(context), options: .atomic)
+        } catch {
+            logger.error("Can't record that the app was left: \(describe(error), privacy: .public)")
+        }
+    }
+
+    /// Before an engine runs, since the app shows a failure as soon as one does. A paused graph is for
+    /// `GraphRecovery.resume`.
+    @concurrent private nonisolated static func leaveOutClosedTime(_ context: ServiceContext) async throws {
+        let file = stopTime(context)
+        guard let stop = (try? String(contentsOf: file, encoding: .utf8)).flatMap(Int64.init) else { return }
+        try FileManager.default.removeItem(at: file)
+        let uncounted = stop + Int64(closedTimeThatCounts / .milliseconds(1))
+        if context.storeOptions.now() <= uncounted { return }
+        for entry in try context.configuration.load().graphs where !entry.graph.isStopped {
+            // The engine says why it can't use a graph.
+            guard (try? checkGraph(of: entry)) != nil,
+                let store = try? LogStore(at: entry.url, options: context.storeOptions)
+            else { continue }
+            try? await store.leaveOutOfFailing(since: Date(timeIntervalSince1970: Double(uncounted) / 1_000))
+        }
+    }
+
     /// Syncs the configured graphs until `stop`. Nothing if it does already.
     @discardableResult
     public func start() -> Task<Void, Never> {
@@ -81,6 +117,13 @@ public final class EmbeddedService {
         if refreshes > 0 { hurry() }
         return enqueue { [self] in
             if running != nil { return }
+            do {
+                try await Self.leaveOutClosedTime(context)
+            } catch {
+                logger.error("""
+                    Can't leave out the time in which the app wasn't open: \(describe(error), privacy: .public)
+                    """)
+            }
             let (ends, end) = AsyncStream.makeStream(of: Void.self)
             let runner = ServiceRunner(context: context)
             running = (end, Task.detached { await runner.serve(until: ends) })
@@ -109,6 +152,7 @@ public final class EmbeddedService {
     public func stop() -> Task<Void, Never> {
         enqueueEnding { [self] in
             guard let running else { return }
+            recordStop()
             running.end.yield()
             if isHurried { running.task.cancel() }
             await running.task.value

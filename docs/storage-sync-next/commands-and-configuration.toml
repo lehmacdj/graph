@@ -751,6 +751,16 @@ app = [
 
 [[rule]]
 section = "settings-in-the-app"
+text = "Of each time in which the iOS app wasn't open, only the first six hours count."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#failuresOfAClosedApp",
+  "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#failuresOfAnAppThatIsHardlyOpen",
+  "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#pauseOfAClosedApp",
+]
+
+[[rule]]
+section = "settings-in-the-app"
 text = "while discovery works, stay grey"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#filesThatDoNotCome",

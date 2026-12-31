@@ -12,6 +12,7 @@ private struct App {
     let support: URL
     let keys: InMemoryGraphKeyStore
     let bucket: HangingBucket
+    let clock = Clock()
     let remote = RemoteOptions(endpoint: "https://e.example", bucket: "b", prefix: "p")
 
     init(support: URL = temporaryDirectory(), sharing other: App? = nil) {
@@ -39,6 +40,7 @@ private struct App {
             }())
         context.bucket = { [bucket] _, _ in bucket }
         context.storeOptions = .test
+        context.storeOptions.now = { [clock] in clock.now }
         context.deviceName = { "phone" }
         context.errorOutput = log
         return EmbeddedService(context: context)
@@ -77,6 +79,13 @@ private struct App {
     }
 }
 
+/// What programs take for the time, in milliseconds.
+private final class Clock: Sendable {
+    private let time = Mutex(LogStore.Options.test.now())
+    var now: Int64 { time.withLock { $0 } }
+    func advance(hours: Int64) { time.withLock { $0 += hours * 3_600_000 } }
+}
+
 /// A bucket in memory whose uploads take `time` while `hangs`, by default for ever, and whose files can't be downloaded
 /// any more after `filesToRead`.
 private final class HangingBucket: PassingObjectStore {
@@ -84,6 +93,7 @@ private final class HangingBucket: PassingObjectStore {
     let hangs = Mutex(false)
     let time = Mutex(Duration.seconds(1_000))
     let filesToRead = Mutex(Int.max)
+    let isOffline = Mutex(false)
     /// How many of those requests hang now.
     let hangingReads = Mutex(0)
     let isHanging = Mutex(false)
@@ -105,6 +115,15 @@ private final class HangingBucket: PassingObjectStore {
             try await Task.sleep(for: .seconds(1_000))
         }
         return try await base.get(key, unless: known, limit: limit)
+    }
+    func list(
+        prefix: String, delimiter: String?, startAfter: String?, continuationToken: String?,
+        maxKeys: Int?
+    ) async throws -> ListPage {
+        if isOffline.withLock({ $0 }) { throw URLError(.notConnectedToInternet) }
+        return try await base.list(
+            prefix: prefix, delimiter: delimiter, startAfter: startAfter,
+            continuationToken: continuationToken, maxKeys: maxKeys)
     }
 }
 
@@ -207,6 +226,83 @@ private final class HangingBucket: PassingObjectStore {
         #expect(said.first?.contains("refused (test)") == true)
         #expect(Set(said).count == said.count)
         #expect(try await store.syncState().lastErrors == [])
+    }
+
+    private static let hour: Int64 = 3_600_000
+
+    /// Of a time in which the app isn't open, only the first hours count for a failure, however long it
+    /// is, and also if the app has ended meanwhile.
+    @Test(arguments: [false, true]) func failuresOfAClosedApp(hasEnded: Bool) async throws {
+        let app = App(), store = try await app.create("g")
+        var service = app.service
+        app.bucket.isOffline.withLock { $0 = true }
+        func since() async throws -> Int64? { try await store.syncState().failingSince }
+        func isRed() async throws -> Bool {
+            let state = try await GraphSyncState(of: store, app.entry("g"))
+            let now = Date(timeIntervalSince1970: Double(app.clock.now) / 1_000)
+            let problems = state.problems(of: store.directory, advice: .app, now: now)
+            let error = try #require(problems.first { $0.code == "sync-error" })
+            return error.kind == .repair
+        }
+        func open() async throws {
+            if hasEnded { service = app.service }
+            await service.start().value
+            try await eventually("an engine runs") { try EngineLock.isHeld(graph: store.directory) }
+        }
+        try await open()
+        let start = app.clock.now
+        try await eventually("a failure") { try await since() == start }
+
+        // Not open for three days.
+        await service.stop().value
+        app.clock.advance(hours: 72)
+        try await open()
+        #expect(try await since() == start + 66 * Self.hour)
+        #expect(try await !isRed())
+        // It lasts while the app is open.
+        app.clock.advance(hours: 17)
+        #expect(try await !isRed())
+        app.clock.advance(hours: 1)
+        #expect(try await isRed())
+        // That doesn't end with a short time away.
+        await service.stop().value
+        app.clock.advance(hours: 5)
+        try await open()
+        #expect(try await isRed())
+        await service.stop().value
+    }
+
+    /// A failure that lasts shows also in an app that is open for only a few minutes each day.
+    @Test func failuresOfAnAppThatIsHardlyOpen() async throws {
+        let app = App(), store = try await app.create("g"), service = app.service
+        app.bucket.isOffline.withLock { $0 = true }
+        await service.start().value
+        let start = app.clock.now
+        try await eventually("a failure") { try await store.syncState().failingSince == start }
+        for day in 1...4 {
+            await service.stop().value
+            app.clock.advance(hours: 24)
+            await service.start().value
+            let since = try #require(try await store.syncState().failingSince)
+            #expect(app.clock.now - since == Int64(day) * 6 * Self.hour)
+        }
+        await service.stop().value
+    }
+
+    /// The end of the pause leaves out all of its time, and nothing is left out twice.
+    @Test func pauseOfAClosedApp() async throws {
+        let app = App(), store = try await app.create("g"), service = app.service
+        app.bucket.isOffline.withLock { $0 = true }
+        await service.start().value
+        let start = app.clock.now
+        try await eventually("a failure") { try await store.syncState().failingSince == start }
+        let entry = app.configuration.entry(directory: app.path("g"))
+        try await entry.change { $0?.pausedSince = .now }
+        await service.stop().value
+        app.clock.advance(hours: 72)
+        await service.start().value
+        #expect(try await store.syncState().failingSince == start)
+        await service.stop().value
     }
 
     /// The system gives less time than the last upload takes.
