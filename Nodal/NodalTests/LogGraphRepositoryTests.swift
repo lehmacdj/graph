@@ -1181,6 +1181,38 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         #expect(!row.hasData)
     }
 
+    /// Thousands of them would take the memory of the device.
+    @MainActor @Test func rowsFarAwayDropTheirImages() async throws {
+        let picture = UIGraphicsImageRenderer(size: CGSize(width: 50, height: 50)).pngData {
+            $0.fill(CGRect(x: 0, y: 0, width: 50, height: 50))
+        }
+        _ = try await setBlob(picture)
+        func image(_ row: GraphRepositoryTransitionVM) -> UIImage? {
+            if case .loaded(.thumbnail(.loaded(let image))) = row.thumbnail { image } else { nil }
+        }
+        func show(_ row: GraphRepositoryTransitionVM) async throws {
+            let subscription = Task { await row.subscribe() }
+            defer { subscription.cancel() }
+            try await eventually("the image") { image(row) != nil }
+            subscription.cancel()
+            await subscription.value
+        }
+        // it went out of sight once, and is back
+        let seen = row(to: a)
+        try await show(seen)
+        let subscription = Task { await seen.subscribe() }
+        defer { subscription.cancel() }
+        let rows = (0...UnseenThumbnails.limit).map { _ in row(to: a) }
+        for row in rows { try await show(row) }
+        #expect(image(seen) != nil)
+        // other tests can show rows meanwhile, so more of these can be without
+        #expect(image(rows[0]) == nil)
+        #expect(rows[0].thumbnail.loaded == .thumbnail(.loading), "as high as with the image")
+        #expect(image(rows.last!) != nil)
+        try await show(rows[0])
+        #expect(image(rows[0]) != nil)
+    }
+
     /// The store was open already when the removal began. Other maintenance only keeps from writing.
     @Test(arguments: [false, true]) func opensNoGraphThatIsBeingRemoved(isComplete: Bool) async throws {
         let new = store.directory.appendingPathExtension("new")

@@ -100,9 +100,11 @@ final class GraphRepositoryTransitionVM: TransitionVM {
 
     private func runThumbnailSubscription() async {
         logDebug("beginning subscription")
+        UnseenThumbnails.shared.remove(self)
         defer {
             logDebug("ending subscription")
             thumbnailSubscription = nil
+            if thumbnailImage != nil { UnseenThumbnails.shared.add(self) }
         }
         while !Task.isCancelled {
             // this is trying to:
@@ -126,6 +128,12 @@ final class GraphRepositoryTransitionVM: TransitionVM {
     private var thumbnailData: LocalData?
     /// Nil if the data isn't an image.
     private var thumbnailImage: ShownData?
+
+    /// The next subscription makes the thumbnail again. Until then its place is as high as with it.
+    fileprivate func dropThumbnail() {
+        (thumbnailData, thumbnailImage) = (nil, nil)
+        if case .loaded(.thumbnail(.loaded)) = thumbnail { thumbnail = .loaded(.thumbnail(.loading)) }
+    }
 
     private func updateThumbnailLoop() async {
         defer {
@@ -186,6 +194,7 @@ final class GraphRepositoryTransitionVM: TransitionVM {
             // nobody sees the row any more
         } catch {
             logError(error)
+            (thumbnailData, thumbnailImage) = (nil, nil)
             thumbnail = .failed(error)
         }
     }
@@ -294,5 +303,27 @@ final class GraphRepositoryTransitionVM: TransitionVM {
         isWorse = section == .worse
         direction = section.direction
         tagNames = section.tagNames
+    }
+}
+
+/// The rows with a thumbnail that nobody sees, of all nodes that are open. Those seen last keep it, so
+/// that scrolling back a little shows it at once. Each takes about 2 MB, so thousands would use up the
+/// memory of the device.
+@MainActor
+final class UnseenThumbnails {
+    static let shared = UnseenThumbnails()
+    static let limit = 60
+
+    private struct Row { weak var vm: GraphRepositoryTransitionVM? }
+    private var rows: [Row] = []
+
+    fileprivate func add(_ vm: GraphRepositoryTransitionVM) {
+        remove(vm)
+        rows.append(Row(vm: vm))
+        if rows.count > Self.limit { rows.removeFirst().vm?.dropThumbnail() }
+    }
+
+    fileprivate func remove(_ vm: GraphRepositoryTransitionVM) {
+        rows.removeAll { $0.vm == nil || $0.vm === vm }
     }
 }
