@@ -32,6 +32,7 @@ import DAL.DirectoryFormat (legacyNodeDataFile)
 import Data.ByteString.Lazy qualified as L
 import Data.Char (isDigit)
 import Data.Map.Strict qualified as Map
+import Data.Text qualified as T
 import Data.Time (utcToLocalZonedTime)
 import Data.Time.Clock.POSIX (POSIXTime, posixSecondsToUTCTime)
 import Graph.Fsck (classifyFileName, isKeptFileOf)
@@ -60,6 +61,7 @@ import System.Posix.Files
     modificationTimeHiRes,
   )
 import System.Posix.Types (FileID)
+import System.Process.Typed (proc, readProcess_)
 import Utils.PrintedCommand (shellCommand, shellWord)
 import Utils.Testing
 
@@ -83,7 +85,7 @@ data Kind
   | Directory
   | -- | a link that leads to nothing
     BrokenLink
-  deriving stock (Eq, Show, Generic)
+  deriving stock (Eq, Ord, Show, Generic)
 
 type SourceFiles = Map FilePath SourceFile
 
@@ -200,13 +202,13 @@ isAway :: Kind -> Bool
 isAway kind = kind `elem` [Evicted, Outdated]
 
 -- | The nodes whose files iCloud hasn't downloaded, whether that is the node
--- file, and the name of the file or of what stands for it, as in versions of
--- macOS before 14
-notDownloaded :: SourceFiles -> [(NID, Bool, FilePath)]
+-- file, whether it is 'Evicted' or 'Outdated', and the name of the file or of
+-- what stands for it, as in versions of macOS before 14
+notDownloaded :: SourceFiles -> [(NID, Bool, Kind, FilePath)]
 notDownloaded files =
-  [ (n, isNodeFile file, name)
+  [ (n, isNodeFile file, kind, name)
   | (name, f) <- mapToList files,
-    file <- [name | isAway f.kind] <> toList (stoodFor name),
+    (kind, file) <- [(f.kind, name) | isAway f.kind] <> [(Evicted, file) | file <- toList (stoodFor name)],
     Just n <- [nodeOfFile file]
   ]
 
@@ -221,7 +223,7 @@ besideMissingNodeFiles dir files =
     map (uncurry copied) (mapToList copies)
   )
   where
-    missing = [name | (_, True, name) <- notDownloaded files]
+    missing = [(kind, name) | (_, True, kind, name) <- notDownloaded files]
     copies =
       Map.fromListWith
         (flip (<>))
@@ -246,14 +248,19 @@ besideMissingNodeFiles dir files =
       [] -> ""
 
 -- | A command for a shell that has iCloud download these files of the directory.
--- It names each file, since brctl(1) promises nothing for a directory.
-downloadCommand :: FilePath -> [FilePath] -> Text
-downloadCommand dir names =
+-- It names each file, since brctl(1) promises nothing for a directory. Many are
+-- found by what they are, but nothing that a shell can ask shows that a file is
+-- 'Outdated', so if one is, this goes through all files of nodes.
+downloadCommand :: FilePath -> [(Kind, FilePath)] -> Text
+downloadCommand dir files =
   shellCommand
-    if length names > 5
-      then "find -H " <> word dir <> " -maxdepth 1 \\( -flags +dataless -o -name '.*.icloud' \\) -exec brctl download {} \\;"
-      else intercalate "; " ["brctl download " <> word (dir </> name) | name <- names]
+    if length files > 5
+      then "find -H " <> word dir <> " -maxdepth 1 \\( " <> among <> " -o -name '.*.icloud' \\) -exec brctl download {} \\;"
+      else intercalate "; " ["brctl download " <> word (dir </> name) | (_, name) <- files]
   where
+    among
+      | Outdated `elem` map fst files = "-name '*.json' -o -name '*.data'"
+      | otherwise = "-flags +dataless"
     word = shellWord . pack
 
 -- | The nodes of which something else has the name of the data file, and what
@@ -370,9 +377,18 @@ spec_sourceFiles = do
       let (_, copies) = besideMissingNodeFiles dir files
       [(shownName (id' <> " 2.json") <> " may be the missing ") `isPrefixOf` copy | copy <- copies] `shouldBe` [True]
   it "names each file to download, or has the shell find them if they are many" do
-    downloadCommand "/g" ["a", "b"] `shouldBe` "`brctl download /g/a; brctl download /g/b`"
-    downloadCommand "/a b" (replicate 6 "a")
+    downloadCommand "/g" [(Evicted, "a"), (Outdated, "b")] `shouldBe` "`brctl download /g/a; brctl download /g/b`"
+    downloadCommand "/a b" (replicate 6 (Evicted, "a"))
       `shouldBe` "`find -H '/a b' -maxdepth 1 \\( -flags +dataless -o -name '.*.icloud' \\) -exec brctl download {} \\;`"
+  it "has the shell find outdated files too, if they are many" $
+    withSystemTempDirectory "a b" \dir -> do
+      let names = [show i <> id' <> extension | i <- [1 .. 3 :: Int], extension <- [".json", ".data"]] <> ["." <> id' <> ".json.icloud"]
+      for_ ("notes.md" : names) \name -> writeFile (dir </> name) "x"
+      -- what would be downloaded, instead of a download
+      let said = downloadCommand dir ((Outdated, "a") : replicate 5 (Evicted, "a"))
+          command = T.replace "brctl download" "/bin/echo" (T.dropAround (== '`') said)
+      (out, _) <- readProcess_ (proc "/bin/sh" ["-c", unpack command])
+      lines (decodeUtf8 (toStrict out)) `shouldMatchList` map (pack . (dir </>)) names
   it "reads no conflict copy to compare it if iCloud has its content or that of the original" $
     withSystemTempDirectory "conflict-copies" \dir -> do
       let (original, copy) = (id' <> ".data", id' <> " 2.data")

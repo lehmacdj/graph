@@ -218,7 +218,7 @@ advice :: FilePath -> Text -> Topic -> [Case] -> [Text]
 advice source clock topic cases = case topic of
   FilesNotDownloaded ->
     [ "To download them: select them in Finder and choose Download Now in their menu, or with iCloud: "
-        <> downloadCommand source [name | NotDownloaded _ _ name <- cases]
+        <> downloadCommand source [(kind, name) | NotDownloaded _ _ kind name <- cases]
     ]
   FilesForbidden -> ["To allow it: " <> shellCommand allowing]
   FileProgramMissing
@@ -318,7 +318,7 @@ describeCase name = \case
 -- | Without the times, which are shown in local time
 describe :: (NID -> Text) -> Case -> Text
 describe name = \case
-  NotDownloaded n isNode _ -> (if isNode then "the node file of " else "the data of ") <> name n
+  NotDownloaded n isNode _ _ -> (if isNode then "the node file of " else "the data of ") <> name n
   Forbidden n _ -> "the data of " <> name n
   NoFile n what -> "the data of " <> name n <> " is " <> what
   NoFileProgram -> "file"

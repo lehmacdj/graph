@@ -22,6 +22,7 @@ where
 import Data.Map.Strict qualified as Map
 import Data.Set qualified as Set
 import Graph.Import.NodeFiles.Plan
+import Graph.Import.NodeFiles.Source (Kind)
 import Graph.SystemNodes
 import Graph.SystemNodes.Shared (SystemNode (..), fixedNodes, nodesWithFixedData, systemNodes)
 import Models.Connect
@@ -67,8 +68,9 @@ planOf c = planImport c.outgoing (keysSet c.dataFiles)
 -- | One thing that has to be settled before an import
 data Case
   = -- | the file with this name stands for one of the node that iCloud hasn't
-    -- downloaded, and whether that is its node file
-    NotDownloaded NID Bool FilePath
+    -- downloaded, whether that is its node file, and whether it is 'Evicted' or
+    -- 'Outdated'
+    NotDownloaded NID Bool Kind FilePath
   | Forbidden NID FilePath
   | -- | what has the name of a data file, and what it is
     NoFile NID Text
@@ -167,7 +169,7 @@ casesIn c =
     -- as the data of such nodes
     pairs = [(n, s) | not (null c.strays), n <- keys c.outgoing, n `notMember` c.dataFiles, n `notMember` awaited, s <- findWithDefault [] (ignoringCapitals n) byName]
     -- the nodes that have data, which iCloud hasn't downloaded
-    awaited = setFromList [n | NotDownloaded n False _ <- c.found] :: Set NID
+    awaited = setFromList [n | NotDownloaded n False _ _ <- c.found] :: Set NID
     byName = Map.fromListWith (flip (<>)) [(ignoringCapitals s, [s]) | s <- keys c.strays]
     ignoringCapitals = toLower . nidRepresentation
 

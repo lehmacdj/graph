@@ -258,6 +258,24 @@ spec_importNodeFiles = do
     listDirectory dir `shouldReturn` ["source.g"]
     -- it isn't asked elsewhere, where the answer is always the same
     importing' False (\_ -> pure ()) "new.g"
+  it "never goes on without the newest version of a node file, and says how to download many" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+        nodes = map n [1 .. 3]
+    write source [Edge nilNID (tshow i) i | i <- nodes] [(i, "text") | i <- nodes]
+    outdated <- newIORef ([metadataFile source i | i <- nodes] <> [legacyNodeDataFile source i | i <- nodes])
+    asked <- newIORef []
+    let system = theSystem {isInICloud = \_ -> pure True, isOutdated = \file -> elem file <$> readIORef outdated, say = \_ -> pure ()}
+        ask question = do
+          modifyIORef' asked (<> [question])
+          count <- length <$> readIORef asked
+          if count == 1 then pure (Just "w") else writeIORef outdated [] $> Just ""
+        beforeAnswers stage = when (stage == NodeFilesRead) $ (length <$> readIORef asked) `shouldReturn` 2
+    void (importNodeFilesWith system beforeAnswers (Just ask) "ge test" False source target)
+    questions <- readIORef asked
+    [("import without" `isInfixOf` question, "-name '*.json' -o -name '*.data'" `isInfixOf` question) | question <- take 1 questions]
+      `shouldBe` [(False, True)]
+    contents <- sqliteContents target
+    [lookup i contents.nodeData | i <- nodes] `shouldBe` map (const (Just "text")) nodes
   it "fails if the system can't say whether iCloud has a newer version of a file" $ inDirectory \dir -> do
     let source = dir </> "source.g"
         fails = throwIO . IOError Nothing SystemError "isOutdated" "no status" Nothing . Just

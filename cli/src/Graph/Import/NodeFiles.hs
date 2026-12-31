@@ -422,7 +422,7 @@ contentsOf source noted files nodeFiles = do
     name = takeFileName . file
 
 casesNotDownloaded :: SourceFiles -> [Case]
-casesNotDownloaded noted = [NotDownloaded n isNode name | (n, isNode, name) <- notDownloaded noted]
+casesNotDownloaded noted = [NotDownloaded n isNode kind name | (n, isNode, kind, name) <- notDownloaded noted]
 
 -- | What the import writes. Its new nodes have the time at which they were
 -- made, as every node that ge makes.
