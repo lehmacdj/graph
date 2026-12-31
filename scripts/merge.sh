@@ -155,18 +155,25 @@ suites_for() { # <from> <to>
       docs/storage-sync-vectors/*) echo formalization ge graphkit ;;
       docs/storage-sync-next/local-database.md) echo ge graphkit ;;
       formalization/*) echo formalization ;;
-      shared/syntax.json) echo formalization ge ;;
+      shared/syntax.json) echo examples formalization ge ;;
+      cli/docs/commands.md | cli/docs/path-language.md) echo examples ;;
       docs/* | *.md) ;; # these are always checked
       # The suites of ge and GraphKit each run the program of the other, too.
-      cli/*) echo ge graphkit ;;
+      cli/*) echo examples ge graphkit ;;
       Nodal/GraphKit/*) echo formalization catalyst ge graphkit nodal ;;
       Nodal/*) echo catalyst nodal ;;
-      shared/* | scripts/*sqlite*) echo catalyst ge graphkit nodal ;;
+      shared/* | scripts/*sqlite*) echo catalyst examples ge graphkit nodal ;;
       *) echo "no suite tests $file" >&2 ;;
     esac
   done <<< "$files"
 }
-has() { [[ " ${1//$'\n'/ } " == *" $2 "* ]]; } # <words> <word>
+has() { # <words> <word>...: any of them
+  local word
+  for word in "${@:2}"; do
+    [[ " ${1//$'\n'/ } " != *" $word "* ]] || return 0
+  done
+  return 1
+}
 
 # run <name> <directory> <command>...: leaves the exit code in $code. The
 # command gets a process group of its own, so that all of it can be stopped. It
@@ -270,22 +277,26 @@ test_copies() {
     export TLA2TOOLS=${TLA2TOOLS:-$HOME/.local/share/tla/tla2tools-1.7.4.jar}
     [[ -e $TLA2TOOLS ]] || stop "TLA2TOOLS must be the path of tla2tools.jar"
   fi
-  if has "$missing" ge || has "$missing" graphkit; then needs stack swift; fi
-  if has "$missing" catalyst || has "$missing" nodal; then
+  if has "$missing" ge graphkit; then needs swift; fi
+  if has "$missing" examples ge graphkit; then needs stack; fi
+  if has "$missing" catalyst nodal; then
     needs xcrun
     xcodebuild -version > /dev/null || stop "this needs Xcode"
   fi
 
   # All builds first: they needn't wait for a place for suites.
-  if has "$missing" ge || has "$missing" graphkit; then
+  if has "$missing" ge graphkit; then
     must graphkit-build Nodal/GraphKit "${build[@]}" \
       swift build --build-tests "${swift_flags[@]}"
     syncd=$(cd "$ws/Nodal/GraphKit" \
       && swift build --show-bin-path "${swift_flags[@]}")/graph-syncd-for-tests
+    [[ -x $syncd ]] || stop "there is no $syncd"
+  fi
+  if has "$missing" examples ge graphkit; then
     must ge-build cli "${build[@]}" \
       stack build --test --no-run-tests --fast --pedantic
     ge=$(cd "$ws/cli" && stack path --local-install-root)/bin/ge
-    [[ -x $syncd && -x $ge ]] || stop "there is no $syncd or no $ge"
+    [[ -x $ge ]] || stop "there is no $ge"
   fi
   if has "$missing" nodal; then
     # A simulator of its own, so that nobody else's tests use it.
@@ -310,9 +321,10 @@ test_copies() {
 
   [[ -z ${missing/ catalyst/} ]] || take_place
   suite formalization '' bash formalization/check.sh
-  if has "$missing" ge; then
+  if has "$missing" examples; then
     must examples cli docs/check-examples.py --bin "$ge" \
       docs/commands.md docs/path-language.md
+    passed examples "all examples"
   fi
   suite ge cli env "XDG_DATA_HOME=$state/xdg" "GRAPH_SYNCD_FOR_TESTS=${syncd:-}" \
     ../scripts/on-ram-disk.sh stack test --fast --pedantic
@@ -489,7 +501,7 @@ main() {
   done
 }
 
-all_suites='formalization catalyst ge graphkit nodal'
+all_suites='formalization catalyst examples ge graphkit nodal'
 private='description(regex:"^priv(|ate)[^:]*:")'
 reason='' published='' landed='' passed_dry='' dropped='' warnings='' results='' logs='' sim=''
 trap finish EXIT
