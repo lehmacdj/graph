@@ -1480,6 +1480,11 @@ ge = ["cli/test/golden/ge/path/walk-join-step-not-from-its-own-edge.golden"]
 
 [[rule]]
 section = "41-what-a-step-does"
+text = "except a `*` or regex step into a written node"
+ge = ["cli/test/golden/ge/path/walk-wildcard-between-written-nodes.golden"]
+
+[[rule]]
+section = "41-what-a-step-does"
 text = "Two steps with the same label from the same node make one new node"
 ge = [
   "cli/src/Models/PathPattern/ResiduateSpec.hs#mk a/b & a/c shares the a node",
