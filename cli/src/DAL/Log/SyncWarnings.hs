@@ -77,10 +77,14 @@ warningsOf dir now s
       | s.isRetired,
         null (places waiting'),
         not (s.runs && any isRemoteChanged s.lastErrors) =
-          [ "this device is retired from the graph, so changes made here reach no other device; "
-              <> command "rejoin"
-              <> " makes it a new device (device-retired)"
-          ]
+          -- a rejoin needs an engine
+          let stops = if s.runs then [] else stopped
+           in ( "this device is retired from the graph, so changes made here reach no other device; "
+                  <> (if null stops then "" else "after " <> command "resume" <> ", ")
+                  <> command "rejoin"
+                  <> " makes it a new device (device-retired)"
+              )
+                : stops
       | s.runs = places waiting'
       | not (null reasons) = reasons
       | not s.isConfigured =
@@ -99,9 +103,9 @@ warningsOf dir now s
     -- each of them alone keeps the graph from syncing
     reasons =
       places waiting'
-        <> map paused (toList s.pausedSince)
-        <> map unfinished s.recoveries
+        <> stopped
         <> map (unreadable waiting) (toList s.unreadableEntry)
+    stopped = map paused (toList s.pausedSince) <> map unfinished s.recoveries
     lost =
       [ "damage took changes out of the log. "
           <> command "rebuild"

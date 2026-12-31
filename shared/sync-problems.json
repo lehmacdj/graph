@@ -25,7 +25,6 @@
         "runs": false,
         "isRetired": true,
         "unsent": 1,
-        "pausedSince": "2026-12-20T10:05:00Z",
         "isConfigured": true
       },
       "warnings": [
@@ -34,6 +33,59 @@
           "kind": "repair",
           "ge": "this device is retired from the graph, so changes made here reach no other device; `ge sync rejoin '/graphs/my notes'` makes it a new device (device-retired)",
           "app": "this device is retired from the graph, so changes made here reach no other device; “Rejoin as a new device” in the sync settings makes it a new device (device-retired)"
+        }
+      ]
+    },
+    {
+      "name": "retired and paused",
+      "state": {
+        "runs": false,
+        "isRetired": true,
+        "unsent": 1,
+        "pausedSince": "2026-12-20T10:05:00Z",
+        "isConfigured": true
+      },
+      "warnings": [
+        {
+          "code": "device-retired",
+          "kind": "repair",
+          "ge": "this device is retired from the graph, so changes made here reach no other device; after `ge sync resume '/graphs/my notes'`, `ge sync rejoin '/graphs/my notes'` makes it a new device (device-retired)",
+          "app": "this device is retired from the graph, so changes made here reach no other device; after “Resume” in the sync settings, “Rejoin as a new device” in the sync settings makes it a new device (device-retired)"
+        },
+        {
+          "code": "graph-paused",
+          "kind": "notSyncing",
+          "ge": "syncing this graph is paused since 2026-12-20 10:05; 1 unsynced change. `ge sync resume '/graphs/my notes'` starts it again (graph-paused)",
+          "app": "syncing this graph is paused since 2026-12-20 10:05; 1 unsynced change. “Resume” in the sync settings starts it again (graph-paused)"
+        }
+      ]
+    },
+    {
+      "name": "retired, with a recovery's mark",
+      "state": {
+        "runs": false,
+        "isRetired": true,
+        "isConfigured": true,
+        "recoveries": [
+          {
+            "kind": "rebuild",
+            "since": "2026-12-20T10:05:00Z"
+          }
+        ],
+        "unsent": 0
+      },
+      "warnings": [
+        {
+          "code": "device-retired",
+          "kind": "repair",
+          "ge": "this device is retired from the graph, so changes made here reach no other device; after `ge sync resume '/graphs/my notes'`, `ge sync rejoin '/graphs/my notes'` makes it a new device (device-retired)",
+          "app": "this device is retired from the graph, so changes made here reach no other device; after “Resume” in the sync settings, “Rejoin as a new device” in the sync settings makes it a new device (device-retired)"
+        },
+        {
+          "code": "recovery-unfinished",
+          "kind": "notSyncing",
+          "ge": "syncing this graph waits for the end of a rebuild that began on 2026-12-20 10:05. If the rebuild was interrupted, `ge sync resume '/graphs/my notes'` starts syncing again (recovery-unfinished)",
+          "app": "syncing this graph waits for the end of a rebuild that began on 2026-12-20 10:05. If the rebuild was interrupted, “Resume” in the sync settings starts syncing again (recovery-unfinished)"
         }
       ]
     },

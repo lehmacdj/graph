@@ -2093,6 +2093,17 @@ func eventually(
             }
 
             let node = try await two.write { try $0.createNode() }
+            // The way that the status names while it is paused too works.
+            #expect(try await other.run(["pause", "g"]).status == 0)
+            let paused = try await other.run(["status", "g"])
+            let path = shellQuoted(other.path("g"))
+            #expect(paused.text.contains(
+                "after `ge sync resume \(path)`, `ge sync rejoin \(path)` makes it a new device (device-retired)"),
+                "\(paused.text)")
+            let tooEarly = try await other.run(["rejoin", "g"])
+            #expect(tooEarly.status == 1)
+            #expect(tooEarly.text.contains("(graph-paused)"), "\(tooEarly.text)")
+            #expect(try await other.run(["resume", "g"]).status == 0)
             let rejoined = try await other.run(["rejoin", "g"])
             #expect(rejoined.status == 0, "\(rejoined.text)")
             let new = try await two.deviceID()

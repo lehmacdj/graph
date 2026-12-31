@@ -146,10 +146,10 @@ extension GraphSyncState {
             problems.append(SyncProblem(
                 code: code, kind: kind, text: "\(text) (\(code))", short: short, isNews: isNews))
         }
-        func todo(_ command: String, _ does: String) -> String {
-            advice.adapted(
-                "\(shellCommand("ge sync", command, shellQuoted(directory.path))) \(does)", of: directory)
+        func command(_ name: String) -> String {
+            advice.adapted(shellCommand("ge sync", name, shellQuoted(directory.path)), of: directory)
         }
+        func todo(_ name: String, _ does: String) -> String { "\(command(name)) \(does)" }
         // Nothing at 0, which can be wrong.
         let waiting = isSynced
             ? unsent.flatMap {
@@ -182,18 +182,8 @@ extension GraphSyncState {
                     ? "gets back what the bucket has of them, or says what helps"
                     : "goes on without them if nothing of them shows in the graph, or says what helps"))
         }
-        guard isSynced else {
-            unreadable()
-            lost()
-            return problems
-        }
-        // A rejoin is refused until the graph is where its configuration names it.
-        if isRetired, problems.isEmpty, !(isRunning && lastErrors.contains(where: RemoteHasChanged.isOne)) {
-            add("device-retired", .repair, "This device is retired",
-                "this device is retired from the graph, so changes made here reach no other device; "
-                + todo("rejoin", "makes it a new device"))
-        } else if !isRunning {
-            // Each of them alone keeps the graph from syncing.
+        // Each of them alone keeps the graph from syncing.
+        let stopped = {
             if let pausedSince {
                 add("graph-paused", .notSyncing,
                     "Paused since \(Self.day(pausedSince, now: now, in: timeZone))",
@@ -207,6 +197,22 @@ extension GraphSyncState {
                     + "\(mark.since.shown(in: timeZone))\(waiting). If the \(kind) was interrupted, "
                     + todo("resume", "starts syncing again"))
             }
+        }
+        guard isSynced else {
+            unreadable()
+            lost()
+            return problems
+        }
+        // A rejoin is refused until the graph is where its configuration names it.
+        if isRetired, problems.isEmpty, !(isRunning && lastErrors.contains(where: RemoteHasChanged.isOne)) {
+            // A rejoin needs an engine.
+            let isStopped = !isRunning && (pausedSince != nil || !recoveries.isEmpty)
+            add("device-retired", .repair, "This device is retired",
+                "this device is retired from the graph, so changes made here reach no other device; "
+                + (isStopped ? "after \(command("resume")), " : "") + todo("rejoin", "makes it a new device"))
+            if isStopped { stopped() }
+        } else if !isRunning {
+            stopped()
             unreadable()
             if !problems.isEmpty {
             } else if !isConfigured {
