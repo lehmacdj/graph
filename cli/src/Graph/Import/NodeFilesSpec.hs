@@ -49,6 +49,7 @@ import System.Directory
     renameDirectory,
     renameFile,
   )
+import System.FilePath (takeFileName)
 import System.Posix.Files
   ( createNamedPipe,
     fileID,
@@ -347,16 +348,27 @@ spec_importNodeFiles = do
     lines question `shouldSatisfy` \ls ->
       all (\part -> any (part `isInfixOf`) ls) ["what is missing may still be coming", "repair this in the new graph only"]
   it "names the files of which iCloud keeps other versions" $ inDirectory \dir -> do
-    let (source, target) = (dir </> "source.g", dir </> "new.g")
-        files = [metadataFile source (n i) | i <- [1 .. 21]]
-        title = "- 21 files of which iCloud keeps other versions, from changes on several devices at once, not imported (conflict-versions)"
-        system = theSystem {conflictVersions = \file -> pure (if file `elem` files then 2 else 0)}
-    write source [Edge nilNID (tshow i) (n i) | i <- [1 .. 22]] []
-    void (importNodeFilesWith system (\_ -> pure ()) Nothing "ge test" False source target)
+    let source = dir </> "source.g"
+        about (count :: Int) = "- " <> tshow count <> " files of which iCloud keeps other versions, from changes on several devices at once, not imported (conflict-versions)"
+        unanswered = "- 1 file of which the system can't say whether iCloud keeps other versions (conflict-versions)"
+        shown file count = "  " <> tshow (takeFileName file) <> ": " <> count
+        importing' target versions = do
+          (out, said) <- saying
+          void (importNodeFilesWith theSystem {conflictVersions = pure . versions, say = out} (\_ -> pure ()) Nothing "ge test" False source target)
+          dropWhile (not . ("imported " `isPrefixOf`)) <$> said
+        (nodeFile, dataFile) = (metadataFile source (n 1), legacyNodeDataFile source (n 2))
+    write source [Edge nilNID (tshow i) (n i) | i <- [1 .. 22]] [(n 2, "text")]
+    let answers = mapFromList [(nodeFile, Just 1), (dataFile, Just 2), (metadataFile source (n 3), Nothing)] :: Map FilePath (Maybe Int)
+    few <- importing' (dir </> "few.g") \file -> findWithDefault (Just 0) file answers
+    take 6 (drop 1 few)
+      `shouldBe` ["please look at:", about 2, shown nodeFile "1 other version", shown dataFile "2 other versions", unanswered, "  " <> tshow (takeFileName (metadataFile source (n 3)))]
     -- all are in the file, since they are too many to show
-    written <- lines . decodeUtf8 <$> readFile (target <> ".import.txt")
-    take 22 (dropWhile (/= title) written)
-      `shouldMatchList` (title : ["  \"" <> pack (digits (n i)) <> ".json\": 2 other versions" | i <- [1 .. 21]])
+    let files = [metadataFile source (n i) | i <- [1 .. 21]]
+    longList <- importing' (dir </> "many.g") \file -> Just (if file `elem` files then 2 else 0)
+    take 2 (drop 1 longList) `shouldBe` ["please look at:", about 21]
+    written <- lines . decodeUtf8 <$> readFile (dir </> "many.g.import.txt")
+    take 22 (dropWhile (/= about 21) written)
+      `shouldMatchList` (about 21 : [shown file "2 other versions" | file <- files])
   it "names the placeholders of node files beside damage" $ inDirectory \dir -> do
     let source = dir </> "source.g"
         importing' = importing source (dir </> "new.g")

@@ -80,8 +80,9 @@ data System = System
     isEvicted :: FilePath -> IO Bool,
     -- | whether iCloud has a newer version of the file
     isOutdated :: FilePath -> IO Bool,
-    -- | how many other versions of the file iCloud keeps after a conflict
-    conflictVersions :: FilePath -> IO Int,
+    -- | how many other versions of the file iCloud keeps after a conflict, if
+    -- the system can say it
+    conflictVersions :: FilePath -> IO (Maybe Int),
     say :: Text -> IO ()
   }
 
@@ -248,8 +249,12 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
                 <> " and "
                 <> counted (length settled.dataFiles) "data file"
                 <> "; this can take minutes"
-            versions <- for (keys noted) \name -> (name,) <$> system.conflictVersions (source </> name)
-            let conflicts = [shownName name <> ": " <> counted count "other version" | (name, count) <- versions, count > 0]
+            when isSynced . system.say $ "asking for other versions of " <> counted (length noted) "file" <> ", which iCloud keeps after a conflict"
+            versions <- for (zip [1 :: Int ..] (keys noted)) \(i, name) -> do
+              when (isSynced && i `mod` 10000 == 0) . system.say $ "asked for " <> tshow i
+              (name,) <$> system.conflictVersions (source </> name)
+            let conflicts = [shownName name <> ": " <> counted count "other version" | (name, Just count) <- versions, count > 0]
+                unanswered = [shownName name | (name, Nothing) <- versions]
                 naming path e = e {ioe_filename = ioe_filename e <|> Just path}
                 buildUnchanged new = do
                   -- (not every failure to write says where)
@@ -280,6 +285,9 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
                   <> details plan typesGiven attributes settled.strays copies
                   <> [ Line ToSee (counted (length conflicts) "file" <> " of which iCloud keeps other versions, from changes on several devices at once, not imported (conflict-versions)") conflicts
                      | not (null conflicts)
+                     ]
+                  <> [ Line ToSee (counted (length unanswered) "file" <> " of which the system can't say whether iCloud keeps other versions (conflict-versions)") unanswered
+                     | not (null unanswered)
                      ]
                   <> [ Line ToSee (counted (length kept) "file" <> " that fix kept, since it couldn't read " <> (if length kept == 1 then "it" else "them") <> ", not imported: edges may be only there") kept
                      | not (null kept)

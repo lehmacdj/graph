@@ -30,6 +30,7 @@ import Foreign.Ptr (Ptr)
 import Foreign.Storable (peekByteOff)
 import GHC.IO.Exception (IOErrorType (SystemError), IOException (IOError))
 import System.MacOS.NSFileCoordinator.RawBindings (countUnresolvedConflictVersions, isNotCurrent, isUbiquitousItem)
+import System.Posix.Files (getFileStatus, isRegularFile)
 import System.Process.Typed (proc, runProcess_)
 #endif
 
@@ -108,13 +109,18 @@ forbidDownloads = pure ()
 
 -- | How many other versions of the file iCloud keeps since it was changed on
 -- several devices at once. They aren't in the directory, and stay until a
--- program says that the conflict is resolved. None on other systems than macOS.
-conflictVersions :: FilePath -> IO Int
+-- program says that the conflict is resolved. Nothing if the system can't say it:
+-- where no file is, it says that there are none. None on other systems than macOS.
+conflictVersions :: FilePath -> IO (Maybe Int)
 #ifdef darwin_HOST_OS
 conflictVersions path =
-  fromIntegral <$> useAsCString (encodeUtf8 (pack path)) countUnresolvedConflictVersions
+  tryIO (isRegularFile <$> getFileStatus path) >>= \case
+    Right True -> do
+      count <- useAsCString (encodeUtf8 (pack path)) countUnresolvedConflictVersions
+      pure (justIfTrue (count >= 0) (fromIntegral count))
+    _ -> pure Nothing
 #else
-conflictVersions _ = pure 0
+conflictVersions _ = pure (Just 0)
 #endif
 
 -- | Only a directory of iCloud can give the other answer
@@ -175,4 +181,7 @@ spec_conflictVersions =
   it "finds no other versions of a file that iCloud doesn't have" $
     withSystemTempDirectory "versions" \dir -> do
       writeFile (dir </> "é") ("x" :: ByteString)
-      conflictVersions (dir </> "é") `shouldReturn` 0
+      conflictVersions (dir </> "é") `shouldReturn` Just 0
+#ifdef darwin_HOST_OS
+      for_ ["", "missing"] \name -> conflictVersions (dir </> name) `shouldReturn` Nothing
+#endif

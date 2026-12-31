@@ -265,16 +265,15 @@ isNotCurrent path =
 
 -- | + (nullable NSArray<NSFileVersion *> *)unresolvedConflictVersionsOfItemAtURL:(NSURL *)url;
 --
--- How many there are of the file. None if it isn't there.
-countUnresolvedConflictVersions :: CString -> IO NSUInteger
+-- How many there are of the file, or a negative number if it has no answer. For
+-- what is no file it says that there are none.
+countUnresolvedConflictVersions :: CString -> IO NSInteger
 countUnresolvedConflictVersions path =
-  [C.block| NSUInteger {
+  [C.block| NSInteger {
     @autoreleasepool {
-      NSURL *url =
-        [NSURL fileURLWithFileSystemRepresentation: $(char *path)
-          isDirectory: NO
-          relativeToURL: nil];
-      return [NSFileVersion unresolvedConflictVersionsOfItemAtURL: url].count;
+      NSArray *versions =
+        [NSFileVersion unresolvedConflictVersionsOfItemAtURL: resolvedFileURL($(char *path))];
+      return versions ? (NSInteger)versions.count : -1;
     }
   } |]
 

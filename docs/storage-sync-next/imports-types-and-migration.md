@@ -115,7 +115,7 @@ A command of `ge` that sets a node's data corrects its types in the same change,
 - If the source changes meanwhile, the import stops. [AGENT CHOICE: import-source-unchanged]
 - What belongs to a node and can't be read is asked about. [AGENT CHOICE: import-edge-cases]
 - Conflict copies of iCloud and data files without a node stay with the old files, and the import names them at the end. So do Finder tags and other attributes that a user sets. [AGENT CHOICE: import-report]
-- If two devices changed a file at once, iCloud can keep one version as the file and the others where no directory shows them. The import takes the file, and names those with other versions at the end, since the old graph may never be opened again. [AGENT CHOICE: import-report]
+- If two devices changed a file at once, iCloud can keep one version as the file and the others where no directory shows them. The import takes the file, and names those with other versions at the end, since the old graph may never be opened again. It also names the files for which it got no answer, since the system says of what isn't there, or is no file, that there are no other versions. [AGENT CHOICE: import-report]
 
 **Times later than now.** No node can show a time later than the change that carries it, so an import with a clock that is behind would cut every later time to its own, for good. The log would keep the true times, but nothing in version 1 shows them. So the import asks first. Naming the nodes only afterwards would be too late: with a clock that is years behind, they would be nearly all of them, in a change that can't be taken back once it is synced. [AGENT CHOICE: import-future-times] A clock that is behind goes unnoticed if the source has no later time, but then nothing is cut either.
 
