@@ -216,6 +216,8 @@ private actor EntryRunner {
     private var own: [GraphConfiguration]
     /// The entry whose step is done and whose request couldn't be removed, and why it couldn't.
     private var unremoved: (entry: GraphConfiguration, reason: String)?
+    /// What the last cycle couldn't record.
+    private var unrecorded: String?
     private let context: ServiceContext
     private let keys: any GraphKeyStore
     /// Whether to do only what can be done now.
@@ -358,7 +360,10 @@ private actor EntryRunner {
         options.isStopped = { [configuration = context.configuration, entry] in
             (try? configuration.load().graph(directory: entry.directory)?.graph.isStopped) ?? true
         }
-        options.didCycle = { [weak self] in await self?.removeRequest(of: store) }
+        options.didCycle = { [weak self] in
+            await self?.logUnrecorded($0)
+            await self?.removeRequest(of: store)
+        }
         context.adjustEngine(&options)
         let engine = SyncEngine(
             store: store, lock: lock, bucket: bucket, graph: entry.graphID, remote: remote.remote,
@@ -367,10 +372,18 @@ private actor EntryRunner {
         self.engine = engine
         defer { self.engine = nil }
         log("Syncing \(entry.directory)")
-        if isOnce { _ = try await engine.completeCycle() } else { await engine.run() }
+        if isOnce { logUnrecorded(try await engine.completeCycle()) } else { await engine.run() }
         // The lock goes with this engine.
         if let newer = await engine.newerDatabase { throw newer }
         log("Stopped syncing \(entry.directory)")
+    }
+
+    /// On a full disk, say, the log is the only place that can tell why nothing syncs.
+    private func logUnrecorded(_ cycle: SyncEngine.Cycle) {
+        if let text = cycle.unrecorded, text != unrecorded {
+            log("The status of \(entry.directory) can't be written, so it doesn't say this: \(text)")
+        }
+        unrecorded = cycle.unrecorded
     }
 
     /// The step to a new place, if the entry asks for one.

@@ -27,7 +27,8 @@ private struct App {
     func path(_ name: String) -> String { realPath(graph(name).path) }
 
     /// As when the app starts.
-    @MainActor var service: EmbeddedService {
+    @MainActor var service: EmbeddedService { service { _ in } }
+    @MainActor func service(log: @escaping @Sendable (String) -> Void) -> EmbeddedService {
         var context = ServiceContext(
             configuration: configuration, workingDirectory: support, keys: keys,
             credentials: {
@@ -38,6 +39,7 @@ private struct App {
         context.bucket = { [bucket] _, _ in bucket }
         context.storeOptions = .test
         context.deviceName = { "phone" }
+        context.errorOutput = log
         return EmbeddedService(context: context)
     }
 
@@ -176,6 +178,32 @@ private final class HangingBucket: ObjectStore {
         await service.stop().value
         let own = try await store.syncState().device
         #expect(try await store.devices().first { $0.device == own }?.name == "phone")
+    }
+
+    /// Reading works, so nothing else would say why the graph doesn't sync.
+    @Test(arguments: [false, true]) func logsWhatTheStatusCannotSay(isOnce: Bool) async throws {
+        let app = App(), store = try await app.create("g"), log = Mutex("")
+        let service = app.service { line in log.withLock { $0 += line + "\n" } }
+        try await store.run(
+            """
+            CREATE TRIGGER refuse BEFORE INSERT ON sync_state
+            BEGIN SELECT RAISE(ABORT, 'refused (test)'); END
+            """)
+        if isOnce {
+            await service.refresh().value
+        } else {
+            await service.start().value
+            try await eventually("the log says it") {
+                log.withLock { $0.contains("can't be written") }
+            }
+            await service.stop().value
+        }
+        let said = log.withLock { $0 }.components(separatedBy: "\n")
+            .filter { $0.contains("can't be written") }
+        #expect(said.first?.contains("The status of \(app.path("g")) can't be written") == true)
+        #expect(said.first?.contains("refused (test)") == true)
+        #expect(Set(said).count == said.count)
+        #expect(try await store.syncState().lastErrors == [])
     }
 
     /// The system gives less time than the last upload takes.

@@ -41,7 +41,7 @@ import Testing
             if !isStill { $0.now = { .now } }
             $0.sleep = { try await Task.sleep(for: isStill ? .seconds(3_600) : $0) }
             $0.activityPause = pauses.pause
-            $0.didCycle = { cycles.change { $0 += 1 } }
+            $0.didCycle = { _ in cycles.change { $0 += 1 } }
         }
         return Running(
             device: device, pauses: pauses, cycles: cycles,
@@ -303,7 +303,7 @@ import Testing
         let cycles = Shared(0)
         let (ends, end) = AsyncStream.makeStream(of: Void.self)
         let device = try await TestDevice(front, clock) {
-            $0.didCycle = {
+            $0.didCycle = { _ in
                 if cycles.change({ $0 += 1; return $0 }) == 40 { end.yield() }
             }
         }

@@ -53,6 +53,9 @@ public actor SyncEngine {
         /// again by itself.
         public var errors: [String] = []
         public var error: String? { errors.asOneText }
+        /// What the status of the graph doesn't say, since writing it to the database failed: why,
+        /// and the `errors`.
+        public var unrecorded: String?
         /// The devices whose changes waited for an update of this program and
         /// have now applied, to be shown once.
         public var updatedDevices: Set<DeviceID> = []
@@ -189,7 +192,11 @@ public actor SyncEngine {
                 try await store.recordClockOffset(offset)
             }
         } catch {
-            if cycle.errors.isEmpty { cycle.errors = [describe(error)] }
+            let reason = describe(error)
+            if (try? rethrowCancellation(error)) != nil {
+                cycle.unrecorded = ([reason] + cycle.errors.filter { $0 != reason }).asOneText
+            }
+            if cycle.errors.isEmpty { cycle.errors = [reason] }
         }
         return cycle
     }
@@ -989,7 +996,7 @@ public actor SyncEngine {
             nextOccasion = .due
             let task = Task { [options] in
                 let cycle = await self.cycle(occasion)
-                await options.didCycle()
+                await options.didCycle(cycle)
                 return cycle
             }
             current = task
