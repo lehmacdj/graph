@@ -14,9 +14,11 @@ public struct RebuildRefusal: Equatable, Sendable, CustomStringConvertible {
     let isSynced: Bool
     /// Whether the engine can read the database, so that a repair of the bucket can send something.
     let canSync: Bool
+    /// Whether no rebuild was tried, since the graph can't even be opened.
+    var isClosed = false
 
     public var description: String {
-        let state = isUnfinished
+        let state = isClosed ? "The graph can't be opened" : isUnfinished
             ? "This graph is only partly rebuilt from its log. It can be read, but is incomplete, "
                 + "and can't be changed until a rebuild succeeds. That failed now"
             : "The graph wasn't rebuilt, and is as it was before"
@@ -47,8 +49,9 @@ public struct RebuildRefusal: Equatable, Sendable, CustomStringConvertible {
 extension LogStoreError {
     /// For a rebuild of a graph that can't be opened, or fails before it begins, since pages of its
     /// database are damaged, or tables or settings are gone. Other errors stay as they are.
-    package static func refusedRebuild(
-        of directory: String, isSynced: Bool = false, because error: any Error
+    /// - Parameter isClosed: see `RebuildRefusal`.
+    public static func refusedRebuild(
+        of directory: String, isSynced: Bool = false, isClosed: Bool = false, because error: any Error
     ) -> any Error {
         let reason: any Error
         switch error {
@@ -63,7 +66,7 @@ extension LogStoreError {
             because: "\(reason)",
             RebuildRefusal(
                 directory: directory, isUnfinished: false, isDamage: true, hasLostChanges: false,
-                isSynced: isSynced, canSync: false))
+                isSynced: isSynced, canSync: false, isClosed: isClosed))
     }
 
     static func missingSetting(_ key: String) -> LogStoreError {

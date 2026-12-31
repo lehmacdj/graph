@@ -5,6 +5,7 @@
 //  Created by Devin Lehmacher on 12/27/26.
 //
 
+import CSQLite
 import Foundation
 import GraphEncryption
 @testable import GraphLogStore
@@ -501,6 +502,72 @@ struct SlowBucket: ObjectStore {
         sessions.reopen(store.directory)
         #expect(sessions.opening(of: store.directory) != opening)
         #expect(try await sessions.repository(for: store.directory) !== first)
+    }
+
+    // MARK: Damaged graphs
+
+    /// Changes the graph's file, given the first pages of its indexes of edges.
+    private func damage(_ store: LogStore, _ change: (inout Data, [Int]) -> Void) throws {
+        let file = store.directory.appending(path: "graph.sqlite3")
+        var db: OpaquePointer?, statement: OpaquePointer?, roots: [Int] = []
+        try #require(sqlite3_open(file.path, &db) == SQLITE_OK)
+        try #require(sqlite3_exec(db, "PRAGMA wal_checkpoint(TRUNCATE)", nil, nil, nil) == SQLITE_OK)
+        let sql = "SELECT rootpage FROM sqlite_schema WHERE type = 'index' AND name LIKE 'edge%'"
+        try #require(sqlite3_prepare_v2(db, sql, -1, &statement, nil) == SQLITE_OK)
+        while sqlite3_step(statement) == SQLITE_ROW { roots.append(Int(sqlite3_column_int64(statement, 0))) }
+        sqlite3_finalize(statement)
+        sqlite3_close(db)
+        #expect(roots.count == 3)
+        var bytes = try Data(contentsOf: file)
+        change(&bytes, roots)
+        try bytes.write(to: file)
+    }
+
+    /// Makes the entries of a page of each index unreadable, but leaves the page's own fields, so that
+    /// SQLite can still empty the index.
+    private func damageEntries(_ bytes: inout Data, _ roots: [Int]) {
+        func number(_ offset: Int, _ count: Int) -> Int {
+            bytes[offset..<offset + count].reduce(0) { $0 << 8 | Int($1) }
+        }
+        let size = number(16, 2)
+        for root in roots {
+            var start = (root - 1) * size
+            // down to a page without others below it
+            while bytes[start] == 2 { start = (number(start + 8, 4) - 1) * size }
+            // a text that is longer than its entry
+            for offset in start + number(start + 5, 2)..<start + size { bytes[offset] = 15 }
+        }
+    }
+
+    @Test func rebuildsAGraphThatDamageKeepsFromOpening() async throws {
+        try damage(try await graph("g"), damageEntries)
+        let url = root.appending(path: "g", directoryHint: .isDirectory)
+        let sessions = GraphSessions()
+        let failure = try #require(await #expect(throws: (any Error).self) {
+            _ = try await sessions.repository(for: url)
+        })
+        let (store, error) = RootScreen.recovery(
+            of: url, from: failure, configuration: context.configuration)
+        #expect("\(error)".contains("(sqlite-error 11"), "\(error)")
+        let settings = await settings(try #require(store))
+        settings.rebuild()
+        let action = try #require(settings.action)
+        #expect(action.phase == .explained)
+        action.start(action.choices[0])
+        #expect(try await end(settings) == .done, "\(action.lines)")
+        _ = try await sessions.repository(for: url)
+    }
+
+    @Test func saysWhatIsLeftOfAGraphWhoseDatabaseCannotBeOpened() async throws {
+        let store = try await graph("g")
+        try damage(store) { bytes, _ in bytes.replaceSubrange(0..<100, with: Data(repeating: 0x5A, count: 100)) }
+        let (none, error) = RootScreen.recovery(
+            of: store.directory, from: GraphStoreError.notAGraph(store.directory),
+            configuration: context.configuration)
+        #expect(none == nil)
+        #expect("\(error)".hasPrefix("The graph can't be opened. Keep the graph “g”. "), "\(error)")
+        #expect("\(error)".contains("(sqlite-error 26"), "\(error)")
+        #expect(!"\(error)".contains("“Join a synced graph…”"))
     }
 
     // MARK: Secrets

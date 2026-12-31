@@ -53,10 +53,12 @@ struct SyncScreen: View {
                             showsKeyCode = true
                         }
                     }
-                    RecoverySection(settings: settings, details: details)
+                    RecoverySection(settings: settings, isSynced: details.isSynced, details: details)
                 case .failed(let error):
                     Text("Can't read the sync settings: \(settings.adapted(describe(error)))")
                         .foregroundStyle(.red)
+                    RecoverySection(
+                        settings: settings, isSynced: settings.status.state?.isSynced == true, details: nil)
                 }
             }
             .navigationTitle("Sync settings")
@@ -353,16 +355,20 @@ private struct KeysSection: View {
 
 private struct RecoverySection: View {
     let settings: SyncSettings
-    let details: SyncSettings.Details
+    let isSynced: Bool
+    /// Nil if they can't be read, as in a damaged graph, which needs this section most.
+    let details: SyncSettings.Details?
 
     var body: some View {
         Section {
-            if details.isSynced {
+            if isSynced {
                 Button("Repair the bucket") { settings.repair() }
             }
             Button("Rebuild this graph") { settings.rebuild() }
-            NavigationLink("Merge into another graph") {
-                BucketForm(settings: settings, purpose: .merge, remote: details.remote)
+            if let details {
+                NavigationLink("Merge into another graph") {
+                    BucketForm(settings: settings, purpose: .merge, remote: details.remote)
+                }
             }
         } header: {
             Text("Recovery")

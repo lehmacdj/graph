@@ -26,7 +26,8 @@ extension SyncAdvice {
     static func ofNewGraph(hasTerminal: Bool) -> String {
         hasTerminal
             ? "In a terminal, ge \(RebuildRefusal.newGraph), by its command sync rebuild --into"
-            : "This app can't make a new graph of what can still be read yet, so don't delete this one"
+            : "This app can't make a new graph of what can still be read yet, so don't delete the app: "
+                + "that deletes its graphs too"
     }
     #if os(iOS)
     private static let hasTerminal = false
@@ -51,13 +52,25 @@ extension SyncAdvice {
     /// A text of the engine or of an action, which names commands of `ge` and paths, for this
     /// user. The app calls a graph by its name.
     public func adapted(_ text: String, of directory: URL) -> String {
+        adapted(text, of: directory, hasTerminal: Self.hasTerminal)
+    }
+
+    package func adapted(_ text: String, of directory: URL, hasTerminal: Bool) -> String {
         guard self == .app else { return text }
         var text = text
         func replace(_ pattern: String, _ template: String) {
             text = text.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
         }
         replace("`ge sync rebuild [^`]* --into [^`]*` \(RebuildRefusal.newGraph)",
-            Self.ofNewGraph(hasTerminal: Self.hasTerminal))
+            Self.ofNewGraph(hasTerminal: hasTerminal))
+        replace("The graph can also be joined again beside it\\b",
+            "“Join a synced graph…” in the list of graphs joins the graph again beside it")
+        if !hasTerminal {
+            replace("If the sync service still syncs this graph, (`[^`]*`) is shorter: it sends",
+                "If this graph still syncs, $1 sends")
+            // The Files app doesn't show it.
+            replace("\\bKeep the directory\\b", "Keep the graph")
+        }
         replace("`(ge [^`]*)`", "$1")
         // The system shows one directory with and without /private.
         let short = directory.resolvingSymlinksInPath().path

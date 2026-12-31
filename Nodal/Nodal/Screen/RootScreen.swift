@@ -6,7 +6,9 @@
 //
 
 import GraphLogStore
+import GraphSync
 import SwiftUI
+import SyncService
 
 /// Says whenever the window that it is in comes to the front. On a Mac, the scene stays active behind
 /// other apps and windows, so `scenePhase` doesn't say that.
@@ -54,7 +56,15 @@ struct RootScreen: View {
                     let nodeVM = GraphRepositoryNodeVM(nid: NID.origin, graphRepository: graphRepository)
                     NodeScreen(of: nodeVM.eraseToAnyNodeVM())
                 case .failed(let error):
-                    ErrorIndicator(for: error)
+                    VStack(spacing: 24) {
+                        ErrorIndicator(for: error)
+                        if let syncSettings {
+                            Button("Rebuild this graph") {
+                                showsSyncSettings = true
+                                syncSettings.rebuild()
+                            }
+                        }
+                    }
                 }
             }
             .toolbar {
@@ -83,13 +93,18 @@ struct RootScreen: View {
             do {
                 let repository = try await openRepository()
                 graphRepository = .loaded(repository)
-                show(syncSettingsOf: repository)
+                show(syncSettingsOf: (repository as? LogGraphRepository)?.store)
             } catch is CancellationError {
                 graphRepository = .loading
             } catch {
                 logError(error)
-                graphRepository = .failed(error)
+                let (store, failure) = Self.recovery(of: location.url, from: error)
+                show(syncSettingsOf: store)
+                graphRepository = .failed(failure)
             }
+        }
+        .onChange(of: syncSettings?.action?.phase) { _, phase in
+            if phase == .done, case .failed = graphRepository { GraphSessions.shared.reopen(location.url) }
         }
         .navigationViewStyle(StackNavigationViewStyle())
     }
@@ -107,8 +122,8 @@ struct RootScreen: View {
     }
 
     /// The settings of a graph that was opened again stay, since they can be on the screen.
-    private func show(syncSettingsOf repository: GraphRepository) {
-        guard let store = (repository as? LogGraphRepository)?.store else {
+    private func show(syncSettingsOf store: LogStore?) {
+        guard let store else {
             syncSettings = nil
             return
         }
@@ -118,6 +133,29 @@ struct RootScreen: View {
             syncSettings = SyncSettings(store: store)
             syncSettings?.lookOnReturn()
         }
+    }
+
+    /// What the user reads, in words for the app.
+    private struct OpeningFailure: LocalizedError, CustomStringConvertible {
+        let description: String
+        var errorDescription: String? { description }
+    }
+
+    /// Damage can keep a graph from opening whose database can still be opened. Its settings have what
+    /// repairs it. If that can't be opened either, the error says what is left.
+    static func recovery(
+        of url: URL, from error: any Error, configuration: ConfigurationFile = .app
+    ) -> (store: LogStore?, error: any Error) {
+        guard !(error is SQLiteGraphOutsideApp), LogStore.isGraph(url) else { return (nil, error) }
+        var (store, error) = (LogStore?.none, error)
+        do {
+            store = try LogStore(at: url, options: .app)
+        } catch let failure {
+            let isSynced = (try? configuration.load())?.graph(directory: url.path) != nil
+            error = LogStoreError.refusedRebuild(
+                of: url.path, isSynced: isSynced, isClosed: true, because: failure)
+        }
+        return (store, OpeningFailure(description: SyncAdvice.app.adapted(describe(error), of: url)))
     }
 
     struct SQLiteGraphOutsideApp: Error, CustomStringConvertible {

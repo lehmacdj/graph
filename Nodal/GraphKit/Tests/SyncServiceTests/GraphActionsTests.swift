@@ -585,8 +585,25 @@ extension LogStore {
             "In a terminal, ge makes a new graph of all that can still be read, and says how to go on, "
                 + "also if that is nothing, by its command sync rebuild --into. If the sync service still syncs this "
                 + "graph, “Repair the bucket” in the sync settings is shorter"), "\(refused)")
-        #expect(SyncAdvice.ofNewGraph(hasTerminal: false)
-            == "This app can't make a new graph of what can still be read yet, so don't delete this one")
+        // As on an iPhone.
+        func closed(canSync: Bool) -> String {
+            SyncAdvice.app.adapted(
+                RebuildRefusal(
+                    directory: "/graphs/my notes", isUnfinished: false, isDamage: true,
+                    hasLostChanges: false, isSynced: true, canSync: canSync, isClosed: !canSync
+                ).description, of: directory, hasTerminal: false)
+        }
+        #expect(closed(canSync: false) == """
+            The graph can't be opened. Keep the graph “my notes”. Nothing repairs the damage in place, \
+            and a backup lacks what was edited since it was made. This app can't make a new graph of \
+            what can still be read yet, so don't delete the app: that deletes its graphs too. “Join a \
+            synced graph…” in the list of graphs joins the graph again beside it, under another name, \
+            but that lacks what isn't uploaded
+            """)
+        #expect(closed(canSync: true).contains("""
+            deletes its graphs too. If this graph still syncs, “Repair the bucket” in the sync settings \
+            sends what only this device has, as far as it finds it and can read it. “Join a synced
+            """.replacing("\n", with: "")))
         let command = "`ge sync resume '/graphs/my notes'` does it"
         #expect(SyncAdvice.ge.adapted(command, of: directory) == command)
     }
