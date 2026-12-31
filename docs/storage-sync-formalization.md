@@ -30,7 +30,9 @@ The [implementation gates](storage-sync-next/implementation-plan.md#gates) and [
 
 The `.toml` file beside each chapter in [storage-sync-next](storage-sync-next) lists its rules, in the chapter's words, with the proofs, models, vectors and tests that would fail if the rule were broken. [check_rules.py](../formalization/check_rules.py) fails if a chapter no longer has the words, if evidence is gone, or if a section has no rule. So a rule that changes has to be compared with its evidence again. `python3 formalization/check_rules.py --gaps` prints what nothing checks, or only in part, and the counts.
 
-Agents made the lists by reading the chapters and the tests. A second one checked 69 pieces of evidence for 45 rules, taken at random: 46 would fail if the rule were broken, 19 check only a part of it that the list didn't say, and 4 don't check it. Those are corrected, but the rest will have as many. So the lists show well what nothing checks, and less well what is checked whole. No test was run with the rule broken, unless a section below says so.
+Agents made the lists by reading the chapters and the tests. A second one checked 69 pieces of evidence for 45 rules, taken at random: 46 would fail if the rule were broken, 19 check only a part of it that the list didn't say, and 4 don't check it. Those are corrected, but the rest will have as many. So the lists show well what nothing checks, and less well what is checked whole. No test was run with the rule broken, unless this section or one below says so.
+
+**Rules that can lose data, broken on purpose** (at `6246b707`). 50 mistakes were put into the programs, each alone: 38 into `GraphKit` (uploads and their marks, statuses, files and flushes, listings, lost changes, leaving, moving, rejoining, repair, rebuild) and 12 into how `ge` writes files and changes. The tests noticed 47. No fault of the programs was behind the other three, and each has a test now that fails with its mistake: a segment sent after a repair was asked for, a rebuild although the log names a change that the bucket lacks, and a clock that `ge` doesn't keep. Not tried: imports, encryption and the app.
 
 ## Merge semantics
 
