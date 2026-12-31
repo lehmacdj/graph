@@ -380,6 +380,8 @@ private actor EntryRunner {
 
     /// On a full disk, say, the log is the only place that can tell why nothing syncs.
     private func logUnrecorded(_ cycle: SyncEngine.Cycle) {
+        // A cycle that was cancelled doesn't know whether it can be written.
+        if Task.isCancelled { return }
         if let text = cycle.unrecorded, text != unrecorded {
             log("The status of \(entry.directory) can't be written, so it doesn't say this: \(text)")
         }
