@@ -550,6 +550,10 @@ struct SlowBucket: ObjectStore {
             of: url, from: failure, configuration: context.configuration)
         #expect("\(error)".contains("(sqlite-error 11"), "\(error)")
         let settings = await settings(try #require(store))
+        #expect(settings.indicator != .needsHelp)
+        settings.openingProblem = "\(error)"
+        #expect(settings.indicator == .needsHelp)
+        #expect(settings.statusLine == "The graph can't be opened")
         settings.rebuild()
         let action = try #require(settings.action)
         #expect(action.phase == .explained)

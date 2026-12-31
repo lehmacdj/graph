@@ -99,7 +99,7 @@ struct RootScreen: View {
             } catch {
                 logError(error)
                 let (store, failure) = Self.recovery(of: location.url, from: error)
-                show(syncSettingsOf: store)
+                show(syncSettingsOf: store, openingProblem: describe(failure))
                 graphRepository = .failed(failure)
             }
         }
@@ -124,7 +124,7 @@ struct RootScreen: View {
     }
 
     /// The settings of a graph that was opened again stay, since they can be on the screen.
-    private func show(syncSettingsOf store: LogStore?) {
+    private func show(syncSettingsOf store: LogStore?, openingProblem: String? = nil) {
         guard let store else {
             syncSettings = nil
             return
@@ -135,6 +135,7 @@ struct RootScreen: View {
             syncSettings = SyncSettings(store: store)
             syncSettings?.lookOnReturn()
         }
+        syncSettings?.openingProblem = openingProblem
     }
 
     /// What the user reads, in words for the app.

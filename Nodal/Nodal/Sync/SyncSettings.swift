@@ -42,6 +42,8 @@ final class SyncSettings: Identifiable {
     let context: ServiceContext
     private(set) var status: GraphSyncStatus
     private(set) var details: Loading<Details> = .loading
+    /// Why the graph isn't open, for the user. How it syncs can often be read all the same.
+    var openingProblem: String?
     /// The one that is shown.
     var action: SyncAction?
     /// Whether the bucket is being asked if it accepts credentials, and why they weren't stored.

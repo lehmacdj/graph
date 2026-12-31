@@ -72,11 +72,15 @@ enum SyncIndicator: CaseIterable {
 
 extension SyncSettings {
     var indicator: SyncIndicator {
-        SyncIndicator(status.state, problems: problems, isReadable: status.problem == nil)
+        SyncIndicator(status.state, problems: problems, isReadable: readingProblem == nil)
     }
+
+    /// Why the graph, or how it syncs, can't be read.
+    var readingProblem: String? { openingProblem ?? status.problem.map(adapted) }
 
     /// What goes on, or what is in its way.
     var statusLine: String {
+        if openingProblem != nil { return "The graph can't be opened" }
         if status.problem != nil { return "Can't read the sync status" }
         return status.state?.line(problems) ?? "Reading the sync status"
     }
@@ -152,11 +156,12 @@ private struct SyncDetails: View {
                 }
                 .font(.headline)
             }
-            if let awaited = settings.status.state?.whatIsAwaited(advice: .app) {
+            if settings.openingProblem == nil,
+                let awaited = settings.status.state?.whatIsAwaited(advice: .app) {
                 Text(awaited).font(.callout).foregroundStyle(.secondary)
             }
-            if let problem = settings.status.problem {
-                Text(settings.adapted(problem)).foregroundStyle(.red).textSelection(.enabled)
+            if let problem = settings.readingProblem {
+                Text(problem).foregroundStyle(.red).textSelection(.enabled)
             }
             ForEach(Array(settings.problems.enumerated()), id: \.offset) { _, problem in
                 Text(problem.sentence).foregroundStyle(problem.color).textSelection(.enabled)

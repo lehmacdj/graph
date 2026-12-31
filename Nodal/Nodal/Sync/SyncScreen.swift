@@ -99,11 +99,12 @@ private struct SyncStatusSection: View {
             Group {
                 // it says how long ago something was
                 TimelineView(.everyMinute) { _ in Text(settings.statusLine) }
-                if let awaited = settings.status.state?.whatIsAwaited(advice: .app) {
+                if settings.openingProblem == nil,
+                    let awaited = settings.status.state?.whatIsAwaited(advice: .app) {
                     Text(awaited).foregroundStyle(.secondary)
                 }
-                if let problem = settings.status.problem {
-                    Text(settings.adapted(problem)).foregroundStyle(.red)
+                if let problem = settings.readingProblem {
+                    Text(problem).foregroundStyle(.red)
                 }
                 ForEach(Array(settings.problems.enumerated()), id: \.offset) { _, problem in
                     Text(problem.sentence).foregroundStyle(problem.color).textSelection(.enabled)
