@@ -155,7 +155,9 @@ merge 1
 grep -q "other workspaces are above" "$top/out" || fail "another reason"
 
 new interrupted-in-a-suite private
-IN_SUITE='kill -TERM $PPID; sleep 60; touch "$RUNS.on"' merge 1
+# A part of it ends a second later than the rest.
+IN_SUITE='(trap "sleep 1; exit" TERM; sleep 60 & wait) & sleep 1
+  kill -TERM $PPID; sleep 60; touch "$RUNS.on"' merge 1
 main_is base, "priv: mine,,"
 merge 0
 

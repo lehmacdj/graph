@@ -53,6 +53,8 @@ finish() {
   for job in $(jobs -p); do
     kill -TERM -- "-$job" 2> /dev/null
     wait "$job" # on-ram-disk.sh removes its disk
+    # The rest of the group can end a moment later, and has the lock until then.
+    for _ in {1..100}; do kill -0 -- "-$job" 2> /dev/null && sleep 0.1 || break; done
   done
   [[ -z $sim ]] || xcrun simctl shutdown "$sim" 2> /dev/null
   echo
