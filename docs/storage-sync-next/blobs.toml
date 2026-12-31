@@ -400,10 +400,9 @@ ge = "-"
 
 [[rule]]
 section = "uploading"
-text = "The notice says that deleting the file lets the changes go without it"
+text = "The notice says that the engine tries again by itself, that what keeps the file from being read has to be corrected if that lasts, since this may be the only copy, and that deleting the file lets the changes go without it."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#unreadableFiles"]
 ge = "-"
-gap = "Only the opening of the advice is asserted."
 
 [[rule]]
 section = "uploading"

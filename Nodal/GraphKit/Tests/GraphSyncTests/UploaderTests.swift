@@ -433,7 +433,9 @@ import Testing
         #expect(try await uploader.sendWithFiles() == .init(sent: 1, waitingForFiles: 1))
         #expect(await bucket.object(remote.key(.blob(testKeys().blobTag(contents[1].hash!)))) != nil)
         let notice = try #require(try await notices(store, .uploadBlocked).first)
-        for part in [try await store.changeID(1).hex, path, "errno 13", "If you delete it"] {
+        for part in [try await store.changeID(1).hex, path, "errno 13", "tries it again by itself",
+            "may be the only copy of the file. If you delete it",
+        ] {
             #expect(notice.contains(part))
         }
         // The status names only what is sent. The held change is known from it

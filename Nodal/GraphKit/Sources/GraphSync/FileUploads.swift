@@ -372,7 +372,9 @@ actor FileUploads {
         {
             return Failure(
                 description: "the file \(path) can't be read: \(systemReason(code)). "
-                    + "If you delete it, they sync without it (unreadable-blob)",
+                    + "The sync service tries it again by itself, at least once an hour. If it stays "
+                    + "so, correct what keeps it from being read, since this may be the only copy of "
+                    + "the file. If you delete it, they sync without it (unreadable-blob)",
                 isTemporary: false)
         }
         return Failure(
