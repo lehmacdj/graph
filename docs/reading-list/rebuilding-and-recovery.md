@@ -1492,20 +1492,20 @@ If it goes on, <b>the transaction of step 2 makes sure that nothing names the nu
 
 Instead, <b>`ge sync rebuild <dir> --into <new dir>` makes a new graph of every change and file that can still be read</b>.
 
-- app: [reads what is there](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L301)
+- app: [reads what is there](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L329)
 - app: [takes all that is there](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L67)
 - app: [into a new directory](../../Nodal/GraphKit/Tests/SyncServiceTests/DamagedGraphWaysTests.swift#L210)
 
 <b>It never writes to the old database and its files, since they may be the last trace of what is lost.</b>
 
 - app: [takes all that is there](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L67)
-- app: [reads what is there](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L301)
+- app: [reads what is there](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L329)
 
 The program never drops a change silently: it goes by the highest number that a change ever had, and <b>each number up to it that no rebuild gave up either brings out a change or is reported as lost</b>.
 
-- app: [reads what is there](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L301)
-- app: [rows that are gone](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L552)
-- app: [numbers that were given up](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L609) – What a rebuild gave up isn't lost once more.
+- app: [reads what is there](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L329)
+- app: [rows that are gone](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L580)
+- app: [numbers that were given up](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L637) – What a rebuild gave up isn't lost once more.
 
 <b>The exit code says so too.</b>
 
@@ -1514,24 +1514,24 @@ The program never drops a change silently: it goes by the highest number that a 
 
 <b>If that number can't be read, the program says that more may be lost.</b>
 
-- app: [no highest number](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L577)
+- app: [no highest number](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L605)
 
 <b>So it does if that number is lower than one that is there.</b>
 
-- app: [no highest number](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L577)
+- app: [no highest number](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L605)
 
 <b>What another table names says nothing of the log, since it can itself be the damage.</b>
 
-- app: [numbers of other tables](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L484)
+- app: [numbers of other tables](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L512)
 
 <b>If it names a change that isn't there, the program again says only that more may be lost, so a loss that makes a rebuild in place refuse never goes without a word.</b>
 
-- app: [numbers of other tables](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L484)
-- app: [says a loss where a rebuild refuses](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L502) – What makes a rebuild refuse for a loss never goes without a word here.
+- app: [numbers of other tables](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L512)
+- app: [says a loss where a rebuild refuses](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L530) – What makes a rebuild refuse for a loss never goes without a word here.
 
 <b>The new graph is a new device and marks every change as not sent</b>, since the old database may be wrong about what the bucket has.
 
-- app: [reads what is there](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L301)
+- app: [reads what is there](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L329)
 - app: [takes all that is there](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L67)
 
 <b>If the graph was synced, a merge then brings both together.</b>

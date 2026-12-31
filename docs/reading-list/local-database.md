@@ -384,10 +384,10 @@ TEXT: <b>the request that the engine had read before its last look began, and wh
 
 <b>An engine leaves it at its end, killed or not, and the next one replaces it, so readers believe it only while that process lives and the engine lock is held.</b>
 
-- app: [of the engine before](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L226) – The end of an engine waits for nothing that is only shown, so the next one of the process clears it.
-- app: [an end doesnt wait for the database](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L238)
-- app: [of an engine that was killed](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L255) – What it was doing isn't believed, also while another program holds its lock.
-- app: [of an engine that was killed before a rebuild](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L276) – Nobody but the rebuild may write then, and it has to end.
+- app: [of the engine before](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L230) – The end of an engine waits for nothing that is only shown, so the next one of the process clears it.
+- app: [an end doesnt wait for the database](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L242)
+- app: [of an engine that was killed](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L259) – What it was doing isn't believed, also while another program holds its lock.
+- app: [of an engine that was killed before a rebuild](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L280) – Nobody but the rebuild may write then, and it has to end.
 
 1: <b>the bucket is to be repaired, and the engine doesn't know yet what it lacks, so it uploads nothing and writes no status of its own</b>.
 
