@@ -1032,7 +1032,8 @@ import Testing
         #expect(chmod(store.blobs.root.path, 0o500) == 0)
         #expect(try await transfers.serveWants() == nil)
         #expect(chmod(store.blobs.root.path, 0o755) == 0)
-        #expect(await bucket.requestCounts[.get] == 20)
+        // What can't be stored isn't downloaded.
+        #expect(await bucket.requestCounts[.get] == nil)
         for (i, hash) in hashes.enumerated() {
             let want = try await store.want(for: hash)
             #expect(want?.attempts == (i < 20 ? 1 : 0))

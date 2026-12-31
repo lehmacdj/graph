@@ -529,6 +529,8 @@ private struct Download: Sendable {
             hasArrived = true
             return
         }
+        // First, so that nothing is downloaded that can't be stored.
+        let file = try blobs.writer(isDownload: true)
         let name = ObjectName.blob(remote.keys.blobTag(hash))
         let key = remote.key(name)
         let get = { try await remote.store.get(key, unless: nil, limit: Self.smallSize) }
@@ -539,8 +541,8 @@ private struct Download: Sendable {
         case .object(let object):
             // The name of the object is made from the content's hash, and is checked.
             let content = try remote.keys.open(object.data, as: name)
-            writer = try blobs.writer(isDownload: true)
-            try writer!.write(content)
+            try file.write(content)
+            writer = file
             hasArrived = true
         case .tooLarge(let info):
             parts = try ObjectParts(
