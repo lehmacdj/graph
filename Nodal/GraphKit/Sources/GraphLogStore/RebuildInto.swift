@@ -199,7 +199,7 @@ extension LogStore {
                 throw RebuildIntoError.graphNotReadable(source, reason: error.description)
             case .sqlite(let code, _, _) where [1, 10, 11, 26].contains(code & 0xff):
                 // SQLITE_ERROR, SQLITE_IOERR, SQLITE_CORRUPT and SQLITE_NOTADB
-                throw RebuildIntoError.logUnreadable(source, reason: error.description)
+                throw RebuildIntoError.logUnreadable(source, reason: error.withoutAdvice)
             case .unexpectedSchema:
                 throw RebuildIntoError.logUnreadable(source, reason: error.description)
             default: throw error

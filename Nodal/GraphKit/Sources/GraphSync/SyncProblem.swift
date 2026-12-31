@@ -49,6 +49,13 @@ extension SyncAdvice {
     private static let hasService = false
     #endif
 
+    /// An error of whatever reads or writes a graph, for this user.
+    public func adapted(_ text: String) -> String {
+        guard self == .app else { return text }
+        return text.replacing(GraphStoreError.adviceOnDamage,
+            with: "“Rebuild this graph” in the sync settings repairs it, or says what helps")
+    }
+
     /// A text of the engine or of an action, which names commands of `ge` and paths, for this
     /// user. The app calls a graph by its name.
     public func adapted(_ text: String, of directory: URL) -> String {
@@ -57,7 +64,7 @@ extension SyncAdvice {
 
     package func adapted(_ text: String, of directory: URL, hasTerminal: Bool) -> String {
         guard self == .app else { return text }
-        var text = text
+        var text = adapted(text)
         func replace(_ pattern: String, _ template: String) {
             text = text.replacingOccurrences(of: pattern, with: template, options: .regularExpression)
         }

@@ -53,17 +53,17 @@ extension LogStoreError {
     public static func refusedRebuild(
         of directory: String, isSynced: Bool = false, isClosed: Bool = false, because error: any Error
     ) -> any Error {
-        let reason: any Error
+        let reason: String
         switch error {
         case GraphStoreError.sqlite(let code, _, _)
             where [1 /* SQLITE_ERROR */, 11 /* SQLITE_CORRUPT */, 26 /* SQLITE_NOTADB */]
             .contains(code & 0xff):
-            reason = error
-        case GraphStoreError.missingMetadata(let key): reason = missingSetting(key)
+            reason = (error as? GraphStoreError)?.withoutAdvice ?? "\(error)"
+        case GraphStoreError.missingMetadata(let key): reason = "\(missingSetting(key))"
         default: return error
         }
         return rebuildRefused(
-            because: "\(reason)",
+            because: reason,
             RebuildRefusal(
                 directory: directory, isUnfinished: false, isDamage: true, hasLostChanges: false,
                 isSynced: isSynced, canSync: false, isClosed: isClosed))

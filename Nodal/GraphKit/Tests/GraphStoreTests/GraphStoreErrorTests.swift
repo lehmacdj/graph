@@ -15,6 +15,13 @@ import Testing
         let busy = GraphStoreError.sqlite(code: 5, message: "database is locked", context: "COMMIT")
         #expect(busy.description == "the graph's database was in use by another program for too long; "
             + "try again (sqlite-error 5: database is locked)")
+        // What helps is in the words of `ge`.
+        let advice = "ge <dir> -e fsck says what helps, such as ge sync rebuild <dir>, which keeps what "
+            + "was edited since the last backup"
+        #expect(GraphStoreError.sqlite(code: 267, message: "x", context: "").description
+            == "the graph's database is damaged; keep it. \(advice) (sqlite-error 267: x)")
+        #expect(GraphStoreError.sqlite(code: 26, message: "x", context: "").description
+            == "the graph's graph.sqlite3 is not a database; keep it. \(advice) (sqlite-error 26: x)")
         // one without words of its own
         let unknown = GraphStoreError.sqlite(
             code: 1, message: "no such table: edge", context: "SELECT s FROM edge")

@@ -41,11 +41,8 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
         case SQLITE_IOERR:
             "reading or writing the graph's database failed, as it does when the disk is full, "
                 + "failing or gone"
-        case SQLITE_CORRUPT:
-            "the graph's database is damaged; keep it, and use a backup if you have one"
-        case SQLITE_NOTADB:
-            "the graph's graph.sqlite3 is not a database; keep it, and use a backup if you have "
-                + "one"
+        case SQLITE_CORRUPT: "the graph's database is damaged; keep it"
+        case SQLITE_NOTADB: "the graph's graph.sqlite3 is not a database; keep it"
         case SQLITE_FULL:
             "the disk with the graph's database is full, so this wasn't saved; free some space "
                 + "and try again"
@@ -53,11 +50,21 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
         }
     }
 
+    /// The app has other words for it (SyncAdvice).
+    package static let adviceOnDamage = "ge <dir> -e fsck says what helps, such as ge sync rebuild "
+        + "<dir>, which keeps what was edited since the last backup"
+
+    /// The error where a text goes on with what helps.
+    package var withoutAdvice: String {
+        description.replacing(". \(Self.adviceOnDamage)", with: "")
+    }
+
     public var description: String {
         switch self {
         case .sqlite(let code, let message, _):
+            let isDamage = [SQLITE_CORRUPT, SQLITE_NOTADB].contains(code & 0xff)
             // The statement is in the system's log (SQLiteConnection).
-            return "\(Self.meaning(ofSQLiteCode: code)) "
+            return "\(Self.meaning(ofSQLiteCode: code))\(isDamage ? ". \(Self.adviceOnDamage)" : "") "
                 + "(\(code & 0xff == SQLITE_FULL ? "disk-full, " : "")sqlite-error \(code): \(message))"
         case .notAGraph(let url):
             return "\(url.path) is not a SQLite graph: its graph.sqlite3 is missing or empty"

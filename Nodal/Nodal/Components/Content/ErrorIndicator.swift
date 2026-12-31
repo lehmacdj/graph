@@ -5,6 +5,7 @@
 //  Created by Devin Lehmacher on 3/26/23.
 //
 
+import GraphSync
 import SwiftUI
 
 /// TODO: it would be good to add a more user friendly indicator before productionizing this
@@ -31,7 +32,7 @@ struct ErrorIndicator: View {
                 presentingAlert = false
             }
         } message: {
-            Text(String(describing: error))
+            Text(SyncAdvice.app.adapted(String(describing: error)))
         }
     }
 }

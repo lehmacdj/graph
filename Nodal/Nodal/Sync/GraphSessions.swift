@@ -8,6 +8,7 @@
 import Foundation
 import GraphLogStore
 import GraphStore
+import GraphSync
 
 /// The open SQLite graphs, shared by every window.
 @MainActor
@@ -56,4 +57,4 @@ extension LogStore.Options {
 }
 
 /// A readable description of an error that keeps its domain and code.
-func describe(_ error: any Error) -> String { GraphStore.describe(error) }
+func describe(_ error: any Error) -> String { SyncAdvice.app.adapted(GraphStore.describe(error)) }

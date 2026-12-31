@@ -304,7 +304,9 @@ describe source old' target copied request = do
   unless (null copied.damage) do
     sayErr $
       "the copy of the graph's database is damaged, and so, probably, is the graph's own"
-        <> " (database-damaged). It is kept, but keep older backups too: "
+        <> " (database-damaged). "
+        <> shellCommand ("ge " <> shellWord (pack source) <> " -e fsck")
+        <> " says what helps. The copy is kept, but keep older backups too: "
         <> intercalate "; " copied.damage
   for_ copied.unreadable \(path, why) ->
     sayErr $

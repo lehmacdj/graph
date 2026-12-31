@@ -358,15 +358,19 @@ databaseFailure e = OtherError $ meaning <> " (" <> databaseCode e <> ": " <> e.
         "reading or writing the graph's database failed, as it does when the disk"
           <> " is full, failing or gone"
       Direct.ErrorCorrupt ->
-        "the graph's database is damaged; keep it, and use a backup if you have one"
+        "the graph's database is damaged; keep it. " <> adviceOnDamage
       Direct.ErrorNotADatabase ->
         "the graph's "
           <> pack databaseFileName
-          <> " is not a database; keep it, and use a backup if you have one"
+          <> " is not a database; keep it. "
+          <> adviceOnDamage
       Direct.ErrorFull ->
         "the disk with the graph's database is full, so this wasn't saved; free"
           <> " some space and try again"
       _ -> "the graph's database failed"
+    adviceOnDamage =
+      "ge <dir> -e fsck says what helps, such as ge sync rebuild <dir>, which keeps what was"
+        <> " edited since the last backup"
 
 -- | SQLite's code of the error, for parentheses
 databaseCode :: SQLError -> Text

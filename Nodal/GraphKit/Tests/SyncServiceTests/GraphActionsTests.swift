@@ -585,6 +585,13 @@ extension LogStore {
             "In a terminal, ge makes a new graph of all that can still be read, and says how to go on, "
                 + "also if that is nothing, by its command sync rebuild --into. If the sync service still syncs this "
                 + "graph, “Repair the bucket” in the sync settings is shorter"), "\(refused)")
+        let damaged = GraphStoreError.sqlite(code: 11, message: "x", context: "")
+        #expect(app(damaged) == "the graph's database is damaged; keep it. “Rebuild this graph” in the "
+            + "sync settings repairs it, or says what helps (sqlite-error 11: x)")
+        // A rebuild that refuses doesn't send anybody to a rebuild.
+        let because = describe(LogStoreError.refusedRebuild(of: "/graphs/my notes", because: damaged))
+        #expect(because.hasSuffix(
+            "The reason: the graph's database is damaged; keep it (sqlite-error 11: x)"), "\(because)")
         // As on an iPhone.
         func closed(canSync: Bool) -> String {
             SyncAdvice.app.adapted(
