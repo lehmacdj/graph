@@ -236,6 +236,7 @@ extension GraphSyncState {
             add("sync-error", isPassing && longSince == nil ? .waits : .repair,
                 (!isPassing ? "Syncing failed"
                     : isOffline ? "No connection"
+                    : lastErrors.contains(where: Self.isAboutACutRequest) ? "Bad connection"
                     : lastErrors.contains(where: NotAllSent.isOne)
                     ? (longSince == nil ? "Not everything is sent yet" : "Not everything was sent")
                     : "Bucket offline")
@@ -284,8 +285,7 @@ extension GraphSyncState {
             let number = Int(code.2)
         else { return false }
         return code.1 == "HTTP"
-            ? passingStatuses.contains(number)
-                || code.3.map { ObjectStoreError.codesOfACutRequest.contains(String($0)) } == true
+            ? passingStatuses.contains(number) || isAboutACutRequest(error)
             : passingCodes.contains { $0.rawValue == number }
     }
 
@@ -293,6 +293,13 @@ extension GraphSyncState {
     private static func isAboutTheConnection(_ error: String) -> Bool {
         guard let code = error.firstMatch(of: /\(NSURLErrorDomain (-\d+)\)$/) else { return false }
         return Int(code.1) != URLError.Code.cannotConnectToHost.rawValue
+    }
+
+    /// Whether the bucket answered that a request didn't arrive whole or in time.
+    private static func isAboutACutRequest(_ error: String) -> Bool {
+        guard let code = error.firstMatch(of: /\(HTTP (\d+)(?:, ([^()]*))?\)$/) else { return false }
+        return code.1 == "408"
+            || code.2.map { ObjectStoreError.codesOfACutRequest.contains(String($0)) } == true
     }
 
     private static let passingCodes: [URLError.Code] = [
