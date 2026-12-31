@@ -11,18 +11,7 @@
 - the plain labels that spell the hierarchy's own texts;
 - one scheme node of `import-urls` (such as `https`) for each scheme the program knows.
 
-Labels and system nodes says what each one means. These existing ids stay the same:
-
-| System node | NID |
-|---|---|
-| origin | `000000000000` |
-| `system-nodes` | `0daCJjMrQel8` |
-| `tags` | `pbYxBO6fzBQV` |
-| `import-urls` | `a0fVkm0kR7KE` |
-| `historical-special-nodes` | `3JJvxFUHGAA1` |
-| `sequence-ids` | `VEfLhuTgZ88Z` |
-| `file-extensions` | `zsBuPkn5mh8F` |
-| `mime-types` | `927u9Xyky2pC` |
+Labels and system nodes (System nodes) says what each one means, and has its id. The existing ids of the origin, `system-nodes`, `tags`, `import-urls`, `historical-special-nodes`, `sequence-ids`, `file-extensions` and `mime-types` stay the same.
 
 The other system nodes, including all the system labels, have random ids that were generated once. [`shared/system-nodes.json`](../../shared/README.md) defines every system node, and all programs use it.
 
