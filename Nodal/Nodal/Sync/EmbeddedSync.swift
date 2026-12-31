@@ -7,6 +7,8 @@
 
 import BackgroundTasks
 import GraphStore
+import GraphSync
+import SwiftUI
 import SyncService
 import UIKit
 
@@ -58,6 +60,64 @@ enum DeviceName {
             UserDefaults.standard.set(chosen, forKey: key)
             // the engine writes it with the next status of the device
             DarwinNotification.post(ConfigurationFile.changedNotification)
+        }
+    }
+}
+
+/// Whether iOS lets the app sync in the background, which the user decides.
+@MainActor
+@Observable
+final class BackgroundRefresh {
+    static let shared = BackgroundRefresh()
+
+    private(set) var status = UIApplication.shared.backgroundRefreshStatus
+    private(set) var savesPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+
+    private init() {
+        for name in [
+            UIApplication.backgroundRefreshStatusDidChangeNotification, .NSProcessInfoPowerStateDidChange,
+        ] {
+            Task { [weak self] in
+                for await _ in NotificationCenter.default.notifications(named: name).map({ _ in }) {
+                    self?.status = UIApplication.shared.backgroundRefreshStatus
+                    self?.savesPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+                }
+            }
+        }
+    }
+
+    /// What it means that iOS doesn't let the app. Nil if it does, and in Low Power Mode, which pauses
+    /// it for every app and ends by itself.
+    static func text(_ status: UIBackgroundRefreshStatus, savesPower: Bool) -> String? {
+        let reason: String
+        switch status {
+        case .denied where !savesPower:
+            reason = "To change that, turn on Background App Refresh in the Settings app: for this app, and "
+                + "under General for the whole device."
+        case .restricted:
+            reason = "The restrictions of this device don't allow it, such as those of Screen Time or of an "
+                + "organization that manages it."
+        default: return nil
+        }
+        return "iOS doesn't let this app sync in the background. It sends and receives changes only while it "
+            + "is open, and sends what it can when you leave it. \(reason)"
+    }
+}
+
+/// Says so in the details and the settings of a graph that syncs.
+struct BackgroundRefreshNote: View {
+    let state: GraphSyncState?
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        let refresh = BackgroundRefresh.shared
+        if let state, state.isSynced, state.isConfigured, !state.isRetired, state.pausedSince == nil,
+            let text = BackgroundRefresh.text(refresh.status, savesPower: refresh.savesPower)
+        {
+            Text(text).font(.callout).foregroundStyle(.secondary)
+            if refresh.status == .denied, let settings = URL(string: UIApplication.openSettingsURLString) {
+                Button("Open the Settings app") { openURL(settings) }
+            }
         }
     }
 }

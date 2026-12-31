@@ -310,6 +310,15 @@ import Testing
         #expect(try await store.want(for: #require(content.hash))?.reasons == .client)
     }
 
+    @Test func whatNoBackgroundRefreshMeans() throws {
+        #expect(BackgroundRefresh.text(.available, savesPower: false) == nil)
+        #expect(BackgroundRefresh.text(.denied, savesPower: true) == nil)
+        let denied = try #require(BackgroundRefresh.text(.denied, savesPower: false))
+        #expect(denied.contains("turn on Background App Refresh in the Settings app"))
+        let restricted = try #require(BackgroundRefresh.text(.restricted, savesPower: false))
+        #expect(restricted.contains("Screen Time") && !restricted.contains("turn on"))
+    }
+
     /// Of a graph that only this device has, no file can come.
     @Test func localGraphHasNothingToDownload() async throws {
         let (_, file, graph) = service("only")

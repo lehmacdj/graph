@@ -162,6 +162,9 @@ private struct SyncDetails: View {
                 Text(problem.sentence).foregroundStyle(problem.color).textSelection(.enabled)
             }
             .font(.callout)
+            #if !targetEnvironment(macCatalyst)
+            BackgroundRefreshNote(state: settings.status.state)
+            #endif
             if let activity = settings.status.state?.activity {
                 let rows = activity.rows(names: settings.fileNames)
                 if !rows.isEmpty {

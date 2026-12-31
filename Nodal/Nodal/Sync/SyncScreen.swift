@@ -108,6 +108,9 @@ private struct SyncStatusSection: View {
                 ForEach(Array(settings.problems.enumerated()), id: \.offset) { _, problem in
                     Text(problem.sentence).foregroundStyle(problem.color).textSelection(.enabled)
                 }
+                #if !targetEnvironment(macCatalyst)
+                BackgroundRefreshNote(state: settings.status.state)
+                #endif
                 ForEach(Array(details.lines.enumerated()), id: \.offset) { _, line in row(line) }
                 if settings.status.state?.notices.isEmpty == false {
                     Button("Dismiss notices") { settings.dismissNotices() }
