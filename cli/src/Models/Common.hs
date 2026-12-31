@@ -1,5 +1,4 @@
 {-# LANGUAGE AllowAmbiguousTypes #-}
-{-# LANGUAGE CPP #-}
 
 module Models.Common where
 
@@ -7,13 +6,9 @@ import Data.Constraint
 import Data.Constraint.Unsafe
 import MyPrelude hiding ((\\))
 
-#ifdef DEBUG
 type ValidTransition t = (Eq t, Ord t, Show t, NFData t, HasCallStack)
+
 type ValidTransitionNCS t = (Eq t, Ord t, NFData t, Show t)
-#else
-type ValidTransition t = (Eq t, Ord t, NFData t)
-type ValidTransitionNCS t = (Eq t, Ord t, NFData t)
-#endif
 
 -- | Constraints satisfied by a type that can be used to identify a node.
 -- 'Models.NID.NID' is the canonical identifier, but the connect/edge/node/graph
@@ -21,19 +16,13 @@ type ValidTransitionNCS t = (Eq t, Ord t, NFData t)
 -- with the same machinery.
 -- 'ValidNIDNCS' is the variant that doesn't impose 'HasCallStack', to be used
 -- in instances/places where we don't want to impose that.
--- Note that in DEBUG builds these additionally require 'CompactNIDShow'
--- because the invariant checks render the nodes they complain about.
-#ifdef DEBUG
+-- 'CompactNIDShow' is required because the invariant checks render the nodes
+-- they complain about.
 type ValidNID n = (ValidNIDNCS n, HasCallStack)
-type ValidNIDNCS n = (Eq n, Ord n, Show n, NFData n, CompactNIDShow n)
-#else
-type ValidNID n = (ValidNIDNCS n, HasCallStack)
-type ValidNIDNCS n = (Eq n, Ord n, Show n, NFData n)
-#endif
 
--- | Additionally required of a node identifier to render it compactly. This is
--- kept separate from 'ValidNID' so that in non-DEBUG builds plain graph
--- manipulation doesn't require the identifier to be renderable.
+type ValidNIDNCS n = (Eq n, Ord n, Show n, NFData n, CompactNIDShow n)
+
+-- | Additionally required of a node identifier to render it compactly.
 type CompactNIDShow n = (CompactNodeShow n, Augmentation n ~ Void)
 
 data CompactNodeShowSettings a = CompactNodeShowSettings
