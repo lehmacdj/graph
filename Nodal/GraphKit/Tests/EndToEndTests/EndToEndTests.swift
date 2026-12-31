@@ -384,13 +384,9 @@ private func syncing(nodes: Int = 1) async throws -> (Device, LogStore, service:
 
     /// An interruption ends a wait, and leaves nothing stopped.
     @Test func interruptions() async throws {
-        let device = try Device()
-        let store = try await device.create()
-        #expect(try await device.run(["add", "g"] + device.remote).status == 0)
-        let service = try device.start(["run"])
-        try await eventually("everything is sent") { try await store.unsentChanges().count == 0 }
+        let (device, store, service) = try await syncing()
         // It keeps the lock, and does nothing.
-        try await suspend(service.process, syncing: store)
+        try await suspend(service, syncing: store)
         for (command, shown) in [("repair", "Reading what the bucket holds"), ("rebuild", "Waiting until")] {
             let (process, log) = try device.start([command, "g"])
             func text() throws -> String { try String(contentsOf: log, encoding: .utf8) }
@@ -402,20 +398,16 @@ private func syncing(nodes: Int = 1) async throws -> (Device, LogStore, service:
             #expect(try text().contains("(interrupted)"))
         }
         #expect(!(try String(contentsOf: device.configuration, encoding: .utf8)).contains("recoveries"))
-        kill(service.process.processIdentifier, SIGCONT)
+        kill(service.processIdentifier, SIGCONT)
         try await eventually("the repair goes on") { try await store.syncState().repair == nil }
     }
 
     // MARK: Merging and moving
 
     @Test func mergesALocalGraph() async throws {
-        let device = try Device(), other = try Device(sharing: device)
-        let target = try await device.create()
+        let (device, target, _) = try await syncing()
+        let other = try Device(sharing: device)
         let id = try await target.graphID()
-        #expect(try await device.run(["add", "g"] + device.remote).status == 0)
-        _ = try device.start(["run"])
-        try await eventually("everything is sent") { try await target.unsentChanges().count == 0 }
-
         let source = try await other.create()
         let node = try await addNode(source, try source.content(Data(repeating: 3, count: 50_000)))
         let before = try await source.syncState()
@@ -547,18 +539,14 @@ private func syncing(nodes: Int = 1) async throws -> (Device, LogStore, service:
 
     /// The service ends in the middle of the look, and later in the repair.
     @Test func serviceEndsDuringAMove() async throws {
-        let device = try Device()
-        let store = try await device.create()
-        #expect(try await device.run(["add", "g"] + device.remote).status == 0)
-        let service = try device.start(["run"])
-        try await eventually("everything is sent") { try await store.unsentChanges().count == 0 }
-        try await suspend(service.process, syncing: store)
+        let (device, store, service) = try await syncing()
+        try await suspend(service, syncing: store)
         let words = ["repair", "g"] + device.remote(prefix: "new")
         let (command, log) = try device.start(words + ["--yes"])
         try await eventually("it looks") {
             try String(contentsOf: log, encoding: .utf8).contains("Reading what the bucket holds")
         }
-        kill(service.process.processIdentifier, SIGKILL)
+        kill(service.processIdentifier, SIGKILL)
         try await end(of: command)
         // It couldn't look, says so, and the user has agreed.
         let text = try String(contentsOf: log, encoding: .utf8)
@@ -576,11 +564,7 @@ private func syncing(nodes: Int = 1) async throws -> (Device, LogStore, service:
 
     /// Interrupted or killed at the look, at the question, and at the wait for the service.
     @Test func recoveriesThatStop() async throws {
-        let device = try Device()
-        let store = try await device.create()
-        #expect(try await device.run(["add", "g"] + device.remote).status == 0)
-        let service = try device.start(["run"]).process
-        try await eventually("everything is sent") { try await store.unsentChanges().count == 0 }
+        let (device, store, service) = try await syncing()
         let words = ["repair", "g"] + device.remote(prefix: "new")
         func configured() throws -> String { try String(contentsOf: device.configuration, encoding: .utf8) }
         let before = try configured()
@@ -792,12 +776,9 @@ private func syncing(nodes: Int = 1) async throws -> (Device, LogStore, service:
     /// Two devices with a running service each, and a file of the second one that the first
     /// one hasn't fetched.
     private func twoDevices() async throws -> (Device, Device, ContentHash) {
-        let first = try Device(), second = try Device(sharing: first)
-        let one = try await first.create()
+        let (first, one, _) = try await syncing()
+        let second = try Device(sharing: first)
         let id = try await one.graphID().hex
-        #expect(try await first.run(["add", "g"] + first.remote).status == 0)
-        _ = try first.start(["run"])
-        try await eventually("everything is sent") { try await one.unsentChanges().count == 0 }
         _ = try second.start(["run"])
         #expect(try await second.run(["join", "g", id] + first.remote).status == 0)
         let two = try second.open()
@@ -1088,11 +1069,8 @@ private func syncing(nodes: Int = 1) async throws -> (Device, LogStore, service:
 
     /// The key reaches a device late, and nothing tells its service.
     @Test func keyComesLater() async throws {
-        let first = try Device(), second = try Device(sharing: first, sharesKeys: false)
-        let one = try await first.create()
-        #expect(try await first.run(["add", "g"] + first.remote).status == 0)
-        _ = try first.start(["run"])
-        try await eventually("everything is sent") { try await one.unsentChanges().count == 0 }
+        let (first, one, _) = try await syncing()
+        let second = try Device(sharing: first, sharesKeys: false)
         try FileManager.default.copyItem(at: first.keys, to: second.keys)
         let service = try second.start(["run"]).process
         let id = try await one.graphID().hex
