@@ -11,6 +11,15 @@ public struct LostChange: Sendable, Equatable {
     public var id: ChangeID?
     /// Whether the bucket got it. Nil if nothing says it, as for a local graph.
     public var isUploaded: Bool?
+    /// What the tables of that database still have of what it added. Later changes can have removed
+    /// or replaced more of it. Nil if they have nothing of it, or can't be read.
+    public var added: Added?
+
+    public struct Added: Sendable, Equatable {
+        public var nodes = 0
+        public var edges = 0
+        public var versionsOfData = 0
+    }
 
     /// What names it to the user.
     public var name: String {
@@ -438,16 +447,28 @@ final class DamagedLog: @unchecked Sendable {
             losses.mayBeMore = !isTableWhole && !indexed.isAll
                 || Int(last) > there + lost.count || named.contains(where: isDoubtful)
         }
-        losses.changes = lost.sorted { $0.key < $1.key }.map { number, id in
+        losses.changes = try lost.sorted { $0.key < $1.key }.map { number, id in
             let mark = unread[number]?.mark
             let isUploaded: Bool? =
                 if mode == .local { nil }
                 else if isUploaded(number, mark: mark) { true }
                 else if mark ?? 0 != 0 || unsent.contains(number) { false }
                 else { nil }
-            return LostChange(number: number, id: id, isUploaded: isUploaded)
+            return LostChange(
+                number: number, id: id, isUploaded: isUploaded, added: try added(by: number))
         }
         return losses
+    }
+
+    private func added(by change: Int64) throws -> LostChange.Added? {
+        func count(_ table: String) throws -> Int {
+            try Self.unlessDamaged {
+                Int(try db.row("SELECT count(*) FROM \(table) WHERE change = ?", [change])!.int(0))
+            } ?? 0
+        }
+        let added = LostChange.Added(
+            nodes: try count("node"), edges: try count("edge"), versionsOfData: try count("data"))
+        return added == .init() ? nil : added
     }
 
     /// The numbers of changes that aren't there, though something names them. A rebuild in place

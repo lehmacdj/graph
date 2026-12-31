@@ -2202,6 +2202,15 @@ ge = "-"
 
 [[rule]]
 section = "rebuilding"
+text = "Of each lost change it says how many nodes, edges and versions of data the old tables still have of it, or that nothing says how much it did"
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#whatLostChangesAdded",
+  "Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#damagedLocalGraph",
+]
+ge = "-"
+
+[[rule]]
+section = "rebuilding"
 text = "The exit code says so too."
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/RebuildIntoCommandTests.swift#damagedLocalGraph",

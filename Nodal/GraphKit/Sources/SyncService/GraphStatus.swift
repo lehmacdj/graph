@@ -203,7 +203,7 @@ public enum GraphStatus {
     }
 }
 
-private let english = Locale(identifier: "en_US")
+let english = Locale(identifier: "en_US")
 
 func shownNumber(_ number: Int) -> String { number.formatted(.number.locale(english)) }
 

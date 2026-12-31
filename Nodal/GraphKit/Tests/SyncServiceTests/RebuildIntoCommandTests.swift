@@ -73,18 +73,27 @@ extension LogStore {
         try await store.write { try $0.setData(file, of: try $0.createNode()) }
         try await store.write { _ = try $0.createNode() }
         let ids = try await store.column("SELECT id FROM change ORDER BY n").map { $0.blob! }
-        try await store.run("UPDATE change SET bytes = zeroblob(9) WHERE n = 1")
+        try await store.run(
+            """
+            UPDATE change SET bytes = zeroblob(9) WHERE n IN (1, 3);
+            INSERT INTO edge VALUES (1, 90, 'a', 'b', 'c'), (1, 91, 'a', 'b', 'd');
+            INSERT INTO data VALUES (1, 92, 'a', NULL, NULL, x'00');
+            DELETE FROM node WHERE change = 3
+            """)
         try FileManager.default.removeItem(at: store.blobs.url(for: hash))
         let (status, text) = try await mac.run(["rebuild", "g", "--into", "new"])
         let (old, new) = (mac.path("g"), mac.path("new"))
         #expect(status == 1)
         #expect(text == """
             Reading the log of \(old)
-            Made a graph at \(new) of what can be read of \(old): 2 changes and 0 files
-            1 change can't be read any more, so what they did is missing in the new graph. The \
-            database still has the ids of 1 of them (change-lost)
+            Made a graph at \(new) of what can be read of \(old): 1 change and 0 files
+            2 changes can't be read any more, so what they did is missing in the new graph. The \
+            database still has the ids of 2 of them (change-lost)
             These are lost:
-              \(ids[0].map { String(format: "%02x", $0) }.joined()) (number 1)
+              \(ids[0].map { String(format: "%02x", $0) }.joined()) (number 1): it added at least \
+            1 node, 2 edges, and 1 version of data, which the tables of the old graph still have
+              \(ids[2].map { String(format: "%02x", $0) }.joined()) (number 3): nothing says any more \
+            how much it did
             “Getting more out of a damaged log” in cli/docs/sqlite-graphs.md says how SQLite's own \
             program may get out more of them
             Missing in the new graph: 1 file

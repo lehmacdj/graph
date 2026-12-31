@@ -807,6 +807,26 @@ import Testing
         #expect(lost.map(\.number) == [2] && lost[0].isUploaded == isUploaded)
     }
 
+    /// Of a lost change, only the tables can still say how much it did, as far as they can be read.
+    @Test func whatLostChangesAdded() async throws {
+        let store = try scratch.store("g")
+        try await store.write { for n in 1...3 { try $0.addNode(node(n)) } }
+        try await store.write { try $0.setData(.inline(Data("a".utf8)), of: node(1)) }
+        try await store.write { _ = try $0.deleteNode(node(3)) }
+        try await store.run(
+            """
+            INSERT INTO edge VALUES (2, 9, 'a', 'b', 'c');
+            UPDATE change SET bytes = zeroblob(9)
+            """)
+        func added(_ name: String) async throws -> [LostChange.Added?] {
+            try await taken(from: store.directory, name).losses.changes.map(\.added)
+        }
+        #expect(try await added("new")
+            == [.init(nodes: 2), .init(edges: 1, versionsOfData: 1), nil])
+        try await store.run("DROP TABLE data")
+        #expect(try await added("other") == [.init(nodes: 2), .init(edges: 1), nil])
+    }
+
     /// SQLite's lock is one of the process, and closing the file in any other way drops it. Then
     /// another program could take the WAL away that is being read.
     @Test func keepsItsLock() async throws {

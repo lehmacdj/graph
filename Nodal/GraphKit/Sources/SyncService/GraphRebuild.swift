@@ -74,6 +74,17 @@ struct GraphRebuild {
         return made.isWhole ? 0 : 1
     }
 
+    /// One change can be a whole import, so that "1 change" alone would say too little.
+    private func whatItDid(_ change: LostChange) -> String {
+        guard let added = change.added else { return "nothing says any more how much it did" }
+        let parts = [
+            (added.nodes, count(added.nodes, "node")), (added.edges, count(added.edges, "edge")),
+            (added.versionsOfData, count(added.versionsOfData, "version") + " of data"),
+        ].filter { $0.0 > 0 }.map(\.1)
+        return "it added at least \(parts.formatted(.list(type: .and).locale(english))), which the "
+            + "tables of the old graph still have"
+    }
+
     private func sayWhatIsLost(_ made: RebuiltGraph, isSynced: Bool) {
         let losses = made.losses
         if losses.count > 0 {
@@ -90,10 +101,11 @@ struct GraphRebuild {
                 ] : [(nil, "These are lost:")]
             for (isUploaded, text) in headings {
                 guard let lost = groups[isUploaded] else { continue }
-                say(([text] + lost.map { "  \($0.name)" }).joined(separator: "\n"))
+                say(([text] + lost.map { "  \($0.name): \(whatItDid($0))" }).joined(separator: "\n"))
             }
             if losses.unnamed > 0 {
-                say("Nothing names \(shownNumber(losses.unnamed)) of them any more"
+                say("Nothing names \(shownNumber(losses.unnamed)) of them any more, or says how much "
+                    + "they did"
                     + (isSynced ? ", so \(losses.unnamed == 1 ? "it" : "they") may not be uploaded" : ""))
             }
         }
