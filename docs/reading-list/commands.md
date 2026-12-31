@@ -2,7 +2,7 @@
 
 [The document](../../cli/docs/commands.md) · [All documents](README.md)
 
-<details><summary>12 of 366 rules have no test</summary>
+<details><summary>12 of 367 rules have no test</summary>
 
 - … as Ctrl-G at the prompt does. [↓](#no-test-1)
 - A graph of node files keeps the times in its tree of dates: the earliest that a node has there is when it was created, and the latest when it was last changed. [↓](#no-test-2)
@@ -232,6 +232,10 @@ The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`
 - ge: [says readably that the editor failed, with its exit status](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1514)
 - ge: [edits a node's data with vi, through a copy](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1481)
 
+<b>If the node was deleted or merged away while the editor ran, a graph of node files keeps what it saved in `unsaved/` in `ge`'s data directory</b>, and `ge` names the file (`vi-edit-kept`); see SQLite graphs for those.
+
+- ge: [keeps what the editor saved of a node that was deleted meanwhile, and leaves no data without a node](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1548)
+
 <b>`vi` at a current node whose file is gone is refused, as `cd` and `text` are</b>.
 
 - ge: [cli/test/golden/ge/one-shot/vi-deleted-current-node.golden](../../cli/test/golden/ge/one-shot/vi-deleted-current-node.golden)
@@ -240,7 +244,7 @@ The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`
 
 <b>`cat` prints the current node's data as it is, with no newline added, and nothing if it has none</b>.
 
-- ge: [prints data unchanged](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3305)
+- ge: [prints data unchanged](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3401)
 
 <b>`sd p` (`set-data`) sets the current node's data to the data of the one node that `p` reaches</b>, and refuses a node without data, so that a mistyped path cannot remove data.
 
@@ -258,7 +262,7 @@ The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`
 … <b>`^deleted` is the only one that a graph of node files has</b> …
 
 - ge: [cli/test/golden/ge/data/set-data-version.golden](../../cli/test/golden/ge/data/set-data-version.golden)
-- ge: [says that node files have no versions](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3607)
+- ge: [says that node files have no versions](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3735)
 
 <b>`swd p` (`swap-data`) exchanges the current node's data with that of the one node `p` reaches</b>; either may have none.
 
@@ -275,7 +279,7 @@ The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`
 
 … <b>there setting the data a node already has writes nothing</b>.
 
-- ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2126)
+- ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2191)
 
 <b>To change another node's data, use `at`: `at p sd q`</b>.
 
@@ -698,13 +702,13 @@ A warning about a path (path-language.md) <b>is given once, not once per target<
 
 <b>Only the edges that the survivor lacks are added to it, and its own edges and data are left as they are</b>, so that on a synced graph `mg` undoes no concurrent change of them elsewhere.
 
-- ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2126)
-- ge: [writes only what mg changes: the survivor's other edges stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1833)
+- ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2191)
+- ge: [writes only what mg changes: the survivor's other edges stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1898)
 
 `--yes` only matters on SQLite graphs, where `mg` follows other rules: <b>which node survives doesn't depend on the arguments, and the others redirect to it</b>.
 
 - ge: [moves every edge to the first node by id, wherever the other one stood](../../cli/src/DAL/Log/MergeSpec.hs#L21)
-- ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2126)
+- ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2191)
 
 <b>A system node (the origin, `tags`, …) is never merged away: if one of the nodes is one, it survives whatever the order of the arguments</b>; two system nodes, or `--keep` on another node, is an error that changes nothing.
 
@@ -759,21 +763,21 @@ Otherwise <b>`--keep` before one argument (at most one) marks the survivor, whic
 
 <b>The import happens while the path is expanded, before the path is checked and before the command runs</b>.
 
-- ge: [keeps the import of a URL on node files when its command fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1907)
+- ge: [keeps the import of a URL on node files when its command fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1972)
 - Not checked: That a refused path has imported its URL is not looked for here; the test has a command that fails.
 
 <b>On a graph of node files it stays even if the path is then refused or the command fails</b>.
 
-- ge: [keeps the import of a URL on node files when its command fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1907)
+- ge: [keeps the import of a URL on node files when its command fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1972)
 - Not checked: A refused path is not tested, only a command that fails.
 
 <b>On a SQLite graph it is part of the command's one change and goes with the rest of the command if that fails</b> (for `at`, whose command is a change of its own at each target, the import of …
 
-- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1863)
+- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1928)
 
 … <b>for `at`, whose command is a change of its own at each target, the import of a URL in its path is a change of its own</b>).
 
-- ge: [imports a URL of at in the operation of each target, and nothing for one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1885)
+- ge: [imports a URL of at in the operation of each target, and nothing for one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1950)
 - Not checked: The test has the URL in the command of `at`; one in the path of `at` was not confirmed.
 
 <b>Each distinct URL is fetched at most once per command line, however often it is written or expanded</b> (repeated across `;` or at each target of an `at`), and later uses take the …
@@ -782,13 +786,13 @@ Otherwise <b>`--keep` before one argument (at most one) marks the survivor, whic
 
 … <b>later uses take the node of the first import while that node exists</b> …
 
-- ge: [reuses a cached node that exists](../../cli/src/Graph/Command.hs#L723)
-- ge: [imports again when the cached node was deleted](../../cli/src/Graph/Command.hs#L726)
+- ge: [reuses a cached node that exists](../../cli/src/Graph/Command.hs#L724)
+- ge: [imports again when the cached node was deleted](../../cli/src/Graph/Command.hs#L727)
 
 … <b>makes a second node of the one download</b>).
 
 - ge: [fetches a URL once for a command line, also after its node was deleted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L968)
-- ge: [imports again when the cached node was deleted](../../cli/src/Graph/Command.hs#L726)
+- ge: [imports again when the cached node was deleted](../../cli/src/Graph/Command.hs#L727)
 
 <b>The URL is used exactly as it is typed: for the download, as the label of its edge (on a SQLite graph in NFC, like every label) and to tell URLs apart</b>.
 
@@ -1435,7 +1439,7 @@ As in `mk`: it reads `+` in `p` as `++`, <b>takes `--max-repairs N` before `p`</
 
 <b>On a SQLite graph several tag nodes `@tags/t` are one tag, so `tag #t q` uses the first of them by id and does not ask</b>.
 
-- ge: [tags with the first of several nodes that are one tag](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2530)
+- ge: [tags with the first of several nodes that are one tag](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2595)
 
 <b>If `T` has no node file, the edge into it is not written</b> (damaged-graphs.md).
 
@@ -1554,15 +1558,15 @@ The current node written by its id: <b>at node 0, `mk (a & b)/@ & @0/a` is refus
 
 <b>It prints `^C`, and nothing else unless the line had changed the graph by then</b>.
 
-- ge: [says nothing when at is interrupted before it has written anything](../../cli/src/Executable/GraphEditor.hs#L1448)
-- ge: [says nothing when the first command of a line is interrupted before it writes](../../cli/src/Executable/GraphEditor.hs#L1476)
+- ge: [says nothing when at is interrupted before it has written anything](../../cli/src/Executable/GraphEditor.hs#L1452)
+- ge: [says nothing when the first command of a line is interrupted before it writes](../../cli/src/Executable/GraphEditor.hs#L1480)
 - Not checked: The printed `^C` is not checked.
 
 <b>Then a note follows for each part of the line that wrote, as after a failure (section 6), saying what stays</b>.
 
-- ge: [says how many commands of a line had run when it is interrupted](../../cli/src/Executable/GraphEditor.hs#L1463)
-- ge: [says at which targets at had changed the graph when it is interrupted](../../cli/src/Executable/GraphEditor.hs#L1440)
-- ge: [says that the interrupted command had written, also the first of a line](../../cli/src/Executable/GraphEditor.hs#L1470)
+- ge: [says how many commands of a line had run when it is interrupted](../../cli/src/Executable/GraphEditor.hs#L1467)
+- ge: [says at which targets at had changed the graph when it is interrupted](../../cli/src/Executable/GraphEditor.hs#L1444)
+- ge: [says that the interrupted command had written, also the first of a line](../../cli/src/Executable/GraphEditor.hs#L1474)
 
 <a name="no-test-9"></a><b>An `ls` or `at` of a URL counts as writing, since it imports the URL</b> (2.7; an interrupted `ls` on a SQLite graph undoes its import with it), and so …
 
@@ -1571,7 +1575,7 @@ The current node written by its id: <b>at node 0, `mk (a & b)/@ & @0/a` is refus
 
 … <b>so does a data file that the editor of `vi` changed</b>.
 
-- ge: [says that vi had changed the data file when the line is interrupted](../../cli/src/Executable/GraphEditor.hs#L1814)
+- ge: [says that vi had changed the data file when the line is interrupted](../../cli/src/Executable/GraphEditor.hs#L1818)
 
 The node files of one change, and the data that it replaces or deletes, <b>are written whole before the interrupt takes effect, never half</b>, so the prompt can take a moment to come back, and an interrupted command may have been applied.
 
@@ -1580,12 +1584,12 @@ The node files of one change, and the data that it replaces or deletes, <b>are w
 
 <b>`at` leaves the REPL at the node it was at, also when it is interrupted</b>.
 
-- ge: [leaves the REPL where it was when at is interrupted](../../cli/src/Executable/GraphEditor.hs#L1459)
+- ge: [leaves the REPL where it was when at is interrupted](../../cli/src/Executable/GraphEditor.hs#L1463)
 
 <b>A Ctrl-C at a half-typed line, or while TAB completion works, gives a new prompt</b>; one right after Enter stops that line's command.
 
 - ge: [passes an interrupt on without waiting for such work](../../cli/src/Executable/GraphEditor/Completion.hs#L658)
-- ge: [takes ctrl-c in the thread that asks, not in the session](../../cli/src/Executable/GraphEditor.hs#L1165)
+- ge: [takes ctrl-c in the thread that asks, not in the session](../../cli/src/Executable/GraphEditor.hs#L1169)
 - Not checked: The tests are of the parts. None types half a line in a REPL and reads the next prompt.
 
 <a name="no-test-10"></a>… <b>one right after Enter stops that line's command</b>.
@@ -1595,44 +1599,44 @@ The node files of one change, and the data that it replaces or deletes, <b>are w
 
 `ge -e` <b>ends at an interrupt, by the signal, as an interrupted program does</b> (a shell shows exit status 130), and prints nothing of its own but the notes above, on stderr.
 
-- ge: [ends by the signal and prints nothing](../../cli/src/Executable/GraphEditor.hs#L1634)
+- ge: [ends by the signal and prints nothing](../../cli/src/Executable/GraphEditor.hs#L1638)
 
 … <b>prints nothing of its own but the notes above, on stderr</b>.
 
-- ge: [ends by the signal and prints nothing](../../cli/src/Executable/GraphEditor.hs#L1634)
-- ge: [says what the line had changed, at SIGTERM and SIGHUP as at an interrupt](../../cli/src/Executable/GraphEditor.hs#L1659) – A ge that the test starts has at a signal what this process has as it starts it: one ignored here is ignored there, and one caught here is at its default there. The test runner (tasty) catches SIGTERM and SIGHUP, and the runtime SIGINT, also when the tests were started ignoring them (as SIGHUP under nohup), so each of them can be checked. One that this process ignores when the test runs could not be: the test fails then, and says so, after checking the others.
+- ge: [ends by the signal and prints nothing](../../cli/src/Executable/GraphEditor.hs#L1638)
+- ge: [says what the line had changed, at SIGTERM and SIGHUP as at an interrupt](../../cli/src/Executable/GraphEditor.hs#L1663) – A ge that the test starts has at a signal what this process has as it starts it: one ignored here is ignored there, and one caught here is at its default there. The test runner (tasty) catches SIGTERM and SIGHUP, and the runtime SIGINT, also when the tests were started ignoring them (as SIGHUP under nohup), so each of them can be checked. One that this process ignores when the test runs could not be: the test fails then, and says so, after checking the others.
 
 <b>A second interrupt ends it without the notes, though not in the middle of a change</b>.
 
-- ge: [ends at the second Ctrl-C after what cleans up, also when it is stuck](../../cli/src/Executable/GraphEditor.hs#L1083)
+- ge: [ends at the second Ctrl-C after what cleans up, also when it is stuck](../../cli/src/Executable/GraphEditor.hs#L1087)
 - ge: [of a swap, at the signals …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1243)
 - Not checked: That the notes are left out at the second interrupt is not checked.
 
 SIGTERM, and SIGHUP (the terminal closed) <b>end `ge` as an interrupt does, with the notes and the damage warning on stderr</b>.
 
-- ge: [says what the line had changed, at SIGTERM and SIGHUP as at an interrupt](../../cli/src/Executable/GraphEditor.hs#L1659)
+- ge: [says what the line had changed, at SIGTERM and SIGHUP as at an interrupt](../../cli/src/Executable/GraphEditor.hs#L1663)
 - Not checked: The damage warning is checked for an interrupt only.
 
 <b>It ends at once where the terminal takes its output, and otherwise within about half a second</b>, losing what it had not written by then (the history too, if it was held up writing).
 
-- ge: [ends by SIGTERM in time when nothing takes what it has to say](../../cli/src/Executable/GraphEditor.hs#L1683)
+- ge: [ends by SIGTERM in time when nothing takes what it has to say](../../cli/src/Executable/GraphEditor.hs#L1687)
 
 <b>A second signal ends it without those waits</b>, though not in the middle of a change.
 
-- ge: [ends at a second SIGTERM without waiting for what it has to say](../../cli/src/Executable/GraphEditor.hs#L1882)
+- ge: [ends at a second SIGTERM without waiting for what it has to say](../../cli/src/Executable/GraphEditor.hs#L1886)
 
 <b>A signal that `ge` was started ignoring (SIGHUP under `nohup`) stays ignored</b>.
 
-- ge: [stays when it gets a signal that it was started to ignore](../../cli/src/Executable/GraphEditor.hs#L1867)
+- ge: [stays when it gets a signal that it was started to ignore](../../cli/src/Executable/GraphEditor.hs#L1871)
 
 Where `ge` leads its session (a terminal or a program started it directly, not through a shell) and the terminal takes no output, <b>what is queued for it is discarded, and the terminal is left discarding output</b> (its `FLUSHO` flag set, which Linux ignores).
 
-- ge: [ends by SIGTERM in time while it writes when it leads its session and nobody reads](../../cli/src/Executable/GraphEditor.hs#L1968)
+- ge: [ends by SIGTERM in time while it writes when it leads its session and nobody reads](../../cli/src/Executable/GraphEditor.hs#L1972)
 - Not checked: The test checks that `ge` ends in time, not the flag that the terminal is left with.
 
 Either way, <b>damage that the line had read past by then is still warned of</b> (section 7).
 
-- ge: [warns of the damage that the line had read past](../../cli/src/Executable/GraphEditor.hs#L1638)
+- ge: [warns of the damage that the line had read past](../../cli/src/Executable/GraphEditor.hs#L1642)
 
 ### [5.2 Walks: `--max-repairs`](../../cli/docs/commands.md#52-walks---max-repairs)
 
@@ -1703,30 +1707,30 @@ It is an option of `mk` and `tag` alone, since it limits what they do with the w
 
 <b>With `label-texts = skip`, the default, it skips the label, and the command says how many labels were skipped (`label-text-missing`, or `label-text-not-readable` with what is wrong with each file)</b>.
 
-- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2854)
-- ge: [goes on without a label text that it can't read, and says why](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2583)
+- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2919)
+- ge: [goes on without a label text that it can't read, and says why](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2648)
 
 <b>A command that changes the graph and needs one node or edge is refused if a regex skips a label in the path of it</b>, since the skipped label could match too (`label-skipped`).
 
-- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2718)
+- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2783)
 
 <b>Such paths are both paths of `rn` and `cl` (with `--all-parents` only the first), the last argument of `mv`, `cp` and `tag`, the path of `sd` and `swd`, an argument of `mg` with `--keep`, and the path of `mk` and the first of `tag`, outside a `%all(…)`</b>.
 
-- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2718)
+- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2783)
 - Not checked: `cl` is tested with the label in its first path only.
 
 <b>Write the label by its id there, wait for the texts if they are only missing on this device, or write `label-texts = skip` around the regex to go on without the label</b>.
 
-- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2718)
-- ge: [waits for the texts of the one place that a path leads to if it says so](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2788)
+- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2783)
+- ge: [waits for the texts of the one place that a path leads to if it says so](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2853)
 
 <b>What takes every match goes on with those it finds: `rm`, `rmnf`, `at`, the first argument of `mv` and `cp`, and the other arguments of `mg`. So does `cd`</b>, which changes nothing.
 
-- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2718)
+- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2783)
 
 <b>With `label-texts = wait` the command has the sync service download the texts that the regexes in `p` need, and waits for them</b>, also for a regex inside a `%targets(…)` in `p`.
 
-- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2854)
+- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2919)
 
 <a name="no-test-11"></a>… <b>also for a regex inside a `%targets(…)` in `p`</b>.
 
@@ -1735,7 +1739,7 @@ It is an option of `mk` and `tag` alone, since it limits what they do with the w
 
 <b>Around the whole path of an `ls`, it also waits for the texts of the labels that are listed</b>.
 
-- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2854)
+- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2919)
 
 <b>If a text doesn't come within 30 seconds</b>, if the sync service isn't running, or if nothing can bring the text (its file …
 
@@ -1744,26 +1748,26 @@ It is an option of `mk` and `tag` alone, since it limits what they do with the w
 
 … <b>if the sync service isn't running, or if nothing can bring the text (its file can't be read, or the graph isn't synced), the command fails and changes nothing</b>.
 
-- ge: [waits for the texts of the one place that a path leads to if it says so](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2788)
+- ge: [waits for the texts of the one place that a path leads to if it says so](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2853)
 
 <b>The innermost override wins</b>.
 
-- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2854)
+- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2919)
 
 <b>A text over 64 KiB is never read for a regex, so that label is skipped and counted too, also with `label-texts = wait`</b> (`label-text-too-long`).
 
-- ge: [skips a label whose text is too long in a regex, and says so only there](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2642)
+- ge: [skips a label whose text is too long in a regex, and says so only there](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2707)
 
 <b>The refusal above holds for it as well</b>.
 
-- ge: [skips a label whose text is too long in a regex, and says so only there](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2642)
+- ge: [skips a label whose text is too long in a regex, and says so only there](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2707)
 
 ## [6. When a command fails](../../cli/docs/commands.md#6-when-a-command-fails)
 
 A warning (`JoinDoesNothing`, damage that was only read) and the notice of an `rm`, `mv` or `cp` that matched nothing (3) <b>are not failures, nor is an `ls` that finds no targets</b>.
 
 - ge: [cli/test/golden/ge/one-shot/warning.golden](../../cli/test/golden/ge/one-shot/warning.golden)
-- ge: [is 0 for a command that only warns](../../cli/src/Executable/GraphEditor.hs#L1987)
+- ge: [is 0 for a command that only warns](../../cli/src/Executable/GraphEditor.hs#L1991)
 - ge: [ls zz/@7, in cli/docs/commands.md](../../cli/docs/commands.md#L78)
 
 In the REPL <b>the error is printed on stderr (a parse error on stdout) and the next line is read</b>.
@@ -1829,25 +1833,25 @@ Since the node files are not written, <b>a later command of the line sees the gr
 
 `ge` <b>writes its standard output a line at a time, also into a pipe or a file</b>.
 
-- ge: [has written what the line printed when SIGTERM ends it](../../cli/src/Executable/GraphEditor.hs#L1806)
+- ge: [has written what the line printed when SIGTERM ends it](../../cli/src/Executable/GraphEditor.hs#L1810)
 
 When a line cannot be written, <b>`ge -e` fails (`output-failed`) with exit status 1, and runs nothing more of the line</b>; with standard error closed as well it says nothing.
 
-- ge: [fails, and says why, when its output cannot be written](../../cli/src/Executable/GraphEditor.hs#L1705)
-- ge: [does not go on with the line when what a command prints cannot be written](../../cli/src/Executable/GraphEditor.hs#L1783)
+- ge: [fails, and says why, when its output cannot be written](../../cli/src/Executable/GraphEditor.hs#L1709)
+- ge: [does not go on with the line when what a command prints cannot be written](../../cli/src/Executable/GraphEditor.hs#L1787)
 
 … <b>with standard error closed as well it says nothing</b>.
 
-- ge: [fails at once when its standard output and error are both closed](../../cli/src/Executable/GraphEditor.hs#L1765)
+- ge: [fails at once when its standard output and error are both closed](../../cli/src/Executable/GraphEditor.hs#L1769)
 
 <b>The REPL reports it as that command's error and reads the next line</b>.
 
-- ge: [reports output that could not be written as what it is](../../cli/src/Executable/GraphEditor.hs#L875)
+- ge: [reports output that could not be written as what it is](../../cli/src/Executable/GraphEditor.hs#L879)
 - Not checked: That the REPL reads the next line is not shown.
 
 When the reader of its output has gone (`ge -e '…' | head`), <b>`ge` ends by SIGPIPE (exit status 141 to a shell), as such a program does, and says nothing; the REPL does the same</b>.
 
-- ge: [ends by SIGPIPE, not with success, when the reader of its output has gone](../../cli/src/Executable/GraphEditor.hs#L1721)
+- ge: [ends by SIGPIPE, not with success, when the reader of its output has gone](../../cli/src/Executable/GraphEditor.hs#L1725)
 
 <b>A standard input that is closed is the end of the input: the REPL says `Goodbye!` and ends</b>.
 
@@ -1890,7 +1894,7 @@ A command that changes something <b>is refused before it writes anything if the 
 … <b>also when the line fails or is interrupted</b>.
 
 - ge: [warns of the damage it read however the command line ends](../../cli/src/DAL/Interpreters/GraphEditingSpec.hs#L993)
-- ge: [warns of the damage that the line had read past](../../cli/src/Executable/GraphEditor.hs#L1638)
+- ge: [warns of the damage that the line had read past](../../cli/src/Executable/GraphEditor.hs#L1642)
 
 <b>`fsck` reads every node file and lists all damage</b>; `fix` repairs what it can and says what it cannot.
 

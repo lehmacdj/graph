@@ -65,7 +65,7 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 - ge: [is as sqlite.org released it, and a change is noticed](../../cli/src/DAL/SQLite/LibrarySpec.hs#L28)
 - ge: [is the only SQLite of ge and of these tests](../../cli/src/DAL/SQLite/LibrarySpec.hs#L41)
-- app: [have only our SQ lite](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L247) – What `swift test` has built: the service, and the bundles of tests, each a process of its own.
+- app: [have only our SQ lite](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L260) – What `swift test` has built: the service, and the bundles of tests, each a process of its own.
 - app: [process has only our SQ lite](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L26) – The app and these tests are one process, which may have only our copy of SQLite, and only once (shared/sqlite/README.md). Only the code in the bundle of the app counts: Core Data and the like load the system's for databases of their own.
 
 <a name="no-test-1"></a><b>It is built with the options that the release has by default, never with options of our own.</b>
@@ -77,14 +77,14 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 - ge: [is the only SQLite of ge and of these tests](../../cli/src/DAL/SQLite/LibrarySpec.hs#L41)
 - ge: [is told from the system's, from a second copy and from another version](../../cli/src/DAL/SQLite/LibrarySpec.hs#L50)
-- app: [have only our SQ lite](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L247)
+- app: [have only our SQ lite](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L260)
 - app: [process has only our SQ lite](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L26)
 
 <b>A program has only one copy, since closing a file through a second one would drop the first one's locks.</b>
 
 - ge: [is the only SQLite of ge and of these tests](../../cli/src/DAL/SQLite/LibrarySpec.hs#L41)
 - ge: [is told from the system's, from a second copy and from another version](../../cli/src/DAL/SQLite/LibrarySpec.hs#L50)
-- app: [have only our SQ lite](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L247)
+- app: [have only our SQ lite](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L260)
 - app: [process has only our SQ lite](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L26)
 
 <b>While a program has a graph open, it opens `graph.sqlite3` and its `-wal` and `-shm` files in no other way, not even to read, copy or hash them.</b>
@@ -152,7 +152,7 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 So <b>a program may read tags in one transaction and write them in a later one</b>, as `vi` and the app do.
 
-- ge: [sets the data that vi edited also when the graph is rebuilt meanwhile](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1568)
+- ge: [sets the data that vi edited also when the graph is rebuilt meanwhile](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1578)
 - app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L708) – An edit replaces the versions that the user saw, not one that arrived while they edited.
 
 <b>A program refuses to open a database whose `user_version` is newer than it knows.</b>
@@ -189,7 +189,7 @@ The one exception is the index of the changes that aren't sent: <b>the service m
 
 <b>A command that needs a blob it doesn't have, or that edits data in an editor, does that before its write transaction.</b>
 
-- ge: [keeps what is written while the editor runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3457)
+- ge: [keeps what is written while the editor runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3553)
 - Not checked: Nothing looks whether the wait for a blob holds a lock.
 
 <b>A transaction holds the write lock for at most about a second</b>, except for the long transactions listed under Long transactions (see Writing …
@@ -417,7 +417,7 @@ TEXT: <b>the request that the engine had read before its last look began, and wh
 <b>The step that joins, merges, switches to synced or moves writes it</b>
 
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
-- app: [moves and goes back](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L475)
+- app: [moves and goes back](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L488)
 
 INTEGER 1: <b>a repair met changes that wait for an update, so the user is asked for another one after it</b>
 
@@ -515,7 +515,7 @@ INTEGER 1: <b>set by `ge sync add` until the engine creates `devices/v1/director
 So <b>any device, and any copy of its directory, can bring back what the bucket loses</b>.
 
 - app: [any loss](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1221) – Edits, cycles, failures, stops, copies, restored disks and repairs, while the bucket is emptied, goes back or loses any of its objects. One repair on each device then brings back all that some device has.
-- app: [backup repairs the bucket](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1092) – No device is left, and the bucket has lost some objects, or all of them. A repair of the backup brings back what it holds.
+- app: [backup repairs the bucket](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1050) – No device is left, and the bucket has lost some objects, or all of them. A repair of the backup brings back what it holds.
 - model: [a repair leaves nothing out](../../formalization/test_repair.py#L166)
 
 ## [Modes](../../docs/storage-sync-next/local-database.md#modes)
@@ -554,7 +554,7 @@ Switching a local graph to synced (`ge sync add`) <b>sets `mode`, stores or reus
 <b>If the graph is there already and isn't this device's own create, the engine stops with `graph-already-exists`</b>, and `ge sync join --merge` is the way on.
 
 - app: [two copies](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L752)
-- app: [copies added at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1168) – Copies of a local graph are added to one place, on devices with the same key or with one each, and neither `add` finds anything there, since no service has sent anything yet. The services then begin at once. One goes on, and the other stops and is merged.
+- app: [copies added at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1126) – Copies of a local graph are added to one place, on devices with the same key or with one each, and neither `add` finds anything there, since no service has sent anything yet. The services then begin at once. One goes on, and the other stops and is merged.
 - model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L224)
 
 <b>The repair then sends whatever the bucket lacks, which is the whole log if the bucket is empty</b> (see Rebuilding and recovery: The repair).

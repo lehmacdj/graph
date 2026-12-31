@@ -38,7 +38,7 @@
 
 - ge: **no test**
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
-- app: [expect nothing in the clear, in Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1020) – Neither the words, nor ids of nodes, names of devices or hashes of files, in the names or in the contents of the objects.
+- app: [expect nothing in the clear, in Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L978) – Neither the words, nor ids of nodes, names of devices or hashes of files, in the names or in the contents of the objects.
 
 ## [Layout](../../docs/storage-sync-next/object-storage.md#layout)
 
@@ -407,7 +407,7 @@ It <b>checks and performs each conditional write under a lock</b>.
 
 <b>Objects are encrypted there too, with a fixed test key.</b>
 
-- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L953) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
+- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L911) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
 - Not checked: The key there is made for the graph, as elsewhere.
 
 ## [Conditional writes](../../docs/storage-sync-next/object-storage.md#conditional-writes)

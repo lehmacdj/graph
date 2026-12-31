@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-1943 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+1948 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -361,9 +361,9 @@
 
 <details><summary>cli/src/Effect/IOWrapper/Editor.hs: 3 of 3</summary>
 
-- [succeeds when the process does](../../cli/src/Effect/IOWrapper/Editor.hs#L130)
-- [fails when the process does](../../cli/src/Effect/IOWrapper/Editor.hs#L132)
-- [is stopped by an interrupt as by itself, also when stopping the process fails](../../cli/src/Effect/IOWrapper/Editor.hs#L135)
+- [succeeds when the process does](../../cli/src/Effect/IOWrapper/Editor.hs#L138)
+- [fails when the process does](../../cli/src/Effect/IOWrapper/Editor.hs#L140)
+- [is stopped by an interrupt as by itself, also when stopping the process fails](../../cli/src/Effect/IOWrapper/Editor.hs#L143)
 
 </details>
 
@@ -422,8 +422,8 @@
 - [takes a copy that can't go on for a failure](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L157)
 - [says once that the files can't be read if it may only list their directories](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L244)
 - [doesn't wait for a pipe that has the name of a file](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L256)
-- [reports changes of the log that can't be read, and keeps the copy](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L470)
-- [copies one graph if a link to it is changed meanwhile](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L492)
+- [reports changes of the log that can't be read, and keeps the copy](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L474)
+- [copies one graph if a link to it is changed meanwhile](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L496)
 
 </details>
 
@@ -531,7 +531,7 @@
 
 </details>
 
-<details><summary>cli/src/Executable/GraphEditor/GoldenSpec.hs: 43 of 60</summary>
+<details><summary>cli/src/Executable/GraphEditor/GoldenSpec.hs: 43 of 61</summary>
 
 - [named only while it runs](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L566)
 
@@ -598,24 +598,24 @@
 **editor**
 
 - [passes the file to the editor as one argument, unread by the shell](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1510)
-- [says readably that there is no such editor](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1548)
-- [advice is true](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1554)
-- [integration](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1582)
+- [says readably that there is no such editor](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1559)
+- [advice is true](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1565)
+- [integration](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1593)
 
 **parse golden test**
 
-- [parses every section](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1589)
-- [keeps a graph dump without a final newline](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1606)
-- [round-trips a rendered golden test](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1610)
-- [round-trips output that ends in the middle of a line](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1623)
-- [reads the exit code](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1636)
-- [leaves out an exit code of 0](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1644)
-- [round-trips a one-shot test](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1660)
-- [rejects …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1708)
+- [parses every section](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1600)
+- [keeps a graph dump without a final newline](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1617)
+- [round-trips a rendered golden test](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1621)
+- [round-trips output that ends in the middle of a line](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1634)
+- [reads the exit code](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1647)
+- [leaves out an exit code of 0](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1655)
+- [round-trips a one-shot test](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1671)
+- [rejects …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1719)
 
 </details>
 
-<details><summary>cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs: 37 of 170</summary>
+<details><summary>cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs: 42 of 180</summary>
 
 
 **sqlite graph**
@@ -636,48 +636,53 @@
 - [keeps the creation time of a node that an :import uses again](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1152)
 - [warns of changes that damage took out of the log, also of a local graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1423)
 - [removes the data when vi's editor removes the file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1497)
-- [keeps what the editor saved when vi can't set it, and says where](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1585)
-- [says where the edit is also when the editor failed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1668)
-- [says where the edit is also when the editor was interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1678)
-- [stores what the editor saved when it is interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1687)
+- [leaves the data when vi's editor fails after it has moved its file away](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1506)
+- [keeps what the editor saved when vi can't set it, and says where](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1595)
+- [names the folder that it can't put the editor's copy into](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1676)
+- [says where the edit is also when the editor failed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1686)
+- [says where the edit is also when the editor was interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1696)
+- [stores what the editor saved when it is interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1705)
+- [removes the folder of vi's file only once the editor is done with it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1717)
+- [keeps what the editor saved when … ends vi while another program writes](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1738)
 
 **changes of commands**
 
-- [imports a directory in one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1982)
-- [writes nothing to look at a URL that was imported](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2046)
-- [reads what its paths reach in the transaction that writes](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2090)
+- [imports a directory in one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2047)
+- [writes nothing to look at a URL that was imported](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2111)
+- [reads what its paths reach in the transaction that writes](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2155)
 
 **labels in commands**
 
-- [has no labels or plain-labels in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2472)
-- [writes no types in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2490)
-- [has the sync service bring only the label texts that it can](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2621)
-- [fails if too many files are open to read a label text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2635)
-- [finds a label by its id and a text that is too long to be read](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2681)
-- [changes and deletes edges only by what it knows of a label without its text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2691)
-- [waits for data that the sync service downloads](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3093)
+- [has no labels or plain-labels in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2537)
+- [writes no types in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2555)
+- [has the sync service bring only the label texts that it can](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2686)
+- [fails if too many files are open to read a label text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2700)
+- [finds a label by its id and a text that is too long to be read](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2746)
+- [changes and deletes edges only by what it knows of a label without its text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2756)
+- [waits for data that the sync service downloads](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3158)
 
 **versions in commands**
 
-- [suggests commands that do what they say at any prompt](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3323)
-- [keeps and gives away no content that is damaged, and says which one is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3476)
-- [merges nothing into a node whose data is damaged](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3511)
+- [suggests commands that do what they say at any prompt](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3419)
+- [doesn't take a node for deleted when the graph is dualized](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3595)
+- [keeps and gives away no content that is damaged, and says which one is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3604)
+- [merges nothing into a node whose data is damaged](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3639)
 
 **going to a hub**
 
-- [goes to a node and shows its data without reading its links](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3654)
+- [goes to a node and shows its data without reading its links](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3782)
 
 **memory of matches**
 
-- [keeps of the matches of a path only the walks of its first route](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3684)
+- [keeps of the matches of a path only the walks of its first route](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3812)
 
 **unreached nodes**
 
-- [refuses a graph of node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3916)
+- [refuses a graph of node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4044)
 
 **goldens on SQ lite**
 
-- [named only while it runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3946)
+- [named only while it runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4074)
 
 </details>
 
@@ -713,54 +718,54 @@
 
 **reporting failure**
 
-- [reports nothing for a command that succeeds](../../cli/src/Executable/GraphEditor.hs#L850)
-- [reports a UserError](../../cli/src/Executable/GraphEditor.hs#L852)
-- [reports an exception](../../cli/src/Executable/GraphEditor.hs#L854)
-- [reports an error call](../../cli/src/Executable/GraphEditor.hs#L859)
-- [leaves an interrupt to the REPL](../../cli/src/Executable/GraphEditor.hs#L863)
-- [leaves output whose reader has gone to the program, which ends](../../cli/src/Executable/GraphEditor.hs#L883)
+- [reports nothing for a command that succeeds](../../cli/src/Executable/GraphEditor.hs#L854)
+- [reports a UserError](../../cli/src/Executable/GraphEditor.hs#L856)
+- [reports an exception](../../cli/src/Executable/GraphEditor.hs#L858)
+- [reports an error call](../../cli/src/Executable/GraphEditor.hs#L863)
+- [leaves an interrupt to the REPL](../../cli/src/Executable/GraphEditor.hs#L867)
+- [leaves output whose reader has gone to the program, which ends](../../cli/src/Executable/GraphEditor.hs#L887)
 
 **repl**
 
-- [handles a signal at once also while the runtime collects garbage](../../cli/src/Executable/GraphEditor.hs#L1050)
-- [has Ctrl-C handled at once while a line is read, also while the runtime collects garbage](../../cli/src/Executable/GraphEditor.hs#L1052)
-- [ends by SIGTERM and SIGHUP at once also while the runtime collects garbage](../../cli/src/Executable/GraphEditor.hs#L1054)
-- [cleans up and ends at a signal also while the runtime collects garbage](../../cli/src/Executable/GraphEditor.hs#L1064)
-- [ends by a signal that arrives as what it stops ends, or after](../../cli/src/Executable/GraphEditor.hs#L1075)
-- [ends by a signal that arrives before all of its handlers are installed](../../cli/src/Executable/GraphEditor.hs#L1079)
-- [runs the handler of an interrupt as unmasked as what was interrupted](../../cli/src/Executable/GraphEditor.hs#L1088)
-- [keeps its session when an interrupt reaches it between two requests](../../cli/src/Executable/GraphEditor.hs#L1099)
-- [passes an interrupt that a request does not handle to whoever asked](../../cli/src/Executable/GraphEditor.hs#L1118)
-- [passes what a request throws to whoever asked, and goes on](../../cli/src/Executable/GraphEditor.hs#L1123)
-- [tells whoever asks a session that has ended](../../cli/src/Executable/GraphEditor.hs#L1131)
-- [tells whoever waits for a session when it ends](../../cli/src/Executable/GraphEditor.hs#L1136)
-- [does not run a request that was given up before the session took it](../../cli/src/Executable/GraphEditor.hs#L1147)
-- [has the session stop what it does for someone who is stopped waiting](../../cli/src/Executable/GraphEditor.hs#L1207)
-- [gets every line from the session, whenever the session answers](../../cli/src/Executable/GraphEditor.hs#L1218)
-- [leaves nothing of a turn around the turns after it](../../cli/src/Executable/GraphEditor.hs#L1257)
+- [handles a signal at once also while the runtime collects garbage](../../cli/src/Executable/GraphEditor.hs#L1054)
+- [has Ctrl-C handled at once while a line is read, also while the runtime collects garbage](../../cli/src/Executable/GraphEditor.hs#L1056)
+- [ends by SIGTERM and SIGHUP at once also while the runtime collects garbage](../../cli/src/Executable/GraphEditor.hs#L1058)
+- [cleans up and ends at a signal also while the runtime collects garbage](../../cli/src/Executable/GraphEditor.hs#L1068)
+- [ends by a signal that arrives as what it stops ends, or after](../../cli/src/Executable/GraphEditor.hs#L1079)
+- [ends by a signal that arrives before all of its handlers are installed](../../cli/src/Executable/GraphEditor.hs#L1083)
+- [runs the handler of an interrupt as unmasked as what was interrupted](../../cli/src/Executable/GraphEditor.hs#L1092)
+- [keeps its session when an interrupt reaches it between two requests](../../cli/src/Executable/GraphEditor.hs#L1103)
+- [passes an interrupt that a request does not handle to whoever asked](../../cli/src/Executable/GraphEditor.hs#L1122)
+- [passes what a request throws to whoever asked, and goes on](../../cli/src/Executable/GraphEditor.hs#L1127)
+- [tells whoever asks a session that has ended](../../cli/src/Executable/GraphEditor.hs#L1135)
+- [tells whoever waits for a session when it ends](../../cli/src/Executable/GraphEditor.hs#L1140)
+- [does not run a request that was given up before the session took it](../../cli/src/Executable/GraphEditor.hs#L1151)
+- [has the session stop what it does for someone who is stopped waiting](../../cli/src/Executable/GraphEditor.hs#L1211)
+- [gets every line from the session, whenever the session answers](../../cli/src/Executable/GraphEditor.hs#L1222)
+- [leaves nothing of a turn around the turns after it](../../cli/src/Executable/GraphEditor.hs#L1261)
 
 **interrupted command**
 
-- [names the target that at was writing at when the interrupt arrived](../../cli/src/Executable/GraphEditor.hs#L1443)
-- [says nothing when at is interrupted in a command that changes nothing](../../cli/src/Executable/GraphEditor.hs#L1450)
-- [names only the targets at which something was written](../../cli/src/Executable/GraphEditor.hs#L1452)
-- [says that a command by itself had written when it is interrupted](../../cli/src/Executable/GraphEditor.hs#L1474)
-- [says nothing when the commands that had run changed nothing](../../cli/src/Executable/GraphEditor.hs#L1478)
-- [says both of an at in a line](../../cli/src/Executable/GraphEditor.hs#L1484)
-- [names a target once when an at in the command has named it](../../cli/src/Executable/GraphEditor.hs#L1487)
-- [says nothing of a line that is not interrupted](../../cli/src/Executable/GraphEditor.hs#L1492)
+- [names the target that at was writing at when the interrupt arrived](../../cli/src/Executable/GraphEditor.hs#L1447)
+- [says nothing when at is interrupted in a command that changes nothing](../../cli/src/Executable/GraphEditor.hs#L1454)
+- [names only the targets at which something was written](../../cli/src/Executable/GraphEditor.hs#L1456)
+- [says that a command by itself had written when it is interrupted](../../cli/src/Executable/GraphEditor.hs#L1478)
+- [says nothing when the commands that had run changed nothing](../../cli/src/Executable/GraphEditor.hs#L1482)
+- [says both of an at in a line](../../cli/src/Executable/GraphEditor.hs#L1488)
+- [names a target once when an at in the command has named it](../../cli/src/Executable/GraphEditor.hs#L1491)
+- [says nothing of a line that is not interrupted](../../cli/src/Executable/GraphEditor.hs#L1496)
 
 **interrupt signal**
 
-- [says nothing of vi when the editor has not changed the data file](../../cli/src/Executable/GraphEditor.hs#L1825)
-- [is interrupted in vi, and does not fail, when the wait for the editor fails](../../cli/src/Executable/GraphEditor.hs#L1832)
-- [ends at a signal at once also while it collects garbage](../../cli/src/Executable/GraphEditor.hs#L1854)
-- [ends by SIGTERM in time at its prompt when it leads its session and nobody reads](../../cli/src/Executable/GraphEditor.hs#L1964)
+- [says nothing of vi when the editor has not changed the data file](../../cli/src/Executable/GraphEditor.hs#L1829)
+- [is interrupted in vi, and does not fail, when the wait for the editor fails](../../cli/src/Executable/GraphEditor.hs#L1836)
+- [ends at a signal at once also while it collects garbage](../../cli/src/Executable/GraphEditor.hs#L1858)
+- [ends by SIGTERM in time at its prompt when it leads its session and nobody reads](../../cli/src/Executable/GraphEditor.hs#L1968)
 
 **exit code of errors**
 
-- [is 0 for a command that succeeds](../../cli/src/Executable/GraphEditor.hs#L1982)
-- [is 1 for a command that fails](../../cli/src/Executable/GraphEditor.hs#L1984)
+- [is 0 for a command that succeeds](../../cli/src/Executable/GraphEditor.hs#L1986)
+- [is 1 for a command that fails](../../cli/src/Executable/GraphEditor.hs#L1988)
 
 </details>
 
@@ -769,36 +774,36 @@
 
 **confirm or cancel**
 
-- [proceeds on yes](../../cli/src/Graph/Command.hs#L185)
+- [proceeds on yes](../../cli/src/Graph/Command.hs#L186)
 
 **reuse or import**
 
-- [imports an uncached URL](../../cli/src/Graph/Command.hs#L721)
+- [imports an uncached URL](../../cli/src/Graph/Command.hs#L722)
 
 **as typed**
 
-- [has the places where the path as expanded has what each %targets(…) became](../../cli/src/Graph/Command.hs#L1054)
+- [has the places where the path as expanded has what each %targets(…) became](../../cli/src/Graph/Command.hs#L1094)
 
 **render copied meeting point**
 
-- [says that a union was written with + only where a + or a %targets(…) was](../../cli/src/Graph/Command.hs#L1246)
-- [advises ++ or plus = shared for a + only where that makes it a ++](../../cli/src/Graph/Command.hs#L1273)
-- [finds a union inside an & under \~](../../cli/src/Graph/Command.hs#L1318)
+- [says that a union was written with + only where a + or a %targets(…) was](../../cli/src/Graph/Command.hs#L1286)
+- [advises ++ or plus = shared for a + only where that makes it a ++](../../cli/src/Graph/Command.hs#L1313)
+- [finds a union inside an & under \~](../../cli/src/Graph/Command.hs#L1358)
 
 **system node error**
 
-- [says what can't be done to a system node, why, and to which](../../cli/src/Graph/Command.hs#L1921)
+- [says what can't be done to a system node, why, and to which](../../cli/src/Graph/Command.hs#L1961)
 
 **targets without file**
 
-- [names the edge that leads to a target without a file, and its file](../../cli/src/Graph/Command.hs#L2050)
-- [names an edge that was followed backwards by the file that records it](../../cli/src/Graph/Command.hs#L2064)
-- [says which targets no edge led to](../../cli/src/Graph/Command.hs#L2074)
-- [is a refusal for the damage that it names, like that of a change](../../cli/src/Graph/Command.hs#L2085)
+- [names the edge that leads to a target without a file, and its file](../../cli/src/Graph/Command.hs#L2090)
+- [names an edge that was followed backwards by the file that records it](../../cli/src/Graph/Command.hs#L2104)
+- [says which targets no edge led to](../../cli/src/Graph/Command.hs#L2114)
+- [is a refusal for the damage that it names, like that of a change](../../cli/src/Graph/Command.hs#L2125)
 
 **without added newline**
 
-- [keeps the last byte of what isn't UTF-8, or has U+0000](../../cli/src/Graph/Command.hs#L2561)
+- [keeps the last byte of what isn't UTF-8, or has U+0000](../../cli/src/Graph/Command.hs#L2676)
 
 </details>
 
@@ -2275,16 +2280,22 @@
 
 <details><summary>Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift: 10 of 28</summary>
 
-- [commands beside the service](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L347)
-- [merges a synced graph](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L440)
+
+**end to end tests**
+
+- [commands beside the service](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L360)
+- [merges a synced graph](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L453)
 - [directory is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L641)
 - [killed before it tells the service](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L660)
 - [pause during a rebuild](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L680)
 - [stopped during a pause](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L732)
 - [added twice at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L750)
 - [closed terminal or pipe](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L770)
-- [requests end with their command](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L853)
-- [bad arguments and files](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L915)
+- [bad arguments and files](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L873)
+
+**request tests**
+
+- [requests end with their command](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1236)
 
 </details>
 

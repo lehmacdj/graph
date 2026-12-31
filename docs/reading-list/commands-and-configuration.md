@@ -60,8 +60,8 @@ It can't notice <b>a mistake in `ge`'s own merge rules, a last change that vanis
 
 Each command is one transaction and one change, <b>in local and synced graphs alike. Each command in a `;` sequence is one, and so is each target of `at p cmd`</b> (see Operations).
 
-- ge: [runs tag, mg and a command with a URL in two paths, each as one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2058)
-- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1992)
+- ge: [runs tag, mg and a command with a URL in two paths, each as one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2123)
+- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2057)
 - ge: [is one operation, or none when it fails or only reads](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L331)
 - Not checked: Only checked on a local graph.
 
@@ -88,7 +88,7 @@ A graph that is being removed (`removing`) is the exception: <b>nothing opens it
 
 - ge: [doesn't open a graph that is being removed](../../cli/src/DAL/Log/StoreSpec.hs#L697)
 - ge: [refuses a graph that a newer program removes from this device, also to read it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1448)
-- ge: [copies a graph that the app removes, without the mark that says so](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L386)
+- ge: [copies a graph that the app removes, without the mark that says so](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L390)
 - ge: [a graph in maintenance: , in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L852)
 - app: [refuses a graph that is being removed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L404) – Nor can it be read.
 - app: [opens no graph that is being removed](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L941) – The store was open already when the removal began. Other maintenance only keeps from writing.
@@ -111,7 +111,7 @@ A graph that is being removed (`removing`) is the exception: <b>nothing opens it
 
 To say why nothing syncs, <b>`ge` reads the service's configuration file, only when no engine runs, and never writes it</b>.
 
-- ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2894)
+- ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2959)
 - Not checked: That it doesn't read the file while an engine runs isn't checked.
 
 ## [What `ge` and the app show](../../docs/storage-sync-next/commands-and-configuration.md#what-ge-and-the-app-show)
@@ -145,7 +145,7 @@ Plain labels with the same text <b>are one group in the app, also while the text
 
 <b>Interrupting a command that waits for a repair, a move or a merge stops only the waiting, and it says that the work goes on.</b>
 
-- app: [interruptions](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L373) – An interruption ends a wait, and leaves nothing stopped.
+- app: [interruptions](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L386) – An interruption ends a wait, and leaves nothing stopped.
 - Not checked: That the command says that the work goes on isn't checked.
 
 <b>After 100 seconds without progress, a command gives up waiting.</b>
@@ -162,8 +162,8 @@ Plain labels with the same text <b>are one group in the app, also while the text
 
 Without a terminal and without `--yes`, <b>a merge or a move is refused before the look at the old bucket</b>, since the look already asks the engine for a repair.
 
-- app: [moves and goes back](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L475)
-- app: [merges a local graph](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L398)
+- app: [moves and goes back](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L488)
+- app: [merges a local graph](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L411)
 - Not checked: The refusal is tested, but not that it comes before the look.
 
 <b>`--yes` also agrees to what a second look finds</b>, if something arrived between the look and the step.
@@ -322,7 +322,7 @@ A SAS is part of a request's URL, so <b>no error, log or status ever shows the q
 
 <b>Two paths name the same graph if they lead to the same directory, and one directory has only one entry</b>;
 
-- ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2894)
+- ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2959)
 - app: [several names](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L708) – A symbolic link, and other capitals on a volume that ignores them.
 - app: [symbolic links](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1710) – The same graph through a symbolic link has the same entry.
 
@@ -353,7 +353,7 @@ A SAS is part of a request's URL, so <b>no error, log or status ever shows the q
 
 An entry that can't be read <b>doesn't affect the others</b>.
 
-- ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2894)
+- ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2959)
 - app: [unreadable entries](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L424) – One that can't be read doesn't affect the others, and stays as it is.
 - app: [entry that cant be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L542) – The other graphs go on, and `add` replaces it.
 
@@ -395,7 +395,7 @@ So a mark that is there when the app starts belongs to a recovery that was inter
 
 A program that changes the file <b>holds a lock on it from reading to saving, so that no change is lost between two programs</b>.
 
-- app: [configuration changed at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L895) – Programs that change the configuration at once lose nothing.
+- app: [configuration changed at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L853) – Programs that change the configuration at once lose nothing.
 - app: [changes at once](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L204) – Several programs that change it at once lose nothing.
 
 <b>A command asks its questions, those for credentials included, before it takes the lock</b>, and looks again under it at what they rest on.

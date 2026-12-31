@@ -510,7 +510,7 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 
 <b>The message says that a lot is being written to the graph and that this can take minutes.</b>
 
-- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1696)
+- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1752)
 - app: **no test**
 - Not checked: Only the start of the message is checked in ge, and nothing in the app.
 
@@ -535,7 +535,7 @@ Failed edits in the app <b>are told over any screen until the user dismisses the
 <b>In `ge`, the user can interrupt it.</b>
 
 - ge: [says that it waits, so that the engine lets it write first](../../cli/src/DAL/Log/StoreSpec.hs#L331)
-- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1696)
+- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1752)
 
 <a name="no-test-7"></a><b>In the app, an edit that waits can't be cancelled.</b>
 
@@ -565,7 +565,7 @@ Failed edits in the app <b>are told over any screen until the user dismisses the
 <b>The kernel releases a lock if its holder crashes, which is why they are files.</b>
 
 - ge: **no test**
-- app: [service is killed](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L313) – The service is killed while it sends, and another one goes on. A second service waits.
+- app: [service is killed](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L326) – The service is killed while it sends, and another one goes on. A second service waits.
 - Not checked: Only sync.lock is tested.
 
 `flock` locks belong to an open file description, <b>so every connection opens the files itself.</b>

@@ -36,7 +36,7 @@
 <b>Every program on a device opens the same copy of a graph.</b>
 
 - ge: **no test**
-- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L953) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
+- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L911) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
 - Not checked: The Mac Catalyst app is absent from this run.
 
 ## [The database is the channel](../../docs/storage-sync-next/processes-on-one-device.md#the-database-is-the-channel)
@@ -60,7 +60,7 @@
 
 <b>Clients can read the engine's progress as state: `not_sent` marks, blob files, and errors on wants.</b>
 
-- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3007)
+- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3072)
 - ge: [fails with what the engine recorded, and asks again](../../cli/src/DAL/Log/Wants.hs#L223) – (needs change notifications)
 - app: [retires with a change](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2438) – The change is written before the engine can send it.
 
@@ -100,7 +100,7 @@
 <b>Every process reads the database when it starts, so missing one loses nothing.</b>
 
 - ge: **no test**
-- app: [service is killed](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L313) – The service is killed while it sends, and another one goes on. A second service waits.
+- app: [service is killed](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L326) – The service is killed while it sends, and another one goes on. A second service waits.
 - Not checked: Only a restarted service is checked.
 
 <b>The engine changes the database whenever it changes something that a client may be waiting for, such as an applied change, a stored blob or a recorded error.</b>
@@ -124,7 +124,7 @@
 
 - app: [lock probes do not see each other](../../Nodal/GraphKit/Tests/GraphStoreTests/EngineLockTests.swift#L9) – A check whether an engine runs takes a shared lock for an instant, so another check at the same time still finds no engine running.
 - app: [interrupted](../../Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#L285) – Interrupted while it waits, it gives up like after a timeout.
-- app: [service is killed](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L313)
+- app: [service is killed](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L326)
 
 ## [One engine per database](../../docs/storage-sync-next/processes-on-one-device.md#one-engine-per-database)
 
@@ -140,7 +140,7 @@
 <b>All the other processes are clients, which read and write the database directly.</b>
 
 - ge: **no test**
-- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L953)
+- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L911)
 - Not checked: The test exercises ge and GraphKit on a shared graph.
 
 <b>Two engines would send everything twice and race for the status, so the lock allows only one.</b>
@@ -160,7 +160,7 @@
 
 <b>Only the service waits to become the engine when another one exits</b>.
 
-- app: [service is killed](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L313)
+- app: [service is killed](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L326)
 - Not checked: Other processes are unchecked.
 
 <b>Any other process that can't take the lock doesn't wait for it, apart from a recovery and `ge sync pause`, which wait a limited time</b> (see Rebuilding and recovery: Running a recovery).
@@ -186,7 +186,7 @@
 
 <b>On a synced graph, `ge` then warns that its changes aren't being uploaded, and says how many changes aren't sent.</b>
 
-- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3007)
+- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3072)
 
 <b>As soon as it has the lock, it releases it.</b>
 
@@ -249,7 +249,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 <b>Every change is sent: no row is marked `not_sent`.</b>
 
 - app: [any order](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1654) – Edits, cycles, failures of every kind, stops, copies and restored databases, in any order. In the end every device has the same tables and has sent everything. A change that waited for its file when its disk went back is lost, and if a later one was sent, every device says so.
-- app: [service is killed](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L313)
+- app: [service is killed](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L326)
 
 <b>Every wanted blob is in `blobs/`.</b>
 
