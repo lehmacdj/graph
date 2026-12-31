@@ -302,18 +302,23 @@ public enum ObjectStoreError: Error, Equatable, CustomStringConvertible, Localiz
     /// Whether a write that failed with this may have taken effect all the
     /// same, or may still: the response was lost, or the service answered
     /// 409, 429 or a server error, none of which says what became of the
-    /// object. Otherwise the service refused the request itself, for
+    /// object, or that the request didn't arrive as a whole. Otherwise the service refused the request itself, for
     /// example for its credentials.
     public var mayHaveWritten: Bool {
         switch self {
-        case .http(let status, _, _, _):
+        case .http(let status, let code, _, _):
             return status == 408 || status == 409 || status == 429 || status >= 500
+                || code.map(Self.codesOfACutRequest.contains) == true
         case .transport, .invalidResponse:
             return true
         case .unsuitable:
             return false
         }
     }
+
+    /// What services answer with status 400, as if the request were wrong, when the connection was
+    /// too slow or lost: the first one S3, the others R2.
+    static let codesOfACutRequest: Set = ["RequestTimeout", "IncompleteBody", "ClientDisconnect"]
 
     /// Whether other credentials can help. Services also answer 400 to some that they don't know,
     /// for example to an access key id of a wrong length.

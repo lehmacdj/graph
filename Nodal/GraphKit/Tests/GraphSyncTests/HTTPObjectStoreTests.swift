@@ -112,7 +112,7 @@ enum LocalServiceKind: CaseIterable {
     /// Answers that say nothing of what became of the object.
     @Test(arguments: [
         (.s3, 409, "ConditionalRequestConflict"), (.s3, 429, "TooManyRequests"),
-        (.s3, 500, "InternalError"), (.s3, 503, "SlowDown"),
+        (.s3, 500, "InternalError"), (.s3, 503, "SlowDown"), (.s3, 400, "RequestTimeout"),
         (.azure, 409, "ContainerBeingDeleted"), (.azure, 500, "OperationTimedOut"),
         (.azure, 503, "ServerBusy"),
     ] as [(LocalServiceKind, Int, String)])

@@ -266,6 +266,8 @@ import Testing
         ("unknown host (NSURLErrorDomain -1003)", "No connection"),
         ("refused (NSURLErrorDomain -1004)", "Bucket offline"),
         ("timeout (HTTP 408, RequestTimeout)", "Bucket offline"),
+        ("timeout (HTTP 400, RequestTimeout)", "Bucket offline"),
+        ("wrong (HTTP 400, InvalidRequest)", "Syncing failed"),
         ("slow down (HTTP 429)", "Bucket offline"),
         ("slow down (HTTP 503, SlowDown)", "Bucket offline"),
         ("no access (HTTP 403, AccessDenied)", "Syncing failed"),

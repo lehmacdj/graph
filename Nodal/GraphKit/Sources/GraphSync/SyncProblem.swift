@@ -280,11 +280,13 @@ extension GraphSyncState {
     /// too. Others, such as a certificate that isn't trusted, need someone.
     public static func isPassing(_ error: String) -> Bool {
         if NotAllSent.isOne(error) { return true }
-        guard let code = error.firstMatch(of: /\((NSURLErrorDomain|HTTP) (-?\d+)(?:, [^()]*)?\)$/),
+        guard let code = error.firstMatch(of: /\((NSURLErrorDomain|HTTP) (-?\d+)(?:, ([^()]*))?\)$/),
             let number = Int(code.2)
         else { return false }
         return code.1 == "HTTP"
-            ? passingStatuses.contains(number) : passingCodes.contains { $0.rawValue == number }
+            ? passingStatuses.contains(number)
+                || code.3.map { ObjectStoreError.codesOfACutRequest.contains(String($0)) } == true
+            : passingCodes.contains { $0.rawValue == number }
     }
 
     /// Whether it is this device that isn't connected. A host that refuses is there.
