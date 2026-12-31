@@ -213,14 +213,15 @@ private struct RecordingEntry: GraphEntry {
         try await expectWhole([other, source], way)
     }
 
-    /// Another program writes to the database for longer than the 5 seconds. The next start does
-    /// the step.
+    /// Another program writes to the database for longer than a write tries to begin. The next
+    /// start does the step.
     @Test func databaseThatIsLocked() async throws {
         let (other, source) = try await setup(.move)
         try await ask(source, .move)
         let entry = await source.entry
         let writer = try LogStore.openDatabase(in: source.store.directory, create: false)
         try writer.execute("BEGIN IMMEDIATE")
+        world.betweenTries.change { $0 = .zero }
         await #expect(throws: (any Error).self) { try await source.device() }
         try writer.execute("ROLLBACK")
         #expect(await source.entry == entry)

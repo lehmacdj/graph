@@ -38,6 +38,8 @@ struct World: Sendable {
     let event = Shared<@Sendable () async throws -> Void>({})
     /// Like `event`, for transactions.
     let commit = Shared<@Sendable () throws -> Void>({})
+    /// How long a write waits between two tries to begin.
+    let betweenTries = Shared(Duration.milliseconds(10))
 
     init() {
         for bucket in [old, new] {
@@ -63,6 +65,7 @@ struct World: Sendable {
     var options: LogStore.Options {
         var options = LogStore.Options.test(now: { [clock] in clock.wall })
         options.didCommit = { [commit] in try commit.value() }
+        options.betweenTries = { [betweenTries] in try await Task.sleep(for: betweenTries.value) }
         return options
     }
 
@@ -196,7 +199,8 @@ actor Machine: GraphEntry {
         let device = try await TestDevice(
             world.bucket(entry.remote.remote), world.clock, at: store.directory,
             graph: entry.graph, remote: entry.remote.remote, keys: world.keys,
-            change: { [current] in $0.isStopped = { current.value?.isStopped ?? true } })
+            change: { [current] in $0.isStopped = { current.value?.isStopped ?? true } },
+            ofStore: { [world] in $0.betweenTries = world.options.betweenTries })
         device.didCommit.change { [commit = world.commit] in $0 = { try commit.value() } }
         let (_, failure) = try await finishRequest(of: device.store, as: entry)
         // The program has stopped, and doesn't just fail to write.
