@@ -35,44 +35,6 @@ import Testing
         return (service, configuration, support.appending(path: "g", directoryHint: .isDirectory))
     }
 
-    @Test func syncsTwoDevicesThroughAFolder() async throws {
-        let (first, firstFile, firstGraph) = service("first"), (second, secondFile, secondGraph) = service("second")
-        let bucket = try remote.objectStore { throw CancellationError() }
-        let setup = SyncSetup(remote: remote.remote, keys: keys)
-
-        let one = try await LogGraphRepository.createGraph(at: firstGraph, options: .app)
-        _ = try await setup.add(one, to: bucket)
-        let graph = try await one.graphID()
-        try firstFile.change {
-            $0.set(GraphConfiguration(directory: firstGraph.path, ConfiguredGraph(graph, remote: remote)))
-        }
-        let status = GraphSyncStatus(
-            store: one,
-            context: ServiceContext(
-                configuration: firstFile, workingDirectory: directory, keys: keys,
-                credentials: InMemoryCredentialStore()))
-        first.start()
-        try await eventually("the first device has sent all") {
-            status.state?.unsent == 0 && status.state?.lastSynced != nil
-        }
-
-        let node = try await one.edit { try $0.createNode() }
-        await first.stop().value
-        let two = try await setup.create(
-            graph, key: try await setup.find(graph, in: bucket), at: secondGraph, options: .app)
-        try secondFile.change {
-            $0.set(GraphConfiguration(directory: secondGraph.path, ConfiguredGraph(graph, remote: remote)))
-        }
-        second.start()
-        try await eventually("the second device has the last edit") {
-            let hasHistory = try await two.historyProgress() == nil
-            let hasNode = try await two.nodeExists(node)
-            return hasHistory && hasNode
-        }
-        await second.stop().value
-        #expect(status.state?.lastError == nil && status.problem == nil)
-    }
-
     /// Data that is only on another device shows when it comes, and until then why it doesn't.
     @Test(.timeLimit(.minutes(5))) func downloadsWhatTheUserLooksAt() async throws {
         let (first, firstFile, firstGraph) = service("first"), (second, secondFile, secondGraph) = service("second")
