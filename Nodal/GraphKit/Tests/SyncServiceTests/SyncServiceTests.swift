@@ -139,6 +139,7 @@ func temporaryDirectory() -> URL {
             == "add needs --endpoint with the other remote options")
         #expect(message(["status", "--bucket", "b"]) == "status does not take --bucket")
         #expect(message(["add", "g", "--merge"]) == "add does not take --merge")
+        #expect(message(["repair", "g", "--into", "n"]) == "repair does not take --into")
         #expect(message(["retire", "g", "12ab", "--force"])
             == "retire takes --force only for this device, without <device>")
         #expect(message(["retire", "g", "--yes"]) == "retire takes --yes only with <device>")

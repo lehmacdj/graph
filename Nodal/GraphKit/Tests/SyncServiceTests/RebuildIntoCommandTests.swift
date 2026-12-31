@@ -45,13 +45,6 @@ extension LogStore {
 
 /// `ge sync rebuild --into`, and that what it prints leads back to a synced graph.
 @Suite struct RebuildIntoCommandTests {
-    @Test func parses() throws {
-        #expect(try Invocation.parse(["rebuild", "g", "--into", "new"]).command
-            == .rebuild(directory: "g", into: "new"))
-        #expect(throws: ServiceError.self) { try Invocation.parse(["rebuild", "g", "--into"]) }
-        #expect(throws: ServiceError.self) { try Invocation.parse(["repair", "g", "--into", "n"]) }
-    }
-
     @Test func wholeLocalGraph() async throws {
         let mac = Mac()
         let store = try await mac.create("g h")
