@@ -20,6 +20,7 @@ import DAL.Log.Database
 import DAL.Log.Labels (ensureSystemNodes, plainLabelFor)
 import DAL.Log.NewGraph
 import DAL.Log.Operation (Content)
+import DAL.Log.Places (isInICloudDrive)
 import DAL.Log.Store qualified as Store
 import DAL.RawGraph (runRawGraphWithPath)
 import DAL.SQLite.Database (Hlc (..), SQLData (..), isSQLiteGraph, query, refuseMissingDatabase)
@@ -116,6 +117,12 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
       <> " is a SQLite graph, not one of node files (not-node-files)"
   unlessM (doesDirectoryExist source) $ noGraphAt source
   checkPlaces Import source target
+  whenM (isInICloudDrive source) . sayErr $
+    "warning: "
+      <> pack source
+      <> " is in iCloud Drive, so only what has arrived on this device is imported (source-in-icloud).\
+         \ First let iCloud finish on every device where the graph was changed. What is changed in it\
+         \ from now on, on any device, isn't in the new graph"
   session <- newIORef (Session noAnswers Nothing)
   isDone <- newIORef False
   -- the same for every reading, so that the answers fit

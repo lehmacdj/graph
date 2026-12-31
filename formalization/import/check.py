@@ -117,6 +117,8 @@ class Answers:
         # copies of missing files three of these and how many more there are
         most = 9 if " may be the missing " in text else 4 + (
             "  Repair: " in text and "`brctl " in text)
+        # and that what is missing may still be coming
+        most += "The graph is damaged" in text
         if len(shown) > most and \
                 not re.match("Ready|Question .* small", lines[head]):
             self.problems.append("LONG question: " + text)

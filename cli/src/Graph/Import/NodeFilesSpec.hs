@@ -238,6 +238,15 @@ spec_importNodeFiles = do
         stage s = when (s == GraphBuilt) (writeIORef evicted True)
     void (importNodeFilesWith system stage Nothing "ge test" False source target)
     doesPathExist target `shouldReturn` True
+  it "says beside damage that changes may still be coming" $ inDirectory \dir -> do
+    let source = dir </> "source.g"
+        importing' = importing source (dir </> "new.g")
+    simple source
+    removeFile (metadataFile source (n 1))
+    importing' `shouldThrow` says ["what is missing may still be coming"]
+    (_, [question]) <- answering source (dir </> "new.g") ["q"]
+    lines question `shouldSatisfy` \ls ->
+      all (\part -> any (part `isInfixOf`) ls) ["what is missing may still be coming", "repair this in the new graph only"]
   it "names the placeholders of node files beside damage" $ inDirectory \dir -> do
     let source = dir </> "source.g"
         importing' = importing source (dir </> "new.g")

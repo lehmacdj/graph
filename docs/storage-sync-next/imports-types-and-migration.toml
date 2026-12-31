@@ -607,6 +607,15 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
+text = "So the import warns of a source in iCloud Drive, and the question about damage says that what is missing may still be coming."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#warns that a graph in iCloud Drive may not have arrived whole",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#says beside damage that changes may still be coming",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
 text = "**An answer holds only for exactly the cases that its question had,** also if the graph changed and the import looked at it again"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#asks again if what a question was about differs after a new look",

@@ -452,6 +452,17 @@ spec_sqliteGraph = againIfGeIsKilled do
       refuses ["--new", "--sqlite", dir, "-e", "nid"]
     listDirectory drive `shouldReturn` ["empty"]
     listDirectory (drive </> "empty") `shouldReturn` []
+  it "warns that a graph in iCloud Drive may not have arrived whole" $ inScratch \scratch -> do
+    let drive = scratch </> "Library/Mobile Documents/com~apple~CloudDocs"
+        warns source target = do
+          (code, _, err) <- geNewWith [("HOME", scratch)] ["--import-node-files", source, scratch </> target, "-e", "nid"]
+          code `shouldBe` 0
+          pure (("(source-in-icloud)" :: Text) `isInfixOf` decodeUtf8 err)
+    createDirectoryIfMissing True drive
+    createDirectoryLink drive (scratch </> "drive")
+    for_ [drive </> "s.g", scratch </> "s.g"] \source -> geNew ["--new", source, "-e", "mk a"]
+    warns (scratch </> "drive" </> "s.g") "a" `shouldReturn` True
+    warns (scratch </> "s.g") "b" `shouldReturn` False
   -- (elsewhere ge can't tell, see 'isOnLocalDisk')
   onMacOS . it "makes no SQLite graph on a network drive" $ inScratch \scratch -> do
     let source = scratch </> "s.g"

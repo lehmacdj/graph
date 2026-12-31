@@ -408,7 +408,9 @@ askOfDamage ask' source problems (placeholders, copies) repair = case ask' of
   where
     title = counted (length problems) "problem" <> " (damaged-graph)"
     -- the commands in these have to stay whole
-    first' = toList placeholders <> upToThree copies
+    first' = stillComing : toList placeholders <> upToThree copies
+    stillComing =
+      "If iCloud or another program syncs this graph, what is missing may still be coming: let it finish on every device first."
     allCopies = if length copies > 3 then "Conflict copies of missing node files:" : copies else []
 
 -- | Ask to look again once files are downloaded, among them node files: without
