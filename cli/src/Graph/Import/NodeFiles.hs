@@ -96,11 +96,12 @@ importNodeFilesWith ::
 importNodeFilesWith clock reached ask program cutFutureTimes source' target' = readably Import do
   source <- dropTrailingPathSeparator <$> makeAbsolute source'
   target <- dropTrailingPathSeparator <$> makeAbsolute target'
-  unlessM (doesDirectoryExist source) $ noGraphAt source
+  -- (this fails without permission to look, and the next takes that for absence)
   whenM (isSQLiteGraph source) . failWith $
     "the graph at "
       <> pack source
       <> " is a SQLite graph, not one of node files (not-node-files)"
+  unlessM (doesDirectoryExist source) $ noGraphAt source
   checkPlaces Import source target
   session <- newIORef (Session noAnswers Nothing)
   isDone <- newIORef False

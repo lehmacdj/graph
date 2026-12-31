@@ -1486,6 +1486,8 @@ spec_sqliteGraph = againIfGeIsKilled do
       vi (label "c") "\\377" >>= warnsOf "UTF-8"
       stores "\255"
       ge dir ["-e", "at s text name ne\769e"] >>= warnsOf "NFC"
+      -- where labels aren't nodes, it is only data
+      geNew ["--new", scratch </> "files", "-e", "text note ne\769e"] `shouldReturn` (0, "", "")
       -- other data may be anything
       vi "s" "cafe\\314\\201" `shouldReturn` (0, "", "")
   it "sets the data that vi edited also when the graph is rebuilt meanwhile" $

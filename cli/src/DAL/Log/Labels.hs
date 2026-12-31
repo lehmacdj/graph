@@ -290,7 +290,6 @@ lacksSystemNodes conn =
     <*> anyM (fmap null . dataVersions conn) (labels <> map fst descriptions)
   where
     labels = toList hierarchyLabels
-    anyM f = fmap or . traverse f
 
 ensurePlainLabel :: Transaction -> NID -> Text -> IO ()
 ensurePlainLabel tx n text = ensureEdge tx (membership n) >> ensureText tx n text

@@ -18,7 +18,7 @@ module MyPrelude
   )
 where
 
-import ClassyPrelude hiding (fromException, getCurrentTime, nonNull, throwString)
+import ClassyPrelude hiding (fromException, getCurrentTime, nonNull, throwString, (<&&>), (<||>))
 import Control.Arrow as X (left, right)
 import Control.Comonad as X
 import Control.DeepSeq as X

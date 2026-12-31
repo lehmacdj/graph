@@ -201,6 +201,7 @@ library
       MyPrelude.EarlyReturn
       MyPrelude.Effect
       MyPrelude.Function
+      MyPrelude.FunctionSpec
       MyPrelude.FunctorClasses
       MyPrelude.IO
       MyPrelude.JSON

@@ -103,7 +103,6 @@ refuseMissingDatabase dir = do
       <> " synced, join it again in a new directory. Keep this one until all is there"
       <> " again, since it can hold files that are nowhere else"
   where
-    anyM f = foldr ((<||>) . f) (pure False)
     namesIn folder = listDirectory folder `catch` \(_ :: IOException) -> pure []
     own =
       map (databaseFileName <>) ["-wal", "-shm", "-journal"]

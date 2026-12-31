@@ -356,13 +356,6 @@ residuationOf absent candidates
               }
         }
 
-anyM :: (Monad m) => (a -> m Bool) -> [a] -> m Bool
-anyM f =
-  foldr (\x rest -> f x >>= \ok -> if ok then pure True else rest) (pure False)
-
-allM :: (Monad m) => (a -> m Bool) -> [a] -> m Bool
-allM f = fmap not . anyM (fmap not . f)
-
 -- | Whether an alternative resolves as it is: it matches, and every node
 -- of the match exists. This is when some walk creates nothing: a walk
 -- follows every edge that exists, so every match is a walk, and a walk

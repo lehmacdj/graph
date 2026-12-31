@@ -43,6 +43,7 @@ import System.Directory
     createFileLink,
     doesPathExist,
     listDirectory,
+    removeDirectory,
     removeFile,
     removePathForcibly,
     renameDirectory,
@@ -147,6 +148,10 @@ spec_importNodeFiles = do
     for_ ["missing/new.g", "file/new.g"] \name ->
       refused "no-parent-directory" source (dir </> name)
     refused "no-graph-directory" (dir </> "empty") (dir </> "new.g")
+    createDirectory (dir </> "closed")
+    setFileMode (dir </> "closed") 0
+    refused "there is no permission" (dir </> "closed" </> "g") (dir </> "new.g")
+      `finally` removeDirectory (dir </> "closed")
     refused "target-inside-source" source (source </> "new.g")
     createDirectoryLink "source.g" (dir </> "other-name")
     refused "target-inside-source" source (dir </> "other-name" </> "new.g")
