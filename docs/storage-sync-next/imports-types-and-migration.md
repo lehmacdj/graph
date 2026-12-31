@@ -143,7 +143,7 @@ A command of `ge` that sets a node's data corrects its types in the same change,
 
 ## Node-file graphs until the migration
 
-Node-file graphs become a source for imports only, once the owner has migrated `~/iCloud Drive/pictures`. That happens after the format is frozen and the owner is comfortable with it. Until then, the CLI goes on editing them, with the date tree and `file-hashes`. A feature without an answer for node files is refused there.
+Node-file graphs become a source for imports only, once the owner has migrated `~/iCloud Drive/pictures` (see Implementation plan: Gates). Until then, the CLI goes on editing them, with the date tree and `file-hashes`. A feature without an answer for node files is refused there.
 
 Labels are text in node files:
 
