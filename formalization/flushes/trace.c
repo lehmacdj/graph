@@ -1,6 +1,7 @@
 // Writes down what a program does to files, in order: loaded with
 // DYLD_INSERT_LIBRARIES, with the file for the trace in FLUSH_TRACE. Each line
 // is a kind, then paths, separated by tabs.
+#include <copyfile.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <pthread.h>
@@ -112,12 +113,27 @@ static int my_open(const char *path, int flags, ...) {
 }
 REPLACE(my_open, open);
 
+static int my_copyfile(const char *from, const char *to, copyfile_state_t s, copyfile_flags_t f) {
+  int r = copyfile(from, to, s, f);
+  if (r == 0) say_path("new", to);
+  return r;
+}
+REPLACE(my_copyfile, copyfile);
+
 static int my_mkdir(const char *path, mode_t mode) {
   int r = mkdir(path, mode);
   if (r == 0) say_path("new", path);
   return r;
 }
 REPLACE(my_mkdir, mkdir);
+
+static int my_mkdirat(int at, const char *path, mode_t mode) {
+  int r = mkdirat(at, path, mode);
+  int fd = r == 0 ? openat(at, path, O_RDONLY | O_DIRECTORY | O_CLOEXEC) : -1;
+  if (fd >= 0) say_fd("new", fd), close(fd);
+  return r;
+}
+REPLACE(my_mkdirat, mkdirat);
 
 static int renamed(int r, const char *from, const char *to) {
   char full[MAXPATHLEN], old[MAXPATHLEN];

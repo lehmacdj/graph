@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Whether a new graph is on stable storage before it gets its name.
 
-An import of node files and a backup build the graph in a hidden directory
-and then rename it (docs/storage-sync-next/blobs.md, The local store). This
-runs both with a library that writes down each write, flush and rename
+An import of node files, a backup and a rebuild into a new directory build the
+graph in a hidden directory and then rename it (docs/storage-sync-next/blobs.md,
+The local store). This runs them with a library that writes down each write, flush and rename
 (trace.c). At the rename, each file and directory of the graph must have been
 flushed since it was last changed. Afterwards, the directory above it must be.
 
 "hand" is fsync, which on Apple platforms only gives the data to the drive.
 "full" is F_FULLFSYNC, after which the drive has stored all that it was given.
 
-    GE=/path/to/ge ./check.py
+    GE=/path/to/ge GRAPH_SYNCD_FOR_TESTS=/path/to/graph-syncd-for-tests \
+      ./check.py
 
 It needs macOS and cc. Run it outside a sandbox, since ge opens node files
 through macOS's file coordination. A program that is signed with the hardened
@@ -87,16 +88,16 @@ class Flushes(unittest.TestCase):
     def tearDownClass(cls):
         cls.folder.cleanup()
 
-    def events(self, *arguments):
+    def events(self, *arguments, program="GE"):
         log = self.root + "/log"
         if os.path.exists(log):
             os.remove(log)
         run = subprocess.run(
-            [os.environ["GE"], *arguments], capture_output=True, text=True,
+            [os.environ[program], *arguments], capture_output=True, text=True,
             stdin=subprocess.DEVNULL, env={
                 **os.environ, "DYLD_INSERT_LIBRARIES": self.library,
                 "FLUSH_TRACE": log, "XDG_DATA_HOME": self.root + "/history"})
-        if run.returncode and arguments[0] != "backup":
+        if run.returncode and "--import-node-files" in arguments:
             return None                 # a graph that the import refuses
         self.assertEqual(0, run.returncode, run.stderr)
         return [line.split("\t") for line in
@@ -122,25 +123,45 @@ class Flushes(unittest.TestCase):
             for e in before] + after, target))
         return len(there)
 
-    def test_import_and_backup(self):
+    def each_graph(self, name, look):
+        """Calls look with some imported graphs, and what the import did"""
         blobs = done = 0
         for seed in range(200):
-            source = "%s/%d.g" % (self.root, seed)
+            source = "%s/%s%d.g" % (self.root, name, seed)
             spec = generate.generate(seed)
             spec.write(source)
-            new, copy = source + ".new", source + ".copy"
+            new = source + ".new"
             events = self.events(new, "--import-node-files", source,
                                  "-e", "nid")
             if events is None:
                 continue
             with self.subTest(seed):
-                self.look(events, new)
-                self.look(self.events("backup", new, copy), copy)
+                look(new, events)
             blobs += bool(os.listdir(new + "/blobs"))
             done += 1
             if done >= 6 and blobs >= 4:
                 return
         self.fail("%d graphs, %d with files" % (done, blobs))
+
+    def test_import_and_backup(self):
+        def look(new, events):
+            copy = new + ".copy"
+            self.look(events, new)
+            self.look(self.events("backup", new, copy), copy)
+        self.each_graph("import", look)
+
+    def test_rebuild_into(self):
+        # Without these, it would ask the Keychain and launchd.
+        options = ["--no-launchctl", *(
+            part for name in ("config", "keys-file", "credentials-file")
+            for part in ("--" + name, "%s/%s.json" % (self.root, name)))]
+
+        def look(old, _):
+            new = old + ".rebuilt"
+            self.look(self.events(
+                "rebuild", old, "--into", new, *options,
+                program="GRAPH_SYNCD_FOR_TESTS"), new)
+        self.each_graph("rebuild", look)
 
 
 if __name__ == "__main__":
