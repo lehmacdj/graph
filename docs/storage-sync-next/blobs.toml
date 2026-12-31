@@ -508,6 +508,14 @@ ge = "-"
 
 [[rule]]
 section = "blobs-the-remote-lacks"
+text = "If the connection is lost, a blob of over 16 MiB is sent again only after its backoff, and then only if a HEAD doesn't find it"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#largeFileWithoutAnAnswer",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
 text = "Once three blobs have failed since the last one got there, for reasons that aren't about one blob, no further blob begins until a pause is over, or a segment was sent."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#failuresBetweenFilesThatGetThere",

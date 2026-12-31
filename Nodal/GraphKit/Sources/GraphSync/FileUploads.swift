@@ -484,6 +484,10 @@ actor FileUploads {
             try await store.addUploadedBlob(tag(hash))
             return (.inBucket, false)
         }
+        var remote = remote
+        // Each attempt sends the whole file, also if only the answer was lost. The next try finds
+        // that out first, with a HEAD.
+        if size(of: hash) > Self.largeSize { remote.retries.attempts = 1 }
         if try await remote.upload(hash, from: blobs, cache: options.cache, onSent: sent.set) {
             try await store.addUploadedBlob(tag(hash))
             return (.inBucket, true)

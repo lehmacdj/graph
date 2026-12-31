@@ -751,6 +751,24 @@ import Testing
         #expect(await bucket.object(file) != nil)
     }
 
+    /// If only the answer is lost, a small file is sent again at once, and a large one never.
+    @Test(.timeLimit(.minutes(1))) func largeFileWithoutAnAnswer() async throws {
+        let device = try await TestDevice(front, clock)
+        let small = blobKey(try await addFile(device))
+        let large = blobKey(try await addFile(device, size: Int(FileUploads.largeSize) + 1))
+        _ = await device.engine.cycle(.now)
+        let sent = Shared<[String]>([])
+        front.after { request, key in
+            guard request == .put, key.contains("/blobs/") else { return }
+            sent.change { $0.append(key) }
+            throw InMemoryObjectStore.Fault(.put).error
+        }
+        let next = try #require(try await device.engine.serveFiles())
+        clock.advance(by: next - clock.now)
+        #expect(try await device.engine.serveFiles() == nil)
+        #expect(sent.value == [small, small, large])
+    }
+
     /// If the segment isn't sent, its files are looked for again.
     @Test func looksForFilesAgainAfterARefusal() async throws {
         let device = try await TestDevice(front, clock)

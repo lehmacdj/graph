@@ -8,7 +8,7 @@ public struct RemoteGraph: Sendable {
     public let keys: GraphKeys
     /// Where the graph's objects are: `<prefix>/<graph id hex>/`.
     public let root: String
-    let retries: RetryPolicy
+    var retries: RetryPolicy
     /// Called when a part of a segment or file has gone up, and when a complete listing gets on.
     let onProgress: @Sendable () -> Void
 
