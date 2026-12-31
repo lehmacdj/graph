@@ -2268,6 +2268,60 @@ spec_labelsInCommands = do
       edges <- withLogGraph "ge test" (pure ()) dir \g ->
         withTransaction g Reading id (Store.allEdges . connection)
       length [() | e <- toList edges, e.transition == semantic] `shouldBe` 2
+  it "gives a new entry of the index a plain key, however its path gets to labels" $
+    withAuthors \dir plain -> do
+      let labels = show labelsNID
+          changing :: (Transaction -> IO a) -> IO a
+          changing action = withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id action
+          (one, two) = (smallNID 7, smallNID 8)
+          entry = Edge labelsNID plain one
+          -- what a line adds, which is then removed again
+          adds line expected = do
+            before <- changing (Store.allEdges . connection)
+            (code, _, err) <- ge dir line
+            (line, code, err) `shouldBe` (line, 0, "")
+            after <- changing (Store.allEdges . connection)
+            let added = filter (`notElem` before) (toList after)
+            (line, added) `shouldBe` (line, expected)
+            changing \tx -> traverse_ (Store.removeEdge tx) added
+      changing \tx -> do
+        Store.insertEdge tx (Edge labelsNID plain semantic)
+        link tx nilNID "x" one
+        link tx nilNID "index" labelsNID
+        link tx nilNID "b" two
+        for_ [labelsNID, two] (link tx nilNID "both")
+      for_
+        [ "mk %system-nodes/labels/author/" <> show one,
+          "mk index/author/" <> show one,
+          "mk both/" <> labels <> "/author/" <> show one,
+          "mk " <> labels <> "/author/" <> show one,
+          "at index mk author/" <> show one,
+          "mk " <> show one <> "/~author/" <> labels,
+          "mk (index & " <> show one <> "/~author)/@",
+          "at x mk (~author & " <> show nilNID <> "/index)/@",
+          "cl x index/author",
+          "at index {cl " <> show nilNID <> "/x author}"
+        ]
+        (`adds` [entry])
+      for_ ["mk b/author/" <> show one, "mk (b & " <> show one <> "/~author)/@", "at b mk author/" <> show one, "cl x b/author"] $
+        (`adds` [Edge two semantic one])
+      ge dir "at index text author new" >>= \(code, _, err) -> (code, err) `shouldBe` (0, "")
+      changing (\tx -> length . (.indexed) <$> labelsWithText (connection tx) "author") `shouldReturn` 2
+  it "says of a path to labels and to another node which label the edge would have" $
+    withAuthors \dir plain -> do
+      withLogGraph "ge test" (pure ()) dir \g -> withTransaction g Writing id \tx -> do
+        Store.insertEdge tx (Edge labelsNID plain semantic)
+        for_ [labelsNID, smallNID 2] (link tx nilNID "both")
+      (code, _, err) <- ge dir ("mk both/author/" <> show (smallNID 1))
+      code `shouldBe` 1
+      for_
+        [ (smallNID 2, "a name"),
+          (labelsNID, "author")
+        ]
+        \(from, label) ->
+          decodeUtf8 err
+            `shouldSatisfy` isInfixOf
+              ("creates: " <> tshow from <> " -\"" <> label <> "\"-> " <> tshow (smallNID 1) <> "\n")
   it "refuses a text with the id of a label that doesn't have it" $
     withAuthors \dir plain -> do
       (code, _, err) <- ge dir ("ls editor" <> show plain)

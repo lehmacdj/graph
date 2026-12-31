@@ -245,10 +245,10 @@ ge = [
 section = "the-label-index"
 text = "A construction step out of `labels` resolves a bare text only to the plain label for that text, never to an indexed label."
 ge = [
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#finds both the plain label and what the index has under a text",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives a new entry of the index a plain key, however its path gets to labels",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says of a path to labels and to another node which label the edge would have",
 ]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#indexedLabels"]
-gap = "For ge, none indexes a second label under a text that is indexed already. It refuses that if a path leads to `labels`."
 
 [[rule]]
 section = "the-label-index"

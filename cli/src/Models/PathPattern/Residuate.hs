@@ -658,11 +658,15 @@ walkedWithin limit reader chooser cur q = case refusals cur q of
         [] -> do
           -- the label of the edge each step creates if it has to
           own <- for (patternEdges p) \spec -> case spec.matcher of
-            MLiteral t -> pure (labelToCreate (isIndexKey cur spec) t (named Map.! t))
+            MLiteral t ->
+              let label isKey = labelToCreate isKey t (named Map.! t)
+               in pure OwnLabel {asKey = label True, elsewhere = label False}
             m ->
-              chooser m <&> \case
-                Just l | acceptsLabel m (Known (OfGraph l)) -> Known (OfGraph l)
-                _ -> Missing m
+              chooser m <&> \chosen ->
+                let label = case chosen of
+                      Just l | acceptsLabel m (Known (OfGraph l)) -> Known (OfGraph l)
+                      _ -> Missing m
+                 in OwnLabel {asKey = label, elsewhere = label}
           walksOf (subtract done.cost.walks <$> limit) reader (named Map.!) cur p own >>= \case
             Nothing -> pure (Left (TooManyRepairs (fromMaybe maxBound limit)))
             Just (walks, cost) ->
@@ -739,17 +743,10 @@ labelToCreate isKey typed found = case (typed, partition isPlain (toList found))
   (P.ByText t, ([], [])) -> Known (NewPlain t)
   (P.ById _ n, _) -> error ("not one label has the id " <> show n)
 
--- | Whether the edge of a step is an entry of the label index, out of the
--- system node of labels
-isIndexKey :: NID -> EdgeSpec -> Bool
-isIndexKey cur spec = case (spec.direction, spec.source, spec.target) of
-  (Out, source, _) -> isLabels source
-  (In, _, target) -> isLabels target
-  where
-    isLabels = \case
-      Current -> cur == labelsNID
-      Fixed n -> n == labelsNID
-      Var _ -> False
+-- | The label of the edge that a step creates. Only a walk knows whether that
+-- edge is an entry of the label index, out of the system node of labels: a
+-- variable can be at that node in one walk and at another node in the next.
+data OwnLabel = OwnLabel {asKey :: PatchLabel, elsewhere :: PatchLabel}
 
 -- | Whether a step with `*` or a regex can go along a created edge
 acceptsLabel :: Matcher -> PatchLabel -> Bool
@@ -804,7 +801,7 @@ walksOf ::
   (P.TypedLabel -> Set KnownLabel) ->
   NID ->
   PatternPath ->
-  Map EdgeId PatchLabel ->
+  Map EdgeId OwnLabel ->
   m (Maybe ([Walk], WalkCost))
 walksOf limit reader named cur p own
   | not startsPass = pure (Just ([], mempty))
@@ -815,6 +812,16 @@ walksOf limit reader named cur p own
     plan = planOf cur p
     specOf e = fromMaybe (error "mk: no such step") (lookup e specs)
     ownOf e = fromMaybe (error "mk: no such step") (lookup e own)
+    -- the label of the edge that a step creates between the node it stands on
+    -- and the other
+    createdLabel :: Ready -> Term -> PatchLabel
+    createdLabel r other
+      | source == Ex labelsNID = (ownOf r.edge).asKey
+      | otherwise = (ownOf r.edge).elsewhere
+      where
+        source = case r.spec.direction of
+          Out -> r.source
+          In -> other
     written = \case
       Current -> Just cur
       Fixed n -> Just n
@@ -890,7 +897,8 @@ walksOf limit reader named cur p own
         labelled byLabel = case spec.matcher of
           MLiteral t ->
             [ (l, ys)
-            | l <- ordNub (ownOf e : map (Known . OfGraph) (toList (named t))),
+            | let mine = ownOf e,
+              l <- ordNub (mine.asKey : mine.elsewhere : map (Known . OfGraph) (toList (named t))),
               Just ys <- [lookup l byLabel]
             ]
           m -> filter (acceptsLabel m . fst) (mapToList byLabel)
@@ -937,7 +945,7 @@ walksOf limit reader named cur p own
           -- through other sites.
           creating :: [(VarId, [Site])]
           creating =
-            [ (v, ordNub [Site r.source (ownOf r.edge) r.spec.direction | r <- rs])
+            [ (v, ordNub [Site r.source (createdLabel r (New w.fresh)) r.spec.direction | r <- rs])
             | (v, rs, []) <- placings
             ]
           -- the class of each site, and how many classes there are
@@ -993,7 +1001,7 @@ walksOf limit reader named cur p own
                 literalStep acc (_, r) =
                   let y = valueIn w1 r.spec.target
                       going l = acc {went = insertMap r.edge l acc.went}
-                      ownEdge = ownOf r.edge
+                      ownEdge = createdLabel r y
                    in case [l | (l, y', _) <- r.edges, y' == y] of
                         [] -> addEdge (stored r.spec r.source ownEdge y) r.edge (going ownEdge)
                         ls -> going (minimumEx ls)
@@ -1012,7 +1020,7 @@ walksOf limit reader named cur p own
                           y' == y,
                           counts op cs
                         ]
-                      mine = ownOf r.edge
+                      mine = createdLabel r y
                    in case along of
                         [] ->
                           addEdge

@@ -37,6 +37,7 @@ import Graph.GraphMetadataEditing
 import Graph.Labels
 import Graph.PathPattern.ForOne (ForOne, resolvingOne)
 import Graph.PathPattern.Resolve (ResolvedPath (..), graphReader, resolveQuery)
+import Graph.SystemNodes.Shared (labelsNID)
 import Models.Command (MaxRepairs)
 import Models.Connect
 import Models.Edge
@@ -753,9 +754,10 @@ applyResidual r = do
     insertEdge (Edge (concrete e.source) label (concrete e.sink))
   pure names
 
--- | The label that a typed one means for an edge to create
-labelOfTyped :: (Labels :> r, Error UserError :> r) => P.TypedLabel -> Eff r EdgeLabel
-labelOfTyped typed = do
+-- | The label that a typed one means for an edge to create out of a node (the
+-- first argument)
+labelOfTyped :: (Labels :> r, Error UserError :> r) => NID -> P.TypedLabel -> Eff r EdgeLabel
+labelOfTyped source typed = do
   found <- labelsNamed typed
   case typed of
     P.ById _ n
@@ -763,14 +765,14 @@ labelOfTyped typed = do
           throwError . OtherError $
             "there is no node " <> tshow n <> " to use as a label; nothing was changed (NoSuchLabel)"
     _ -> pure ()
-  case labelToCreate False typed found of
+  case labelToCreate (source == labelsNID) typed found of
     Known l -> pure l
     AmbiguousText t labels -> throwError (OtherError (renderAmbiguousLabel t labels))
     Missing _ -> error "a text is never without a label"
 
 -- | 'labelOfTyped' for an edge that is about to be written
-labelFromTyped :: (Labels :> r, Error UserError :> r) => P.TypedLabel -> Eff r LabelRef
-labelFromTyped = labelOfTyped >=> labelToWrite
+labelFromTyped :: (Labels :> r, Error UserError :> r) => NID -> P.TypedLabel -> Eff r LabelRef
+labelFromTyped source = labelOfTyped source >=> labelToWrite
 
 -- | The label of an edge that is about to be written, created if it is new
 labelToWrite :: (Labels :> r) => EdgeLabel -> Eff r LabelRef
@@ -1069,9 +1071,8 @@ prospectiveEdges command cur destination endpoint = do
                 <> "no step; nothing was changed. Write the new label last. "
                 <> "(NoDestinationLabel)"
           )
-    (isText, label) <- case lastHop.matcher of
-      MLiteral t@(P.ByText _) -> (True,) <$> labelOfTyped t
-      MLiteral t -> (False,) <$> labelOfTyped t
+    typed <- case lastHop.matcher of
+      MLiteral t -> pure t
       _ ->
         throwError . OtherError $
           "The destination of "
@@ -1084,19 +1085,15 @@ prospectiveEdges command cur destination endpoint = do
           _ -> rt
         truncated = PatternPath p.tests (fmap dropLast (r0 :| rest))
     rs <- (.resolutions) <$> resolveQuery cur (PathQuery (singletonSet truncated))
-    pure $
-      mapFromList
-        [ ( parent,
-            Destination
-              { edge = case lastHop.direction of
-                  Out -> Edge parent label endpoint
-                  In -> Edge endpoint label parent,
-                isText
-              }
-          )
-        | rt <- selectedConcreteRoutes rs,
-          let parent = endOf rt
-        ]
+    let isText = case typed of
+          P.ByText _ -> True
+          P.ById _ _ -> False
+    mapFromList <$> for (map endOf (selectedConcreteRoutes rs)) \parent -> do
+      let (source, sink) = case lastHop.direction of
+            Out -> (parent, endpoint)
+            In -> (endpoint, parent)
+      label <- labelOfTyped source typed
+      pure (parent, Destination {edge = Edge source label sink, isText})
   case ordNub (filter (not . null) perAlternative) of
     [] -> pure mempty
     [edges] -> pure edges

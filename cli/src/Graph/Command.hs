@@ -2721,7 +2721,7 @@ runCommand' open = \case
     evidence <- examineNew bytes
     -- text always adds a fresh data node, even if the label already exists
     editing do
-      label <- Paths.labelFromTyped t
+      label <- Paths.labelFromTyped nid t
       vNid <-
         (subsumeUserError @Missing . taggingFreshNodesWithTime)
           (transitionsFreshVia nid label)
