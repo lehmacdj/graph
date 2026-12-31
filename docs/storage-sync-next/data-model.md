@@ -5,7 +5,7 @@
 - Single user, several devices. There are no permissions for several users, and no sharing.
 - All structure and metadata replicate to every device, as state. The history replicates to object storage and to every device (see Local database: The log).
 - Blob contents are partial: a device downloads a blob when it is needed, or on request for offline use (see Blobs).
-- Everything in object storage is encrypted and authenticated (see Encryption). The local database with its log, the local blob files and backups of them are not encrypted by the protocol.
+- Everything in object storage is encrypted and authenticated (see Encryption, also for what isn't).
 - There is no embedded graph database and no off-the-shelf sync engine. None has a change feed that fits, and the sync engines assume a canonical server database.
 
 ## The graph and its log
@@ -13,8 +13,6 @@
 A graph is a set of nodes and a set of edges `(source, label, sink)`. Source, label and sink are all node ids. An edge is a plain set member, with no count and no attributes: data about an edge is modelled with ordinary nodes. A node may have data, which is bytes of any length.
 
 **The operation log is the definitive copy of a graph.** A graph is the set of its operations, and every graph keeps its log, local graphs included. Each device materializes the operations it has applied into SQLite tables for reading. The tables are a function of those operations and can be rebuilt from them (see Rebuilding and recovery).
-
-Object storage holds the log of a synced graph too, and every device holds a complete copy.
 
 The log is the definitive copy of metadata only. It names each content by hash and size, and may carry small content inline, but blob contents are not part of it. The complete history is kept. Blobs are kept forever for now (see Blobs).
 

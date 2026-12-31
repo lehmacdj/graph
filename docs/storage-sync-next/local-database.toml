@@ -687,24 +687,6 @@ gap = "Only the format check is tried."
 
 [[rule]]
 section = "the-log"
-text = "Those tables are a function of the set of applied changes and can be rebuilt from it."
-formal = ["lean/Graph.lean#convergence"]
-ge = ["cli/src/DAL/Log/StoreSpec.hs#uses a graph that has changes in every state"]
-app = [
-  "Nodal/GraphKit/Tests/GraphLogStoreTests/ConvergenceTests.swift#randomHistories",
-  "Nodal/GraphKit/Tests/GraphLogStoreTests/ConvergenceTests.swift#everyKindOfChange",
-]
-
-[[rule]]
-section = "the-log"
-text = "Every graph keeps a log, and local graphs do too."
-ge = ["cli/src/DAL/Log/StoreSpec.hs#writes a change as one operation"]
-app = [
-  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
-]
-
-[[rule]]
-section = "the-log"
 text = "It keeps every change it writes and every change it receives, from every device, and deletes none. It keeps invalid changes and those that wait too, with their bytes."
 ge = "-"
 app = [

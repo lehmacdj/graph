@@ -148,7 +148,7 @@ A merge uploads the source graph's changes from this device's plaintext log, sea
 
 Because an item's data is a function of its account, two devices never write different data under one account, so iCloud Keychain never has a conflict to resolve—even if two copies race `ge sync add`. The bucket's credential is a synchronizable item too (see Commands and configuration). Its data can change, but entering it again on any device settles that.
 
-Two points are not yet verified on a provisioned build. One is that `graph-syncd.app` reads synchronizable items of the shared group without a prompt, and in the background after first unlock. The other is that a device removed from the Apple account stops receiving synchronizable items.
+What is not yet verified on a provisioned build is listed in [Implementation plan: Gates](implementation-plan.md#gates).
 
 **Nothing deletes a key item automatically.** Deleting a synchronizable item deletes it on every device. Retiring (with or without `--force`), pausing and rejoining all keep the key item. Version 1 has no action that deletes a graph's key. [AGENT CHOICE: forget-keys-action]
 

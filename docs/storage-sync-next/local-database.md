@@ -236,9 +236,9 @@ Engine caches are not part of the schema. Examples are the retry schedules and E
 
 ## The log
 
-A graph is its set of changes, and the log is its definitive copy. Each device materializes the changes it has applied into the other tables, for reading. Those tables are a function of the set of applied changes and can be rebuilt from it. The log is definitive for metadata only. It names each blob by hash and size and carries inline content, but the contents of blobs are not part of it.
+The log is the definitive copy of a graph's metadata, and the other tables are made from it, for reading (see Data model: The graph and its log).
 
-Every graph keeps a log, and local graphs do too. The `change` table is this device's copy of it, and there are no log files. A fact is stored twice locally: as a row of the tables, which are indexed for queries, and in its change. The log is stored unencrypted, like the tables.
+The `change` table is this device's copy of the log, and there are no log files. A fact is stored twice locally: as a row of the tables, which are indexed for queries, and in its change.
 
 **Every device keeps the full log,** iPhones and iPads included. It keeps every change it writes and every change it receives, from every device, and deletes none. It keeps invalid changes and those that wait too, with their bytes. So any device, and any copy of its directory, can bring back what the bucket loses.
 
