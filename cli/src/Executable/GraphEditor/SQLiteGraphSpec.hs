@@ -63,7 +63,8 @@ import System.FilePath (takeBaseName, takeDirectory)
 import System.Flock
 import System.Posix.Files (createLink, createNamedPipe, createSymbolicLink, fileMode, getFileStatus, modificationTimeHiRes, setFileMode, setFileSize)
 import System.Posix.IO
-  ( OpenFileFlags (..),
+  ( FdOption (CloseOnExec, NonBlockingRead),
+    OpenFileFlags (..),
     OpenMode (ReadWrite),
     closeFd,
     defaultFileFlags,
@@ -71,7 +72,9 @@ import System.Posix.IO
     fdToHandle,
     fdWrite,
     openFd,
+    setFdOption,
   )
+import System.Posix.IO qualified as Posix (createPipe)
 import System.Posix.Signals qualified as Signals
 import System.Posix.Terminal (openPseudoTerminal)
 import System.Posix.Types (CPid, Fd)
@@ -1656,7 +1659,9 @@ spec_sqliteGraph = againIfGeIsKilled do
       -- a graph with a node a, and ge on it with this editor, whose stderr
       -- goes to a file. If it waits to write, it says so after half a second
       -- instead of 5.
-      viProcess scratch editor = do
+      viProcess = viProcessWith []
+      viProcessWith variables scratch editor = do
+        let set = ("EDITOR", editor) : variables
         let dir = scratch </> "g"
         _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
         environment <- geEnvironment (scratch </> "data") <$> getEnvironment
@@ -1668,7 +1673,7 @@ spec_sqliteGraph = againIfGeIsKilled do
               dir,
               scratch </> "err"
             ]
-            & setEnv (("EDITOR", editor) : filter ((`notElem` ["EDITOR", "VISUAL"]) . fst) environment)
+            & setEnv (set <> filter ((`notElem` ("VISUAL" : map fst set)) . fst) environment)
             & setStdin nullStream
             & setStdout nullStream
       saidBy scratch = decodeUtf8 <$> readFile (scratch </> "err") :: IO Text
@@ -1757,6 +1762,55 @@ spec_sqliteGraph = againIfGeIsKilled do
       decodeUtf8 err `shouldSatisfy` (part `isInfixOf`)
     map snd <$> dataIn dir `shouldReturn` ["hello"]
     void $ editKeptIn (scratch </> "data")
+  for_ [("SIGINT", Signals.sigINT), ("SIGTERM", Signals.sigTERM), ("SIGHUP", Signals.sigHUP)] \(name, signal) ->
+    it ("says where the edit is when " <> name <> " ends it while it looks whether that is text") . inScratch $ \scratch -> do
+      let slowFile = scratch </> "bin" </> "file"
+      createDirectory (scratch </> "bin")
+      writeFile slowFile . encodeUtf8 . unlines $
+        ["#!/bin/sh" :: Text, "touch '" <> pack scratch <> "/ready'", "exec sleep 60"]
+      setFileMode slowFile 0o755
+      path <- fromMaybe "" . List.lookup "PATH" <$> getEnvironment
+      editor <- editorThat scratch []
+      config <- viProcessWith [("PATH", scratch </> "bin" <> ":" <> path)] scratch editor
+      _ <- ge (scratch </> "g") ["-e", "tag " <> show mimeTypesNID <> "/text/noeol a"]
+      withProcessTerm config \p -> do
+        eventuallyWithin 20 (doesFileExist (scratch </> "ready")) `shouldReturn` True
+        signalling signal p
+        timeout 20000000 (waitExitCode p) >>= (`shouldSatisfy` maybe False (/= ExitSuccess))
+      shouldKeepEdit scratch
+  it "doesn't say that an edit wasn't stored if the interrupt comes after that" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+        path = show plainLabelsNID <> "/a"
+        isStored = withLogGraph "ge test" (pure ()) dir \g ->
+          (== [[SQLInteger 1]]) <$> query g.database "SELECT count(*) FROM data WHERE inline = ?" [SQLBlob "x\0y"]
+    -- ge warns of the label's text once it is stored, which waits for the pipe
+    editor <- editorThat scratch ["printf 'x\\000y' > \"$1\""]
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
+    environment <- geEnvironment (scratch </> "data") <$> getEnvironment
+    (fromGe, toTest) <- Posix.createPipe
+    -- (what other tests start would hold it open)
+    for_ [fromGe, toTest] \fd -> setFdOption fd CloseOnExec True
+    setFdOption toTest NonBlockingRead True
+    for_ [512, 1] \size -> untilFull (fdWrite toTest (replicate size 'x'))
+    setFdOption toTest NonBlockingRead False
+    toTest' <- fdToHandle toTest
+    let config =
+          proc "ge" [dir, "-e", "at " <> path <> " vi"]
+            & setEnv (("EDITOR", editor) : filter ((/= "EDITOR") . fst) environment)
+            & setStdin nullStream
+            & setStderr (useHandleOpen toTest')
+    said <- withProcessTerm config \p -> do
+      hClose toTest'
+      eventuallyWithin 20 isStored `shouldReturn` True
+      threadDelay 300000
+      interrupt p
+      threadDelay 300000
+      said <- fdToHandle fromGe >>= B.hGetContents
+      timeout 20000000 (waitExitCode p) >>= (`shouldSatisfy` maybe False (/= ExitSuccess))
+      pure (dropWhile (== 'x') (decodeUtf8 said) :: Text)
+    said `shouldNotSatisfy` ("(vi-edit-kept)" `isInfixOf`)
+    said `shouldSatisfy` ("had already changed the graph" `isInfixOf`)
+    listDirectory (scratch </> "data" </> "ge" </> "unsaved") `shouldReturn` []
   it "removes the folder of vi's file only once the editor is done with it" $ inScratch \scratch -> do
     let unsaved = scratch </> "data" </> "ge" </> "unsaved"
         vi commands = do
@@ -1815,6 +1869,10 @@ spec_sqliteGraph = againIfGeIsKilled do
         executeScript g.database "ROLLBACK"
         ended `shouldSatisfy` maybe False (/= ExitSuccess)
       shouldKeepEdit scratch
+
+-- | Write to a pipe that doesn't wait until it takes no more
+untilFull :: IO a -> IO ()
+untilFull write = either (\(_ :: IOException) -> ()) (const ()) <$> try (forever write)
 
 -- | The one file that @vi@ has left of an edit, given the data directory
 editKeptIn :: FilePath -> IO FilePath

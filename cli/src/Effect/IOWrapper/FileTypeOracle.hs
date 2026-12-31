@@ -11,15 +11,19 @@ module Effect.IOWrapper.FileTypeOracle
     examineFile,
     FileTypeOracle (..),
     spec_askForTypes,
+    spec_outputOf,
   )
 where
 
+import Control.Concurrent (threadDelay)
+import Control.Exception qualified as E
 import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
 import Models.ContentType
 import Models.MimeType
 import MyPrelude
+import System.Process (terminateProcess)
 import System.Process.Typed
 import Utils.Testing
 
@@ -51,10 +55,37 @@ examineIO names source =
 -- | What file(1) says of the content or the file
 askForType :: Either ByteString FilePath -> IO (Maybe MimeType)
 askForType source =
-  tryAny (readProcessStdout_ (fileCommand ["--mime-type"] source)) <&> \case
+  tryAny (outputOf (fileCommand ["--mime-type"] source)) <&> \case
     -- a program for several architectures has a line for each
     Right output -> headMay (lines (decodeUtf8 (toStrict output))) >>= parseType
     Left _ -> Nothing
+
+-- | What the process prints, if it succeeds. What stops this from outside ends the
+-- process before 'stopProcess' closes its output: that waits for the thread that reads
+-- the output, and so for as long as the process has it open.
+outputOf :: ProcessConfig stdin stdout stderr -> IO LByteString
+outputOf config =
+  bracket (startProcess (config & setStdout byteStringOutput)) stopProcess \running ->
+    (atomically (getStdout running) <* checkExitCode running)
+      `E.onException` (terminateProcess (unsafeProcessHandle running) `E.catch` \(_ :: IOException) -> pure ())
+
+spec_outputOf :: Spec
+spec_outputOf = do
+  it "gives the output of a process that succeeds" $ do
+    outputOf (proc "echo" ["some text"]) `shouldReturn` "some text\n"
+    outputOf (proc "false" []) `shouldThrow` \(_ :: ExitCodeException) -> True
+  it "ends the process when it is interrupted, and doesn't wait for its output to end" do
+    withSystemTempDirectory "output-of" \dir -> do
+      let ready = dir </> "ready"
+      reader <- async (outputOf (proc "sh" ["-c", "echo $ > \"$0\"; exec sleep 60", ready]))
+      let started = (`catch` \(_ :: IOException) -> pure False) $ (/= "") <$> (readFile ready :: IO ByteString)
+      timeout 20000000 (untilTrue started) `shouldReturn` Just ()
+      E.throwTo (asyncThreadId reader) E.UserInterrupt
+      outcome <- timeout 20000000 (waitCatch reader)
+      fmap (either (Left . E.fromException @E.AsyncException) Right) outcome
+        `shouldBe` Just (Left (Just E.UserInterrupt))
+  where
+    untilTrue condition = condition >>= \isTrue -> unless isTrue (threadDelay 10000 >> untilTrue condition)
 
 parseType :: Text -> Maybe MimeType
 parseType = parseMimeType . toLower . T.strip
@@ -68,7 +99,7 @@ askForTypes = \case
   [] -> pure []
   [path] -> pure <$> askForType (Right path)
   paths ->
-    tryAny (readProcessStdout_ (together paths)) >>= \case
+    tryAny (outputOf (together paths)) >>= \case
       -- a program for several architectures has a line for each
       Right output
         | answers <- B.split 0 (toStrict output),

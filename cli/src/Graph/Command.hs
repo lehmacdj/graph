@@ -2316,27 +2316,35 @@ editingCopyOfData g n version = do
           let saved = snd <$> settled
               isUntouched = maybe (isNothing original) fst settled
           when (isNothing saved && isJust original && not hasSucceeded) $ throwError filesLeft
-          noting (if isJust saved then editKept else notDeleted) $ do
-            -- the text of a label has this type without an edge
-            let endsWithout = isLabel || any (hasKind tree (MimeType "text" "noeol")) types
-            isText <-
-              if endsWithout && saved /= original
-                then maybe False ((`elem` [Bookmark, OtherText]) . (.shown)) . join <$> restore (traverse examineNew saved)
-                else pure False
-            let edited = (if isText then withoutAddedNewline original else id) <$> saved
-                -- saving one of several versions chooses it, also unchanged
-                isChoice = length contents > 1 && not isUntouched
-            when (edited /= original || isChoice) do
-              restore (setEdited edited)
-              when (isNothing edited && isNothing g.dryRun) . warn . OtherError $
-                "Note: the data of " <> tshow n <> " was deleted, since the editor removed its file"
-        -- what fails other than with a user error (an interrupt) is passed
-        -- on, with the note printed before it
+          changed <- graphFilesChanged
+          let isStored = (/= changed) <$> graphFilesChanged
+          notingUnless isStored (if isJust saved then editKept else notDeleted) $
+            do
+              -- the text of a label has this type without an edge
+              let endsWithout = isLabel || any (hasKind tree (MimeType "text" "noeol")) types
+              isText <-
+                if endsWithout && saved /= original
+                  then maybe False ((`elem` [Bookmark, OtherText]) . (.shown)) . join <$> restore (traverse examineNew saved)
+                  else pure False
+              let edited = (if isText then withoutAddedNewline original else id) <$> saved
+                  -- saving one of several versions chooses it, also unchanged
+                  isChoice = length contents > 1 && not isUntouched
+              when (edited /= original || isChoice) do
+                restore (setEdited edited)
+                when (isNothing edited && isNothing g.dryRun) . warn . OtherError $
+                  "Note: the data of " <> tshow n <> " was deleted, since the editor removed its file"
+              `onException` whenM ((hasSucceeded &&) <$> isStored) removeCopy
         noting :: Eff effs UserError -> Eff effs a -> Eff effs a
-        noting note action = do
+        noting = notingUnless (pure False)
+        -- what fails other than with a user error (an interrupt) is passed
+        -- on, with the note printed before it. An interrupt can arrive when the
+        -- edit has just been stored: then the note would be wrong.
+        notingUnless :: Eff effs Bool -> Eff effs UserError -> Eff effs a -> Eff effs a
+        notingUnless isStored note action = do
+          let ifNotStored telling = isStored >>= \stored -> unless stored (note >>= telling)
           result <-
-            tryError @UserError action `withException` \(_ :: SomeException) -> note >>= warn
-          either (\(_, e) -> note >>= throwError . (e <>)) pure result
+            tryError @UserError action `withException` \(_ :: SomeException) -> ifNotStored warn
+          either (\(_, e) -> ifNotStored (throwError . (e <>)) >> throwError e) pure result
         -- nobody saved anything, and the editor left nothing beside the file
         isAsGiven =
           liftIO $
