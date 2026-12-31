@@ -317,7 +317,18 @@ spec_backup = do
     unsentCode `shouldBe` 1
     says "blob-missing" unsentErr
     length (lines unsentErr) `shouldBe` 2
-    opened graph \g -> execute g.database "UPDATE change SET not_sent = 0" []
+    -- (a move and a merge mark every change so until the repair has read the bucket)
+    opened graph \g -> execute g.database "INSERT INTO sync_state (key, value) VALUES ('repair', 1)" []
+    unknown <- run "unknown"
+    unknown `shouldSatisfy` ("Whether the bucket has 2 of them isn't known yet" `isInfixOf`)
+    unknown `shouldSatisfy` (("`ge sync status " <> pack graph <> "` no longer shows a repair") `isInfixOf`)
+    -- then the marks are right again
+    opened graph \g -> execute g.database "UPDATE sync_state SET value = 2 WHERE key = 'repair'" []
+    (sendingCode, _, sendingErr) <- backup graph (dir </> "sending")
+    (sendingCode, length (lines sendingErr)) `shouldBe` (1, 2)
+    opened graph \g -> do
+      execute g.database "DELETE FROM sync_state" []
+      execute g.database "UPDATE change SET not_sent = 0" []
     let setState key value = opened graph \g ->
           execute g.database "INSERT INTO sync_state (key, value) VALUES (?, ?)" [SQLText key, SQLText value]
     -- each directory goes on with its own bucket

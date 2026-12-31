@@ -49,7 +49,10 @@ data Copied = Copied
     -- | those of them that only replaced versions have
     absentReplaced :: Int,
     -- | those of them that were here, on a device that keeps every file
-    disappeared :: Int
+    disappeared :: Int,
+    -- | those of them of which only the sync service will know whether the bucket
+    -- has them
+    absentUnknown :: Int
   }
 
 -- | What the database of a backup says of the graph
@@ -66,6 +69,9 @@ data Facts = Facts
     named :: Set ByteString,
     -- | those that changes name which this device hasn't sent
     unsent :: Set ByteString,
+    -- | whether that isn't known: a move or a merge marks all changes as not sent
+    -- until the repair has compared them with the bucket
+    isComparing :: Bool,
     -- | those that the bucket lacked when this device last looked, in hex
     notInBucket :: Set Text,
     -- | how many changes of the log can't be read
@@ -186,11 +192,13 @@ copyGraph source conn staysThere new = noticingFullDisk new do
       -- why a file can't come from anywhere, unless it may
       whyLost digest
         | isLocal = Just "a graph that isn't synced can't get it from anywhere"
-        | any ((digest `member`) . (.unsent)) facts =
+        | isUnsent digest,
+          not (any (.isComparing) facts) =
             Just "this device hasn't sent the change that names it"
         | any ((hashHex digest `member`) . (.notInBucket)) facts =
             Just "the bucket lacked it too when this device last looked"
         | otherwise = Nothing
+      isUnsent digest = any ((digest `member`) . (.unsent)) facts
       elsewhere = filter (isNothing . whyLost) missing
   staysThere
   hasDirectory <- doesDirectoryExist (blobsDirectory source)
@@ -212,6 +220,7 @@ copyGraph source conn staysThere new = noticingFullDisk new do
           length [() | Just known <- [facts], digest <- elsewhere, digest `notMember` known.current],
         disappeared =
           length [() | Just known <- [facts], digest <- elsewhere, digest `member` known.hadArrived],
+        absentUnknown = length (filter isUnsent elsewhere),
         ..
       }
 
@@ -234,6 +243,7 @@ factsOf copy = do
   notInBucket <-
     query copy "SELECT f.value FROM sync_state s, json_each(s.value) f WHERE s.key = 'missing_files'" []
       <&> \found -> setFromList [digits | [SQLText digits] <- found]
+  isComparing <- (== [[SQLInteger 1]]) <$> query copy "SELECT value FROM sync_state WHERE key = 'repair'" []
   rows <- query copy "SELECT DISTINCT hash FROM data WHERE hash IS NOT NULL AND inline IS NULL" []
   changes <- query copy "SELECT n, id, state, not_sent FROM change WHERE state IN (1, 2, 3) ORDER BY n" []
   let current = setFromList [digest | [SQLBlob digest] <- rows]
@@ -339,6 +349,13 @@ describe source old' target copied request = do
                      ]
               )
         else keepingAll <> " keeps all of them on this device"
+  when (copied.absentUnknown > 0) . say $
+    "Whether the bucket has "
+      <> tshow copied.absentUnknown
+      <> " of them isn't known yet, since the graph is still being compared with it, as after a move"
+      <> " or a merge. Make another backup once "
+      <> shellCommand ("ge sync status " <> shellWord (pack source))
+      <> " no longer shows a repair"
   for_ (copied.facts >>= (.maintenance)) \what ->
     say $ case what of
       "joining" ->
