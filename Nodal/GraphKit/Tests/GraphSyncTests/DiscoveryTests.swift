@@ -750,6 +750,36 @@ import Testing
         #expect(try await store.syncText("missing_changes") == nil)
     }
 
+    /// The numbers of the listings begin again, so what an earlier one showed would never go.
+    @Test func listingsBeforeARejoin() async throws {
+        let device = try await TestDevice(front, clock), store = device.store
+        #expect(await device.engine.cycle(.now).error == nil)
+        let all = try changes(1, 1...2)
+        let name = try await remote.putSegment(1, from: 1, [all[0]])
+        var status = testStatus(1, count: 1)
+        status.lastIDs = [try LogOperation.read(ByteSource(all[0])).id!]
+        try await announce(status)
+        front.before { [key = remote.key(name)] request, asked in
+            if request == .get, asked == key { throw InMemoryObjectStore.Fault(.get).error }
+        }
+        for _ in 1...5 { #expect(await device.engine.cycle(.now).error != nil) }
+        front.before(nil)
+        // A later program puts two into one.
+        try await bucket.delete(remote.key(name))
+        try await remote.putSegment(1, from: 1, all)
+        status = testStatus(1, count: 2)
+        status.lastIDs = [try LogOperation.read(ByteSource(all[1])).id!]
+        try await announce(status)
+
+        let id = try await store.deviceID()
+        try await store.requestRejoin(of: id)
+        #expect(await device.engine.cycle(.now).error == nil)
+        #expect(try await store.deviceID() != id)
+        #expect(try await store.changeIDs().count == 2)
+        #expect(try await store.readTo(testDevice(1)) == 2)
+        #expect(try await !store.isWaiting(for: testDevice(1)))
+    }
+
     /// What a listing that fails halfway was for isn't recorded as done, the discovery goes on
     /// with the other logs, and the next one lists again.
     @Test(arguments: [false, true]) func listingThatFailsHalfway(ofAll: Bool) async throws {

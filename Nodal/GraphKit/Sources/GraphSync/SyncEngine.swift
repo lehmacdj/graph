@@ -402,8 +402,6 @@ public actor SyncEngine {
             unlink(options.cache.appending(path: name).path)
         }
         store.blobs.deleteTemporaryFiles(olderThan: Date(timeIntervalSinceNow: -86_400))
-        // An engine before this one may have used the same connection.
-        try await store.forgetListings()
         hasCleanedUp = true
     }
 
@@ -451,6 +449,9 @@ public actor SyncEngine {
                 store: bucket, prefix: self.remote.prefix, keys: keys, retries: options.retries,
                 onProgress: noteProgress())
             try await makeFirstSyncCheck(remote)
+            // It numbers its listings from 1 again. The one before was this engine's, for the device
+            // id that it had, or an earlier engine's with the same connection.
+            try await store.forgetListings()
             let discovery = Discovery(remote: remote, store: store, options: options)
             let files = FileUploads(remote: remote, store: store, options: options) {
                 [cycleSignals, fileSignals] in
