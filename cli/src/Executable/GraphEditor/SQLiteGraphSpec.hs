@@ -1503,6 +1503,16 @@ spec_sqliteGraph = againIfGeIsKilled do
     dataIn dir `shouldReturn` []
     vi "true" `shouldReturn` (0, "", "")
     dataIn dir `shouldReturn` []
+  it "leaves the data when vi's editor fails after it has moved its file away" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+        editor = "sh -c 'mv $0 $0~; exit 1'"
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
+    (code, _, err) <- geWith [("EDITOR", editor), ("VISUAL", ""), ("XDG_DATA_HOME", scratch </> "data")] dir ["-e", "at a vi"]
+    code `shouldBe` 1
+    map snd <$> dataIn dir `shouldReturn` ["hello"]
+    file <- editKeptIn (scratch </> "data")
+    readFile file `shouldReturn` ("hello" :: ByteString)
+    decodeUtf8 err `shouldSatisfy` (("is in " <> pack (takeDirectory file)) `isInfixOf`)
   it "leaves the file of the data that vi edits as it was" $ inScratch \scratch -> do
     let dir = scratch </> "g"
         file = blobPath dir (contentHash (big "one"))

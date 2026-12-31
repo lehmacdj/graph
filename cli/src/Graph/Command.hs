@@ -105,7 +105,7 @@ import Models.PathPattern.Match
 import Models.PathPattern.Suggest (renderSurfacePath)
 import MyPrelude hiding (at, indexed, to)
 import System.Console.Terminal.Size qualified as Terminal
-import System.Directory (createDirectoryIfMissing, getModificationTime, listDirectory, removePathForcibly, setModificationTime)
+import System.Directory (createDirectoryIfMissing, doesFileExist, getModificationTime, listDirectory, removePathForcibly, setModificationTime)
 import System.Environment.XDG.BaseDir (getUserDataDir)
 import System.FilePath (takeFileName)
 import System.Posix.Temp (mkdtemp)
@@ -2232,7 +2232,8 @@ byStore onNodeFiles onSQLite =
 -- blob, which never changes), in a file of its own, and what it saved
 -- there becomes the node's data when it ends, also when it fails or is
 -- interrupted (as it would be in the node's data file of a graph of node
--- files). Removing the file removes the data. That file is in a folder in
+-- files). Removing the file removes the data, unless the editor failed: then it
+-- may have ended between moving the old file away and writing the new one. That file is in a folder in
 -- @unsaved/@ in ge's data directory, which goes once the editor is done with it
 -- and the graph has what it holds. So whatever ends ge before that leaves the
 -- edit there: a closed terminal gives it little time to wait for another writer
@@ -2394,7 +2395,18 @@ editingCopyOfData g n version = do
     -- take long and leaves the edit in its file then.
     ended <- withRunInIO \run -> E.try (run (restore (invokeEditor [file])))
     asGiven <- isAsGiven
-    saved <- either (Just . snd) (const Nothing) <$> tryError @UserError saveEdit
+    isGone <- liftIO $ (isJust original &&) . not <$> doesFileExist file
+    let hasSucceeded = either (const False) isNothing ended
+    saved <-
+      if isGone && not hasSucceeded
+        then
+          pure . Just . OtherError $
+            "Note: the data of "
+              <> tshow n
+              <> " was not deleted, although the editor's file is gone; what the editor left is in "
+              <> pack dir
+              <> " (vi-files-left)"
+        else either (Just . snd) (const Nothing) <$> tryError @UserError saveEdit
     case ended of
       Left (interrupt :: SomeException) -> do
         warn (fromMaybe folderStays saved)
