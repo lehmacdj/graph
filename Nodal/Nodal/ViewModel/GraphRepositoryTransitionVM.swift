@@ -142,14 +142,10 @@ final class GraphRepositoryTransitionVM: TransitionVM {
         }
 
         do {
-            let updatesSequence = await graphRepository.updates { [destinationNid, requireThumbnail] dependencyManager in
-                return try dependencyManager.fetch(
-                    nid: destinationNid,
-                    untypedDataNeed: requireThumbnail ? .needDataEvenIfRemote : .wantDataIfLocal
-                ).data
-            }
+            let updatesSequence = await graphRepository.dataUpdates(
+                for: destinationNid, requireThumbnail ? .needDataEvenIfRemote : .wantDataIfLocal)
             var last: UntypedDataValue?
-            // an update can also be news of the node only, and making an image takes long
+            // in a graph of node files an update can be news of the node only, and making an image takes long
             for try await update in updatesSequence where update != last {
                 last = update
                 switch update {
@@ -198,7 +194,7 @@ final class GraphRepositoryTransitionVM: TransitionVM {
 
     var tags: Loading<[EdgeLabel]> = .idle
 
-    var facts: NodeFacts?
+    var linkedNode: LinkedNode?
 
     var hasData = false
 
@@ -223,10 +219,9 @@ final class GraphRepositoryTransitionVM: TransitionVM {
         }
 
         do {
-            let tagUpdates = await graphRepository.updates(computeValue: destinationNid.computeNodeWithTags)
-            for try await nodeWithTags in tagUpdates {
-                tags = .loaded(nodeWithTags.tags.sorted())
-                facts = nodeWithTags.facts
+            for try await node in await graphRepository.linkedNodeUpdates(for: destinationNid) {
+                tags = .loaded(node.tags.sorted())
+                linkedNode = node
             }
         } catch {
             logError(error)

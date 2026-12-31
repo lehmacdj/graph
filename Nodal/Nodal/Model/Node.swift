@@ -124,6 +124,15 @@ struct NodeFacts: Equatable, Sendable {
     let isReappearedStub: Bool
 }
 
+/// What a link shows of the node that it leads to, besides that node's data.
+struct LinkedNode: Equatable, Sendable {
+    let tags: Set<EdgeLabel>
+    /// Whether its data is in conflict.
+    let isInConflict: Bool
+    /// See ``NodeFacts/isReappearedStub``.
+    let isReappearedStub: Bool
+}
+
 @dynamicMemberLookup
 struct Node<Augmentation: Sendable>: Identifiable, Sendable {
     let id: NID

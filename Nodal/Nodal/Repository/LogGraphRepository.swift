@@ -35,8 +35,11 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
     /// Watched nodes: those with at least one live stream.
     private var watches: [NID: NodeWatch] = [:]
 
-    /// How often a node was read, for the tests.
+    /// How often a node was read with all of its edges, for the tests.
     private(set) var readings = 0
+
+    /// For the tests.
+    func followsEdges(of nid: NID) -> Bool { watches[nid].map { !$0.metadata.isEmpty } ?? false }
 
     /// The files of label texts that this repository has asked for.
     private var askedTexts: Set<ContentHash> = []
@@ -94,6 +97,16 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
 
     func updates<T: Sendable>(computeValue: @escaping ComputeValueClosure<T>) -> sending any AsyncSequence<T, Error> {
         DependencyTrackingUpdates<T>(source: self, computeValue: computeValue)
+    }
+
+    func linkedNodeUpdates(for nid: NID) -> sending any AsyncSequence<LinkedNode, Error> {
+        subscribe(nid, \.linked)
+    }
+
+    func dataUpdates(for nid: NID, _ need: DataNeed) -> sending any AsyncSequence<UntypedDataValue, Error> {
+        DependencyTrackingUpdates(source: NodesWithoutEdges(repository: self)) {
+            try $0.fetch(nid: nid, untypedDataNeed: need).data
+        }
     }
 
     func deleteNode(withId id: NID) async throws {
@@ -252,12 +265,13 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
     ) -> AsyncThrowingStream<Element, any Error> {
         let watch = watches[nid] ?? NodeWatch()
         watches[nid] = watch
+        let isFirst = watch[keyPath: broadcast].isEmpty
         let (stream, continuation) = AsyncThrowingStream<Element, any Error>.makeStream()
         let id = watch[keyPath: broadcast].add(continuation)
-        // the latest metadata is as of the last change that was announced, which is all that a watcher
-        // gets later too; data isn't read again while nobody follows it
-        if watch.needsReading || broadcast != \.metadata {
-            watch.needsReading = false
+        // others who follow the metadata have it as of the last change that was announced, which is all
+        // that a watcher gets later too
+        if isFirst || watch.hasFailed || broadcast != \.metadata {
+            watch.hasFailed = false
             Task { await refresh(nid) }
         }
         continuation.onTermination = { [weak self] _ in
@@ -281,7 +295,8 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         }
     }
 
-    /// Reads a watched node again and publishes what changed.
+    /// Reads what is followed of a node again and publishes what changed. Its edges can be a hundred
+    /// thousand, so they are read only for whoever follows them.
     private func refresh(_ nid: NID) async {
         guard let watch = watches[nid] else { return }
         watch.generation += 1
@@ -289,27 +304,38 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
         // a refresh that started later may finish first; only the latest one publishes
         func isLatest() -> Bool { watches[nid] === watch && watch.generation == generation }
         do {
-            readings += 1
-            let view = try await store.view(of: nid.node)
-            guard isLatest() else { return }
-            watch.metadata.publish(Node(view))
-            askForTexts(of: view)
+            var current: NodeData?
+            if !watch.metadata.isEmpty {
+                readings += 1
+                let view = try await store.view(of: nid.node)
+                guard isLatest() else { return }
+                watch.metadata.publish(Node(view))
+                askForTexts(of: [view.outgoing, view.incoming].joined().map(\.label))
+                current = view.data
+            }
+            if !watch.linked.isEmpty {
+                let summary = try await store.summary(of: nid.node)
+                guard isLatest() else { return }
+                watch.linked.publish(LinkedNode(summary))
+                askForTexts(of: summary.tags)
+            }
             if watch.availability.isEmpty && watch.data.isEmpty { return }
-            let (availability, data) = try await self.data(of: nid, view, watch)
+            if current == nil { current = try await store.data(of: nid.node) }
+            guard isLatest(), let current else { return }
+            let (availability, data) = try await self.data(of: nid, current, watch)
             guard isLatest() else { return }
             watch.availability.publish(availability)
             if let data, !watch.data.isEmpty { watch.data.publish(data) }
         } catch {
             logError("reading \(nid) failed: \(error)")
-            watch.needsReading = true
+            watch.hasFailed = true
         }
     }
 
-    /// Has the texts downloaded that the node's labels lack. Nothing waits for them: the label shows its
+    /// Has the texts downloaded that these labels lack. Nothing waits for them: the label shows its
     /// id until its text comes (docs/storage-sync-next/labels-and-system-nodes.md).
-    private func askForTexts(of view: NodeView) {
-        let missing = Set(view.outgoing.union(view.incoming).compactMap(\.label.missingText))
-            .subtracting(askedTexts)
+    private func askForTexts(of labels: some Sequence<GraphLabel>) {
+        let missing = Set(labels.compactMap(\.missingText)).subtracting(askedTexts)
         if missing.isEmpty { return }
         askedTexts.formUnion(missing)
         Task {
@@ -329,11 +355,11 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
     /// Whether the node's data is on this device, and the data itself if someone follows it. A node
     /// without data has none.
     private func data(
-        of nid: NID, _ view: NodeView, _ watch: NodeWatch
+        of nid: NID, _ current: NodeData, _ watch: NodeWatch
     ) async throws -> (DataAvailability, DataUpdate?) {
-        if watch.download?.hash != view.data.missingFile { watch.download = nil }
+        if watch.download?.hash != current.missingFile { watch.download = nil }
         let generation = watch.generation
-        switch view.data {
+        switch current {
         case .none:
             return (.noData, nil)
         case .content(let hash, _, let inline?):
@@ -380,7 +406,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
             let url = store.blobs.url(for: versions.compactMap(\.content.hash).min()!)
             let problem = DataProblem(
                 "The data of \(nid) is in conflict between "
-                    + "\(view.conflict?.contents.count ?? 0) versions (data-conflict)"
+                    + "\(Set(versions.map(\.content.hash)).count) versions (data-conflict)"
             )
             return (.availableRemotely(url), .unavailable(url: url, problem))
         }
@@ -433,26 +459,49 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
 /// The streams of one watched node. Only used on the repository's actor.
 private final class NodeWatch {
     let metadata = Broadcast<Node<NoAugmentation>>()
+    let linked = Broadcast<LinkedNode>()
     let availability = Broadcast<DataAvailability>()
     let data = Broadcast<DataUpdate>()
 
     /// Incremented by each refresh, so that only the latest one publishes.
     var generation = 0
-    /// Whether nothing has read the node yet or is about to, or the last reading failed.
-    var needsReading = true
+    /// Whether the last reading failed, and nothing is about to read the node again.
+    var hasFailed = false
     /// The last check of whether the data's blob is intact.
     var checked: (hash: ContentHash, file: FileIdentity, isIntact: Bool)?
 
     /// Of the data's blob, while it is needed and isn't here.
     var download: Download?
 
-    var isUnused: Bool { metadata.isEmpty && availability.isEmpty && data.isEmpty }
+    var isUnused: Bool { metadata.isEmpty && linked.isEmpty && availability.isEmpty && data.isEmpty }
 
     /// Removes the stream with this id, whichever broadcast it follows.
     func remove(_ id: UUID) {
         metadata.remove(id)
+        linked.remove(id)
         availability.remove(id)
         data.remove(id)
+    }
+}
+
+/// Gives every node without its edges, for a value that depends only on its data.
+private actor NodesWithoutEdges: NodeUpdatesSource {
+    let repository: LogGraphRepository
+
+    init(repository: LogGraphRepository) { self.repository = repository }
+
+    func metadataUpdates(for nid: NID) -> sending NodeUpdates<Node<NoAugmentation>> {
+        let (stream, continuation) = AsyncThrowingStream<Node<NoAugmentation>, any Error>.makeStream()
+        continuation.yield(Node(id: nid, outgoing: [:], incoming: [:]))
+        return NodeUpdates(keepAlive: nil, values: stream)
+    }
+
+    func dataAvailabilityUpdates(for nid: NID) async throws -> sending NodeUpdates<DataAvailability> {
+        try await repository.dataAvailabilityUpdates(for: nid)
+    }
+
+    func dataUpdates(for nid: NID) async throws -> sending NodeUpdates<DataUpdate> {
+        try await repository.dataUpdates(for: nid)
     }
 }
 
@@ -504,6 +553,14 @@ private extension DataConflict {
             seen: conflict.versions,
             canKeepAll: conflict.canSplit
         )
+    }
+}
+
+private extension LinkedNode {
+    init(_ summary: NodeSummary) {
+        self.init(
+            tags: Set(summary.tags.map { EdgeLabel($0) }), isInConflict: summary.isInConflict,
+            isReappearedStub: summary.isReappearedStub)
     }
 }
 

@@ -89,6 +89,13 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         await Recorder(repository) { try $0.fetch(nid: nid, dataNeed: .dataNotNeeded).withoutAugmentation() }
     }
 
+    @MainActor private func row(to nid: NID) -> GraphRepositoryTransitionVM {
+        GraphRepositoryTransitionVM(
+            graphRepository: repository, sourceNid: .random(),
+            transition: NodeTransition(transition: "row", nid: nid), timestamp: .loaded(nil),
+            configuredForSection: .other)
+    }
+
     private func outgoingTexts(_ node: Node<NoAugmentation>) -> [String: Set<NID>] {
         Dictionary(uniqueKeysWithValues: node.outgoing.map { ($0.key.text, $0.value) })
     }
@@ -138,7 +145,6 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         }
     }
 
-    /// Each row on the screen watches the node of all tags, which takes long to read.
     @Test func aWatchedNodeIsNotReadForEachWatcher() async throws {
         try await insertEdge(from: a, to: b, via: "link")
         let first = await recorder(a)
@@ -151,6 +157,39 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         }
         try await Task.sleep(for: .milliseconds(200))
         #expect(await repository.readings == readings)
+    }
+
+    /// Many nodes can lead to a node with a hundred thousand edges, and each change is news for every row.
+    @MainActor @Test func aRowDoesNotReadTheEdgesOfItsNode() async throws {
+        try await insertEdge(from: b, to: .random(), via: "link")
+        try await store.edit { [node = node(b)] in try $0.write("data", to: node) }
+        let row = row(to: b)
+        let subscription = Task { await row.subscribe() }
+        defer { subscription.cancel() }
+        try await eventually("the node") { row.tags.loaded == [] && row.hasData }
+        try await repository.addTag("t", to: b)
+        try await eventually("the tag") { row.tags.loaded?.map(\.text) == ["t"] }
+        for text in ["one", "two"] { try await write(text, b) }
+        try await eventually("the conflict") { row.linkedNode?.isInConflict == true }
+        #expect(await repository.readings == 0)
+    }
+
+    /// While only rows lead to the node, its edges aren't read.
+    @MainActor @Test func whoComesBackSeesNothingOld() async throws {
+        // keeps the repository watching the node
+        let row = row(to: a)
+        let subscription = Task { await row.subscribe() }
+        defer { subscription.cancel() }
+        try await eventually("no tags") { row.tags.loaded == [] }
+        do {
+            let edges = await recorder(a)
+            _ = try await edges.value("no edges") { $0.incoming.isEmpty }
+        }
+        try await eventually("nobody to follow the edges") { await !repository.followsEdges(of: a) }
+        try await repository.addTag("t", to: a)
+        try await eventually("the tag") { row.tags.loaded?.count == 1 }
+        let first = try await recorder(a).value("anything") { _ in true }
+        #expect(first.incoming.count == 1)
     }
 
     /// The app has the commit if it was built in the repository, and its version otherwise.
@@ -754,8 +793,8 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         #expect(tag.text == label.id.text)
     }
 
-    /// A neighbor's change is news of the row's node, but not of its data. The image shows although the
-    /// graph states another type.
+    /// A row that is scrolled away and back doesn't make its image again. The image shows although
+    /// the graph states another type.
     @MainActor @Test func aRowKeepsItsImage() async throws {
         let picture = UIGraphicsImageRenderer(size: CGSize(width: 50, height: 50)).pngData {
             $0.fill(CGRect(x: 0, y: 0, width: 50, height: 50))
@@ -767,23 +806,22 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
             try graph.insertEdge(from: type, .node(SystemNodes.member), to: a)
         }
         #expect(try await repository.dataDescription(of: a)?.type == MediaType("text", "plain"))
-        try await insertEdge(from: b, to: a, via: "row")
-        let link = GraphRepositoryTransitionVM(
-            graphRepository: repository, sourceNid: b, transition: NodeTransition(transition: "row", nid: a),
-            timestamp: .loaded(nil), configuredForSection: .other
-        )
-        let subscription = Task { await link.subscribe() }
-        defer { subscription.cancel() }
+        let row = row(to: a)
         var image: UIImage? {
-            if case .loaded(.thumbnail(.loaded(let image))) = link.thumbnail { image } else { nil }
+            if case .loaded(.thumbnail(.loaded(let image))) = row.thumbnail { image } else { nil }
         }
-        try await eventually("the image") { image != nil && link.facts != nil }
-        let (first, time) = (image, link.facts?.neighborsModified[b])
-
-        try await insertEdge(from: b, to: .random(), via: "elsewhere")
-        try await eventually("the neighbor's time") { link.facts?.neighborsModified[b] != time }
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(image === first)
+        var images: [UIImage?] = []
+        for _ in 1...2 {
+            // so that the image that comes is seen
+            row.thumbnail = .idle
+            let subscription = Task { await row.subscribe() }
+            defer { subscription.cancel() }
+            try await eventually("the image") { image != nil }
+            images.append(image)
+            subscription.cancel()
+            await subscription.value
+        }
+        #expect(images[0] === images[1])
     }
 
     /// The store was open already when the removal began. Other maintenance only keeps from writing.

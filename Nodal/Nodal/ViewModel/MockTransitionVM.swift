@@ -17,7 +17,7 @@ class MockTransitionVM: TransitionVM {
     @ObservationIgnored var place = 0
     let timestamp: Loading<Date?>
     let tags: Loading<[EdgeLabel]>
-    let facts: NodeFacts? = nil
+    let linkedNode: LinkedNode? = nil
     var isFavorite: Bool
     var isWorse: Bool
     let destination: AnyNodeVM

@@ -383,6 +383,16 @@ public struct NodeView: Hashable, Sendable {
     public var data: NodeData { NodeData(versions) }
 }
 
+/// What a link to a node shows of it, besides its data.
+public struct NodeSummary: Hashable, Sendable {
+    /// The names of the tags that it has. A tag can have several.
+    public let tags: Set<GraphLabel>
+    /// Whether its data is in conflict.
+    public let isInConflict: Bool
+    /// As in `NodeView`.
+    public let isReappearedStub: Bool
+}
+
 extension LogStore {
     var labelReader: LabelReader { LabelReader(tables: tables, blobs: blobs) }
 
@@ -428,6 +438,25 @@ extension LogStore {
                     .filter { $0 != node }.compactMap(conflict),
                 times: try tables.times(node) ?? NodeTimes(),
                 neighborsModified: try tables.neighborsModified(node),
+                isReappearedStub: try reader.isReappearedStub(node))
+        }
+    }
+
+    /// Unlike `view`, this reads all edges only of a stub, for whether it reappeared.
+    public func summary(of node: NodeID) throws -> NodeSummary {
+        try read {
+            // The plus keeps SQLite from going through every tag for each node that this one is in.
+            let names = try db.rows(
+                """
+                SELECT DISTINCT t.l FROM edge m CROSS JOIN edge t ON t.o = m.s AND +t.s = ?3
+                WHERE m.o = ?1 AND m.l = ?2
+                """, [node, SystemNodes.member, SystemNodes.tags])
+            let reader = labelReader
+            let isInConflict =
+                if case .conflict = NodeData(try tables.dataVersions(node)) { true } else { false }
+            return NodeSummary(
+                tags: Set(try reader.labels(Set(names.map { NodeID($0.text(0))! })).values),
+                isInConflict: isInConflict,
                 isReappearedStub: try reader.isReappearedStub(node))
         }
     }

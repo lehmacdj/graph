@@ -28,7 +28,8 @@ struct FileIdentity: Equatable {
     }
 }
 
-/// A value and the streams that follow it: a new stream gets the latest value first.
+/// A value and the streams that follow it: a new stream gets the latest value first, unless it is the only
+/// one, since the value may not be kept up to date while nobody follows it.
 final class Broadcast<Element: Equatable & Sendable> {
     private var continuations = [UUID: AsyncThrowingStream<Element, any Error>.Continuation]()
     private(set) var latest: Element?
@@ -37,6 +38,7 @@ final class Broadcast<Element: Equatable & Sendable> {
 
     func add(_ continuation: AsyncThrowingStream<Element, any Error>.Continuation) -> UUID {
         let id = UUID()
+        if isEmpty { latest = nil }
         continuations[id] = continuation
         if let latest {
             continuation.yield(latest)

@@ -56,7 +56,7 @@ import Foundation
         get { underlying.tags }
     }
 
-    var facts: NodeFacts? { underlying.facts }
+    var linkedNode: LinkedNode? { underlying.linkedNode }
 
     var isFavorite: Bool {
         get { underlying.isFavorite }

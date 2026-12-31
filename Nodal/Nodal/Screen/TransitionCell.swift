@@ -128,7 +128,7 @@ struct TransitionCell: View {
     /// Whether tapping asks for the data. Data in conflict isn't here either, but the node says so.
     private var isRemote: Bool {
         guard case .loaded(.cloudFile) = vm.thumbnail else { return false }
-        return vm.facts?.conflict == nil
+        return vm.linkedNode?.isInConflict != true
     }
 
     @ViewBuilder
@@ -182,11 +182,11 @@ struct TransitionCell: View {
 
     @ViewBuilder
     var badges: some View {
-        if let facts = vm.facts {
-            if facts.conflict != nil {
+        if let node = vm.linkedNode {
+            if node.isInConflict {
                 badge("data in conflict", systemImage: "exclamationmark.triangle")
             }
-            if facts.isReappearedStub {
+            if node.isReappearedStub {
                 badge("merged, has new changes", systemImage: "arrow.triangle.merge")
             }
         }

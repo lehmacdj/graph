@@ -51,6 +51,12 @@ protocol GraphRepository: Actor {
     /// The sequence attempts to handle errors internally (e.g. by retrying) but when mitigations fail may throw an `Error` that describes why the subscription failed. This may be the first returned result if something is really broken.
     func updates<T: Sendable>(computeValue: @escaping ComputeValueClosure<T>) -> sending any AsyncSequence<T, Error>
 
+    /// What a link to the node shows of it, whenever that changes.
+    func linkedNodeUpdates(for nid: NID) -> sending any AsyncSequence<LinkedNode, Error>
+
+    /// The node's data, whenever that changes. The same can come again.
+    func dataUpdates(for nid: NID, _ need: DataNeed) -> sending any AsyncSequence<UntypedDataValue, Error>
+
     func deleteNode(withId id: NID) async throws
 
     /// Whether links and tags can be taken away in this kind of graph.
@@ -113,6 +119,19 @@ extension AsyncStream<Loading<LocalData>> {
 }
 
 extension GraphRepository {
+    func linkedNodeUpdates(for nid: NID) -> sending any AsyncSequence<LinkedNode, Error> {
+        updates { dependencyManager in
+            let node = try nid.computeNodeWithTags(dependencyManager: dependencyManager)
+            return LinkedNode(
+                tags: node.tags, isInConflict: node.facts?.conflict != nil,
+                isReappearedStub: node.facts?.isReappearedStub ?? false)
+        }
+    }
+
+    func dataUpdates(for nid: NID, _ need: DataNeed) -> sending any AsyncSequence<UntypedDataValue, Error> {
+        updates { try $0.fetch(nid: nid, untypedDataNeed: need).data }
+    }
+
     func retryData(of nid: NID, at url: URL) async {}
 
     func dataDescription(of nid: NID) async throws -> DataDescription? { nil }

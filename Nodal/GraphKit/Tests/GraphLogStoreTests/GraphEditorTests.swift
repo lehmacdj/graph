@@ -691,6 +691,44 @@ import Testing
         #expect(ordered.shuffled().sorted(by: GraphLabel.isListed(_:before:)) == ordered)
     }
 
+    /// A summary says of a node what its view and that of `tags` say together.
+    @Test func summaries() async throws {
+        let (tag, twoNames, list, tagged, other) = (node(1), node(2), node(3), node(4), node(5))
+        try await store.edit { graph in
+            for (name, node) in [("t", tag), ("u", twoNames), ("v", twoNames)] {
+                try graph.insertEdge(from: SystemNodes.tags, .text(name), to: node)
+            }
+            // a tag whose name has no text
+            try graph.insertEdge(from: list, .text("label"), to: node(6))
+            try graph.insertEdge(from: SystemNodes.tags, .node(node(6)), to: tag)
+            for container in [tag, twoNames, list] {
+                try graph.insertEdge(from: container, .node(SystemNodes.member), to: tagged)
+            }
+            // a link from a tag doesn't tag
+            try graph.insertEdge(from: tag, .text("note"), to: other)
+            try graph.insertEdge(from: other, .node(SystemNodes.mergedInto), to: tagged)
+            try graph.insertEdge(from: list, .node(SystemNodes.mergedInto), to: tagged)
+            try graph.setData(.inline(Data("name".utf8)), of: tagged)
+        }
+        for text in ["one", "two"] {
+            _ = try await store.write {
+                try $0.setData(.inline(Data(text.utf8)), of: other, replacing: SeenVersions(tags: []))
+            }
+        }
+        let names = try await store.view(of: SystemNodes.tags).outgoing
+        for node in try await store.nodes() {
+            let (view, summary) = (try await store.view(of: node), try await store.summary(of: node))
+            let containers = view.incoming.filter(\.label.identity.isMembership).map(\.node)
+            #expect(summary.tags == Set(names.filter { containers.contains($0.node) }.map(\.label)))
+            #expect(summary.isInConflict == (view.conflict != nil))
+            #expect(summary.isReappearedStub == view.isReappearedStub)
+        }
+        let summary = try await store.summary(of: tagged)
+        #expect(Set(summary.tags.map { $0.shownText ?? "-" }) == ["t", "u", "v", "-"])
+        #expect(try await store.summary(of: other).isInConflict)
+        #expect(try await store.summary(of: list).isReappearedStub)
+    }
+
     // MARK: Data in conflict
 
     @Test func split() async throws {

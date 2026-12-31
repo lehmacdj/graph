@@ -63,7 +63,7 @@ protocol TransitionVM: AnyObject, Observable, Identifiable {
     var tags: Loading<[EdgeLabel]> { get }
 
     /// What the graph says of the destination, once its tags are loaded.
-    var facts: NodeFacts? { get }
+    var linkedNode: LinkedNode? { get }
 
     var isFavorite: Bool { get set }
 
