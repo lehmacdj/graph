@@ -7,7 +7,7 @@ import DAL.Log.Merge
 import DAL.Log.Operation
 import DAL.Log.ReplaySpec (logGivesTables)
 import DAL.Log.Store
-import DAL.SQLite.Database (Hlc (..))
+import DAL.SQLite.Database (Hlc (..), query, tagFromValues)
 import Graph.Labels (MergePlan (..), Merging (..))
 import Graph.SystemNodes.Shared
 import Models.Edge
@@ -166,6 +166,27 @@ spec_merge = do
     times <- reading g (`nodeTimes` a)
     (times >>= (.created)) `shouldBe` Just long
 
+  it "writes again what the survivor has, so that what another device does to it takes nothing away" $
+    inGraph \g -> do
+      let kept = Edge a l c
+      writing g \tx -> do
+        traverse_ (insertEdge tx) [kept, Edge b l c, redirect b a]
+        for_ [(a, "a"), (b, "b")] \(n, bytes) -> setData tx n (inlineContent bytes)
+      -- what the other device saw: nothing of the merge
+      edgeSeen <- tagsOf g kept
+      stubSeen <- tagsOf g (redirect b a)
+      dataSeen <- map (.tag) <$> reading g (`dataVersions` a)
+      plan <- planning g (\m -> m {kept = Just a}) [a, b]
+      writing g (`mergeNodes` plan)
+      writing g \tx -> do
+        act tx (RemoveEdge kept edgeSeen)
+        act tx (RemoveEdge (redirect b a) stubSeen)
+        setDataReplacing tx a dataSeen (inlineContent "new")
+      edgesNow g `shouldReturn` set [kept, redirect b a]
+      reading g (`nodeData` a) >>= \case
+        Conflict versions -> map (.content) versions `shouldBe` map inlineContent ["a", "new"]
+        other -> expectationFailure (show other)
+
   it "finds a merged label by the index entries of its stub" $ inGraph \g -> do
     writing g \tx -> do
       insertEdge tx (Edge c a c)
@@ -183,6 +204,12 @@ spec_merge = do
       withLogGraph "ge test" (pure ()) dir test <* logGivesTables dir
     writing g = withTransaction g Writing id
     reading g action = withTransaction g Reading id (action . connection)
+    tagsOf g e = reading g \conn ->
+      query
+        conn
+        "SELECT change, idx FROM edge WHERE s = ? AND l = ? AND o = ?"
+        (map nidValue [e.source, e.transition, e.sink])
+        >>= traverse tagFromValues
     planning g change nodes =
       withTransaction g Reading id \tx ->
         planMerge tx . change $

@@ -418,6 +418,22 @@ spec_importNodeFiles = do
     [e | e <- toList contents.edges, e.sink `elem` [n 1, n 2], e.source /= mimeTypesNID, e.transition /= "."]
       `shouldSatisfy` \es -> all (`elem` es) [Edge nilNID "a" (n 1), Edge (n 1) "b" (n 2), Edge nilNID "c" (n 2)]
     lookup (n 1) contents.nodeData `shouldBe` Just "x"
+  it "asks again before it repairs damage that the question didn't have" $ inDirectory \dir -> do
+    let source = dir </> "source.g"
+        about = ["damaged-graph", "Ready", "source-changed"]
+    write source [Edge nilNID "a" (n 1), Edge nilNID "b" (n 2)] []
+    removeFile (metadataFile source (n 1))
+    asked <- newIORef []
+    let ask text = do
+          before <- readIORef asked
+          let topic = find (`isInfixOf` text) about
+          writeIORef asked (before <> [topic])
+          when (topic == Just "Ready" && topic `notElem` before) $
+            removeFile (metadataFile source (n 2))
+          pure (Just (if topic == Just "damaged-graph" then "r" else ""))
+    void (importNodeFilesWith getPOSIXTime (\_ -> pure ()) (Just ask) "ge test" False source (dir </> "new.g"))
+    readIORef asked
+      `shouldReturn` map Just ["damaged-graph", "Ready", "source-changed", "damaged-graph", "Ready"]
   it "writes a long list to a file beside the new graph" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
     write source [Edge nilNID (tshow i <> "\0") (n 1) | i <- [1 .. 12 :: Int]] []

@@ -599,6 +599,7 @@ text = "**An answer holds only for exactly the cases that its question had,** al
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#asks again if what a question was about differs after a new look",
   "cli/src/Graph/Import/NodeFilesSpec.hs#gives commands that a shell runs as they stand, looks again, and keeps the answers",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#asks again before it repairs damage that the question didn't have",
 ]
 app = "-"
 

@@ -285,6 +285,11 @@ spec_wants = do
       timeout 1000000 (wantIfFree g (singletonSet digest)) `shouldReturn` Just Nothing
       executeScript other.database "ROLLBACK"
       query g.database "PRAGMA busy_timeout" [] `shouldReturn` [[SQLInteger 5000]]
+  it "wants nothing while the graph is maintained" $ inGraph "synced" \g -> do
+    execute g.database "INSERT INTO meta VALUES ('maintenance', 'rebuilding')" []
+    failsWith "graph-in-maintenance" (fetchBlob g missing)
+    wantIfFree g (singletonSet digest) `shouldReturn` Nothing
+    wants g `shouldReturn` []
   it "takes a missing blob of a graph that isn't synced for damage" $ inGraph "local" \g -> do
     failsWith "blob-missing" (fetchBlob g missing)
     _ <- storeBlob g.directory (L.fromStrict content)

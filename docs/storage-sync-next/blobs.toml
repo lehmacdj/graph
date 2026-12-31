@@ -675,7 +675,8 @@ ge = [
 section = "wants-and-pins"
 text = "Wanting is a write, so clients can't want blobs while `maintenance` is set."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#expectNoWrites"]
-gap = "Only joining is checked."
+ge = ["cli/src/DAL/Log/Wants.hs#wants nothing while the graph is maintained"]
+gap = "The app's test is only for joining, that of ge for rebuilding."
 
 [[rule]]
 section = "wants-and-pins"

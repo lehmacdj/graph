@@ -683,6 +683,11 @@ spec_logStore = do
         openLogGraph "ge test" (pure ()) g.directory
           `shouldThrow` \(e :: SomeException) -> code `isInfixOf` show e
 
+  it "doesn't open a graph that is being removed" $ inGraph \g -> do
+    executeScript g.database "INSERT INTO meta VALUES ('maintenance', 'removing')"
+    openLogGraph "ge test" (pure ()) g.directory
+      `shouldThrow` \(e :: SomeException) -> "graph-in-maintenance: removing" `isInfixOf` show e
+
   it "refuses to write once a newer program has raised the version" $ inGraph \g -> do
     executeScript g.database "PRAGMA user_version = 5"
     withChange g False (\c -> addNode c n1 Nothing)

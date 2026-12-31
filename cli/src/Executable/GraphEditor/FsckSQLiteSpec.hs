@@ -672,6 +672,10 @@ spec_fsckSQLite = do
       sql dir ("INSERT INTO meta VALUES ('maintenance', 'rebuilding'); UPDATE change SET state = 1;" <> damagedChange)
       isDamaged NoRebuild ["(graph-in-maintenance: rebuilding)", "(damaged-change)"] dir
       tryRebuild NoRebuild ["(damaged-change)"] dir
+    it "no rebuild while the log has a change that this ge can't read" $ inGraph \dir -> do
+      opened dir \g -> store g 3 waiting
+      sql dir "UPDATE change SET state = 2 WHERE n = 2"
+      isDamaged NoRebuild ["a rebuild refuses now, since a newer program wrote some changes"] dir
     it "no repair of a synced graph whose rebuild can't go on" $ inGraph \dir' -> do
       dir <- canonicalizePath dir'
       sql dir (synced <> "INSERT INTO meta VALUES ('maintenance', 'rebuilding'); UPDATE change SET state = 1;" <> damagedChange)

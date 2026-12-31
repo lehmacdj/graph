@@ -381,6 +381,7 @@ formal = [
   "test_commands.py#test_data_that_a_merge_keeps",
 ]
 ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#writes again what the survivor has, so that what another device does to it takes nothing away",
   "cli/src/DAL/Log/MergeSpec.hs#gives the survivor the data, or that of the node to keep",
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#replaces every current version of the nodes whose data it changes, and no other",
 ]

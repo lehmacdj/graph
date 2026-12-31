@@ -82,6 +82,7 @@ gap = "Questions and the editor are not tried."
 section = "how-ge-behaves"
 text = "nothing opens it any more but `ge backup`, and `fsck` as the only command"
 ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#doesn't open a graph that is being removed",
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses a graph that a newer program removes from this device, also to read it",
   "cli/src/Executable/GraphEditor/BackupSpec.hs#copies a graph that the app removes, without the mark that says so",
   "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#a graph in maintenance: ",
