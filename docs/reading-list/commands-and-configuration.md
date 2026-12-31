@@ -409,19 +409,19 @@ A program that changes the file <b>holds a lock on it from reading to saving, so
 
 Before "Enable sync" or joining a graph <b>turns the sync service on, the app says so</b>.
 
-- app: [turns on the service too](../../Nodal/NodalTests/SyncSettingsTests.swift#L229) – Only when the graph begins to sync, and only if it does.
+- app: [turns on the service too](../../Nodal/NodalTests/SyncSettingsTests.swift#L238) – Only when the graph begins to sync, and only if it does.
 - app: [joins by the key code](../../Nodal/NodalTests/GraphJoiningTests.swift#L55)
 - Not checked: What the app says before is not looked at.
 
 <b>"Rejoin as a new device" is offered on a retired device too.</b>
 
-- app: [offers to rejoin where an error names it](../../Nodal/NodalTests/SyncSettingsTests.swift#L218)
+- app: [offers to rejoin where an error names it](../../Nodal/NodalTests/SyncSettingsTests.swift#L227)
 - Not checked: The retired device is not tried.
 
 Rebuilding, merging and repairing <b>each ask for confirmation and say what they do</b>.
 
-- app: [explains first](../../Nodal/NodalTests/SyncSettingsTests.swift#L272)
-- app: [merges and opens again](../../Nodal/NodalTests/SyncSettingsTests.swift#L387)
+- app: [explains first](../../Nodal/NodalTests/SyncSettingsTests.swift#L281)
+- app: [merges and opens again](../../Nodal/NodalTests/SyncSettingsTests.swift#L396)
 - Not checked: Only the repair and the merge are tried.
 
 On a device that has the credentials of a bucket, <b>the app offers that bucket and the graphs in it, so that nothing has to be typed</b>.

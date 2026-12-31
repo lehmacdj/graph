@@ -1684,7 +1684,7 @@ For a merge or a move, <b>the entry may have no origin</b> (`move-pending`), and
 
 <b>A merge changes the graph id when that engine starts, and the iOS app then reopens the graph's session.</b>
 
-- app: [opens again once the graph is another](../../Nodal/NodalTests/SyncSettingsTests.swift#L418) – The merge is done after the action has ended, or while another program asked for it. The screen of the settings needn't be shown.
+- app: [opens again once the graph is another](../../Nodal/NodalTests/SyncSettingsTests.swift#L427) – The merge is done after the action has ended, or while another program asked for it. The screen of the settings needn't be shown.
 
 <b>If the mark can't be removed, the program says whether the step was done, that the graph still doesn't sync, and that `ge sync resume` starts it again (`still-paused`).</b>
 

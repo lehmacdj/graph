@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-1900 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+1901 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -3171,29 +3171,30 @@
 
 </details>
 
-<details><summary>Nodal/NodalTests/SyncSettingsTests.swift: 21 of 32</summary>
+<details><summary>Nodal/NodalTests/SyncSettingsTests.swift: 22 of 33</summary>
 
 - [looks](../../Nodal/NodalTests/SyncSettingsTests.swift#L127)
-- [stops waiting for a look](../../Nodal/NodalTests/SyncSettingsTests.swift#L154)
-- [notices its own window](../../Nodal/NodalTests/SyncSettingsTests.swift#L175)
-- [asks before it goes on](../../Nodal/NodalTests/SyncSettingsTests.swift#L250)
-- [can stop waiting](../../Nodal/NodalTests/SyncSettingsTests.swift#L299)
-- [ends with its screen](../../Nodal/NodalTests/SyncSettingsTests.swift#L349)
-- [begins one action at a time](../../Nodal/NodalTests/SyncSettingsTests.swift#L444)
-- [says that it waits for the configuration](../../Nodal/NodalTests/SyncSettingsTests.swift#L463)
-- [opens a graph again](../../Nodal/NodalTests/SyncSettingsTests.swift#L486)
-- [keeps no secret](../../Nodal/NodalTests/SyncSettingsTests.swift#L499)
-- [begins only with accepted credentials](../../Nodal/NodalTests/SyncSettingsTests.swift#L531)
-- [hidden screen stores no credentials](../../Nodal/NodalTests/SyncSettingsTests.swift#L571)
-- [finds the region without an entry](../../Nodal/NodalTests/SyncSettingsTests.swift#L601)
-- [asks azure only for ASAS](../../Nodal/NodalTests/SyncSettingsTests.swift#L611)
-- [leaves out credentials that no field shows](../../Nodal/NodalTests/SyncSettingsTests.swift#L618)
-- [says why stored credentials cannot be read](../../Nodal/NodalTests/SyncSettingsTests.swift#L629)
-- [says what is lost with the key](../../Nodal/NodalTests/SyncSettingsTests.swift#L671)
-- [a secret field takes a pasted code](../../Nodal/NodalTests/SyncSettingsTests.swift#L739)
-- [secrets go with their fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L874)
-- [shows no key code that was hidden](../../Nodal/NodalTests/SyncSettingsTests.swift#L901)
-- [cleans what is entered](../../Nodal/NodalTests/SyncSettingsTests.swift#L925)
+- [looks on return](../../Nodal/NodalTests/SyncSettingsTests.swift#L144)
+- [stops waiting for a look](../../Nodal/NodalTests/SyncSettingsTests.swift#L163)
+- [notices its own window](../../Nodal/NodalTests/SyncSettingsTests.swift#L184)
+- [asks before it goes on](../../Nodal/NodalTests/SyncSettingsTests.swift#L259)
+- [can stop waiting](../../Nodal/NodalTests/SyncSettingsTests.swift#L308)
+- [ends with its screen](../../Nodal/NodalTests/SyncSettingsTests.swift#L358)
+- [begins one action at a time](../../Nodal/NodalTests/SyncSettingsTests.swift#L453)
+- [says that it waits for the configuration](../../Nodal/NodalTests/SyncSettingsTests.swift#L472)
+- [opens a graph again](../../Nodal/NodalTests/SyncSettingsTests.swift#L495)
+- [keeps no secret](../../Nodal/NodalTests/SyncSettingsTests.swift#L508)
+- [begins only with accepted credentials](../../Nodal/NodalTests/SyncSettingsTests.swift#L540)
+- [hidden screen stores no credentials](../../Nodal/NodalTests/SyncSettingsTests.swift#L580)
+- [finds the region without an entry](../../Nodal/NodalTests/SyncSettingsTests.swift#L610)
+- [asks azure only for ASAS](../../Nodal/NodalTests/SyncSettingsTests.swift#L620)
+- [leaves out credentials that no field shows](../../Nodal/NodalTests/SyncSettingsTests.swift#L627)
+- [says why stored credentials cannot be read](../../Nodal/NodalTests/SyncSettingsTests.swift#L638)
+- [says what is lost with the key](../../Nodal/NodalTests/SyncSettingsTests.swift#L680)
+- [a secret field takes a pasted code](../../Nodal/NodalTests/SyncSettingsTests.swift#L748)
+- [secrets go with their fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L883)
+- [shows no key code that was hidden](../../Nodal/NodalTests/SyncSettingsTests.swift#L910)
+- [cleans what is entered](../../Nodal/NodalTests/SyncSettingsTests.swift#L934)
 
 </details>
 

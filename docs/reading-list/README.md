@@ -32,6 +32,6 @@ What storage and sync and the language of paths promise, and what checks it. Eac
 | [The path language](path-language.md) | 279 | 1 |
 | **All** | **3000** | **212** |
 
-[Tests that no rule names](tests-that-no-rule-names.md): 1900.
+[Tests that no rule names](tests-that-no-rule-names.md): 1901.
 
 scripts/merge.sh makes these pages at each landing. Don't edit them.

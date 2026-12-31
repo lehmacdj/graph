@@ -229,7 +229,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 - app: [bucket lacks a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L511) – It is marked as sent, so only what the last complete listing showed says that it is missing.
 - app: [bucket turns out to lack a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L536) – The engine finds out while the command waits.
 - app: [refuses while the bucket lacks changes](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2454) – The last complete listing didn't find a change in the bucket that this device holds.
-- app: [does not retire while the bucket lacks changes](../../Nodal/NodalTests/SyncSettingsTests.swift#L322) – Repairing the bucket comes first, and the page says so with its own names.
+- app: [does not retire while the bucket lacks changes](../../Nodal/NodalTests/SyncSettingsTests.swift#L331) – Repairing the bucket comes first, and the page says so with its own names.
 - other check: [ask, in formalization/engine/swift/main.swift](../../formalization/engine/swift/main.swift#L831)
 
 <b>If a repair is asked for or under way, the command waits for it first and looks at `missing_changes` after it.</b>
@@ -545,7 +545,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 <b>`ge sync pause <dir>` stops syncing a graph on this device for a while, and `ge sync resume <dir>` starts it again.</b>
 
 - ge: **no test**
-- app: [pauses and resumes](../../Nodal/NodalTests/SyncSettingsTests.swift#L287)
+- app: [pauses and resumes](../../Nodal/NodalTests/SyncSettingsTests.swift#L296)
 - app: [several names](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L709) – A symbolic link, and other capitals on a volume that ignores them.
 
 <b>The device keeps its id, its place in the graph and its key.</b>

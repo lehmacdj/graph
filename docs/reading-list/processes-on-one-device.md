@@ -220,11 +220,11 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>It makes the graph's key when it enables sync</b>, and may show a key after the device owner authenticates
 
-- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L198)
+- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L207)
 
 … <b>may show a key after the device owner authenticates</b>
 
-- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L645)
+- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L654)
 
 <a name="no-test-6"></a>client only; <b>never reads credentials or graph keys</b>.
 
@@ -304,7 +304,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>The app registers the agent with `SMAppService.agent(plistName:)` when the user turns the sync service on, enables sync or joins a graph, and not before.</b>
 
-- app: [turns on the service too](../../Nodal/NodalTests/SyncSettingsTests.swift#L229) – Only when the graph begins to sync, and only if it does.
+- app: [turns on the service too](../../Nodal/NodalTests/SyncSettingsTests.swift#L238) – Only when the graph begins to sync, and only if it does.
 - Not checked: Only the enable-sync callback is checked.
 
 <a name="no-test-12"></a><b>The iOS build doesn't include the agent.</b>
