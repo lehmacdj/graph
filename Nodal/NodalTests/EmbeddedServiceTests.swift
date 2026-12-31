@@ -35,15 +35,6 @@ import Testing
         return (service, configuration, support.appending(path: "g", directoryHint: .isDirectory))
     }
 
-    private func eventually(_ comment: Comment, _ holds: @MainActor () async throws -> Bool) async throws {
-        let end = ContinuousClock.now + .seconds(30)
-        while ContinuousClock.now < end {
-            if try await holds() { return }
-            try await Task.sleep(for: .milliseconds(100))
-        }
-        #expect(try await holds(), comment)
-    }
-
     @Test func syncsTwoDevicesThroughAFolder() async throws {
         let (first, firstFile, firstGraph) = service("first"), (second, secondFile, secondGraph) = service("second")
         let bucket = try remote.objectStore { throw CancellationError() }

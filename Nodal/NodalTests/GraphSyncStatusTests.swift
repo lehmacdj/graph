@@ -33,25 +33,17 @@ import UIKit
             credentials: InMemoryCredentialStore())
     }
 
-    private func eventually(
-        _ status: GraphSyncStatus, _ comment: Comment, _ holds: (GraphSyncStatus) -> Bool
-    ) async throws {
-        let end = ContinuousClock.now + .seconds(20)
-        while !holds(status), ContinuousClock.now < end { try await Task.sleep(for: .milliseconds(20)) }
-        #expect(holds(status), comment)
-    }
-
     @Test func followsTheDatabaseAndTheConfiguration() async throws {
         let status = GraphSyncStatus(store: store, context: context)
-        try await eventually(status, "a local graph") { $0.state?.isSynced == false }
+        try await eventually("a local graph") { status.state?.isSynced == false }
         #expect(status.problem == nil)
 
         // as the engine records it, in another program
         let other = try LogStore(at: store.directory, options: .app)
         try await other.recordLook(began: 2_000)
-        try await eventually(status, "the look") { $0.state?.lastLook == Date(timeIntervalSince1970: 2) }
+        try await eventually("the look") { status.state?.lastLook == Date(timeIntervalSince1970: 2) }
         try await other.setLastErrors(["no network (test)"])
-        try await eventually(status, "the error") { $0.state?.lastError == "no network (test)" }
+        try await eventually("the error") { status.state?.lastError == "no network (test)" }
 
         let graph = try await store.graphID()
         let since = Date(timeIntervalSince1970: 1_700_000_000)
@@ -62,26 +54,26 @@ import UIKit
                     graph, remote: RemoteOptions(endpoint: "file:///b", bucket: "b", prefix: "p"),
                     pausedSince: since)))
         }
-        try await eventually(status, "the pause") { $0.state?.pausedSince == since }
+        try await eventually("the pause") { status.state?.pausedSince == since }
     }
 
     /// Whoever shows more reads the whole log for it, so the engine's progress is no reason.
     @Test func asksForDetailsOnlyIfTheyMayHaveChanged() async throws {
         let status = GraphSyncStatus(store: store, context: context)
-        try await eventually(status, "the first state") { $0.revision == 1 }
+        try await eventually("the first state") { status.revision == 1 }
         let other = try LogStore(at: store.directory, options: .app)
         for look in 1...3 {
             try await other.setActivity(EngineActivity(nextTry: Int64(look)))
             try await other.recordLook(began: Int64(look) * 1_000)
-            try await eventually(status, "the look") {
-                $0.state?.lastLook == Date(timeIntervalSince1970: Double(look))
+            try await eventually("the look") {
+                status.state?.lastLook == Date(timeIntervalSince1970: Double(look))
             }
         }
         #expect(status.revision == 1)
         try await other.write { _ = try $0.createNode() }
-        try await eventually(status, "the change") { $0.revision == 2 }
+        try await eventually("the change") { status.revision == 2 }
         try await other.setLastErrors(["no network (test)"])
-        try await eventually(status, "the error") { $0.revision == 3 }
+        try await eventually("the error") { status.revision == 3 }
     }
 
     /// An engine that stops writes nothing.
@@ -97,11 +89,11 @@ import UIKit
         var engine: EngineLock? = try await .acquire(graph: store.directory)
         let status = GraphSyncStatus(
             store: store, context: context, patience: .milliseconds(50))
-        try await eventually(status, "it runs") { $0.state?.isRunning == true }
+        try await eventually("it runs") { status.state?.isRunning == true }
         #expect(status.state?.problems(of: store.directory, advice: .app) == [])
         withExtendedLifetime(engine) {}
         engine = nil
-        try await eventually(status, "it stopped") { $0.state?.isRunning == false }
+        try await eventually("it stopped") { status.state?.isRunning == false }
         #expect(status.state?.problems(of: store.directory, advice: .app).map(\.code)
             == ["sync-service-not-running"])
     }
@@ -125,13 +117,13 @@ import UIKit
         let status = GraphSyncStatus(
             store: store, context: context, patience: .milliseconds(50))
         await service.start().value
-        try await eventually(status, "the problem") {
-            $0.state?.lastError?.contains("(remote-changed)") == true
+        try await eventually("the problem") {
+            status.state?.lastError?.contains("(remote-changed)") == true
         }
         await service.stop().value
-        try await eventually(status, "it stopped") { $0.state?.isRunning == false }
+        try await eventually("it stopped") { status.state?.isRunning == false }
         await service.start().value
-        try await eventually(status, "it runs again") { $0.state?.isRunning == true }
+        try await eventually("it runs again") { status.state?.isRunning == true }
         await service.stop().value
     }
 
@@ -196,12 +188,12 @@ import UIKit
 
     @Test func keepsTheLastStateIfItCantBeRead() async throws {
         let status = GraphSyncStatus(store: store, context: context)
-        try await eventually(status, "the state") { $0.state != nil }
+        try await eventually("the state") { status.state != nil }
         try FileManager.default.createDirectory(
             at: configuration.url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try Data("{".utf8).write(to: configuration.url)
         try await store.setLastErrors(["something"])
-        try await eventually(status, "the problem") { $0.problem?.contains("(unusable-file)") == true }
+        try await eventually("the problem") { status.problem?.contains("(unusable-file)") == true }
         #expect(status.state?.lastError == nil)
     }
 }

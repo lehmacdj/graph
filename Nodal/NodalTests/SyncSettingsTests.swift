@@ -93,15 +93,6 @@ struct SlowBucket: ObjectStore {
         return settings
     }
 
-    private func eventually(_ comment: Comment, _ holds: () async throws -> Bool) async throws {
-        let end = ContinuousClock.now + .seconds(20)
-        while ContinuousClock.now < end {
-            if try await holds() { return }
-            try await Task.sleep(for: .milliseconds(20))
-        }
-        #expect(try await holds(), comment)
-    }
-
     /// Waits for its end.
     private func end(_ settings: SyncSettings) async throws -> SyncAction.Phase {
         let action = try #require(settings.action)
