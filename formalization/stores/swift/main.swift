@@ -25,6 +25,8 @@ struct Command: Decodable {
     var edit: [Edit]?
     var isImport: Bool?
     var verdicts: [String]?
+    /// Closes all stores. Otherwise their files take space after they are deleted.
+    var close: Bool?
 }
 
 struct Edit: Decodable {
@@ -68,6 +70,7 @@ func name(_ verdict: OperationVerdict) -> String {
         return try list.map { name(try LogOperation.read(ByteSource(bytes($0)))) }
             .joined(separator: " ")
     }
+    if command.close == true { stores = [:] }
     guard let id = command.id else { return "ok" }
     if let path = command.open {
         var options = LogStore.Options(now: { clock.now }, program: "test")

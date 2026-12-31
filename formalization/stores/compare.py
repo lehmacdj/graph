@@ -791,6 +791,7 @@ def runs_of(run, runs):
                 run(swift, program, seed, pathlib.Path(scratch), seen)
             except (AssertionError, drivers.Refused) as e:
                 wrong.append((seed, repr(e)[:1500]))
+            swift(close=True)
     swift.close()
     return wrong, seen
 
