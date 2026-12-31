@@ -448,7 +448,7 @@ The object isn't junk, and <b>the engine reports that an upgrade is needed</b> (
 
 An object that is junk by any of steps 1 to 6 is <b>fetched once more in the same run, since it may have been damaged in transit: a segment at the next discovery, a status or the directory at once</b>.
 
-- app: [damage from transit](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L452)
+- app: [damage from transit](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L455)
 - app: [damage from transit](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L383) – One damaged download is no reason to replace an object, or to take a device for one without a status.
 
 It is <b>invalid only if the second fetch fails too</b>, and is then tried again only at the next complete listing (see Object …
@@ -458,7 +458,7 @@ It is <b>invalid only if the second fetch fails too</b>, and is then tried again
 
 … <b>tried again only at the next complete listing</b> …
 
-- app: [invalid segment is tried again](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L370) – A connection damaged two downloads of a good segment. The next complete listing has it fetched again, and the notice goes, also one from before a restart.
+- app: [invalid segment is tried again](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L373) – A connection damaged two downloads of a good segment. The next complete listing has it fetched again, and the notice goes, also one from before a restart.
 - Not checked: No equivalent status or directory schedule is checked.
 
 A blob that is wanted is the exception: <b>its want is tried again with backoff</b>, since the user may have repaired the object meanwhile.
@@ -579,7 +579,7 @@ A download that delivers <b>fewer or more bytes than the object's length is a fa
 
 … <b>doesn't use up the second fetch</b>.
 
-- app: [failures do not block](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L465) – The segments that fail come last the next time, so that they never keep the others from being fetched.
+- app: [failures do not block](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L468) – The segments that fail come last the next time, so that they never keep the others from being fetched.
 - Not checked: Only requests that fail, not answers of a wrong length.
 
 <b>A blob object that opens, but whose content does not hash to `H`, is junk.</b>
@@ -613,7 +613,7 @@ An engine needs the graph's key from the Keychain (see Keys on devices) <b>befor
 While it lacks the key, it also reads its Keychain again <b>whenever the app comes to the foreground</b> and when a discovery falls due, before testing whether it holds the key.
 
 - app: [key that an early look finds](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L383) – The graph then doesn't wait for the time of the next look.
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L152) – The app goes to the background and comes back. What it sent at last is announced.
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L171) – The app goes to the background and comes back. What it sent at last is announced.
 - Not checked: That the app starts the service in the foreground is not tested with a key that arrives.
 
 … <b>when a discovery falls due, before testing whether it holds the key</b>.
@@ -1011,7 +1011,7 @@ Because an item's data is a function of its account, <b>two devices never write 
 Engines read them: <b>the app's engine on iOS, and `graph-syncd` on a Mac</b>.
 
 - app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L911)
-- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L292) – In the background, the app sends what waits and looks for what others have sent, and ends.
+- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L393) – In the background, the app sends what waits and looks for what others have sent, and ends.
 - Not checked: Both take keys from a file or from memory.
 
 <b>The program that makes a key writes it</b>: `graph-syncd` for `ge sync`, or the app.
@@ -1027,7 +1027,7 @@ Engines read them: <b>the app's engine on iOS, and `graph-syncd` on a Mac</b>.
 
 The apps may read a key to show it, but <b>only after the device owner authenticates</b> (`LAContext`, `deviceOwnerAuthentication`).
 
-- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L716)
+- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L755)
 - Not checked: The authentication callback is simulated.
 
 <a name="no-test-14"></a><b>The CLI never reads or writes keys.</b>
@@ -1131,7 +1131,7 @@ It <b>refuses a code with another character</b>, with another number of characte
 In version 1 <b>the app shows the code</b>, so that the owner can keep a copy outside iCloud, and takes one when it joins …
 
 - app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L199)
-- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L716)
+- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L755)
 
 … <b>takes one when it joins a graph whose key isn't on the device</b>.
 
@@ -1139,11 +1139,11 @@ In version 1 <b>the app shows the code</b>, so that the owner can keep a copy ou
 
 <b>The sync settings of a graph here that lacks its key (`key needed`) take one too, and store it.</b>
 
-- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L766)
+- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L805)
 
 <b>The field uses the system's own secure text entry</b>, like that of a password: what is entered can't be seen, other programs can't …
 
-- app: [secrets are entered in secure fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L882) – Each field that takes a secret is the system's for passwords, and is empty after the app was in the background.
+- app: [secrets are entered in secure fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L921) – Each field that takes a secret is the system's for passwords, and is empty after the app was in the background.
 - Not checked: The UI test checks secure entry without probing accessibility or Mac event input.
 
 <a name="no-test-15"></a><b>`ge` never takes a code.</b>
@@ -1174,12 +1174,12 @@ When the app enables sync for a graph, <b>it offers once to show the key code</b
 
 <b>The owner can skip this, and the code stays available in settings.</b>
 
-- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L766)
+- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L805)
 - Not checked: Later availability is checked without skipping the prompt.
 
 <b>The prompt says what losing every copy of the key costs</b>: the history survives on the devices, but the content of every blob that no device holds is lost.
 
-- app: [says what is lost with the key](../../Nodal/NodalTests/SyncSettingsTests.swift#L742) – All that is lost with the key: files, and changes too.
+- app: [says what is lost with the key](../../Nodal/NodalTests/SyncSettingsTests.swift#L781) – All that is lost with the key: files, and changes too.
 
 The CLI never sees a key, so <b>`ge sync add` cannot show the code. It says instead that the app can.</b>
 
@@ -1195,7 +1195,7 @@ The CLI never sees a key, so <b>`ge sync add` cannot show the code. It says inst
 … <b>whether the key is needed</b>.
 
 - ge: [key comes later](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1090)
-- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L766)
+- app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L805)
 
 ## [A lost or stolen device](../../docs/storage-sync-next/encryption.md#a-lost-or-stolen-device)
 

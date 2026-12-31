@@ -26,19 +26,19 @@
 <b>A node's data is in conflict when its current versions have two or more different contents.</b>
 
 - ge: [has versions that saw nothing of each other in conflict](../../cli/src/DAL/Log/StoreSpec.hs#L224)
-- app: [concurrent data is a conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L678)
+- app: [concurrent data is a conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L695)
 - shared case: [conflict](../../docs/storage-sync-vectors/merge.json#L1297) – Two devices set the data concurrently.
 - shared case: [conflict with a deletion](../../docs/storage-sync-vectors/merge.json#L1366) – An edit and a deletion conflict.
 
 <b>The same content written concurrently is one value, and two deletions are no conflict.</b>
 
-- app: [equal contents are one value](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L702) – The same content written twice is no conflict, whichever version carries it.
+- app: [equal contents are one value](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L719) – The same content written twice is no conflict, whichever version carries it.
 - shared case: [equal contents](../../docs/storage-sync-vectors/merge.json#L1435) – Two versions, but one value.
 - shared case: [equal deletions](../../docs/storage-sync-vectors/merge.json#L1549) – Two deletions are no conflict.
 
 It is not part of the format: <b>every device stores all the current versions, and the next write replaces all those that its writer saw</b>.
 
-- app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L718) – An edit replaces the versions that the user saw, not one that arrived while they edited.
+- app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L735) – An edit replaces the versions that the user saw, not one that arrived while they edited.
 - shared case: [conflict](../../docs/storage-sync-vectors/merge.json#L1297)
 - shared case: [conflict resolved](../../docs/storage-sync-vectors/merge.json#L1606) – One version replaces both.
 
@@ -113,7 +113,7 @@ A version that restates another, when a conflict is resolved by choosing a versi
 <b>Contents are listed by the earliest current version of each content</b>, whose device and time are the ones shown: by its change's \`(wall, counter, …
 
 - ge: [orders versions by time, then by id, then by index](../../cli/src/DAL/Log/StoreSpec.hs#L534)
-- app: [order of versions](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L738) – By time, id and index, on every device.
+- app: [order of versions](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L755) – By time, id and index, on every device.
 - shared case: [conflicts](../../docs/storage-sync-vectors/merge.json#L1358)
 
 <b>A version that another one replaced doesn't count, also if it had the same content.</b>
@@ -170,7 +170,7 @@ A version that restates another, when a conflict is resolved by choosing a versi
 <b>goes ahead. Its deletion replaces every version</b>
 
 - ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3472)
-- app: [deleting a node in conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L662) – Otherwise a version would stay, and with it the node.
+- app: [deleting a node in conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L679) – Otherwise a version would stay, and with it the node.
 
 <b>`cat [^v]` prints the data of the current node unchanged.</b>
 
@@ -247,14 +247,14 @@ Resolving <b>writes a version with the chosen content, or a deletion, that repla
 
 Keep both, or Keep all if there are more than two, <b>when at least two contents are not deletions</b>.
 
-- app: [a content and a deletion are not split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L888)
-- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L785)
+- app: [a content and a deletion are not split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L896)
+- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L793)
 
 <b>This is `split`, with the oldest content that is not a deletion kept.</b>
 
 - app: [keeping all versions](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L377)
-- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L785)
-- app: [split keeps no deletion](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L872) – The node must not lose its data because a deletion is the oldest version.
+- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L793)
+- app: [split keeps no deletion](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L880) – The node must not lose its data because a deletion is the oldest version.
 
 <a name="no-test-2"></a><b>A child whose data is in conflict has a badge on its row.</b>
 
@@ -271,7 +271,7 @@ Keep both, or Keep all if there are more than two, <b>when at least two contents
 
 <b>Deleting a node whose data is in conflict goes ahead, as `rmnf` does.</b>
 
-- app: [deleting a node in conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L662)
+- app: [deleting a node in conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L679)
 
 ## [Nodes that dropped out of view](../../docs/storage-sync-next/data-conflicts-in-use.md#nodes-that-dropped-out-of-view)
 
@@ -297,13 +297,13 @@ Keep both, or Keep all if there are more than two, <b>when at least two contents
 
 - ge: [lists the nodes that nothing or only system nodes lead to](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3993)
 - ge: [lists those that tags lead to when asked](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3995)
-- app: [unreached nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1062) – The graph of `spec_unreachedNodes` in `ge`, where `gc` lists 2, 3, 9 and 8.
+- app: [unreached nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1074) – The graph of `spec_unreachedNodes` in `ge`, where `gc` lists 2, 3, 9 and 8.
 - Not checked: The app has no list. It only asks before the last way to a node goes.
 
 <b>A node counts as reached if a path of any length leads to it.</b>
 
 - ge: [lists the nodes that nothing or only system nodes lead to](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3993)
-- app: [unreached nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1062)
+- app: [unreached nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1074)
 - Not checked: No path in the tests is longer than one edge from the origin.
 
 <b>The walk from the origin stops at `tags`</b>, which the hierarchy links to.
@@ -317,7 +317,7 @@ Keep both, or Keep all if there are more than two, <b>when at least two contents
 <b>It leaves out system nodes, labels (every node that labels an edge) with their names and descriptions, and the nodes that make up the trees of tags, types, extensions and import URLs.</b>
 
 - ge: [lists the nodes that nothing or only system nodes lead to](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3993)
-- app: [unreached nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1062)
+- app: [unreached nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1074)
 - Not checked: No test has a description, an extension or the domain of an import URL.
 
 It also leaves out the stubs of merges, <b>if they have one redirect and no other live edge or data</b>, since those are unreachable on purpose.

@@ -40,24 +40,24 @@
 <b>Each command is one transaction and one change</b> (see Changes).
 
 - ge: [runs tag, mg and a command with a URL in two paths, each as one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2123)
-- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L436)
+- app: [one change is one operation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L453)
 - Not checked: Not every command is tried.
 
 For each edge it takes away, <b>a remove-edge action that lists every live tag of that edge</b>.
 
 - ge: [removes an edge with every tag that it has](../../cli/src/DAL/Log/StoreSpec.hs#L145)
-- app: [removes every tag of an edge](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L691) – Two devices add an edge at once. A tag that the removal didn't list would bring the edge back on every device.
+- app: [removes every tag of an edge](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L699) – Two devices add an edge at once. A tag that the removal didn't list would bring the edge back on every device.
 
 <b>This includes each edge that reads as the same edge because its label is a twin</b> (see Labels and system nodes: Plain labels).
 
 - ge: [takes the edges of every twin of a label away, and of one that has an id](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2449)
-- app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L484)
+- app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L492)
 
 For data, <b>set-data actions that replace exactly the versions that the writer saw</b>.
 
 - ge: [says before the editor starts which versions saving will replace](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3530)
 - ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3472)
-- app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L718) – An edit replaces the versions that the user saw, not one that arrived while they edited.
+- app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L735) – An edit replaces the versions that the user saw, not one that arrived while they edited.
 
 <b>A rearranging command never removes and adds again a fact that stays</b>, and never sets data to the value a node already has when its data is not in conflict.
 
@@ -69,8 +69,8 @@ For data, <b>set-data actions that replace exactly the versions that the writer 
 
 - ge: [writes only what mg changes: the survivor's other edges stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1898)
 - ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2191)
-- app: [nothing changed or failed writes nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L532)
-- app: [equal data is written only in a conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L556) – A write of the same content would undo a concurrent edit. In a conflict it is the user's choice, and has to be written.
+- app: [nothing changed or failed writes nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L549)
+- app: [equal data is written only in a conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L573) – A write of the same content would undo a concurrent edit. In a conflict it is the user's choice, and has to be written.
 
 ## [`rn`, `cl`, `mv`, `cp` and `dd`](../../docs/storage-sync-next/commands-that-rearrange-facts.md#rn-cl-mv-cp-and-dd)
 
@@ -352,7 +352,7 @@ One case is allowed: <b>finishing a merge, where a stub that has reappeared is m
 Where a node is expected, <b>the id of a stub resolves to its survivor, at read time only. Nothing is written.</b>
 
 - ge: [leaves a stub, whose id then means the survivor](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3230)
-- app: [stubs as labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L713)
+- app: [stubs as labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L721)
 - Not checked: The app resolves only the sinks of index entries, and no test looks whether a read writes something.
 
 <b>Each reader follows `merged-into` edges transitively. It prints a note of one line</b>: `@a was merged into @b`.
@@ -382,7 +382,7 @@ What was typed for the merged node doesn't run at the survivor, since `rmnf @` w
 <b>Creating an edge whose label is a stub is refused with `label-is-merged`, and the message names the survivor.</b>
 
 - ge: [refuses a merged label for a new edge, and removes the edges that it has](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3324)
-- app: [stubs as labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L713)
+- app: [stubs as labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L721)
 - Not checked: That ge's message names the survivor is unchecked.
 
 <b>This includes `mv` and `cp` of an edge that a stub labels, and `split` of a node with such an edge</b>, since they keep the label.
@@ -411,7 +411,7 @@ What was typed for the merged node doesn't run at the survivor, since `rmnf @` w
 
 - ge: [marks a stub that has something new, until the merge is finished](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3278)
 - ge: [merges a plain label only into one with the same text](../../cli/src/DAL/Log/MergeSpec.hs#L85)
-- app: [stubs as labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L713)
+- app: [stubs as labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L721)
 - app: [a reappeared stub is marked on its own screen](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L503)
 - Not checked: New data, two redirects and a cycle are not tried.
 
@@ -453,27 +453,27 @@ What was typed for the merged node doesn't run at the survivor, since `rmnf @` w
 <b>The current node keeps the content `v`, or the oldest content if none is given.</b>
 
 - ge: [gives each content its own node with split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3649)
-- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L785)
+- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L793)
 - model: [splitting a conflict](../../formalization/test_commands.py#L510)
 - Not checked: No test splits with a version.
 
 <b>Its set-data replaces every current version.</b>
 
 - ge: [gives each content its own node with split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3649)
-- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L785)
+- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L793)
 - model: [splitting a conflict](../../formalization/test_commands.py#L510)
 
 <b>Each other content becomes the data of a new node with a random id: an add-node, and a set-data that replaces nothing.</b>
 
 - ge: [gives each content its own node with split](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3649)
-- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L785)
+- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L793)
 - app: [keeping all versions](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L377)
 - model: [splitting a conflict](../../formalization/test_commands.py#L510)
 
 <b>A loop becomes a loop on the new node.</b>
 
 - ge: **no test**
-- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L785)
+- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L793)
 - model: [splitting a conflict](../../formalization/test_commands.py#L510)
 
 <b>Edges that the node labels are not copied.</b>
@@ -496,7 +496,7 @@ On a node whose data is not in conflict, <b>`split` creates one new node with a 
 
 - ge: [splits no deletion off, nor a plain label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3669)
 - ge: [copies the types to the nodes that split makes](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L675)
-- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L785)
+- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L793)
 
 <b>A version argument is allowed only if it names the node's value.</b>
 
@@ -505,13 +505,13 @@ On a node whose data is not in conflict, <b>`split` creates one new node with a 
 Some edges stay on the original only and are not copied: <b>`merged-into` edges in either direction, and index entries</b>.
 
 - ge: [gives a copy no entry of the index, also in a dualized graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3724)
-- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L785)
+- app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L793)
 - model: [split and redirects](../../formalization/test_commands.py#L495) – 5 was merged into 1, and 1 is split. 5 still means one node.
 
 <b>`split` refuses a plain label with `split-plain-label`, with or without a conflict.</b>
 
 - ge: [splits no deletion off, nor a plain label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3669)
-- app: [split refuses plain labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1019)
+- app: [split refuses plain labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1031)
 - Not checked: The label in the tests has no conflict.
 
 <b>An edge it removes stays on the new node, whose copy has its own tag.</b>
@@ -568,7 +568,7 @@ After `sd`, `swd` or `vi`, <b>`ge` corrects the node's types if the content leav
 
 - ge: [deletes a node with every edge that it is part of](../../cli/src/DAL/Log/StoreSpec.hs#L174)
 - ge: [deletes a node's data with it, if it has any](../../cli/src/DAL/Log/StoreSpec.hs#L185)
-- app: [deleting a node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L638)
+- app: [deleting a node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L655)
 
 <b>If any target is a system node, `rmnf` deletes nothing.</b>
 

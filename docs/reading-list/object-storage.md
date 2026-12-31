@@ -94,7 +94,7 @@ The prefix is chosen in the sync configuration, <b>has no leading or trailing `/
 
 <b>Positions only serve to find segments.</b>
 
-- app: [segment with the changes of others](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L495) – A later program writes a segment with the changes of two others, and may delete those. All that are there are read, and each change counts once.
+- app: [segment with the changes of others](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L498) – A later program writes a segment with the changes of two others, and may delete those. All that are there are read, and each change counts once.
 - shared case: [more operations than positions](../../docs/storage-sync-vectors/operations.json#L3448) – Two operations at one position, as a later program can write that merges the segments one-operation and another-at-the-same-position.
 - shared case: [operations of two devices](../../docs/storage-sync-vectors/operations.json#L3299) – Whoever wrote them, and in any order.
 
@@ -115,7 +115,7 @@ The prefix is chosen in the sync configuration, <b>has no leading or trailing `/
 
 … <b>readers of version 1 never read it</b>.
 
-- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L919)
+- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L922)
 
 ## [Content-named objects and bookkeeping objects](../../docs/storage-sync-next/object-storage.md#content-named-objects-and-bookkeeping-objects)
 
@@ -139,7 +139,7 @@ A retried upload may put different bytes with the same plaintext there, because 
 <b>Every write of one is conditional</b>, which is what orders its versions (see Conditional writes).
 
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
-- app: [directory that keeps changing](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L511) – A bucket that refuses every write, as if others were faster each time.
+- app: [directory that keeps changing](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L514) – A bucket that refuses every write, as if others were faster each time.
 - model: [kept all, in formalization/tla/StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L69)
 - Not checked: The model assumes a readable initial object and two writers.
 
@@ -415,7 +415,7 @@ It <b>checks and performs each conditional write under a lock</b>.
 <b>Every write of a status or of the directory is conditional.</b>
 
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
-- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L532)
+- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L535)
 - model: [kept all, in formalization/tla/StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L69)
 
 It carries <b>`If-Match` with the ETag of the version that the writer last read or wrote</b>, or `If-None-Match: *` when it knows of none.
@@ -441,7 +441,7 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 <b>The writer reads the object again and decides by what it finds.</b>
 
 - app: [retired meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L289) – Another device's retirement of this one isn't undone.
-- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L532)
+- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L535)
 - model: [retired, in formalization/tla/StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L68)
 
 <b>409, 429 and server errors alone establish neither success nor a competing write.</b>
@@ -490,7 +490,7 @@ If the engine finds its own status absent, <b>it reads its own log and then crea
 
 For a directory addition, <b>add the id to the directory as read again</b>.
 
-- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L532)
+- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L535)
 - model: [kept all, in formalization/tla/StatusRetry.tla](../../formalization/tla/StatusRetry.tla#L69)
 
 <b>If the id is there already, that addition is done.</b>
@@ -527,27 +527,27 @@ A reader doesn't rely on that, since <b>a segment that a later program merges ca
 
 <b>A reader reads every segment that is listed, whatever others hold</b> (see Compaction and snapshots).
 
-- app: [segment with the changes of others](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L495)
+- app: [segment with the changes of others](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L498)
 
 Element 5 holds <b>each change as a CBOR byte string of its original encoding</b>, so that a reader can skip one alone.
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1667)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1684)
 - shared case: [operation not bytes](../../docs/storage-sync-vectors/operations.json#L3734) – An operation that isn't in a byte string.
 - shared case: [operations that dont apply](../../docs/storage-sync-vectors/operations.json#L3369) – One of an unknown version, one with an unknown key and an invalid one, before a valid one that applies. The bytes of all of them are kept.
 
 <b>Their order has no meaning for a reader.</b>
 
-- app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L862) – A change applies whatever is missing before it, and only once.
+- app: [any order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L879) – A change applies whatever is missing before it, and only once.
 - shared case: [edge removed](../../docs/storage-sync-vectors/merge.json#L53) – Without node tags, nothing is left.
 
 <b>An empty list is valid and holds nothing</b>, but no writer writes one.
 
-- app: [segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L888) – What a segment holds is recorded, also of changes that were there.
+- app: [segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L905) – What a segment holds is recorded, also of changes that were there.
 - shared case: [no operations](../../docs/storage-sync-vectors/operations.json#L3353) – It holds nothing. No writer writes it.
 
 … <b>no writer writes one</b>.
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1667)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1684)
 
 A segment's plaintext is <b>at most 4 GiB (4,294,967,296 bytes)</b>, and a larger segment is invalid.
 
@@ -587,7 +587,7 @@ It <b>opens a segment larger than 4 MiB into a temporary file in the engine's ca
 
 <b>Nothing of a segment reaches the database until it has opened whole and passed the checks below.</b>
 
-- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1322)
+- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1339)
 - app: [fetching](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteSegmentsTests.swift#L81)
 - Not checked: Envelope rejection and database exclusion are exercised separately.
 
@@ -612,11 +612,11 @@ Neither is a name under `ops/v1/` of <b>any other shape than Layout gives</b>, s
 
 The engine <b>skips it, never fetches it, and reports it once</b> with an `invalid segment` notice.
 
-- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L894)
+- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L897)
 
 It reports <b>at most five such names for each listing</b>, so that a bucket full of them doesn't flood the notices.
 
-- app: [many strange names](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L409) – Names that nothing should have are all reported in the end, and once.
+- app: [many strange names](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L412) – Names that nothing should have are all reported in the end, and once.
 
 Before taking anything from a segment, a reader <b>opens the envelope (see Encryption: Opening an envelope), which includes checking the name's tag prefix</b>.
 
@@ -695,7 +695,7 @@ If the plaintext isn't such an array, or <b>element 0 isn't a uint, a segment is
 
 <b>A reader takes nothing from a segment that fails a check</b>, and the engine adds an `invalid segment` notice.
 
-- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1322)
+- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1339)
 - shared case: [trailing byte](../../docs/storage-sync-vectors/operations.json#L2985)
 
 … <b>the engine adds an `invalid segment` notice</b>.
@@ -714,27 +714,25 @@ If the plaintext isn't such an array, or <b>element 0 isn't a uint, a segment is
 … <b>delete it in the bucket, and then run `ge sync repair` on every device</b>.
 
 - app: [segments that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L318)
-- Not checked: Only the repair instruction is asserted.
 
 <b>If only this device reports it, the downloads were probably damaged, and nothing should be deleted.</b>
 
-- app: [invalid segment is tried again](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L370) – A connection damaged two downloads of a good segment. The next complete listing has it fetched again, and the notice goes, also one from before a restart.
-- Not checked: Only the beginning of the advice is asserted.
+- app: [segments that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L318)
 
 A change without an id (see Operations: The id of a change) <b>is skipped alone, and the segment's other changes apply</b>.
 
-- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1322)
+- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1339)
 - shared case: [operations without an id](../../docs/storage-sync-vectors/operations.json#L3406) – An array, no bytes and a cut operation between two valid ones, which apply.
 - model: [a bucket that keeps everything](../../formalization/test_change_sets.py#L928)
 
 The engine adds <b>an `invalid change` notice that names the object</b>.
 
-- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1322)
+- app: [invalid segments and changes without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1339)
 
 <b>An unknown or invalid change with an id is kept</b> (see Unknown and invalid operations).
 
-- app: [invalid changes apply as nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1298)
-- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1085)
+- app: [invalid changes apply as nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1315)
+- app: [changes that wait for an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1102)
 
 From a segment that opens, but <b>whose format version is unknown, a reader takes nothing</b>, and the engine reports that an upgrade is needed.
 
@@ -751,24 +749,24 @@ A segment's name holds one plaintext, so while it runs an engine fetches an inva
 
 An object that opens as junk is <b>fetched once more in the same run</b>, and is invalid only if the second fetch gives junk too.
 
-- app: [damage from transit](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L452)
+- app: [damage from transit](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L455)
 
 … <b>invalid only if the second fetch gives junk too</b>.
 
 - app: [segments that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L318)
-- app: [damage from transit](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L452)
+- app: [damage from transit](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L455)
 
 Until then, junk counts as a failed download, <b>which is tried again at the next discovery</b>.
 
-- app: [damage from transit](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L452)
+- app: [damage from transit](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L455)
 
 <b>An invalid segment is fetched again at each complete listing.</b>
 
-- app: [invalid segment is tried again](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L370)
+- app: [invalid segment is tried again](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L373) – A connection damaged two downloads of a good segment. The next complete listing has it fetched again, and the notice goes, also one from before a restart.
 
 <b>The notice goes when it opens</b>, or when a complete listing no longer holds it.
 
-- app: [invalid segment is tried again](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L370)
+- app: [invalid segment is tried again](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L373)
 
 … <b>when a complete listing no longer holds it</b>.
 

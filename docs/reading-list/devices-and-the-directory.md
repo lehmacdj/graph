@@ -32,7 +32,7 @@
 
 Neither is needed to have the graph: every change is in a segment, and <b>a complete listing finds every segment</b>.
 
-- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L646) – What a refused upload left, and a log without a status.
+- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L649) – What a refused upload left, and a log without a status.
 
 ## [The status object](../../docs/storage-sync-next/devices-and-the-directory.md#the-status-object)
 
@@ -123,7 +123,7 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 
 <b>The previous id of a change that is invalid or waits for an update isn't used, so the list can hold more ids than it needs, which is harmless.</b>
 
-- app: [last IDs with an invalid change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2249) – What an invalid change names as its previous one doesn't count.
+- app: [last IDs with an invalid change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2266) – What an invalid change names as its previous one doesn't count.
 - Not checked: A change waiting for an upgrade is unchecked.
 
 <b>A writer names at most 50,000 ids, so that the status stays below 1 MiB.</b>
@@ -141,11 +141,11 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 
 So <b>readers take the list only as a hint about losses, never as proof that a device holds a change or that nothing is missing</b>.
 
-- app: [behind only if all its last IDs are held](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L983) – A device that names a change which isn't here can be ahead.
+- app: [behind only if all its last IDs are held](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L986) – A device that names a change which isn't here can be ahead.
 
 <b>Other devices then report it as missing or not sent yet.</b>
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L939) – A change that this device read and the bucket lost, and one that only a status names.
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L942) – A change that this device read and the bucket lost, and one that only a status names.
 
 <b>It is the status object's `LastModified`.</b>
 
@@ -227,7 +227,7 @@ So <b>readers take the list only as a hint about losses, never as proof that a d
 
 <b>The complete listing still finds its log.</b>
 
-- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L646)
+- app: [segments that nobody announced](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L649)
 
 ## [Who writes a status](../../docs/storage-sync-next/devices-and-the-directory.md#who-writes-a-status)
 
@@ -247,11 +247,11 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>Readers believe the bucket about other devices. They keep no record that overrides a status they can read.</b>
 
-- app: [retirement that is lost](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1063) – An old copy of the bucket was copied back, and a device that was stolen can sync again.
+- app: [retirement that is lost](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1066) – An old copy of the bucket was copied back, and a device that was stolen can sync again.
 
 <b>It then adds a `retirement lost` notice, which says that the user can retire it again.</b>
 
-- app: [retirement that is lost](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1063)
+- app: [retirement that is lost](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1066)
 
 <b>If a device's own retired status disappears before it has read it, the device goes on as a live one.</b>
 
@@ -361,10 +361,10 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 - app: [directory of another key](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L177) – While the directory is sealed with another key, nothing is sent or replaced, whatever makes the engine run. Afterwards it goes on by itself.
 
-<b>The text says that the user can merge into the graph that is there if they have its key, and otherwise delete the object, if nothing in the bucket is needed.</b>
+<b>The text says that the user can merge into the graph that is there if they have its key, and otherwise delete the object, if no other device syncs with the bucket and nothing in it is needed.</b>
 
 - app: [directory of another key is left alone](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L474)
-- Not checked: Two words of the text are checked, not what it says.
+- app: [names the settings instead of commands](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L555)
 
 <b>Retirements are not recorded in it</b>.
 
@@ -373,7 +373,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 <b>It must list every device id that has a status, retired or not, and no program removes one</b>: other devices would add it back.
 
 - app: [retires another](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L196)
-- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L532)
+- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L535)
 
 <b>A device writes its id into the directory when it joins, before its first status.</b>
 
@@ -387,7 +387,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>The complete listing lists `devices/v1/` and adds every id it finds that is missing.</b>
 
-- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L894)
+- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L897)
 
 <b>So does an engine that finds the directory missing or junk, except while `sync_state.first_sync_pending` is set (then it makes the first-sync check instead, see Encryption).</b>
 
@@ -396,11 +396,11 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>The directory's own name in the listing is not a device id.</b>
 
-- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L894)
+- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L897)
 
 <b>Any other name that isn't 32 lowercase hex digits is skipped, never fetched, and reported once.</b>
 
-- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L894)
+- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L897)
 - Not checked: That it is never fetched is checked only under `ops/v1/`.
 
 <b>A device without the graph's key writes neither the directory nor a status.</b>
@@ -409,8 +409,8 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>Every directory write is conditional, so when two devices add ids at once, the loser reads the directory again and adds its id to the new version</b> (see Object storage: Conditional writes).
 
-- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L532)
-- app: [directory that keeps changing](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L511) – A bucket that refuses every write, as if others were faster each time.
+- app: [simultaneous directory additions](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L535)
+- app: [directory that keeps changing](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L514) – A bucket that refuses every write, as if others were faster each time.
 
 ## [Device names](../../docs/storage-sync-next/devices-and-the-directory.md#device-names)
 
@@ -476,28 +476,28 @@ The short id of a device is <b>the first six hex digits of its device id</b>.
 <b>Names are shown trimmed</b>, and an empty name shows as the short id.
 
 - ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L548)
-- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L348) – Two that look the same get the first digits of their ids, and one without a name is shown by them alone.
+- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L365) – Two that look the same get the first digits of their ids, and one without a name is shown by them alone.
 
 … <b>an empty name shows as the short id</b>.
 
 - ge: **no test**
-- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L348)
+- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L365)
 
 <b>A device is labelled `<name>` when no other device in the local `device` table has the same name, retired devices included.</b>
 
 - ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L548)
-- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L348)
+- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L365)
 - Not checked: Retired names are unchecked.
 
 <b>Names are compared trimmed and in NFC, so two that look the same count as the same.</b>
 
 - ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L548)
-- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L348)
+- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L365)
 
 <b>Otherwise it is labelled `<name> (<short id>)`.</b>
 
 - ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L548)
-- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L348)
+- app: [names of devices](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L365)
 
 <b>A device with no `device` row, because no status has been read, is labelled by its short id alone.</b>
 
@@ -507,7 +507,7 @@ The short id of a device is <b>the first six hex digits of its device id</b>.
 <b>A row stays when the status is gone, so the name stays known there.</b>
 
 - ge: **no test**
-- app: [name of a lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1077)
+- app: [name of a lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1080)
 
 <b>`ge` labels its own device with its name followed by `(this device)`.</b>
 

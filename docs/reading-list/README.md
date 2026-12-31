@@ -11,11 +11,11 @@ What storage and sync and the language of paths promise, and what checks it. Eac
 | [Operations](operations.md) | 150 | 5 |
 | [Unknown and invalid operations](unknown-and-invalid-operations.md) | 38 | 2 |
 | [Merge semantics](merge-semantics.md) | 45 | 1 |
-| [Local database](local-database.md) | 99 | 2 |
+| [Local database](local-database.md) | 102 | 2 |
 | [Writing and applying changes](writing-and-applying-changes.md) | 109 | 7 |
 | [Copies and device identity](copies-and-device-identity.md) | 16 | 2 |
-| [Rebuilding and recovery](rebuilding-and-recovery.md) | 346 | 17 |
-| [Blobs](blobs.md) | 152 | 7 |
+| [Rebuilding and recovery](rebuilding-and-recovery.md) | 351 | 17 |
+| [Blobs](blobs.md) | 152 | 6 |
 | [Processes on one device](processes-on-one-device.md) | 93 | 17 |
 | [Object storage](object-storage.md) | 147 | 10 |
 | [Encryption](encryption.md) | 267 | 21 |
@@ -27,11 +27,11 @@ What storage and sync and the language of paths promise, and what checks it. Eac
 | [Commands that rearrange facts](commands-that-rearrange-facts.md) | 101 | 6 |
 | [Data conflicts in use](data-conflicts-in-use.md) | 59 | 3 |
 | [Imports, types and migration](imports-types-and-migration.md) | 87 | 3 |
-| [Commands and configuration](commands-and-configuration.md) | 101 | 15 |
+| [Commands and configuration](commands-and-configuration.md) | 103 | 15 |
 | [Commands and paths](commands.md) | 367 | 12 |
 | [The path language](path-language.md) | 279 | 1 |
-| **All** | **3031** | **155** |
+| **All** | **3041** | **154** |
 
-[Tests that no rule names](tests-that-no-rule-names.md): 1940.
+[Tests that no rule names](tests-that-no-rule-names.md): 1936.
 
 scripts/merge.sh makes these pages at each landing. Don't edit them.

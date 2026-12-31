@@ -38,7 +38,7 @@
 
 <b>Both may send the same unsent changes, and every reader takes them once.</b>
 
-- app: [segment with the changes of others](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L495) – A later program writes a segment with the changes of two others, and may delete those. All that are there are read, and each change counts once.
+- app: [segment with the changes of others](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L498) – A later program writes a segment with the changes of two others, and may delete those. All that are there are read, and each change counts once.
 - Not checked: The duplicates come from overlapping segments.
 
 <b>The device gets back what the bucket holds, its own changes included, like any other device's.</b>

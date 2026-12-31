@@ -2,15 +2,14 @@
 
 [The document](../../docs/storage-sync-next/blobs.md) · [All documents](README.md)
 
-<details><summary>7 of 152 rules have no test</summary>
+<details><summary>6 of 152 rules have no test</summary>
 
-- An import into a new graph and a backup are the exception: they build a hidden directory that nothing else opens, and may flush all of it at the end, before it gets its own name. [↓](#no-test-1)
-- This applies to local graphs too, since they may be synced later. [↓](#no-test-2)
-- It must do this before it commits the want. [↓](#no-test-3)
-- `ge` registers with `notify_register_file_descriptor`, so it can wait in GHC's I/O manager. [↓](#no-test-4)
-- The app waits 2 seconds instead, since its own engine may just be starting, and then says that sync isn't running (`sync-service-not-running`), whether … [↓](#no-test-5)
-- A running engine doesn't look for such files, since that would mean asking for every file again and again. [↓](#no-test-6)
-- Version 1 keeps all data and all blobs. [↓](#no-test-7)
+- This applies to local graphs too, since they may be synced later. [↓](#no-test-1)
+- It must do this before it commits the want. [↓](#no-test-2)
+- `ge` registers with `notify_register_file_descriptor`, so it can wait in GHC's I/O manager. [↓](#no-test-3)
+- The app waits 2 seconds instead, since its own engine may just be starting, and then says that sync isn't running (`sync-service-not-running`), whether … [↓](#no-test-4)
+- A running engine doesn't look for such files, since that would mean asking for every file again and again. [↓](#no-test-5)
+- Version 1 keeps all data and all blobs. [↓](#no-test-6)
 
 </details>
 
@@ -61,13 +60,13 @@
 <b>Rename it to `blobs/<aa>/<hash>`.</b>
 
 - ge: [blobs, in formalization/import/result.py](../../formalization/import/result.py#L85)
-- app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L753)
+- app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L770)
 - Not checked: The final path is checked, not atomic rename.
 
 <b>Flush `blobs/<aa>/` and `blobs/`, so that the rename is durable.</b>
 
 - ge: [writes no change that names a blob before the directory of blobs is flushed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2077)
-- app: [files that are there are flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L794) – Whoever stored a file may have been killed before it flushed the folder. A folder that can't be opened for that, but whose files can, shows that it is done.
+- app: [files that are there are flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L811) – Whoever stored a file may have been killed before it flushed the folder. A folder that can't be opened for that, but whose files can, shows that it is done.
 - other check: [check kills, in formalization/engine/swift/Power.swift](../../formalization/engine/swift/Power.swift#L34)
 - Not checked: For ge, not of `blobs/<aa>/`.
 
@@ -79,7 +78,7 @@
 <b>Check, inside the transaction that refers to the blob, that the graph's path still leads to the database file that this program has open.</b>
 
 - ge: [writes nothing while another graph is at its path, where a file would go](../../cli/src/DAL/Log/StoreSpec.hs#L640)
-- app: [directory moved away](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L222) – Its database goes with the directory, but a file would go to the graph that is at the path now, so nothing is written until the directory is back.
+- app: [directory moved away](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L230) – Its database goes with the directory, but a file would go to the graph that is at the path now, so nothing is written until the directory is back.
 - Not checked: The tests replace the path before the edit, not during the transaction.
 
 <b>Only then commit that transaction.</b>
@@ -93,7 +92,7 @@
 
 - ge: [stores several, also the same one twice, or none if one can't be written](../../cli/src/DAL/Log/Blobs.hs#L481)
 - ge: [gives no file its name before all of them are flushed](../../cli/src/DAL/Log/Blobs.hs#L511)
-- app: [no names before the contents are flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#L94) – If the contents can't be flushed, none gets its name.
+- app: [no names before the contents are flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#L105) – If the contents can't be flushed, none gets its name.
 
 <b>No file gets its name before its content is on stable storage.</b>
 
@@ -101,20 +100,22 @@
 - app: [no name before the content is flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#L12)
 - other check: [check kills, in formalization/engine/swift/Power.swift](../../formalization/engine/swift/Power.swift#L34)
 
-<a name="no-test-1"></a>An import into a new graph and a backup are the exception: <b>they build a hidden directory that nothing else opens, and may flush all of it at the end, before it gets its own name</b>.
+An import into a new graph, a backup and a rebuild into a new directory are the exception: <b>they build a hidden directory that nothing else opens, and may flush all of it at the end, before it gets its own name</b>.
 
 - ge: **no test**
-- other check: [import and backup](../../formalization/flushes/check.py#L125)
+- app: [flushes the names of the files](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L344) – Else a loss of power could take files of a graph that was called whole, after the user has deleted the old one. Here the folder of a file can't be opened for a flush, while files can be made and found in it.
+- other check: [import and backup](../../formalization/flushes/check.py#L175)
+- other check: [rebuild into](../../formalization/flushes/check.py#L182)
 
 <b>If the check fails, the program refuses the edit with a readable error (`graph-moved`), and the graph has to be opened again.</b>
 
 - ge: [writes nothing while another graph is at its path, where a file would go](../../cli/src/DAL/Log/StoreSpec.hs#L640)
-- app: [directory moved away](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L222)
+- app: [directory moved away](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L230)
 - Not checked: The error code is checked, not the instruction to reopen.
 
 <b>The engine checks in the same way before it records a downloaded file or change as received</b>.
 
-- app: [directory moved away](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L222)
+- app: [directory moved away](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L230)
 - Not checked: Receiving a file is unchecked.
 
 <b>Blob files are immutable.</b>
@@ -130,14 +131,14 @@
 <b>If a version without inline content names a hash with the wrong size, readers accept the file and use its real length once they have it.</b>
 
 - ge: **no test**
-- app: [wrong sizes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L446) – The hash alone decides whether a file is right.
-- app: [restates the length of the file](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L900) – A new change gives the length of the file, whatever the old one said.
+- app: [wrong sizes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L454) – The hash alone decides whether a file is right.
+- app: [restates the length of the file](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L908) – A new change gives the length of the file, whatever the old one said.
 
 <b>A file whose content doesn't match its name counts as absent, for uploads, wants and readers alike, and is replaced.</b>
 
 - ge: [takes a damaged file for none, and replaces it](../../cli/src/DAL/Log/Blobs.hs#L535)
-- app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L753)
-- app: [writes no length of a damaged file](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L920) – Other devices would take the wrong length from the log for good.
+- app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L770)
+- app: [writes no length of a damaged file](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L928) – Other devices would take the wrong length from the log for good.
 - app: [replaces a damaged file](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1162)
 - app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1248) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
 
@@ -175,7 +176,7 @@
 <b>A version with inline content needs no blob.</b>
 
 - ge: **no test**
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1667)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1684)
 
 <b>Clients read the content from `data.inline` if it is there, and from the blob otherwise.</b>
 
@@ -187,14 +188,14 @@
 - ge: [says that a node's data is damaged when the database has other bytes](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L352)
 - ge: [takes no text from bytes that aren't what their hash says](../../cli/src/DAL/Log/LabelsSpec.hs#L117)
 - app: [damaged data in the database](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#L57)
-- app: [damaged versions are not kept](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L824) – Whoever keeps a version of a conflict hears that it is damaged, and nothing changes.
+- app: [damaged versions are not kept](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L832) – Whoever keeps a version of a conflict hears that it is damaged, and nothing changes.
 - app: [data that is damaged in the database](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L247) – It is never shown as the data.
 - Not checked: In ge, reading and copying are tried, not keeping.
 
 <b>If several current versions have the same content, clients use one whose inline bytes are intact.</b>
 
 - ge: [reads and copies a good version of a content when another one is damaged](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L360)
-- app: [an intact version is used](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L848) – Two devices can have set the same data, and the database can have wrong bytes for one.
+- app: [an intact version is used](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L856) – Two devices can have set the same data, and the database can have wrong bytes for one.
 
 <b>If all of them are damaged, a blob file with the hash isn't used instead: it may be missing, and a copy that has only the hash would replace bytes that a rebuild brings back.</b>
 
@@ -209,7 +210,7 @@
 <b>Writers include inline content by default when the content is at most 1 KiB.</b>
 
 - ge: [keeps content over 1 KiB as a blob, named by SHA-256](../../cli/src/DAL/Log/Blobs.hs#L473)
-- app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L753)
+- app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L770)
 
 <b>It covers copies by hash too: `mg`, `sd p`, `swd p` and `split` take the content from the source's `data.inline`, so they don't read a blob.</b>
 
@@ -220,7 +221,7 @@
 <b>Writers refer to a hash only if they hold its blob or if the hash is current.</b>
 
 - ge: **no test**
-- app: [keeps no version that is gone](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L945) – Only a file that is here or that the bucket has may be named.
+- app: [keeps no version that is gone](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L953) – Only a file that is here or that the bucket has may be named.
 
 ## [Uploading](../../docs/storage-sync-next/blobs.md#uploading)
 
@@ -242,7 +243,7 @@
 
 <b>Inline content is never uploaded as a blob by default.</b>
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1667)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1684)
 - Not checked: The segment excludes inline blobs but the test does not inspect the bucket.
 
 <b>The engine checks with HEAD which blobs of the changes that aren't sent are missing, and uploads them beside its other work.</b>
@@ -335,7 +336,6 @@ Only the changes that need this file wait, since uploading them without it would
 
 - app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
 - app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L726) – Junk, objects of a newer version and names of nothing are neither replaced nor deleted, and the repair ends.
-- Not checked: Only repair of a damaged remote file is checked.
 
 The error names the object, and says: <b>if the file still opens on another device, delete the object in the bucket, then run the repair on that device</b>.
 
@@ -485,14 +485,14 @@ That stays so if a HEAD fails later, but <b>one that has failed only at the HEAD
 <b>Both writers refuse content above 4 GiB (4,294,967,296 bytes) before they store it, with a readable error that keeps the code `blob-too-large`.</b>
 
 - ge: [refuses a file above the largest size before it copies any of it](../../cli/src/DAL/Log/Blobs.hs#L525)
-- app: [refuses too large content before copying it](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L777) – Not even the folder is made, which comes before the first byte of a copy.
-- Not checked: In ge, only the import of node files is tried.
+- app: [refuses too large content before copying it](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L794) – Not even the folder is made, which comes before the first byte of a copy.
+- Not checked: In ge, only the import of node files is tried. No test has a file that grows beyond the limit while it is copied.
 
 <b>`:import` of a folder looks at the size of every file first, and refuses the whole import, naming each such file, before it stores anything.</b>
 
 - ge: [refuses :import of files above 4 GiB, and names them all, before it reads or stores one](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1191)
 
-<a name="no-test-2"></a><b>This applies to local graphs too, since they may be synced later.</b>
+<a name="no-test-1"></a><b>This applies to local graphs too, since they may be synced later.</b>
 
 - **Nothing checks this.**
 - Not checked: The writers have one limit for both kinds of graph, so no test tells them apart.
@@ -521,7 +521,7 @@ That stays so if a HEAD fails later, but <b>one that has failed only at the HEAD
 <b>On a local graph, a missing blob is damage, and reading it gives a readable error.</b>
 
 - ge: [takes a missing blob of a graph that isn't synced for damage](../../cli/src/DAL/Log/Wants.hs#L293)
-- app: [a local graph wants nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L369)
+- app: [a local graph wants nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L386)
 - Not checked: The codes are checked, not the explanations.
 
 <b>`pinned` has these bits, which can be combined</b>:
@@ -548,7 +548,7 @@ That stays so if a HEAD fails later, but <b>one that has failed only at the HEAD
 - app: [inline content is not pinned](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1213)
 - Not checked: Only pinning is tried.
 
-<a name="no-test-3"></a><b>It must do this before it commits the want.</b>
+<a name="no-test-2"></a><b>It must do this before it commits the want.</b>
 
 - **Nothing checks this.**
 - Not checked: Not tested: a mistake shows only if the engine answers between the two steps.
@@ -577,7 +577,7 @@ That stays so if a HEAD fails later, but <b>one that has failed only at the HEAD
 - app: **no test**
 - Not checked: Neither the initial check nor the default thirty seconds is isolated.
 
-<a name="no-test-4"></a><b>`ge` registers with `notify_register_file_descriptor`, so it can wait in GHC's I/O manager.</b>
+<a name="no-test-3"></a><b>`ge` registers with `notify_register_file_descriptor`, so it can wait in GHC's I/O manager.</b>
 
 - **Nothing checks this.**
 - Not checked: It says how, not what. The tests of waiting would fail without it.
@@ -609,7 +609,7 @@ That stays so if a HEAD fails later, but <b>one that has failed only at the HEAD
 - ge: [notices that the engine stops, and goes on with another](../../cli/src/DAL/Log/Wants.hs#L238)
 - app: **no test**
 
-<a name="no-test-5"></a><b>The app waits 2 seconds instead, since its own engine may just be starting</b>, and then says that sync isn't running (`sync-service-not-running`), whether …
+<a name="no-test-4"></a><b>The app waits 2 seconds instead, since its own engine may just be starting</b>, and then says that sync isn't running (`sync-service-not-running`), whether …
 
 - **Nothing checks this.**
 - Not checked: No test looks at how long, or at the text.
@@ -728,7 +728,7 @@ If the bucket can't be reached, <b>a client's want records that at once, and the
 <b>A damaged one is found when a program reads it, and by `ge backup`.</b>
 
 - ge: [leaves out damaged and unreadable files, and copies the rest](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L218)
-- app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L753)
+- app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L770)
 
 Files that have disappeared: <b>when an engine starts, and when a client turns the setting on, also if it is on already, `present_at` is cleared for each file that isn't there any more, so that the engine downloads it again.</b>
 
@@ -740,7 +740,7 @@ Files that have disappeared: <b>when an engine starts, and when a client turns t
 - ge: [where a synced graph lacks files](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L213)
 - ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
 
-<a name="no-test-6"></a><b>A running engine doesn't look for such files, since that would mean asking for every file again and again.</b>
+<a name="no-test-5"></a><b>A running engine doesn't look for such files, since that would mean asking for every file again and again.</b>
 
 - **Nothing checks this.**
 - Not checked: That it does nothing isn't checked.
@@ -796,8 +796,8 @@ Files that have disappeared: <b>when an engine starts, and when a client turns t
 
 <b>Those that have arrived are stored as a group: all their contents are durable before the first name, and all names before the transaction that marks them.</b>
 
-- app: [no names before the contents are flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#L94)
-- app: [flushes the names last](../../Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#L77) – A transaction may refer to a file only once its name is durable, also if another program has made it.
+- app: [no names before the contents are flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#L105)
+- app: [flushes the names last](../../Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#L88) – A transaction may refer to a file only once its name is durable, also if another program has made it.
 - other check: [check kills, in formalization/engine/swift/Power.swift](../../formalization/engine/swift/Power.swift#L34)
 
 <b>A client's file goes first, and is stored without waiting for a group.</b>
@@ -822,7 +822,7 @@ Files that have disappeared: <b>when an engine starts, and when a client turns t
 
 ## [Collection and eviction](../../docs/storage-sync-next/blobs.md#collection-and-eviction)
 
-<a name="no-test-7"></a><b>Version 1 keeps all data and all blobs.</b>
+<a name="no-test-6"></a><b>Version 1 keeps all data and all blobs.</b>
 
 - **Nothing checks this.**
 - Not checked: No test looks for a deletion. The programs have no code for it.

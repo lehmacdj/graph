@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-1940 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+1936 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -2324,10 +2324,10 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift: 2 of 6</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift: 2 of 7</summary>
 
-- [stores several](../../Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#L55)
-- [gone meanwhile](../../Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#L86)
+- [stores several](../../Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#L66)
+- [gone meanwhile](../../Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#L97)
 
 </details>
 
@@ -2337,29 +2337,28 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift: 21 of 28</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift: 20 of 28</summary>
 
-- [rebuild in place names a wrong length](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L370)
-- [uploads beside a wrong length](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L383)
-- [unsent index with a wrong length](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L392)
-- [nothing to read](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L409)
-- [random damage](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L427)
-- [damaged keys of inner pages](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L502)
-- [damaged number of a row](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L524)
-- [damaged number of a row without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L534)
-- [damaged number in the index](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L548)
-- [damaged order of the index](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L558)
-- [number of a lost row](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L683)
-- [older graph](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L709)
-- [gap of an older graph](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L719)
-- [types of the values of a row](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L747)
-- [small damage](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L768)
-- [what was uploaded](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L815)
-- [whether a damaged change was uploaded](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L846)
-- [keeps its lock](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L879)
-- [what is in the WAL](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L896)
-- [goes on after the last change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L910)
-- [reads in parts](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L926)
+- [rebuild in place names a wrong length](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L393)
+- [uploads beside a wrong length](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L406)
+- [unsent index with a wrong length](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L415)
+- [nothing to read](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L432)
+- [random damage](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L450)
+- [damaged keys of inner pages](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L525)
+- [damaged number of a row](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L547)
+- [damaged number of a row without an ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L557)
+- [damaged order of the index](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L587)
+- [number of a lost row](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L712)
+- [older graph](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L738)
+- [gap of an older graph](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L748)
+- [types of the values of a row](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L776)
+- [small damage](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L797)
+- [what was uploaded](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L844)
+- [whether a damaged change was uploaded](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L875)
+- [keeps its lock](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L908)
+- [what is in the WAL](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L925)
+- [goes on after the last change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L939)
+- [reads in parts](../../Nodal/GraphKit/Tests/GraphLogStoreTests/DamagedLogTests.swift#L955)
 
 </details>
 
@@ -2381,12 +2380,12 @@
 <details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift: 7 of 55</summary>
 
 - [times of neighbors](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L32)
-- [edges without a text name no type](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L270)
-- [damaged index of data](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L373)
-- [damaged node ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L404)
-- [labels of a view](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L505)
-- [a view reads its plain labels together](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L531)
-- [summaries](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L746)
+- [edges without a text name no type](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L278)
+- [damaged index of data](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L381)
+- [damaged node ID](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L412)
+- [labels of a view](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L513)
+- [a view reads its plain labels together](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L539)
+- [summaries](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L754)
 
 </details>
 
@@ -2402,25 +2401,25 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift: 17 of 106</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift: 17 of 107</summary>
 
 - [writes nothing without a mode](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L17)
-- [a refused edit leaves the others](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L284)
-- [bytes that change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L316)
-- [read only](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L426)
-- [removing what the change added](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L482)
-- [devices of a pass that fails](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1199)
-- [free space is read again](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1279)
-- [waiting changes are found by an index](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1291)
-- [own changes from the bucket](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1345)
-- [joining](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1356)
-- [gives up in passing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1424)
-- [asks until its limit](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1446)
-- [receiving can be cancelled](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1943)
-- [every segment is recorded](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2230)
-- [holds back damaged changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2278)
-- [files of unknown changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2321)
-- [holds back changes on corrupt pages](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2336)
+- [a refused edit leaves the others](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L301)
+- [bytes that change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L333)
+- [read only](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L443)
+- [removing what the change added](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L499)
+- [devices of a pass that fails](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1216)
+- [free space is read again](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1296)
+- [waiting changes are found by an index](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1308)
+- [own changes from the bucket](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1362)
+- [joining](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1373)
+- [gives up in passing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1441)
+- [asks until its limit](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1463)
+- [receiving can be cancelled](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1960)
+- [every segment is recorded](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2247)
+- [holds back damaged changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2295)
+- [files of unknown changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2338)
+- [holds back changes on corrupt pages](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2353)
 
 </details>
 
@@ -2429,7 +2428,7 @@
 - [shows until a rebuild gives it up](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L36)
 - [of a removed node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L50)
 - [of a removal](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L63)
-- [given up before the numbers](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L111)
+- [given up before the numbers](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L114)
 
 </details>
 
@@ -2451,7 +2450,7 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift: 17 of 18</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift: 14 of 22</summary>
 
 - [names a lost file](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L115)
 - [unreadable folder](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L126)
@@ -2459,17 +2458,14 @@
 - [what the old device was](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L156)
 - [file that may not be uploaded](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L177)
 - [edited meanwhile](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L189)
-- [refuses a target](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L201)
-- [says how much space it needs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L232)
-- [leaves nothing behind](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L251)
-- [killed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L270)
-- [something comes to the target meanwhile](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L298)
-- [the graph is replaced meanwhile](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L311)
-- [length that cannot be](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L327)
-- [no list of the changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L334)
-- [nothing can be read](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L352)
-- [id that is lost](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L369)
-- [in maintenance](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L383)
+- [says how much space it needs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L235)
+- [its own name cannot be flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L368)
+- [the graph is replaced meanwhile](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L397)
+- [length that cannot be](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L413)
+- [no list of the changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L420)
+- [nothing can be read](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L438)
+- [id that is lost](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L455)
+- [in maintenance](../../Nodal/GraphKit/Tests/GraphLogStoreTests/RebuildIntoTests.swift#L469)
 
 </details>
 
@@ -2637,13 +2633,13 @@
 
 - [goes on after failures](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L143)
 - [count that fell and rose](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L304)
-- [segment that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L348)
-- [joining device is not listed](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L428)
-- [lists at once what is gone](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L534)
-- [answers between failures](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L557)
-- [memory is bounded](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L621)
-- [listing that fails halfway](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L752)
-- [directory of another key in a listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L851)
+- [segment that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L351)
+- [joining device is not listed](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L431)
+- [lists at once what is gone](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L537)
+- [answers between failures](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L560)
+- [memory is bounded](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L624)
+- [listing that fails halfway](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L755)
+- [directory of another key in a listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L854)
 
 </details>
 
@@ -2932,10 +2928,10 @@
 
 <details><summary>Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift: 4 of 10</summary>
 
-- [starts no service on IOS](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L101)
-- [errors stay apart](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L106)
-- [rebuilding](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L164)
-- [tells the connection from the bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L327)
+- [starts no service on IOS](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L102)
+- [errors stay apart](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L107)
+- [rebuilding](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L165)
+- [tells the connection from the bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L328)
 
 </details>
 
@@ -2980,16 +2976,16 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift: 4 of 10</summary>
+<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift: 4 of 13</summary>
 
-- [logs what the status cannot say](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L187)
-- [ends downloads](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L239)
-- [late hurry](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L325)
-- [damaged graph stays stopped](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L380)
+- [logs what the status cannot say](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L206)
+- [ends downloads](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L340)
+- [late hurry](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L426)
+- [damaged graph stays stopped](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L481)
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift: 16 of 18</summary>
+<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift: 15 of 18</summary>
 
 - [configures and moves](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L57)
 - [add comes too late](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L85)
@@ -3006,7 +3002,6 @@
 - [cancellation is no failure](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L451)
 - [status for the app](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L490)
 - [stores entered credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L516)
-- [names the settings instead of commands](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L555)
 
 </details>
 
@@ -3055,7 +3050,7 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift: 32 of 110</summary>
+<details><summary>Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift: 32 of 111</summary>
 
 - [add refuses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L243)
 - [a folder without permission is no graph of node files](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L287)
@@ -3077,18 +3072,18 @@
 - [says that the service has no credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1891)
 - [warns of a protected folder](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1910)
 - [dismisses](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1954)
-- [requests that are refused](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2194)
-- [says how to forget a deleted graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2246)
-- [a recovery is no engine](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2376)
-- [retires beside a newer program](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2503)
-- [interrupted before the listing](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2543)
-- [interrupted during the write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2576)
-- [waits for changes](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2617)
-- [paused meanwhile](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2653)
-- [recovery stops only its graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2705)
-- [credentials that cannot be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2733)
-- [paused during another join](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2936)
-- [request of another database](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L3363)
+- [requests that are refused](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2224)
+- [says how to forget a deleted graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2276)
+- [a recovery is no engine](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2406)
+- [retires beside a newer program](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2533)
+- [interrupted before the listing](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2573)
+- [interrupted during the write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2606)
+- [waits for changes](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2647)
+- [paused meanwhile](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2683)
+- [recovery stops only its graph](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2735)
+- [credentials that cannot be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2763)
+- [paused during another join](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2966)
+- [request of another database](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L3393)
 
 </details>
 
@@ -3134,12 +3129,13 @@
 
 </details>
 
-<details><summary>Nodal/NodalTests/GeometryTests.swift: 4 of 4</summary>
+<details><summary>Nodal/NodalTests/GeometryTests.swift: 5 of 5</summary>
 
 - [unit point point conversion](../../Nodal/NodalTests/GeometryTests.swift#L37)
 - [vector arithmetic](../../Nodal/NodalTests/GeometryTests.swift#L42)
 - [rect center round trip](../../Nodal/NodalTests/GeometryTests.swift#L46)
 - [unit point relative to degenerate rect](../../Nodal/NodalTests/GeometryTests.swift#L54)
+- [a flow keeps what is too wide in its width](../../Nodal/NodalTests/GeometryTests.swift#L65)
 
 </details>
 
@@ -3209,7 +3205,7 @@
 
 </details>
 
-<details><summary>Nodal/NodalTests/SyncSettingsTests.swift: 23 of 36</summary>
+<details><summary>Nodal/NodalTests/SyncSettingsTests.swift: 23 of 37</summary>
 
 - [looks](../../Nodal/NodalTests/SyncSettingsTests.swift#L119)
 - [stops waiting for a look](../../Nodal/NodalTests/SyncSettingsTests.swift#L155)
@@ -3217,23 +3213,23 @@
 - [asks before it goes on](../../Nodal/NodalTests/SyncSettingsTests.swift#L251)
 - [can stop waiting](../../Nodal/NodalTests/SyncSettingsTests.swift#L300)
 - [ends with its screen](../../Nodal/NodalTests/SyncSettingsTests.swift#L350)
-- [begins one action at a time](../../Nodal/NodalTests/SyncSettingsTests.swift#L445)
-- [says that it waits for the configuration](../../Nodal/NodalTests/SyncSettingsTests.swift#L464)
-- [opens a graph again](../../Nodal/NodalTests/SyncSettingsTests.swift#L487)
-- [rebuilds a graph that damage keeps from opening](../../Nodal/NodalTests/SyncSettingsTests.swift#L533)
-- [says what is left of a graph whose database cannot be opened](../../Nodal/NodalTests/SyncSettingsTests.swift#L556)
-- [keeps no secret](../../Nodal/NodalTests/SyncSettingsTests.swift#L570)
-- [begins only with accepted credentials](../../Nodal/NodalTests/SyncSettingsTests.swift#L602)
-- [hidden screen stores no credentials](../../Nodal/NodalTests/SyncSettingsTests.swift#L642)
-- [finds the region without an entry](../../Nodal/NodalTests/SyncSettingsTests.swift#L672)
-- [asks azure only for ASAS](../../Nodal/NodalTests/SyncSettingsTests.swift#L682)
-- [leaves out credentials that no field shows](../../Nodal/NodalTests/SyncSettingsTests.swift#L689)
-- [says why stored credentials cannot be read](../../Nodal/NodalTests/SyncSettingsTests.swift#L700)
-- [marks a copied key code as secret](../../Nodal/NodalTests/SyncSettingsTests.swift#L748)
-- [a secret field takes a pasted code](../../Nodal/NodalTests/SyncSettingsTests.swift#L817)
-- [secrets go with their fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L952)
-- [shows no key code that was hidden](../../Nodal/NodalTests/SyncSettingsTests.swift#L979)
-- [cleans what is entered](../../Nodal/NodalTests/SyncSettingsTests.swift#L1003)
+- [begins one action at a time](../../Nodal/NodalTests/SyncSettingsTests.swift#L484)
+- [says that it waits for the configuration](../../Nodal/NodalTests/SyncSettingsTests.swift#L503)
+- [opens a graph again](../../Nodal/NodalTests/SyncSettingsTests.swift#L526)
+- [rebuilds a graph that damage keeps from opening](../../Nodal/NodalTests/SyncSettingsTests.swift#L572)
+- [says what is left of a graph whose database cannot be opened](../../Nodal/NodalTests/SyncSettingsTests.swift#L595)
+- [keeps no secret](../../Nodal/NodalTests/SyncSettingsTests.swift#L609)
+- [begins only with accepted credentials](../../Nodal/NodalTests/SyncSettingsTests.swift#L641)
+- [hidden screen stores no credentials](../../Nodal/NodalTests/SyncSettingsTests.swift#L681)
+- [finds the region without an entry](../../Nodal/NodalTests/SyncSettingsTests.swift#L711)
+- [asks azure only for ASAS](../../Nodal/NodalTests/SyncSettingsTests.swift#L721)
+- [leaves out credentials that no field shows](../../Nodal/NodalTests/SyncSettingsTests.swift#L728)
+- [says why stored credentials cannot be read](../../Nodal/NodalTests/SyncSettingsTests.swift#L739)
+- [marks a copied key code as secret](../../Nodal/NodalTests/SyncSettingsTests.swift#L787)
+- [a secret field takes a pasted code](../../Nodal/NodalTests/SyncSettingsTests.swift#L856)
+- [secrets go with their fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L998)
+- [shows no key code that was hidden](../../Nodal/NodalTests/SyncSettingsTests.swift#L1025)
+- [cleans what is entered](../../Nodal/NodalTests/SyncSettingsTests.swift#L1049)
 
 </details>
 
