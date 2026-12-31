@@ -26,7 +26,7 @@ The process with an exclusive `flock` on `<graph>/sync.lock` is the engine. It s
 - Only the service waits to become the engine when another one exits. Any other process that can't take the lock doesn't wait for it, apart from a recovery and `ge sync pause`, which wait a limited time (see Rebuilding and recovery: Running a recovery).
 - **Is an engine running?** A client tests the lock with `LOCK_SH | LOCK_NB`. The test uses a shared lock so that two clients testing at once don't take each other for an engine. If it gets the lock, no engine is running, and it releases the lock at once. On a synced graph, `ge` then warns that its changes aren't being uploaded, and says how many changes aren't sent. This needs no heartbeat, since the kernel keeps the state of the lock.
 - A client that waits for a blob may also wait for a shared lock, to learn when the engine stops. As soon as it has the lock, it releases it. An engine that doesn't wait for the lock retries briefly, because a client may hold it for that instant.
-- **Hand-over time.** A client may get the shared lock before a service that is waiting to take over, even when one is there. After the engine stops, a client therefore waits 1 second for another engine before it decides that none is running.
+- **Hand-over time.** A client may get the shared lock before a service that is waiting to take over, even when one is there. After the engine stops, a client therefore waits 1 second for another engine before it decides that none is running. The app waits longer (see Blobs: Wants and pins).
 
 | Process | Role |
 |---|---|

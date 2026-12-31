@@ -659,6 +659,12 @@ ge = ["cli/src/DAL/Log/Wants.hs#notices that the engine stops, and goes on with 
 
 [[rule]]
 section = "wants-and-pins"
+text = "The app waits 2 seconds instead, since its own engine may just be starting"
+ge = "-"
+gap = "No test looks at how long, or at the text."
+
+[[rule]]
+section = "wants-and-pins"
 text = "A timeout or a recorded error fails with a readable message that keeps the underlying error."
 ge = [
   "cli/src/DAL/Log/Wants.hs#fails with what the engine recorded, and asks again",

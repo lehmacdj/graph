@@ -174,8 +174,13 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#removalWi
 
 [[rule]]
 section = "semantic-labels"
-text = "A name is never a plain label node."
+text = "Our commands and our app never make a plain label node a name."
 gap = "No test looks at what kind of node a name is."
+
+[[rule]]
+section = "semantic-labels"
+text = "No program refuses one that a user makes by hand, and it is shown like any name."
+gap = "Only run by hand, with ge."
 
 [[rule]]
 section = "semantic-labels"

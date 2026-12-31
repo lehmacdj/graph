@@ -44,7 +44,7 @@ The membership edge and the text are written only for a new node: they only make
 
 A semantic label is primarily its node id, not its name. Several semantic labels may share a name, such as "author", with different meanings. The meaning comes from the programs that know the label, or from a description attached to it.
 
-- **Names** are nodes: `S -name-> N`, where `name` is the system label and `N`'s data is the text. A name is never a plain label node. That would not be enough for names in several languages, and it would tie the name to whatever else is attached to the plain label.
+- **Names** are nodes: `S -name-> N`, where `name` is the system label and `N`'s data is the text. Our commands and our app never make a plain label node a name. That would not be enough for names in several languages, and it would tie the name to whatever else is attached to the plain label. No program refuses one that a user makes by hand, and it is shown like any name.
 - A label may have several names. The one shown is the first known name in code point order.
 - Renaming a label means editing the data of its name node. Every edge that uses the label then shows the new name. Concurrent renames are a data conflict on the name node.
 - **Names are only for display.** A name never makes a text find its node. Only an index entry does (see The label index). Finding nodes by name is what tags are for.

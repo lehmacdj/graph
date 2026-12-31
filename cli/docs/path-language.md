@@ -587,7 +587,7 @@ $ tag ~(~g & ~h)/m/%all(*) t
 
 ### 3.1 A product may not copy a meeting point
 
-The product rule copies a conjunct whole, with the joins in it. Where such a join is a node that several walks meet at or leave from, the copies have no clear meaning: should the walks of one copy meet those of the other? Rather than define that, the language refuses the path. Every command refuses the whole path before it reads or edits the graph for it (`CopiedMeetingPoint`), also when it is the argument of a `%targets(…)`, and TAB completion offers nothing for it. What has happened by then stays: the directives of the path are expanded first, so a URL in it is imported already, and the commands before this one on a `;` line and the earlier targets of an `at` have run ([commands.md](commands.md#6-when-a-command-fails)).
+The product rule copies a conjunct whole, with the joins in it. Where such a join is a node that several walks meet at or leave from, the copies have no clear meaning: should the walks of one copy meet those of the other? Rather than define that, the language refuses the path. Every command refuses the whole path before it reads or edits the graph for it (`CopiedMeetingPoint`), also when it is the argument of a `%targets(…)`, and TAB completion offers nothing for it. What has happened by then stays: the commands before this one on a `;` line and the earlier targets of an `at` have run ([commands.md](commands.md#6-when-a-command-fails)). The directives of the path are expanded first, so on a graph of node files a URL in it is imported already. On a SQLite graph that import goes with the command ([2.7](commands.md#27-history-and-urls)).
 
 The rule is about the path with its products written out (2.4):
 

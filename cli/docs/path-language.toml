@@ -1293,7 +1293,7 @@ ge = ["cli/src/Models/Completion.hs#ls (a & b)/(((c & y) | k)/@/e & d)/"]
 
 [[rule]]
 section = "31-a-product-may-not-copy-a-meeting-point"
-text = "the directives of the path are expanded first, so a URL in it is imported already"
+text = "The directives of the path are expanded first, so on a graph of node files a URL in it is imported already."
 gap = "No test has a URL in a path that is refused."
 
 [[rule]]

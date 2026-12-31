@@ -76,6 +76,7 @@ Every row has at least one bit set. A blob that is neither pinned nor wanted has
 
 - If no engine is running, the client fails at once: "can't download the data: the sync service isn't running" (`sync-service-not-running`). The want stays, so the next engine that runs downloads the blob.
 - If the engine stops while the client waits, the client waits for the hand-over time (see Processes on one device). If the blob still hasn't come and no engine holds the lock, it fails: "the sync service stopped before it downloaded it" (`sync-service-stopped`). If another engine holds the lock, the client goes on waiting for it.
+- The app waits 2 seconds instead, since its own engine may just be starting, and then says that sync isn't running (`sync-service-not-running`), whether or not an engine was there before. [AGENT CHOICE: engine-wait-in-the-app] It goes on following the file, and shows it as soon as it comes.
 - A timeout or a recorded error fails with a readable message that keeps the underlying error.
 - Wanting is a write, so clients can't want blobs while `maintenance` is set.
 
