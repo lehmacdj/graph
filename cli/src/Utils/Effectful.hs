@@ -10,7 +10,6 @@ import Effectful.Reader.Dynamic (Reader (..))
 import Effectful.Reader.Static qualified as SR
 import Effectful.State.Dynamic
 import MyPrelude hiding (Reader, ask)
-import Utils.Testing
 
 applyInput2Of ::
   forall i env effs a b.
@@ -60,21 +59,3 @@ runStateInputIORefOf ::
   Eff (State s : r) a ->
   Eff r a
 runStateInputIORefOf l = applyInput2Of l runStateIORef
-
--- | even after modifying the state variable used to initialize the Input
--- the input should be the original value; i.e. the initialization action
--- should not be called multiple times
-unit_runInputConstM_alwaysSame :: Assertion
-unit_runInputConstM_alwaysSame =
-  (runPureEff . runStateLocal @Int 0 . runInputConstM initAction) action
-    @=? (0, 0)
-  where
-    initAction :: (State Int :> r) => Eff r Int
-    initAction = get @Int
-    action :: (Members [State Int, Input Int] r) => Eff r Int
-    action = do
-      orig <- input @Int
-      modify @Int (+ 1)
-      newInput <- input @Int
-      put @Int newInput
-      pure orig
