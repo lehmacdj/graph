@@ -43,7 +43,22 @@ extension LogStore {
                 try db.run("UPDATE blob_want SET pinned = pinned & ~?1 WHERE pinned & ?1", [bit])
             }
         }
+        if isOn { try await wantWhatDisappeared(by: .client) }
         announceChange()
+    }
+
+    /// The engine downloads again what had arrived and isn't there any more.
+    private func wantWhatDisappeared(by writer: Writer) async throws {
+        let gone = try read {
+            try db.rows("SELECT hash FROM blob_want WHERE present_at IS NOT NULL")
+                .map { ContentHash(uncheckedBytes: $0.blob(0)) }
+        }.filter { !blobs.contains($0) }
+        if gone.isEmpty { return }
+        try await transaction(by: writer) {
+            for hash in gone {
+                try db.run("UPDATE blob_want SET present_at = NULL WHERE hash = ?", [hash])
+            }
+        }
     }
 
     public func filesToDownload() async throws -> FilesToDownload {
@@ -71,6 +86,7 @@ extension LogStore {
     /// name.
     /// - Returns: what to call this with next.
     package func pinArrivals(since last: PinnedFiles) async throws -> PinnedFiles {
+        if last.count == nil { try await wantWhatDisappeared(by: .engine) }
         // Turned off, and maybe on again, the setting has taken wants with it.
         var result = try read {
             let count = try tables.pinnedByAll()

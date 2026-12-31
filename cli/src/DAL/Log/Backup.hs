@@ -47,7 +47,9 @@ data Copied = Copied
     -- others or in the bucket
     absent :: Int,
     -- | those of them that only replaced versions have
-    absentReplaced :: Int
+    absentReplaced :: Int,
+    -- | those of them that were here, on a device that keeps every file
+    disappeared :: Int
   }
 
 -- | What the database of a backup says of the graph
@@ -56,6 +58,8 @@ data Facts = Facts
     maintenance :: Maybe Text,
     -- | whether every file is to be kept on this device
     keepsAll :: Bool,
+    -- | those that were here since it is so
+    hadArrived :: Set ByteString,
     -- | the files that current versions need
     current :: Set ByteString,
     -- | those that the log names, replaced versions included
@@ -206,6 +210,8 @@ copyGraph source conn staysThere new = noticingFullDisk new do
         absent = length elsewhere,
         absentReplaced =
           length [() | Just known <- [facts], digest <- elsewhere, digest `notMember` known.current],
+        disappeared =
+          length [() | Just known <- [facts], digest <- elsewhere, digest `member` known.hadArrived],
         ..
       }
 
@@ -223,6 +229,8 @@ factsOf copy = do
   mode <- graphMode copy
   maintenance <- graphMaintenance copy
   keepsAll <- (== [[SQLInteger 1]]) <$> query copy "SELECT value FROM meta WHERE key = 'pin_all'" []
+  arrived <- query copy "SELECT hash FROM blob_want WHERE present_at IS NOT NULL" []
+  let hadArrived = setFromList [digest | [SQLBlob digest] <- arrived]
   notInBucket <-
     query copy "SELECT f.value FROM sync_state s, json_each(s.value) f WHERE s.key = 'missing_files'" []
       <&> \found -> setFromList [digits | [SQLText digits] <- found]
@@ -312,10 +320,23 @@ describe source old' target copied request = do
          )
       <> if maybe False (.keepsAll) copied.facts
         then
-          "This device is set to keep all files, but these haven't arrived yet. "
-            <> shellCommand ("ge sync status " <> shellWord (pack source))
-            <> " shows whether the bucket lacks them"
-        else shellCommand ("ge sync all-files " <> shellWord (pack source) <> " on") <> " keeps all of them on this device"
+          "This device is set to keep all files, but "
+            <> intercalate
+              ". "
+              ( [ (if copied.disappeared == copied.absent then "these" else tshow copied.disappeared <> " of them")
+                    <> " were here and have disappeared (blob-disappeared). "
+                    <> keepingAll
+                    <> " has the sync service download them again"
+                | copied.disappeared > 0
+                ]
+                  <> [ (if copied.disappeared == 0 then "these" else "The others")
+                         <> " haven't arrived yet. "
+                         <> shellCommand ("ge sync status " <> shellWord (pack source))
+                         <> " shows whether the bucket lacks them"
+                     | copied.disappeared < copied.absent
+                     ]
+              )
+        else keepingAll <> " keeps all of them on this device"
   for_ (copied.facts >>= (.maintenance)) \what ->
     say $ case what of
       "joining" ->
@@ -341,6 +362,7 @@ describe source old' target copied request = do
   say "To put the backup back:"
   for_ (zip [1 :: Int ..] steps) \(n, step) -> say $ "  " <> tshow n <> ". " <> step
   where
+    keepingAll = shellCommand ("ge sync all-files " <> shellWord (pack source) <> " on")
     isSynced = maybe False ((== Synced) . (.mode)) copied.facts
     old = pack old'
     steps =

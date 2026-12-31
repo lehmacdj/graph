@@ -57,6 +57,8 @@ data Cure
     Rebuild
   | -- | nothing in place: the log or the database itself is damaged
     Replace
+  | -- | having the sync service download the file again, as it keeps all files here
+    DownloadAgain
   | -- | getting the file again
     GetFile
   | -- | that too, once what is in its place has been moved away
@@ -263,6 +265,11 @@ advice dir outcome problems =
              then ". If the bucket has it, the sync service also downloads it when something reads that data"
              else ""
        | helps GetFile || (Unchecked, "blob-missing") `elem` problems
+       ]
+    <> [ shellCommand ("ge sync all-files " <> shellWord dir <> " on")
+           <> " has the sync service download again the files that have disappeared, as far as the"
+           <> " bucket has them. It does that by itself only when it starts"
+       | helps DownloadAgain
        ]
     <> [ if outcome.canRebuild && not (helps Replace)
            then
@@ -1179,8 +1186,16 @@ checkFiles report source mode replay = do
                               <> ", whose file isn't here. This device hasn't sent the change that names it, so it may"
                               <> " have had the only copy: "
                               <> path
-                      -- a synced graph has only the files that were wanted here
-                      | otherwise -> modifyIORef' absent (+ 1)
+                      | otherwise ->
+                          hadArrived digest >>= \case
+                            True ->
+                              foundOne report DownloadAgain "blob-disappeared" $
+                                "the data of "
+                                  <> tshow n
+                                  <> " has disappeared: this device keeps all files and had this one: "
+                                  <> path
+                            -- a synced graph has only the files that were wanted here
+                            False -> modifyIORef' absent (+ 1)
                     Damaged -> foundOne report GetFile "blob-damaged" (without (blobDamaged source which))
                     NoFile place ->
                       foundOne report MoveAway "blob-not-a-file" $
@@ -1192,6 +1207,7 @@ checkFiles report source mode replay = do
                 traverse_ (\(digest, _, _) -> go digest) (lastMay files)
       go ""
       absent' <- readIORef absent
+      keepsAll <- fromMaybe False <$> asked (query replay "SELECT value = 1 FROM graph.meta WHERE key = 'pin_all'" [])
       let notHere =
             counted absent' "file" <> " that " <> (if absent' == 1 then "isn't" else "aren't") <> " on this device"
       when (absent' > 0) case mode of
@@ -1202,10 +1218,19 @@ checkFiles report source mode replay = do
           report.say $
             "not checked: "
               <> notHere
-              <> ", as is normal for a synced graph (files-not-on-device). "
+              <> ( if keepsAll
+                     then ". This device is set to keep all files, but not all have arrived yet (files-not-on-device). "
+                     else ", as is normal for a synced graph (files-not-on-device). "
+                 )
               <> shellCommand ("ge sync status " <> shellWord (pack source))
               <> " shows those that are known to be missing in the bucket"
       readIORef intact
+    hadArrived digest =
+      isJust <$> asked (query replay "SELECT 1 FROM graph.blob_want WHERE hash = ? AND present_at IS NOT NULL" [SQLBlob digest])
+    -- (Damage of these tables is found elsewhere, and doesn't keep the files from being
+    -- checked.)
+    asked :: IO [[SQLData]] -> IO (Maybe Bool)
+    asked = fmap (either (\(_ :: SQLError) -> Nothing) (\rows -> headMay [n == 1 | [SQLInteger n] <- rows])) . try
     -- ('foundOne' adds the code)
     without = fst . T.breakOn " (blob-" . tshow
     fileState digest = do

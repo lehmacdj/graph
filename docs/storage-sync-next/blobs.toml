@@ -827,6 +827,29 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#blobs"]
 
 [[rule]]
 section = "wants-and-pins"
+text = "when an engine starts, and when a client turns the setting on, also if it is on already, `present_at` is cleared for each file that isn't there any more, so that the engine downloads it again."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#fetchesAgainWhatDisappeared"]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "Until then, `present_at` tells `ge fsck` and `ge backup` that this device had the file, so neither takes its absence for a download that hasn't ended."
+ge = [
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#a file that has disappeared from a device that keeps all files",
+  "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#where a synced graph lacks files",
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks",
+]
+app = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "A running engine doesn't look for such files, since that would mean asking for every file again and again."
+app = "-"
+ge = "-"
+gap = "That it does nothing isn't checked."
+
+[[rule]]
+section = "wants-and-pins"
 text = "Files that only a change waiting for an update names can't be known, so the program says how many such changes there are."
 app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#allFilesButThoseOfAnUnknownChange"]
 ge = "-"

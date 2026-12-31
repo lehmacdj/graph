@@ -94,6 +94,8 @@ spec_fsckSQLite = do
         (rebuildCommand path `isInfixOf` out) `shouldBe` (helps == Rebuilding)
         contentsOf dir `shouldReturn` before
       synced = "UPDATE meta SET value = 'synced' WHERE key = 'mode';"
+      -- the want of the file, up to when it arrived
+      wanted presentAt = "INSERT INTO blob_want SELECT hash, 1, 2, " <> presentAt <> ", NULL, 0 FROM data WHERE hash IS NOT NULL AND inline IS NULL;"
       -- given what the entry says besides
       entryIn more dir home = do
         graph <- select dir "SELECT lower(hex(value)) FROM meta WHERE key = 'graph_id'"
@@ -213,7 +215,14 @@ spec_fsckSQLite = do
       removeFile (file dir)
       (code, out, err) <- fsck dir
       (code, err) `shouldBe` (0, "")
-      saysAll ["not checked: 1 file that isn't on this device", "`ge sync status ", "in 5 changes and 0 files"] out
+      saysAll ["not checked: 1 file that isn't on this device, as is normal", "`ge sync status ", "in 5 changes and 0 files"] out
+      -- as while the first files arrive
+      sql dir "UPDATE meta SET value = 1 WHERE key = 'pin_all'"
+      for_ ["", wanted "NULL"] \row -> do
+        sql dir row
+        (codeOfAll, outOfAll, errOfAll) <- fsck dir
+        (codeOfAll, errOfAll) `shouldBe` (0, "")
+        saysAll ["This device is set to keep all files, but not all have arrived yet (files-not-on-device)"] outOfAll
 
   describe "finds tables that aren't what the log gives:" do
     let rebuilt title statements = damagedBy title statements Rebuilding
@@ -449,6 +458,17 @@ spec_fsckSQLite = do
       sql dir "UPDATE change SET bytes = substr(bytes, 1, 5), length = 5 WHERE n = 6"
       isDamaged NoRebuild ["(damaged-change)", "could not check files that only the changes name"] dir
       tryRebuild NoRebuild ["(damaged-change)"] dir
+    it "a file that has disappeared from a device that keeps all files" $ inGraph \dir -> do
+      sql dir (synced <> "UPDATE change SET not_sent = 0; UPDATE meta SET value = 1 WHERE key = 'pin_all'; " <> wanted "1")
+      (code, _, _) <- fsck dir
+      code `shouldBe` 0
+      removeFile (file dir)
+      isDamaged NoRebuild ["(blob-disappeared)", "the data of @000000000002", pack (file dir), "`ge sync all-files "] dir
+      -- (nobody else has it if the change that names it wasn't sent)
+      sql dir "UPDATE change SET not_sent = 1"
+      (_, unsent, _) <- fsck dir
+      saysAll ["(blob-missing)"] unsent
+      unsent `shouldNotSatisfy` ("(blob-disappeared)" `isInfixOf`)
     it "that the directory of files is missing" $ inGraph \dir -> do
       removeDirectoryRecursive (dir </> "blobs")
       isDamaged NoRebuild ["(blobs-directory-missing)", "with it 1 file", "`mkdir "] dir

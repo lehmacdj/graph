@@ -467,7 +467,8 @@ def generate(options):
 
 # What may be printed of what the programs say: their codes, which are fixed words
 CODES = set('''
-attributes-not-imported blob-damaged blob-download-failed blob-download-timeout blob-missing
+attributes-not-imported blob-damaged blob-disappeared blob-download-failed blob-download-timeout
+blob-missing
 blob-too-large blobs-directory-missing clock-offset damaged-graph data-conflict data-not-imported
 data-without-node database-damaged device-retired disk-full edges-not-members editor-failed
 file-not-copied files-not-on-device fixed-ids-in-use graph-already-exists graph-exists

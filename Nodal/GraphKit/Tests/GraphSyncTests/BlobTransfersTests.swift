@@ -180,6 +180,41 @@ import Testing
         #expect(store.blobs.contains(contents[0].hash!))
     }
 
+    /// Files that had arrived and disappeared come again when an engine starts, and when the
+    /// setting is turned on although it is on.
+    @Test(arguments: [false, true]) func fetchesAgainWhatDisappeared(turnsOn: Bool) async throws {
+        let store = try makeStore()
+        let contents = (1...3).map { Data(repeating: $0, count: 2_000) }
+        for content in contents {
+            let hash = try await upload(content)
+            try await store.write {
+                try $0.setData(
+                    .content(hash: hash, size: 2_000, inline: nil), of: try $0.createNode())
+            }
+        }
+        try await store.keepAllFiles(true)
+        var transfers = BlobTransfers(remote: remote, store: store, cache: cache)
+        #expect(try await transfers.serveWants() == nil)
+        #expect(await bucket.requestCounts[.get] == 3)
+
+        let gone = contents.prefix(2).map { ContentHash(of: $0) }
+        for hash in gone {
+            try FileManager.default.removeItem(
+                at: store.blobs.url(for: hash).deletingLastPathComponent())
+        }
+        if turnsOn {
+            try await store.keepAllFiles(true)
+        } else {
+            transfers = BlobTransfers(remote: remote, store: store, cache: cache)
+        }
+        #expect(try await transfers.serveWants() == nil)
+        for content in contents {
+            #expect(try store.blobs.read(ContentHash(of: content)) == content)
+        }
+        #expect(await bucket.requestCounts[.get] == 5)
+        #expect(try await store.wants() == [])
+    }
+
     /// A rebuild applies a change that waited for an update as an update of the program does.
     /// So its file is fetched as well.
     @Test(arguments: [false, true]) func fileOfAChangeThatWaited(byRebuild: Bool) async throws {

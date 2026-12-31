@@ -1595,7 +1595,7 @@ app = "-"
 
 [[rule]]
 section = "backups"
-text = "If that is on already, it says instead that they haven't arrived yet, and that `ge sync status` shows whether the bucket lacks them;"
+text = "If that is on already, it says instead how many were here and have disappeared (see Blobs: Wants and pins), which the same command has downloaded again, and of the others that they haven't arrived yet, and that `ge sync status` shows whether the bucket lacks them;"
 ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks"]
 app = "-"
 

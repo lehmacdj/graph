@@ -293,6 +293,19 @@ spec_backup = do
     kept <- run "kept"
     saysNothingOf "all-files" kept
     kept `shouldSatisfy` (("haven't arrived yet. `ge sync status " <> pack graph <> "`") `isInfixOf`)
+    -- what the device had, which the sync service doesn't notice while it runs
+    let wants i presentAt =
+          opened graph \g -> execute g.database "INSERT INTO blob_want VALUES (?, 1, 2, ?, NULL, 0)" [SQLBlob (contentHash (dataOf i)), presentAt]
+        keeping = "`ge sync all-files " <> pack graph <> " on`"
+    wants 1 SQLNull
+    wants 2 (SQLInteger 1)
+    gone <- run "one-gone"
+    gone `shouldSatisfy` (("1 of them were here and have disappeared (blob-disappeared). " <> keeping) `isInfixOf`)
+    gone `shouldSatisfy` ("The others haven't arrived yet. `ge sync status " `isInfixOf`)
+    opened graph \g -> execute g.database "UPDATE blob_want SET present_at = 1" []
+    allGone <- run "all-gone"
+    allGone `shouldSatisfy` (("all files, but these were here and have disappeared (blob-disappeared). " <> keeping) `isInfixOf`)
+    saysNothingOf "arrived yet" allGone
     synced `shouldSatisfy` ("key isn't in the backup" `isInfixOf`)
     -- (the directory's name for the old graph has the date)
     synced `shouldSatisfy` (("`ge sync add " <> pack graph <> "`") `isInfixOf`)
