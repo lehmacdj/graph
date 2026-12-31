@@ -307,6 +307,10 @@ spec_backup = do
     allGone `shouldSatisfy` (("all files, but these were here and have disappeared (blob-disappeared). " <> keeping) `isInfixOf`)
     saysNothingOf "arrived yet" allGone
     synced `shouldSatisfy` ("key isn't in the backup" `isInfixOf`)
+    -- a restore is no undo
+    synced `shouldSatisfy` ("undoes nothing that was synced since" `isInfixOf`)
+    synced `shouldSatisfy` (("`ge " <> pack (dir </> "synced") <> "`") `isInfixOf`)
+    saysNothingOf "undoes nothing" local
     -- (the directory's name for the old graph has the date)
     synced `shouldSatisfy` (("`ge sync add " <> pack graph <> "`") `isInfixOf`)
     synced `shouldSatisfy` (("`ge sync add " <> pack graph <> ".old-") `isInfixOf`)

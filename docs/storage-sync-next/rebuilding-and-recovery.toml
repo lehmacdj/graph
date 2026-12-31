@@ -1652,7 +1652,13 @@ app = "-"
 
 [[rule]]
 section = "backups"
-text = "that the graph's key isn't in the backup, if the graph is synced."
+text = "that the graph's key isn't in the backup, if the graph is synced;"
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "for a synced graph, that putting the backup back undoes nothing that was synced since, and how to open the backup where it is to take something out of it."
 ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks"]
 app = "-"
 

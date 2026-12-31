@@ -378,6 +378,11 @@ describe source old' target copied request = do
       "Before the backup takes the graph's place, let this end: "
         <> waitingRequest (pack source) isStopped origin
         <> " (move-pending)"
+  when isSynced . say $
+    "Putting the backup back undoes nothing that was synced since, such as a deletion: it gets"
+      <> " that from the bucket too. To take something out of the backup, leave it where it is, don't"
+      <> " run ge sync add on it, and open it with "
+      <> shellCommand ("ge " <> shellWord (pack target))
   say "To put the backup back:"
   for_ (zip [1 :: Int ..] steps) \(n, step) -> say $ "  " <> tshow n <> ". " <> step
   where
