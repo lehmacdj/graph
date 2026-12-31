@@ -157,4 +157,4 @@ With `GRAPHS_TO_KEEP=<directory>`, `ConvergenceTests` and `CompareWithGeTests` l
   4. A good result has a "yes" for "The system calls it a secure field" and "Secure input is on with the focus", a "no" for every other question, no "NOT GOOD", and at the end "All that was checked is good."
   5. Take the permission away again. It isn't needed for anything else.
 
-`SyncCommandTests` runs every command, and the service, inside the test's process. The test of the built `graph-syncd`, with the service and the commands in processes of their own, is in `Nodal.xcodeproj` (target `graph-syncdTests`). Run it with `xcodebuild -project ../Nodal.xcodeproj -scheme graph-syncd -destination 'platform=macOS' test` (outside the sandbox; add `CODE_SIGNING_ALLOWED=NO` where no provisioning profile is available).
+`SyncCommandTests` runs every command, and the service, inside the test's process.
