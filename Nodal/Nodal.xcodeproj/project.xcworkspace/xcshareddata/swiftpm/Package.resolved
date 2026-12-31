@@ -1,15 +1,6 @@
 {
-  "originHash" : "2c57209f8e8ea275340a702d7d6d054fd4704fd21f28715d0b03a578b8e6bc7e",
+  "originHash" : "d549c7148f80f312f573a74e3cdd5bd33b6b8330967dfa1b370e692dcc2595f3",
   "pins" : [
-    {
-      "identity" : "semaphore",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/groue/Semaphore",
-      "state" : {
-        "revision" : "2543679282aa6f6c8ecf2138acd613ed20790bc2",
-        "version" : "0.1.0"
-      }
-    },
     {
       "identity" : "swift-algorithms",
       "kind" : "remoteSourceControl",
@@ -44,15 +35,6 @@
       "state" : {
         "revision" : "0a5bc04095a675662cf24757cc0640aa2204253b",
         "version" : "1.0.2"
-      }
-    },
-    {
-      "identity" : "swiftui-async-button",
-      "kind" : "remoteSourceControl",
-      "location" : "https://github.com/lehmacdj/swiftui-async-button",
-      "state" : {
-        "revision" : "73c4e58e5d482d1f5ca274c399037983d3e1a5f7",
-        "version" : "1.1.1"
       }
     }
   ],

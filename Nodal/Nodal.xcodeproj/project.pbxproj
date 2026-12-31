@@ -49,7 +49,6 @@
 		039438FD2D0FB3670078EE32 /* GraphRepositoryNodeVM.swift in Sources */ = {isa = PBXBuildFile; fileRef = 039438FC2D0FB3620078EE32 /* GraphRepositoryNodeVM.swift */; };
 		039439012D0FCDEF0078EE32 /* TransitionKey.swift in Sources */ = {isa = PBXBuildFile; fileRef = 039439002D0FCDED0078EE32 /* TransitionKey.swift */; };
 		0395BD002D2073DB000C5D44 /* MaxAccumulator.swift in Sources */ = {isa = PBXBuildFile; fileRef = 0395BCFF2D2073CE000C5D44 /* MaxAccumulator.swift */; };
-		03A32F942A89684F00C6A30B /* AsyncButton in Frameworks */ = {isa = PBXBuildFile; productRef = 03A32F932A89684F00C6A30B /* AsyncButton */; };
 		03A3AA9D2D49EB3100961792 /* NodeMetadataPresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03A3AA9C2D49EB0400961792 /* NodeMetadataPresenter.swift */; };
 		03F38392308A00000000E6F1 /* LocalData.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000E6F0 /* LocalData.swift */; };
 		03A3AA9F2D49EB3B00961792 /* DataFilePresenter.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03A3AA9E2D49EB3600961792 /* DataFilePresenter.swift */; };
@@ -289,7 +288,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				03ABF77F2CD6CB0F00738F76 /* Algorithms in Frameworks */,
-				03A32F942A89684F00C6A30B /* AsyncButton in Frameworks */,
 				03ABF7812CD6CB0F00738F76 /* AsyncAlgorithms in Frameworks */,
 				03F38390308900000000B1 /* GraphStore in Frameworks */,
 				03F38392308A00000000B1 /* GraphLogStore in Frameworks */,
@@ -635,7 +633,6 @@
 			);
 			name = Nodal;
 			packageProductDependencies = (
-				03A32F932A89684F00C6A30B /* AsyncButton */,
 				03ABF77E2CD6CB0F00738F76 /* Algorithms */,
 				03ABF7802CD6CB0F00738F76 /* AsyncAlgorithms */,
 				03F38390308900000000B2 /* GraphStore */,
@@ -742,11 +739,8 @@
 			);
 			mainGroup = 031367D62713FCF200E69F83;
 			packageReferences = (
-				03A32F912A89683900C6A30B /* XCRemoteSwiftPackageReference "swiftui-async-button" */,
 				03ABF77B2CD6CA9600738F76 /* XCRemoteSwiftPackageReference "swift-algorithms" */,
-				03ABF77C2CD6CAA200738F76 /* XCRemoteSwiftPackageReference "swift-collections" */,
 				03ABF77D2CD6CAB800738F76 /* XCRemoteSwiftPackageReference "swift-async-algorithms" */,
-				03ABF7972CD72CB900738F76 /* XCRemoteSwiftPackageReference "Semaphore" */,
 				03F3839030890000000000A1 /* XCLocalSwiftPackageReference "GraphKit" */,
 			);
 			productRefGroup = 031367E02713FCF200E69F83 /* Products */;
@@ -1362,28 +1356,12 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		03A32F912A89683900C6A30B /* XCRemoteSwiftPackageReference "swiftui-async-button" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/lehmacdj/swiftui-async-button";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 1.1.1;
-			};
-		};
 		03ABF77B2CD6CA9600738F76 /* XCRemoteSwiftPackageReference "swift-algorithms" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/apple/swift-algorithms.git";
 			requirement = {
 				kind = upToNextMajorVersion;
 				minimumVersion = 1.2.0;
-			};
-		};
-		03ABF77C2CD6CAA200738F76 /* XCRemoteSwiftPackageReference "swift-collections" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/apple/swift-collections.git";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 1.1.4;
 			};
 		};
 		03ABF77D2CD6CAB800738F76 /* XCRemoteSwiftPackageReference "swift-async-algorithms" */ = {
@@ -1394,22 +1372,9 @@
 				minimumVersion = 1.0.2;
 			};
 		};
-		03ABF7972CD72CB900738F76 /* XCRemoteSwiftPackageReference "Semaphore" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/groue/Semaphore";
-			requirement = {
-				kind = upToNextMajorVersion;
-				minimumVersion = 0.1.0;
-			};
-		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
-		03A32F932A89684F00C6A30B /* AsyncButton */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 03A32F912A89683900C6A30B /* XCRemoteSwiftPackageReference "swiftui-async-button" */;
-			productName = AsyncButton;
-		};
 		03ABF77E2CD6CB0F00738F76 /* Algorithms */ = {
 			isa = XCSwiftPackageProductDependency;
 			package = 03ABF77B2CD6CA9600738F76 /* XCRemoteSwiftPackageReference "swift-algorithms" */;
