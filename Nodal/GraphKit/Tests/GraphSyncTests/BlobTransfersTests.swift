@@ -203,7 +203,10 @@ import Testing
                 at: store.blobs.url(for: hash).deletingLastPathComponent())
         }
         if turnsOn {
+            // With one, no other program can take the database when only half is done.
+            let transactions = await store.transactions
             try await store.keepAllFiles(true)
+            #expect(await store.transactions == transactions + 1)
         } else {
             transfers = BlobTransfers(remote: remote, store: store, cache: cache)
         }

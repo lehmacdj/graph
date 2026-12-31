@@ -34,6 +34,8 @@ extension LogStore {
     /// The engine downloads them, replaced versions included. Turning it off deletes no
     /// file.
     public func keepAllFiles(_ isOn: Bool) async throws {
+        // Before the transaction, which would keep others from writing meanwhile.
+        let gone = isOn ? try disappearedFiles() : []
         try await transaction {
             guard try tables.mode() == .synced else { throw LogStoreError.notSynced }
             try tables.setMeta("pin_all", isOn ? 1 : 0)
@@ -42,23 +44,17 @@ extension LogStore {
                 try db.run("DELETE FROM blob_want WHERE pinned = ?", [bit])
                 try db.run("UPDATE blob_want SET pinned = pinned & ~?1 WHERE pinned & ?1", [bit])
             }
+            try tables.wantAgain(gone)
         }
-        if isOn { try await wantWhatDisappeared(by: .client) }
         announceChange()
     }
 
-    /// The engine downloads again what had arrived and isn't there any more.
-    private func wantWhatDisappeared(by writer: Writer) async throws {
-        let gone = try read {
+    /// Those that had arrived and aren't there any more.
+    private func disappearedFiles() throws -> [ContentHash] {
+        try read {
             try db.rows("SELECT hash FROM blob_want WHERE present_at IS NOT NULL")
                 .map { ContentHash(uncheckedBytes: $0.blob(0)) }
         }.filter { !blobs.contains($0) }
-        if gone.isEmpty { return }
-        try await transaction(by: writer) {
-            for hash in gone {
-                try db.run("UPDATE blob_want SET present_at = NULL WHERE hash = ?", [hash])
-            }
-        }
     }
 
     public func filesToDownload() async throws -> FilesToDownload {
@@ -86,7 +82,10 @@ extension LogStore {
     /// name.
     /// - Returns: what to call this with next.
     package func pinArrivals(since last: PinnedFiles) async throws -> PinnedFiles {
-        if last.count == nil { try await wantWhatDisappeared(by: .engine) }
+        if last.count == nil {
+            let gone = try disappearedFiles()
+            if !gone.isEmpty { try await transaction(by: .engine) { try tables.wantAgain(gone) } }
+        }
         // Turned off, and maybe on again, the setting has taken wants with it.
         var result = try read {
             let count = try tables.pinnedByAll()
@@ -166,6 +165,13 @@ extension FilesToDownload.Total {
 
 extension LogTables {
     fileprivate func keepsAllFiles() throws -> Bool { try meta("pin_all") == .integer(1) }
+
+    /// The engine downloads them again.
+    fileprivate func wantAgain(_ hashes: [ContentHash]) throws {
+        for hash in hashes {
+            try db.run("UPDATE blob_want SET present_at = NULL WHERE hash = ?", [hash])
+        }
+    }
 
     fileprivate func pinnedByAll() throws -> Int64 {
         try db.row(
