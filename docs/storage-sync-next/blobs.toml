@@ -568,6 +568,8 @@ section = "blobs-the-remote-lacks"
 text = "When a person asks for a look, who may just have corrected the bucket, one blob is tried at once, although a pause or its own backoff isn't over. If that fails, both go on as they were. Otherwise all may go. The app's own look at a return does none of this"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#aPersonAsks",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#aPersonAsksDuringALargeFile",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#aPersonAsksWhileAFileIsMissing",
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#triesOneAtATime",
 ]
 ge = "-"

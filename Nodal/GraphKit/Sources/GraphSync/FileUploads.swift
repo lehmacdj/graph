@@ -279,7 +279,8 @@ actor FileUploads {
 
     /// Begins with one file although a pause or its own wait isn't over, since a person asks, who
     /// may have corrected the bucket. If it fails, both go on as they were. Otherwise all may go.
-    /// One that is there already doesn't tell, so another one follows.
+    /// One that isn't sent, since the bucket has it or this device no longer does, doesn't tell, so
+    /// another one follows.
     func tryOne() {
         let now = options.now()
         if isStopped || isTrying || files.inFlight.count >= options.filesInFlight { return }
@@ -419,7 +420,7 @@ actor FileUploads {
                 result = .failure(error)
             }
             finish(hash, result, isExtra: isExtra)
-            if isExtra, case .success((.inBucket, isSent: false)) = result { tryOne() }
+            if isExtra, case .success((_, isSent: false)) = result { tryOne() }
         }
     }
 

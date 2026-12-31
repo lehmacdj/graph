@@ -149,11 +149,13 @@ struct FilesToUpload {
         return next?.hash
     }
 
-    /// The first that may begin, small ones first, or else the one whose time comes first.
+    /// The first that may begin, small ones first, or else the one whose time comes first. That
+    /// looks at all of them, for what a person asks for now and then.
     mutating func nextOrWaiting(at now: ContinuousClock.Instant) -> ContentHash? {
         if let hash = next(at: now, isSmallFirst: true) { return hash }
-        guard let entry = later.first else { return nil }
-        return entry.size == .large && inFlight.contains { all[$0]!.isLarge } ? nil : entry.hash
+        let hasLarge = inFlight.contains { all[$0]!.isLarge }
+        return all.filter { $1.isWaiting && !(hasLarge && $1.isLarge) }
+            .min { ($0.value.retry ?? now, $0.key) < ($1.value.retry ?? now, $1.key) }?.key
     }
 
     /// When the next of those that wait for their time is due, if that is after this one.

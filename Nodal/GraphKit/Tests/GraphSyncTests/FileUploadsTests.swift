@@ -413,6 +413,52 @@ import Testing
         #expect(await bucket.keys.filter(isBlob).count == count)
     }
 
+    /// The first one that waits is gone here, so another one tells whether the bucket takes files.
+    @Test(.timeLimit(.minutes(1))) func aPersonAsksWhileAFileIsMissing() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 1)
+        let hashes = try await add(Array(repeating: 2_000, count: 6), to: uploads, of: device)
+        front.before { request, _ in if request == .put { throw Self.refusal } }
+        await uploads.serve()
+        try FileManager.default.removeItem(at: device.store.blobs.url(for: hashes[3]))
+        front.before(nil)
+        await uploads.tryOne()
+        await uploads.serve()
+        #expect(await uploads.snapshot().settled == Set(hashes))
+        #expect(await uploads.snapshot().missing == [hashes[3]])
+    }
+
+    /// Of two large files, the second doesn't go up beside the first, but a small one does.
+    @Test(.timeLimit(.minutes(1))) func aPersonAsksDuringALargeFile() async throws {
+        let device = try await TestDevice(front, clock)
+        let uploads = try files(device.store, inFlight: 4)
+        let large = Int(FileUploads.largeSize) + 1, isRefusing = Shared(true), mayEnd = Shared(false)
+        front.before { request, _ in
+            if request == .put, isRefusing.value { throw Self.refusal }
+        }
+        var hashes: [ContentHash] = []
+        for (number, size) in [large, large, 2_000].enumerated() {
+            hashes += try await add([size], from: number, to: uploads, of: device)
+            await uploads.serve()
+            clock.advance(by: .seconds(1))
+        }
+        isRefusing.change { $0 = false }
+        let first = blobKey(hashes[0])
+        front.before { request, key in
+            guard request == .put, key == first else { return }
+            while !mayEnd.value { try await Task.sleep(for: .milliseconds(2)) }
+        }
+        await uploads.tryOne()
+        await uploads.tryOne()
+        for _ in 1...1_000 where await uploads.snapshot().settled.isEmpty {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        #expect(await uploads.snapshot().settled == [hashes[2]])
+        mayEnd.change { $0 = true }
+        await uploads.serve()
+        #expect(await uploads.snapshot().settled == Set(hashes))
+    }
+
     /// The bucket couldn't be reached and can be again, so all may go.
     @Test(.timeLimit(.minutes(1))) func aDiscoveryAfterAFailureEndsThePause() async throws {
         let device = try await TestDevice(front, clock), store = device.store
