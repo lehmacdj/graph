@@ -797,9 +797,10 @@ ge = "-"
 
 [[rule]]
 section = "settings-in-the-app"
-text = "It deletes only the files of the graph, by their names and kinds."
+text = "It deletes all that is in the directory, which belongs to the graph, but of a link only the link."
 app = [
-  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#keepsOtherFiles",
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#deletesAllThatIsInTheFolder",
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#followsNoLinkToAFolder",
 ]
 ge = "-"
 

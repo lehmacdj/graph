@@ -169,8 +169,8 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
                 + ", which says what it couldn't check (upgrade-needed)"
         case .notRemoved(let directory):
             "The folder \(directory.path) has a name that only a graph gets that is being deleted from "
-                + "this device. But its database is that of another graph, or doesn't say that it is being "
-                + "deleted, so the folder stays, with what is in it now (graph-not-removed)"
+                + "this device. But its database is gone, is that of another graph, or doesn't say that it is "
+                + "being deleted, so the folder stays, with what is in it now (graph-not-removed)"
         case .lookAgain:
             "This graph, or what other devices have sent, has changed since it was looked at, so "
                 + "more could be lost than was said. Nothing was changed. Try again (look-again)"

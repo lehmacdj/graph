@@ -172,27 +172,33 @@ public struct RemovedGraph: Sendable, Equatable {
         }
     }
 
-    /// Deletes the graph's own files, by their names and kinds, and the folder if nothing else is in it.
-    /// The database goes last, since only it shows that the folder may be deleted: a call after an
-    /// interruption goes on with a folder that has one, and deletes one without it only if it is empty.
-    /// - Returns: the names of what stays, which isn't the graph's.
-    public func delete() throws -> [String] {
-        guard Self.kind(of: directory) == S_IFDIR else {
+    /// Deletes the folder with all that is in it. The database goes last, since only it shows that the
+    /// folder may be deleted: a call after an interruption goes on with a folder that has one, and deletes
+    /// one without it only if it is empty.
+    public func delete() throws {
+        guard Self.isFolder(directory) else {
             throw GraphStoreError.fileSystem(path: directory.path, errno: ENOTDIR)
         }
         if LogStore.isGraph(directory) {
             try checkMark()
-            let folders = try deleteBlobs()
-            try delete(EngineLock.url(forGraph: directory).lastPathComponent)
-            for kind in [Announcement.Kind.longWrite, .waitingEdit] { try delete(kind.rawValue) }
-            try DurableFile.flush(folders + [directory])
+            let manager = FileManager.default
+            let database = ["-wal", "-shm", "-journal", ""].map { LogStore.databaseFileName + $0 }
+            for name in try manager.contentsOfDirectory(atPath: directory.path) where !database.contains(name) {
+                // of a link, only the link
+                try manager.removeItem(at: directory.appending(path: name))
+            }
+            try DurableFile.flush([directory])
             // This can need space, which is there once the files are gone.
             try moveMarkToMainFile()
-            for suffix in ["-wal", "-shm", "-journal", ""] { try delete(LogStore.databaseFileName + suffix) }
+            for name in database where unlink(directory.appending(path: name).path) != 0 && errno != ENOENT {
+                throw GraphStoreError.fileSystem(path: directory.appending(path: name).path, errno: errno)
+            }
         }
-        if rmdir(directory.path) == 0 { return [] }
-        guard errno == ENOTEMPTY else { throw GraphStoreError.fileSystem(path: directory.path, errno: errno) }
-        return try FileManager.default.contentsOfDirectory(atPath: directory.path).sorted()
+        if rmdir(directory.path) != 0 {
+            throw errno == ENOTEMPTY
+                ? LogStoreError.notRemoved(directory)
+                : GraphStoreError.fileSystem(path: directory.path, errno: errno)
+        }
     }
 
     /// Throws unless the database is that of the graph, and has the mark. A graph that is joining has no mark
@@ -219,37 +225,9 @@ public struct RemovedGraph: Sendable, Equatable {
         }
     }
 
-    /// - Returns: the folders that stay, since something else is in them.
-    private func deleteBlobs() throws -> [URL] {
-        let blobs = directory.appending(path: "blobs")
-        guard Self.kind(of: blobs) == S_IFDIR else { return [] }
-        var left = [URL]()
-        for name in try FileManager.default.contentsOfDirectory(atPath: blobs.path) {
-            let path = blobs.appending(path: name)
-            if ContentStore.isTemporary(name) {
-                try delete("blobs/\(name)")
-            } else if name.utf8.count == 2, Self.kind(of: path) == S_IFDIR {
-                for file in try FileManager.default.contentsOfDirectory(atPath: path.path)
-                where file.hasPrefix(name) && ContentHash(hex: file)?.hex == file {
-                    try delete("blobs/\(name)/\(file)")
-                }
-                if rmdir(path.path) != 0 { left.append(path) }
-            }
-        }
-        if rmdir(blobs.path) != 0 { left.append(blobs) }
-        return left
-    }
-
-    private func delete(_ name: String) throws {
-        let path = directory.appending(path: name)
-        guard Self.kind(of: path) == S_IFREG else { return }
-        if unlink(path.path) != 0, errno != ENOENT {
-            throw GraphStoreError.fileSystem(path: path.path, errno: errno)
-        }
-    }
-
-    private static func kind(of url: URL) -> mode_t? {
+    /// Not one that a link leads to.
+    private static func isFolder(_ url: URL) -> Bool {
         var status = stat()
-        return lstat(url.path, &status) == 0 ? status.st_mode & S_IFMT : nil
+        return lstat(url.path, &status) == 0 && status.st_mode & S_IFMT == S_IFDIR
     }
 }

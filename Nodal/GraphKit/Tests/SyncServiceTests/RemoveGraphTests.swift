@@ -442,7 +442,7 @@ import Testing
         // No database says what this was.
         let lost = URL(filePath: mac.path(name(id)), directoryHint: .isDirectory)
         try manager.createDirectory(at: lost.appending(path: "blobs"), withIntermediateDirectories: true)
-        #expect(await startAgain(mac).problems.map { $0.hasSuffix("/\(lost.lastPathComponent): blobs") } == [true])
+        #expect(await startAgain(mac).problems.map { $0.contains("(graph-not-removed)") } == [true])
         #expect(isThere(lost.appending(path: "blobs").path))
         try manager.removeItem(at: lost.appending(path: "blobs"))
         #expect(await startAgain(mac).problems.isEmpty)
@@ -460,37 +460,38 @@ import Testing
 
     // MARK: Files
 
-    /// Only the graph's own files are deleted, by their names and kinds.
-    @Test func keepsOtherFiles() async throws {
+    /// The folder is the graph's. What a link in it leads to isn't.
+    @Test func deletesAllThatIsInTheFolder() async throws {
         let mac = Mac(), manager = FileManager.default
         let store = try await mac.create("g")
         let outside = mac.root.appending(path: "outside")
         try await addFile("a", to: store)
-        try Data("mine".utf8).write(to: outside)
-        func add(_ name: String) throws -> URL {
+        try manager.createDirectory(at: outside, withIntermediateDirectories: true)
+        try Data("mine".utf8).write(to: outside.appending(path: "file"))
+        for name in [".DS_Store", "notes.txt", "folder/notes.txt", "blobs/ab/notes.txt"] {
             let file = store.directory.appending(path: name)
             try manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
-            return file
+            try Data().write(to: file)
         }
-        try Data().write(to: try add("blobs/.tmp-1"))
-        let others = ["notes.txt", "blobs/notes.txt", "blobs/ab/notes.txt", "waiting-edit.lock/x"]
-        for name in others { try Data().write(to: try add(name)) }
-        let hash = ContentHash(of: Data("other".utf8)).hex
-        let link = "blobs/\(hash.prefix(2))/\(hash)"
-        try manager.createSymbolicLink(at: try add(link), withDestinationURL: outside)
+        for name in ["link", "blobs/cd"] {
+            try manager.createSymbolicLink(at: store.directory.appending(path: name), withDestinationURL: outside)
+        }
+        #expect(try await remove(from: mac) == "g is removed from this device")
+        #expect(try hidden(mac).isEmpty)
+        #expect(try Data(contentsOf: outside.appending(path: "file")) == Data("mine".utf8))
+    }
 
-        let text = try await remove(from: mac)
-        let left = try #require(try hidden(mac).first)
-        #expect(text.hasSuffix(". Files that aren't the graph's stay in \(mac.path(left)): "
-            + "blobs, notes.txt, waiting-edit.lock"), "\(text)")
-        let rest = try manager.subpathsOfDirectory(atPath: mac.path(left)).filter {
-            var status = stat()
-            return lstat("\(mac.path(left))/\($0)", &status) == 0 && status.st_mode & S_IFMT != S_IFDIR
-        }
-        #expect(Set(rest) == Set(others + [link]))
-        #expect(try Data(contentsOf: outside) == Data("mine".utf8))
+    @Test func followsNoLinkToAFolder() async throws {
+        let (mac, manager) = (Mac(), FileManager.default)
+        let store = try await mac.create("g")
+        _ = try await store.beginRemoval(givingUp: store.onlyHere())
+        let hidden = try await store.hide().directory
+        let elsewhere = mac.root.appending(path: "elsewhere", directoryHint: .isDirectory)
+        try manager.moveItem(at: hidden, to: elsewhere)
+        try manager.createSymbolicLink(
+            at: mac.root.appending(path: hidden.lastPathComponent), withDestinationURL: elsewhere)
         #expect(await startAgain(mac).problems.count == 1)
-        #expect(try hidden(mac) == [left])
+        #expect(LogStore.isGraph(elsewhere))
     }
 
     /// A file that no change names isn't counted, here or by the sync service, and goes with the graph.

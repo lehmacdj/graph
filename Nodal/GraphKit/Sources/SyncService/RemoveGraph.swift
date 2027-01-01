@@ -191,7 +191,7 @@ extension GraphActions {
             }
         }
         do {
-            sentences += try context.delete(removed)
+            try removed.delete()
         } catch {
             sentences.append("Not all of its files are deleted yet. Nodal goes on with that when it starts "
                 + "next: \(describe(error))")
@@ -216,14 +216,6 @@ private struct RemovalFailure: LocalizedError, CustomStringConvertible {
 }
 
 extension ServiceContext {
-    /// - Returns: what the user has to know.
-    fileprivate func delete(_ removed: RemovedGraph) throws -> [String] {
-        let others = try removed.delete()
-        if others.isEmpty { return [] }
-        return ["Files that aren't the graph's stay in \(removed.directory.path): "
-            + others.joined(separator: ", ")]
-    }
-
     /// Removes the entries of graphs that have got a hidden name, and the engine's files for them. An entry
     /// can name another graph than its folder held, so the mark and the path tell.
     fileprivate func forgetRemoved(in folder: URL) throws {
@@ -265,7 +257,7 @@ extension ServiceContext {
         }
         for removed in RemovedGraph.all(in: folder) {
             do {
-                problems += try delete(removed)
+                try removed.delete()
             } catch {
                 problems.append("A graph that is removed from this device isn't deleted yet: \(describe(error))")
             }
