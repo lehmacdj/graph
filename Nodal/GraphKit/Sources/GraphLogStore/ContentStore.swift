@@ -161,19 +161,19 @@ public struct ContentStore: Sendable {
         guard bytes <= maximumSize else { throw LogStoreError.blobTooLarge(bytes: bytes) }
     }
 
-    /// Deletes what is left of programs that were stopped: all downloads, and the other temporary
-    /// files that nobody has written to since `date`, as nothing tells whether a program still
-    /// writes one. `ge` calls its own `blob<number>.tmp`. Only for an engine that has begun no
-    /// download: no other program downloads while it has its lock.
+    /// Deletes what is left of programs that were stopped and that nobody has written to since
+    /// `date`, as nothing tells whether a program still writes one. `ge` calls its own
+    /// `blob<number>.tmp`. Downloads are for `LogStore.freeDownloads`.
     public func deleteTemporaryFiles(olderThan date: Date) {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
         for name in names
-        where name.hasPrefix(".tmp-") || name.hasPrefix("blob") && name.hasSuffix(".tmp") {
+        where !name.hasPrefix(Self.downloadPrefix)
+            && (name.hasPrefix(".tmp-") || name.hasPrefix("blob") && name.hasSuffix(".tmp"))
+        {
             let path = root.appending(path: name).path
             var status = stat()
             guard lstat(path, &status) == 0, status.st_mode & S_IFMT == S_IFREG,
-                name.hasPrefix(Self.downloadPrefix)
-                    || TimeInterval(status.st_mtimespec.tv_sec) < date.timeIntervalSince1970
+                TimeInterval(status.st_mtimespec.tv_sec) < date.timeIntervalSince1970
             else { continue }
             unlink(path)
         }
@@ -192,33 +192,77 @@ public struct ContentStore: Sendable {
 
     private static let downloadPrefix = ".tmp-download-"
 
+    /// Where a large blob arrives. The file holds what is open of it, and its length tells a later
+    /// download where to go on.
+    /// - Parameter isAnew: whether one before it turned out to have other content. The name keeps
+    ///   that, since a program may always be stopped before it has all of a file twice.
+    private func download(of hash: ContentHash, isAnew: Bool) -> String {
+        root.appending(path: "\(Self.downloadPrefix)\(hash.hex)\(isAnew ? Self.anew : "")").path
+    }
+    private static let anew = "-anew"
+
+    /// The files of downloads, each with the blob if it is a large one.
+    func downloads() -> [(path: String, hash: ContentHash?)] {
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        return names.filter { $0.hasPrefix(Self.downloadPrefix) }.map {
+            let hash = String($0.dropFirst(Self.downloadPrefix.count).prefix(64))
+            return (root.appending(path: $0).path, ContentHash(hex: hash))
+        }
+    }
+
+    /// The length of the file that an earlier download left, for `writer(for:isAnew:)`.
+    public func keptDownload(of hash: ContentHash) -> (length: Int, isAnew: Bool)? {
+        for isAnew in [true, false] {
+            var status = stat()
+            if stat(download(of: hash, isAnew: isAnew), &status) == 0 {
+                return (Int(status.st_size), isAnew)
+            }
+        }
+        return nil
+    }
+
+    public func deleteDownloads(of hash: ContentHash) {
+        for isAnew in [true, false] { unlink(download(of: hash, isAnew: isAnew)) }
+    }
+
     /// Takes content that arrives in pieces.
     /// - Parameter isDownload: only for the engine that has the graph's lock.
     public func writer(isDownload: Bool = false) throws -> Writer {
-        try Writer(self, prefix: isDownload ? Self.downloadPrefix : ".tmp-")
+        let prefix = isDownload ? Self.downloadPrefix : ".tmp-"
+        let path = root.appending(path: "\(prefix)\(UUID().uuidString)").path
+        return try Writer(self, path, isKept: false)
     }
 
-    /// Writes content to a temporary file, which gets its name at the end and
-    /// is deleted if that doesn't come. One task at a time may use it.
+    /// The same for a large blob that arrives in parts, for the same engine. It takes the file that
+    /// an earlier one left, and leaves its own: `deleteDownloads` deletes that. Write with
+    /// `write(_:at:)`, and call `holds` at the end.
+    public func writer(for hash: ContentHash, isAnew: Bool) throws -> Writer {
+        try Writer(self, download(of: hash, isAnew: isAnew), isKept: true)
+    }
+
+    /// Writes content to a temporary file, which gets its name at the end. If that doesn't come, it
+    /// is deleted, unless it is kept. One task at a time may use it.
     public final class Writer: @unchecked Sendable {
         private let store: ContentStore
-        private let path: String
-        /// Nil once all is written, so that files that wait for others take no descriptors.
+        private var path: String
+        /// Nil once all is written, so that files that wait for others take no descriptors. One
+        /// that is kept stays open until it has its name, which locks it against other writers.
         private var file: LocalFile?
-        private var isStored = false
+        /// Whether it goes with this.
+        private var isTemporary: Bool
         private var hasher = SHA256()
         public private(set) var size: UInt64 = 0
 
-        fileprivate init(_ store: ContentStore, prefix: String) throws {
-            self.store = store
+        fileprivate init(_ store: ContentStore, _ path: String, isKept: Bool) throws {
+            (self.store, self.path, isTemporary) = (store, path, !isKept)
             if try ContentStore.makeDirectory(store.root) {
                 try DurableFile.flush([store.root.deletingLastPathComponent()])
             }
-            path = store.root.appending(path: "\(prefix)\(UUID().uuidString)").path
-            file = try LocalFile(path, O_WRONLY | O_CREAT | O_EXCL)
+            file = try LocalFile(
+                path, O_RDWR | O_CREAT | (isKept ? O_EXLOCK | O_NONBLOCK : O_EXCL))
         }
 
-        deinit { if !isStored { unlink(path) } }
+        deinit { if isTemporary { unlink(path) } }
 
         public func write(_ piece: Data) throws {
             size += UInt64(piece.count)
@@ -226,18 +270,53 @@ public struct ContentStore: Sendable {
             try file!.write(piece)
         }
 
+        public func write(_ piece: Data, at offset: Int) throws {
+            try file!.seek(to: offset)
+            try file!.write(piece)
+        }
+
+        public func setLength(_ length: Int) throws { try file!.setLength(length) }
+
+        /// Whether the file has this length, and the content with this hash.
+        public func holds(_ hash: ContentHash, length: Int) throws -> Bool {
+            guard try file!.size() == length else { return false }
+            var hasher = SHA256(), offset = 0
+            while case let piece = try file!.read(upTo: ContentStore.pieceSize, at: offset),
+                !piece.isEmpty
+            {
+                try Task.checkCancellation()
+                hasher.update(data: piece)
+                offset += piece.count
+            }
+            return offset == length && Data(hasher.finalize()) == hash.bytes
+        }
+
+        /// Forgets what is there, as its content was wrong.
+        public func beginAnew() throws {
+            try file!.setLength(0)
+            let old = path
+            path += ContentStore.anew
+            guard Darwin.rename(old, path) == 0 else {
+                throw GraphStoreError.fileSystem(path: old, errno: errno)
+            }
+        }
+
         /// Call it after the last piece.
         public func sync() throws {
             try file?.sync()
-            file = nil
+            if isTemporary { file = nil }
         }
 
         fileprivate func rename(to destination: URL) throws {
             try ContentStore.makeDirectory(destination.deletingLastPathComponent())
+            // The open file is the one that has been checked. Another one can be in its place.
+            if let file, !file.isAt(path) {
+                throw GraphStoreError.fileSystem(path: path, errno: ENOENT)
+            }
             guard Darwin.rename(path, destination.path) == 0 else {
                 throw GraphStoreError.fileSystem(path: destination.path, errno: errno)
             }
-            isStored = true
+            (isTemporary, file) = (false, nil)
         }
 
         /// Gives the file the name of its content, unless there is an intact one

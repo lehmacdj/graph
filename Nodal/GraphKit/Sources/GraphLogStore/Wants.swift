@@ -71,6 +71,17 @@ extension LogStore {
         }
     }
 
+    /// Deletes what has arrived of large files whose download was stopped, if nobody wants them any
+    /// more. With less of the disk free than is left alone, those that no client waits for go too,
+    /// since they can be what fills it. Only for an engine, while it downloads nothing.
+    package func freeDownloads() throws {
+        let files = blobs.downloads()
+        if files.isEmpty { return }
+        let isShort = freeSpace().map { $0 < Self.spaceLeftFree } ?? false
+        let wanted = try syncState().isRetired ? [] : Set(wants(ofClients: isShort).map(\.hash))
+        for file in files where file.hash.map(wanted.contains) != true { unlink(file.path) }
+    }
+
     public func want(for hash: ContentHash) throws -> BlobWant? {
         try read {
             try db.row(

@@ -1440,7 +1440,11 @@ extension LogStore {
             try Data().write(to: device.cache.appending(path: name))
         }
         // Only an engine downloads, and none runs but this one.
-        try Data().write(to: blobs.appending(path: ".tmp-download-1"))
+        let wanted = ContentHash(of: Data("wanted".utf8)), other = ContentHash(of: Data())
+        try await device.store.want(wanted)
+        for name in ["1", wanted.hex, other.hex, "\(other.hex)-anew"] {
+            try Data().write(to: blobs.appending(path: ".tmp-download-\(name)"))
+        }
         for name in [".tmp-1", "blob12.tmp", "other"] {
             for isOld in [true, false] {
                 let url = blobs.appending(path: (isOld ? name : name.replacing("1", with: "9")))
@@ -1456,7 +1460,7 @@ extension LogStore {
         let files = FileManager.default
         #expect(try files.contentsOfDirectory(atPath: device.cache.path) == ["other"])
         #expect(try Set(files.contentsOfDirectory(atPath: blobs.path))
-            == [".tmp-9", "blob92.tmp", "other"])
+            == [".tmp-9", "blob92.tmp", "other", ".tmp-download-\(wanted.hex)"])
     }
 
     /// The loop itself, on the real clock.

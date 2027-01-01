@@ -55,7 +55,11 @@ extension LogStore {
             }
             return true
         }
-        if hasGone { announceChange() }
+        if hasGone {
+            // The new place may have no engine, which would delete them once nobody wants them.
+            for file in blobs.downloads() { unlink(file.path) }
+            announceChange()
+        }
     }
 
     /// Records that the graph's place in the bucket is this device's own. This is

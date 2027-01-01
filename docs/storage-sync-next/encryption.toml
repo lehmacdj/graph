@@ -702,10 +702,11 @@ ge = "-"
 
 [[rule]]
 section = "sealing-and-opening-in-pieces"
-text = "Each opened chunk is written to the temporary file in `blobs/` and hashed."
+text = "Content that comes in one piece is hashed as it is opened, and that of an object in parts at the end, from the file (see Blobs: Fetching)."
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#tornFile",
 ]
 
 [[rule]]
@@ -772,7 +773,7 @@ gap = "The test checks cleanup without observing lock ownership."
 
 [[rule]]
 section = "sealing-and-opening-in-pieces"
-text = "it deletes those of downloads, which only the engine makes, and other temporary files that are more than a day old"
+text = "it deletes those of downloads, which only the engine makes, except those with which a download goes on (see Blobs: Fetching), and other temporary files that are more than a day old"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#temporaryFiles"]
 ge = "-"
 gap = "Fresh and 90000-second-old files leave the exact cutoff open."

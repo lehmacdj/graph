@@ -176,13 +176,16 @@ enum PartsResult { case read, changed, absent }
 /// One version of an object that is downloaded in parts, so that an interruption costs one part
 /// and not the whole.
 struct ObjectParts: Sendable {
+    /// How much an earlier download left, by the length of its file. The parts go on behind it.
+    /// The header and the content's length aren't kept, so the next read brings the first chunk.
+    var kept = 0
     private let name: ObjectName
     private let info: ObjectInfo
     private let partSize: Int64
-    private var opener: EnvelopeOpener
+    private(set) var opener: EnvelopeOpener
     private var start: Int64 = 0
 
-    var progress: EngineActivity.Size { .init(done: start, all: info.size) }
+    var progress: EngineActivity.Size { .init(done: max(start, Int64(kept)), all: info.size) }
 
     init(_ name: ObjectName, of info: ObjectInfo, partSize: Int64, keys: GraphKeys) throws {
         (self.name, self.info, self.partSize) = (name, info, partSize)
@@ -192,11 +195,12 @@ struct ObjectParts: Sendable {
     var isComplete: Bool { start == info.size }
 
     /// Downloads the next part, and hands on its content. That is valid only once all parts
-    /// are read.
+    /// are read, and if some were kept, only if its hash is right.
     mutating func readNext(
         from remote: RemoteGraph, write: (Data) throws -> Void
     ) async throws -> PartsResult {
-        let range = start..<min(start + partSize, info.size)
+        let length = kept > 0 ? Int64(EnvelopeOpener.firstChunkEnd) : partSize
+        let range = start..<min(start + length, info.size)
         let part = try await remote.repeating {
             try await remote.store.get(remote.key(name), range: range, of: info.etag)
         }
@@ -206,6 +210,10 @@ struct ObjectParts: Sendable {
         case .bytes(let bytes): try write(try opener.open(bytes))
         }
         start = range.upperBound
+        if kept > 0 {
+            opener.skip(to: kept)
+            (start, kept) = (Int64(opener.received), 0)
+        }
         if isComplete { try opener.finish() }
         return .read
     }

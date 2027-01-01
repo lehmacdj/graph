@@ -77,6 +77,32 @@ import VectorBytes
         #expect(chunks == 66)
     }
 
+    /// Another opener goes on after any chunk, also one that holds only padding, and in another
+    /// envelope too. What comes after the last whole chunk of the file is given again.
+    @Test func goesOnAfterAnyChunk() throws {
+        let content = pattern(4 * 1_024 * 1_024 + 1)
+        let name = blobName(content), other = try keys.seal(content, as: name)
+        let sealed = try keys.seal(content, as: name)
+        for chunks in 1...66 {
+            var first = try EnvelopeOpener(name: name, length: other.count, keys: keys)
+            _ = try first.open(
+                other.prefix(EnvelopeHeader.length + chunks * Envelope.sealedChunkLength))
+            for more in chunks % 11 == 0 ? [0, 1, 65_535] : [0] {
+                var opener = try EnvelopeOpener(name: name, length: sealed.count, keys: keys)
+                _ = try opener.open(sealed.prefix(EnvelopeOpener.firstChunkEnd))
+                #expect(opener.contentLength == content.count)
+                opener.skip(to: first.opened + more)
+                #expect(opener.received
+                    == EnvelopeHeader.length + min(chunks, 65) * Envelope.sealedChunkLength)
+                let place = opener.contentOpened
+                let rest = try opener.open(sealed.dropFirst(opener.received))
+                try opener.finish()
+                #expect(rest == content.dropFirst(place))
+                #expect(place == min(min(chunks, 65) * 65_536 - 8, content.count))
+            }
+        }
+    }
+
     @Test func everyWriteDrawsANewSalt() throws {
         let name = blobName(Data("a".utf8))
         let first = try keys.seal(Data("a".utf8), as: name)

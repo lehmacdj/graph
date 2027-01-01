@@ -24,9 +24,11 @@ import VectorBytes
     }
 
     func makeStore(_ now: @escaping @Sendable () -> Int64 = { 1_760_000_000_000 }) throws -> LogStore {
-        try LogStore.create(
-            at: temporaryGraphDirectory(), mode: .synced, graph: testGraph,
-            options: .test(now: now))
+        var options = LogStore.Options.test(now: now)
+        // All tests together can leave so little of a small disk that an engine keeps it free.
+        options.availableSpace = { _ in 1 << 40 }
+        return try LogStore.create(
+            at: temporaryGraphDirectory(), mode: .synced, graph: testGraph, options: options)
     }
 
     func key(_ hash: ContentHash) -> String { remote.key(.blob(testKeys().blobTag(hash))) }
@@ -40,7 +42,7 @@ import VectorBytes
     }
 
     /// More than one part of the download.
-    static let large = Data((0..<9_000_000).map { UInt8(truncatingIfNeeded: $0 &* 31 >> 7) })
+    static let large = Data((0..<9_000_000).map { UInt8(truncatingIfNeeded: ($0 &* 31) >> 7) })
 
     @Test(arguments: [Data(), Data(repeating: 3, count: 2_000), large])
     func downloadsWhatIsWanted(content: Data) async throws {
@@ -581,7 +583,7 @@ import VectorBytes
         #expect(await bucket.requestCounts[.get] == 6)
     }
 
-    /// It begins again with the new envelope, and none of the old one is left.
+    /// It goes on with the new envelope.
     @Test func replacedDuringADownload() async throws {
         let store = try makeStore()
         let hash = try await upload(Self.large)
@@ -598,17 +600,438 @@ import VectorBytes
         #expect(requests.value == 7)
     }
 
-    /// Damage from transit goes with a second download.
-    @Test(arguments: [2_000, 9_000_000]) func damagedOnce(size: Int) async throws {
+    /// Damage from transit goes with a second download, which goes on before the damaged chunk.
+    @Test(arguments: [(2_000, 1), (9_000_000, 2), (9_000_000, 3), (9_000_000, 4)])
+    func damagedOnce(size: Int, read: Int) async throws {
         let store = try makeStore(), content = Self.large.prefix(size), isSmall = size == 2_000
         let hash = try await upload(content)
-        // The whole object, or its last part.
-        let front = DamagingStore(bucket, at: isSmall ? 1 : 4)
+        // The whole object, or one of its parts. The end of one is opened with the next.
+        let front = DamagingStore(bucket, at: read)
         try await store.want(hash)
         #expect(try await transfers(store, front).serveWants() == nil)
         #expect(try store.blobs.read(hash) == content)
         #expect(temporaryFiles(of: store) == [])
-        #expect(await bucket.requestCounts[.get] == (isSmall ? 2 : 8))
+        // The size, the parts up to the failure, the size, the first chunk, and the rest in one
+        // part or two.
+        #expect(await bucket.requestCounts[.get] == (isSmall ? 2 : 7))
+    }
+
+    // MARK: Downloads that go on
+
+    static let firstChunk = Int64(EnvelopeOpener.firstChunkEnd)
+    /// The length of the envelope of `large`, which comes in three parts.
+    static let sealedLarge = Int64(EnvelopeHeader.objectLength(forContentOf: large.count))
+
+    /// The part of a large file that is here, from an engine that was stopped after some requests.
+    func interrupted(
+        _ store: LogStore, _ content: Data = large, isOfClient: Bool, after parts: Int = 2
+    ) async throws -> (hash: ContentHash, file: URL) {
+        let hash = try await pin([content], in: store)[0]
+        if isOfClient { try await store.want(hash) }
+        let front = PartsStore(base: bucket, stop: (parts, CancellationError()))
+        await #expect(throws: CancellationError.self) {
+            try await transfers(store, front).serveWants()
+        }
+        #expect(front.parts.value.count == parts)
+        #expect(try await store.want(for: hash)?.error == nil)
+        let name = try #require(temporaryFiles(of: store).first)
+        #expect(temporaryFiles(of: store).count == 1)
+        return (hash, store.blobs.root.appending(path: name))
+    }
+
+    /// A new engine fetches the rest, and nothing is left beside the file.
+    /// - Returns: what it asked for.
+    func finish(
+        _ store: LogStore, _ hash: ContentHash, _ content: Data = large,
+        sourceLocation: SourceLocation = #_sourceLocation
+    ) async throws -> [Range<Int64>] {
+        let front = PartsStore(base: bucket)
+        #expect(
+            try await transfers(store, front).serveWants() == nil, sourceLocation: sourceLocation)
+        #expect(try store.blobs.read(hash) == content, sourceLocation: sourceLocation)
+        #expect(temporaryFiles(of: store) == [], sourceLocation: sourceLocation)
+        #expect(try await store.wants() == [], sourceLocation: sourceLocation)
+        // The graphs of all tests stay until the end, and the disk of a whole suite is small.
+        try FileManager.default.removeItem(at: store.blobs.url(for: hash))
+        return front.parts.value
+    }
+
+    /// What a download from the start asks for.
+    static var wholeParts: [Range<Int64>] {
+        let size = RemoteGraph.partSize
+        return [0..<size, size..<2 * size, 2 * size..<sealedLarge]
+    }
+
+    /// Only the first chunk, and the one that the end of the last part cut, come twice.
+    @Test(arguments: [false, true]) func nextEngineGoesOn(isOfClient: Bool) async throws {
+        let store = try makeStore()
+        let (hash, _) = try await interrupted(store, isOfClient: isOfClient)
+        let parts = try await finish(store, hash)
+        #expect(parts.count == 2 && parts[0] == 0..<Self.firstChunk)
+        let start = 2 * RemoteGraph.partSize
+        #expect(parts[1].lowerBound <= start && parts[1].lowerBound > start - 65_552)
+        #expect(parts[1].upperBound == Self.sealedLarge)
+    }
+
+    /// The padding of a file of several GB fills many parts, and they come only once too.
+    @Test func goesOnWithinThePadding() async throws {
+        let store = try makeStore(), content = Self.large.prefix(8_300_000)
+        let (hash, _) = try await interrupted(store, content, isOfClient: false)
+        // The content ends in the chunk before.
+        #expect(try await finish(store, hash, content).last?.lowerBound == 53 + 127 * 65_552)
+    }
+
+    /// Each of them gets one part further.
+    @Test func manyStops() async throws {
+        let store = try makeStore()
+        let (hash, _) = try await interrupted(store, isOfClient: false, after: 1)
+        let front = PartsStore(base: bucket, stop: (2, CancellationError()))
+        await #expect(throws: CancellationError.self) {
+            try await transfers(store, front).serveWants()
+        }
+        #expect(temporaryFiles(of: store).count == 1)
+        let parts = try await finish(store, hash)
+        #expect(front.bytes + parts.reduce(0) { $0 + Int64($1.count) } + RemoteGraph.partSize
+            < Self.sealedLarge + 2 * Self.firstChunk + 2 * 65_552)
+    }
+
+    /// The same engine goes on too, once the connection is back.
+    @Test(arguments: [false, true]) func goesOnAfterALostConnection(isOfClient: Bool) async throws {
+        let store = try makeStore()
+        let hash = try await pin([Self.large], in: store)[0]
+        if isOfClient { try await store.want(hash) }
+        let front = HookedStore(bucket), requests = Shared(0), isLost = Shared(true)
+        front.before { _, _ in
+            if requests.change({ $0 += 1; return $0 }) > 3, isLost.value {
+                throw InMemoryObjectStore.Fault(.get).error
+            }
+        }
+        let clock = TimeBox()
+        let transfers = transfers(store, front) { clock.now }
+        _ = try await transfers.serveWants()
+        #expect(temporaryFiles(of: store).count == 1)
+        requests.change { $0 = 0 }
+        isLost.change { $0 = false }
+        clock.advance(by: .seconds(60))
+        await transfers.goOn()
+        #expect(try await transfers.serveWants() == nil)
+        #expect(try store.blobs.read(hash) == Self.large)
+        #expect(temporaryFiles(of: store) == [])
+        // The size, the first chunk, and the last part.
+        #expect(requests.value == 3)
+    }
+
+    /// The program was killed while it wrote, or the power failed: the end of the file is missing,
+    /// or doesn't hold what came. Only what is wrong comes again, or everything, once.
+    @Test(arguments: [false, true]) func tornFile(isOfClient: Bool) async throws {
+        for length in [0, 1, 65_527, 65_528, 5_000_000] {
+            let store = try makeStore()
+            let (hash, file) = try await interrupted(store, isOfClient: isOfClient)
+            #expect(truncate(file.path, off_t(length)) == 0)
+            let parts = try await finish(store, hash)
+            let chunks = Int64((length + 8) / 65_536)
+            #expect(parts[0] == (length == 0 ? 0..<RemoteGraph.partSize : 0..<Self.firstChunk))
+            if length > 0 { #expect(parts[1].lowerBound == 53 + max(1, chunks) * 65_552) }
+            #expect(parts.last?.upperBound == Self.sealedLarge)
+        }
+        for place in [0, 100_000, 8_000_000] {
+            let store = try makeStore()
+            let (hash, file) = try await interrupted(store, isOfClient: isOfClient)
+            let handle = try FileHandle(forWritingTo: file)
+            try handle.seek(toOffset: UInt64(place))
+            try handle.write(contentsOf: Data(count: 300_000))
+            try handle.close()
+            // What is wrong is found out at the end, and only once.
+            let parts = try await finish(store, hash)
+            #expect(Array(parts.suffix(3)) == Self.wholeParts && parts.count == 5)
+            #expect(try await store.want(for: hash)?.error == nil)
+        }
+    }
+
+    /// A wrong file here doesn't count as a wrong object.
+    @Test func tornFileAndJunk() async throws {
+        let store = try makeStore()
+        let (hash, file) = try await interrupted(store, isOfClient: true)
+        try Data(count: 5_000_000).write(to: file)
+        let other = try sealWithoutCheck(
+            Data(count: Self.large.count), as: .blob(testKeys().blobTag(hash)), keys: testKeys())
+        // The same version, by its tag.
+        let front = HookedStore(bucket), requests = Shared(0)
+        front.before { _, _ in requests.change { $0 += 1 } }
+        let junk = JunkStore(base: front, object: other)
+        #expect(try await transfers(store, junk).serveWants() != nil)
+        #expect(try await store.want(for: hash)?.error?.contains("(blob-damaged)") == true)
+        #expect(temporaryFiles(of: store) == [])
+        // The size each time, then the first chunk and the rest in two parts, and then all three.
+        #expect(requests.value == 4 + 4)
+    }
+
+    /// A chunk in the bucket is damaged, in the middle of a part. Both tries are made in one
+    /// visit, and the second one doesn't fetch what was here before. Otherwise a file that takes
+    /// several visits could be downloaded for ever, without a word.
+    @Test(arguments: [false, true], [0, 1, 2])
+    func damagedBehindWhatIsHere(isOfClient: Bool, partsHere: Int) async throws {
+        let store = try makeStore(), size = RemoteGraph.partSize
+        let hash: ContentHash
+        if partsHere == 0 {
+            hash = try await pin([Self.large], in: store)[0]
+            if isOfClient { try await store.want(hash) }
+        } else {
+            hash = try await interrupted(store, isOfClient: isOfClient, after: partsHere).hash
+        }
+        var object = try #require(await bucket.object(key(hash)))
+        object[max(1, partsHere) * Int(size) + 400_000] ^= 1
+        // The same version, by its tag.
+        let front = PartsStore(base: JunkStore(base: bucket, object: object))
+        #expect(try await transfers(store, front).serveWants() != nil)
+        #expect(try await store.want(for: hash)?.error?.contains("(blob-damaged)") == true)
+        #expect(try await store.want(for: hash)?.attempts == 1)
+        #expect(try await unusable(store).count == 1)
+        #expect(temporaryFiles(of: store) == [])
+        // Before the chunk that the end of a part cuts.
+        let start = { 53 + (($0 * size - 53) / 65_552) * 65_552 }
+        let rest = start(Int64(max(1, partsHere)))
+        let goingOn = [0..<Self.firstChunk, rest..<min(rest + size, Self.sealedLarge)]
+        #expect(front.parts.value
+            == (partsHere == 0 ? Array(Self.wholeParts.prefix(2)) : goingOn) + goingOn)
+    }
+
+    /// What is here goes on in the new envelope, whenever the object is replaced.
+    @Test(arguments: [false, true], [false, true])
+    func replacedMeanwhile(isOfClient: Bool, afterTheSize: Bool) async throws {
+        let store = try makeStore()
+        let (hash, _) = try await interrupted(store, isOfClient: isOfClient)
+        let front = HookedStore(bucket), requests = Shared(0)
+        front.before { _, _ in
+            if requests.change({ $0 += 1; return $0 }) == (afterTheSize ? 2 : 1) {
+                _ = try await self.upload(Self.large)
+            }
+        }
+        let parts = PartsStore(base: front)
+        #expect(try await transfers(store, parts).serveWants() == nil)
+        #expect(try store.blobs.read(hash) == Self.large)
+        let first = 0..<Self.firstChunk
+        #expect(parts.parts.value.dropLast() == (afterTheSize ? [first, first] : [first]))
+        #expect(parts.parts.value.last == 53 + 127 * 65_552..<Self.sealedLarge)
+        #expect(temporaryFiles(of: store) == [])
+    }
+
+    /// The object opens, and has other content. No visit is long enough for all of it, so only the
+    /// name of the file here can tell that it was wrong before.
+    @Test(arguments: [false, true]) func otherContentOverVisits(isOfClient: Bool) async throws {
+        let store = try makeStore()
+        let hash = try await pin([Self.large], in: store)[0]
+        if isOfClient { try await store.want(hash) }
+        let other = try sealWithoutCheck(
+            Data(count: Self.large.count), as: .blob(testKeys().blobTag(hash)), keys: testKeys())
+        var visits = 0
+        while try await store.want(for: hash)?.error == nil, visits < 10 {
+            visits += 1
+            let front = PartsStore(
+                base: JunkStore(base: bucket, object: other), stop: (2, CancellationError()))
+            _ = try? await transfers(store, front).serveWants()
+        }
+        #expect(visits == 4)
+        #expect(try await store.want(for: hash)?.error?.contains("(blob-damaged)") == true)
+        #expect(try await store.want(for: hash)?.attempts == 1)
+        #expect(try await unusable(store).count == 1)
+        #expect(temporaryFiles(of: store) == [])
+        // The object is mended.
+        _ = try await finish(store, hash)
+    }
+
+    /// The descriptor of the file here becomes one that can only write.
+    static func forbidReads(of store: LogStore) throws {
+        let prefix = store.directory.lastPathComponent + "/blobs/.tmp-download-"
+        for descriptor in 0..<getdtablesize() {
+            var path = [CChar](repeating: 0, count: Int(MAXPATHLEN))
+            guard fcntl(descriptor, F_GETPATH, &path) == 0 else { continue }
+            let name = path.withUnsafeBufferPointer { String(cString: $0.baseAddress!) }
+            let directory = store.directory.deletingLastPathComponent().lastPathComponent
+            guard name.contains("\(directory)/\(prefix)") else { continue }
+            let other = open(name, O_WRONLY)
+            #expect(other >= 0 && dup2(other, descriptor) == descriptor)
+            close(other)
+        }
+    }
+
+    /// However much is here, a visit that gets a part brings the download further: nothing of the
+    /// file is read before it is whole.
+    @Test func readsNothingBeforeTheEnd() async throws {
+        let store = try makeStore(), content = Self.large + Self.large
+        let hash = try await pin([content], in: store)[0]
+        var sizes: [Int] = []
+        for visit in 0..<4 {
+            let front = PartsStore(
+                base: bucket, stop: (visit == 0 ? 1 : 2, CancellationError()),
+                before: { try Self.forbidReads(of: store) })
+            await #expect(throws: CancellationError.self) {
+                try await transfers(store, front).serveWants()
+            }
+            sizes.append(try #require(store.blobs.keptDownload(of: hash)).length)
+        }
+        #expect(sizes == (1...4).map { $0 * 63 * 65_536 - 8 })
+        // And then it is: what was written wrongly here is found.
+        let front = PartsStore(base: bucket, before: { try Self.forbidReads(of: store) })
+        #expect(try await transfers(store, front).serveWants() != nil)
+        #expect(!store.blobs.contains(hash))
+    }
+
+    /// The engine's lock prevents two at once. If it fails, neither writes to the other's file.
+    @Test func secondEngine() async throws {
+        let store = try makeStore()
+        let hash = try await pin([Self.large], in: store)[0]
+        let front = PartsStore(base: bucket), isFirst = Shared(true)
+        let first = PartsStore(base: bucket, before: {
+            guard isFirst.change({ defer { $0 = false }; return $0 }) else { return }
+            let next = try await self.transfers(store, front).serveWants()
+            #expect(next != nil)
+            #expect(front.parts.value == [] && !store.blobs.contains(hash))
+            #expect(self.temporaryFiles(of: store).count == 1)
+        })
+        #expect(try await transfers(store, first).serveWants() == nil)
+        #expect(first.parts.value == Self.wholeParts)
+        #expect(try store.blobs.read(hash) == Self.large)
+        #expect(temporaryFiles(of: store) == [])
+    }
+
+    /// Another file is where the one was that this engine wrote and checked.
+    @Test func anotherFileInItsPlace() async throws {
+        let store = try makeStore()
+        let hash = try await pin([Self.large], in: store)[0]
+        let front = PartsStore(base: bucket, before: {
+            for name in self.temporaryFiles(of: store) {
+                try Data("other".utf8).write(
+                    to: store.blobs.root.appending(path: name), options: .atomic)
+            }
+        })
+        #expect(try await transfers(store, front).serveWants() != nil)
+        #expect(front.parts.value == Self.wholeParts)
+        #expect(!store.blobs.contains(hash))
+        _ = try await finish(store, hash)
+    }
+
+    /// A bucket that ignores the range, and then has other content.
+    @Test(arguments: [false, true], [false, true])
+    func wholeObjectForTheFirstPart(goesOn: Bool, isRight: Bool) async throws {
+        let store = try makeStore()
+        let hash = goesOn
+            ? try await interrupted(store, isOfClient: false).hash
+            : try await pin([Self.large], in: store)[0]
+        let whole = try sealWithoutCheck(
+            isRight ? Self.large : Data(count: Self.large.count),
+            as: .blob(testKeys().blobTag(hash)), keys: testKeys())
+        _ = try? await transfers(store, WholeStore(base: bucket, object: whole)).serveWants()
+        if store.blobs.contains(hash) { #expect(try store.blobs.isIntact(hash)) }
+        _ = try await transfers(store, bucket).serveWants()
+        #expect(try store.blobs.read(hash) == Self.large)
+        #expect(temporaryFiles(of: store) == [])
+    }
+
+    /// The bucket lacks it now, so the part is of no use.
+    @Test func goneFromTheBucketMeanwhile() async throws {
+        let store = try makeStore()
+        let (hash, _) = try await interrupted(store, isOfClient: false)
+        try await bucket.delete(key(hash))
+        #expect(try await transfers(store, bucket).serveWants() != nil)
+        #expect(temporaryFiles(of: store) == [])
+    }
+
+    /// Nobody wants it any more, or the file has come in another way, or the device is retired.
+    @Test(arguments: [
+        "DELETE FROM blob_want", "UPDATE blob_want SET present_at = 1",
+        """
+        INSERT INTO device (device, count, read_to, retired_ms)
+        SELECT value, 0, 0, 1 FROM meta WHERE key = 'device_id'
+        """,
+    ])
+    func freesWhatNobodyWants(change: String) async throws {
+        let store = try makeStore()
+        _ = try await interrupted(store, isOfClient: false)
+        try await store.freeDownloads()
+        #expect(temporaryFiles(of: store).count == 1)
+        try await store.run(change)
+        try await store.freeDownloads()
+        #expect(temporaryFiles(of: store) == [])
+    }
+
+    /// Perhaps no engine comes any more.
+    @Test func freesDownloadsOfTheOldBucket() async throws {
+        let store = try makeStore()
+        _ = try await interrupted(store, isOfClient: true)
+        let state = try await store.syncState()
+        try await store.go(
+            to: SyncRemote(endpoint: "https://new.example", bucket: "new", prefix: ""),
+            of: state.graph, key: nil, from: state.place, as: state.device)
+        #expect(temporaryFiles(of: store) == [])
+    }
+
+    /// With less free than is left alone, only a client's goes on.
+    @Test(arguments: [false, true]) func freesPartsOnAFullDisk(isOfClient: Bool) async throws {
+        let free = Shared(LogStore.spaceLeftFree + 20_000_000)
+        let store = try makeStore(free: free)
+        let (hash, _) = try await interrupted(store, isOfClient: isOfClient)
+        free.change { $0 = LogStore.spaceLeftFree - 1 }
+        if isOfClient {
+            #expect(try await finish(store, hash).count == 2)
+        } else {
+            let front = PartsStore(base: bucket), gets = await bucket.requestCounts[.get]
+            #expect(try await transfers(store, front).serveWants() == nil)
+            #expect(await bucket.requestCounts[.get] == gets)
+            #expect(temporaryFiles(of: store) == [])
+            #expect(!store.blobs.contains(hash))
+        }
+    }
+
+    /// The rests of two fit alone, and not together.
+    @Test func roomForTwoRests() async throws {
+        let free = Shared(LogStore.spaceLeftFree + 30_000_000)
+        let store = try makeStore(free: free)
+        let hashes = try await pin([Self.large, [1] + Self.large.dropFirst()], in: store)
+        let cut = PartsStore(base: bucket, end: 2 * RemoteGraph.partSize)
+        _ = try await transfers(store, cut).serveWants()
+        #expect(temporaryFiles(of: store).count == 2)
+        free.change { $0 = LogStore.spaceLeftFree + 1_000_000 }
+        // The first one goes on only when the other has been looked at.
+        let front = PartsStore(base: bucket, before: {
+            for _ in 1...2_000 where temporaryFiles(of: store).count == 2 {
+                try await Task.sleep(for: .milliseconds(1))
+            }
+        })
+        let transfers = transfers(store, front)
+        #expect(try await transfers.serveWants() != nil)
+        #expect(hashes.filter(store.blobs.contains).count == 1)
+        #expect(front.parts.value.count == 2)
+        #expect(temporaryFiles(of: store) == [])
+        #expect(await transfers.problem is LacksSpace)
+    }
+
+    /// A file is where its folder should be, since its download began.
+    @Test func freesWhatCannotBeStored() async throws {
+        let store = try makeStore()
+        let hash = try await pin([Self.large], in: store)[0]
+        let folder = store.blobs.url(for: hash).deletingLastPathComponent()
+        let front = PartsStore(base: bucket, before: { try Data().write(to: folder) })
+        #expect(try await transfers(store, front).serveWants() != nil)
+        #expect(front.parts.value == Self.wholeParts)
+        #expect(temporaryFiles(of: store) == [])
+    }
+
+    /// What is here already needs no more room. If the rest doesn't fit, it is freed.
+    @Test(arguments: [false, true]) func roomForTheRest(fits: Bool) async throws {
+        let free = Shared(LogStore.spaceLeftFree + 20_000_000)
+        let store = try makeStore(free: free)
+        let (hash, _) = try await interrupted(store, isOfClient: false)
+        free.change { $0 = LogStore.spaceLeftFree + (fits ? 1_000_000 : 500_000) }
+        if fits {
+            #expect(try await finish(store, hash).count == 2)
+        } else {
+            let front = PartsStore(base: bucket), transfers = transfers(store, front)
+            #expect(try await transfers.serveWants() != nil)
+            #expect(front.parts.value == [])
+            #expect(await transfers.problem is LacksSpace)
+            #expect(temporaryFiles(of: store) == [])
+        }
     }
 
     // MARK: Many files
@@ -1016,15 +1439,15 @@ import VectorBytes
         #expect(requests.value == 6)
     }
 
-    /// Nothing else is wanted, and discovery works: the first parts of a file whose third one never
-    /// comes are fetched less and less often.
+    /// Nothing else is wanted, and discovery works: a file whose third part never comes is asked
+    /// for less and less often, and the first two are fetched only once.
     @Test func neverComesAlone() async throws {
         let store = try makeStore(), clock = TimeBox()
         let hash = try await pin([Self.large], in: store)[0]
-        // Since a download began, and in all.
+        // Since a download began, and in all. Of a later one, the first chunk counts as a part.
         let front = HookedStore(bucket), answers = Shared(0), parts = Shared(0), lost = Shared(0)
         front.before { _, _ in
-            if answers.value < 3 { return }
+            if answers.value < (parts.value < 2 ? 3 : 2) { return }
             if lost.change({ $0 += 1; return $0 }) % 3 == 0 { answers.change { $0 = 0 } }
             throw InMemoryObjectStore.Fault(.get).error
         }
@@ -1040,7 +1463,7 @@ import VectorBytes
         await transfers.goOn()
         #expect(try await transfers.serveWants() == clock.now + .seconds(30))
         #expect(try await store.want(for: hash)?.attempts == 1)
-        #expect(parts.value == 4)
+        #expect(parts.value == 3)
         // Nine hours in which each discovery comes after 5 minutes.
         for _ in 0..<108 {
             clock.advance(by: .seconds(300))
@@ -1048,9 +1471,9 @@ import VectorBytes
             _ = try await transfers.serveWants()
         }
         // After 1, 2, 3, 4, 8, 16 and 32 minutes, or at the discovery after that, and then hourly.
-        #expect(parts.value <= 2 * 18)
-        #expect(lost.value == parts.value / 2 * 3)
-        #expect(temporaryFiles(of: store) == [])
+        #expect(parts.value <= 1 + 18)
+        #expect(lost.value == (parts.value - 1) * 3)
+        #expect(temporaryFiles(of: store).count == 1)
     }
 
     /// A file that alone doesn't come is asked for less and less often, also for a client.
@@ -1369,7 +1792,7 @@ import VectorBytes
         #expect(try await store.missingFiles() == Set(hashes.prefix(50)))
     }
 
-    /// What isn't stored goes, and nobody is told of an error.
+    /// Only the part of a large file stays, and nobody is told of an error.
     @Test func cancelledInTheMiddle() async throws {
         let store = try makeStore()
         let hashes = try await pin([Self.large] + Self.small(60), in: store)
@@ -1384,7 +1807,8 @@ import VectorBytes
         while requests.value < 50 { try await Task.sleep(for: .milliseconds(1)) }
         serving.cancel()
         await #expect(throws: CancellationError.self) { try await serving.value }
-        #expect(temporaryFiles(of: store) == [])
+        let part = ".tmp-download-\(ContentHash(of: Self.large).hex)"
+        #expect(temporaryFiles(of: store).allSatisfy { $0 == part })
         for hash in hashes {
             let want = try await store.want(for: hash)
             #expect(want?.error == nil && want?.attempts == 0)
@@ -1396,6 +1820,7 @@ import VectorBytes
         front.before(nil)
         #expect(try await transfers.serveWants() == nil)
         #expect(try await store.wants() == [])
+        #expect(temporaryFiles(of: store) == [])
     }
 
     @Test func replacesADamagedFile() async throws {
@@ -1498,6 +1923,27 @@ import VectorBytes
     }
 }
 
+/// Notes the parts that are asked for, and stops the engine, or loses the connection, at the one
+/// after some of them.
+private struct PartsStore: PassingObjectStore {
+    let base: any ObjectStore
+    let parts = Shared<[Range<Int64>]>([])
+    var stop: (after: Int, error: any Error)?
+    /// What is behind this never comes.
+    var end = Int64.max
+    var before: @Sendable () async throws -> Void = {}
+
+    func get(_ key: String, range: Range<Int64>, of etag: ETag) async throws -> RangeResult {
+        try await before()
+        if range.upperBound > end { throw InMemoryObjectStore.Fault(.get).error }
+        if let stop, parts.value.count >= stop.after { throw stop.error }
+        parts.change { $0.append(range) }
+        return try await base.get(key, range: range, of: etag)
+    }
+
+    var bytes: Int64 { parts.value.reduce(0) { $0 + Int64($1.count) } }
+}
+
 /// Damages what the read with this number brings, from 1.
 private struct DamagingStore: PassingObjectStore {
     let base: any ObjectStore
@@ -1526,6 +1972,31 @@ private struct DamagingStore: PassingObjectStore {
         let result = try await base.get(key, range: range, of: etag)
         guard case .bytes(let bytes) = result else { return result }
         return .bytes(received(bytes))
+    }
+}
+
+/// Gives the bytes of another object as parts of the one that is there.
+private struct JunkStore: PassingObjectStore {
+    let base: any ObjectStore
+    let object: Data
+
+    func get(_ key: String, range: Range<Int64>, of etag: ETag) async throws -> RangeResult {
+        guard case .bytes = try await base.get(key, range: range, of: etag) else { return .changed }
+        return .bytes(object.subdata(in: Int(range.lowerBound)..<Int(range.upperBound)))
+    }
+}
+
+/// Answers the first read of a part with a whole object.
+private struct WholeStore: PassingObjectStore {
+    let base: any ObjectStore
+    let object: Data
+    private let isFirst = Shared(true)
+
+    init(base: any ObjectStore, object: Data) { (self.base, self.object) = (base, object) }
+
+    func get(_ key: String, range: Range<Int64>, of etag: ETag) async throws -> RangeResult {
+        if isFirst.change({ defer { $0 = false }; return $0 }) { return .bytes(object) }
+        return try await base.get(key, range: range, of: etag)
     }
 }
 

@@ -16,11 +16,13 @@ public struct EnvelopeOpener: Sendable {
     private var paddedLength = 0
     private var chunkCount = 0
     private var buffer = Data()
-    private var received = 0
+    public private(set) var received = 0
     private var nextChunk = 0
-    /// What is left of the content, once the first chunk has told its length.
+    /// 0 until the first chunk has told it.
+    public private(set) var contentLength = 0
     private var contentLeft = 0
-    private var check: NameCheck
+    public var contentOpened: Int { contentLength - contentLeft }
+    private var check: NameCheck?
     private var failure: (any Error)?
 
     /// `length` is the length of the whole object, from the response or the
@@ -47,13 +49,37 @@ public struct EnvelopeOpener: Sendable {
         }
     }
 
-    /// Call after the last bytes. Only when this returns is the content valid.
+    /// Call after the last bytes. Only when this returns is the content valid, and after `skip`
+    /// only if its hash is right too.
     public mutating func finish() throws {
         if let failure { throw failure }
         guard received == length else {
             throw WrongTransferLength(expected: length, received: received)
         }
-        guard check.matches else { throw JunkObject.contentDoesNotMatchName }
+        guard check?.matches != false else { throw JunkObject.contentDoesNotMatchName }
+    }
+
+    /// What a request has to bring before `skip`: the header and the first chunk.
+    public static let firstChunkEnd = EnvelopeHeader.length + Envelope.sealedChunkLength
+
+    /// How much of the content and the padding behind it is open. A file of this length tells
+    /// `skip` of another opener where to go on, also within the padding, which can be long.
+    public var opened: Int {
+        max(0, min(nextChunk * Envelope.chunkLength, paddedLength) - Envelope.frameLength)
+    }
+
+    /// Passes over chunks that an earlier opener opened, of this envelope or another one of the
+    /// same content. Call it when the first chunk is open. Then `finish` can't say any more
+    /// whether the content belongs under the name: hash all of it.
+    /// - Parameter opened: what the other one's `opened` was. What is behind its last whole chunk
+    ///   has to come again, and so has the object's last chunk.
+    public mutating func skip(to opened: Int) {
+        let end = min((opened + Envelope.frameLength) / Envelope.chunkLength, chunkCount - 1)
+        guard end > nextChunk else { return }
+        received += (end - nextChunk) * Envelope.sealedChunkLength
+        nextChunk = end
+        contentLeft = max(0, contentLength - self.opened)
+        check = nil
     }
 
     private mutating func openChunks(_ bytes: Data) throws -> Data {
@@ -118,7 +144,7 @@ public struct EnvelopeOpener: Sendable {
             guard contentLength <= padded - frameLength,
                 Envelope.padme(contentLength + frameLength) == padded
             else { throw JunkObject.wrongContentLength(contentLength) }
-            contentLeft = Int(contentLength)
+            (self.contentLength, contentLeft) = (Int(contentLength), Int(contentLength))
             plaintext = plaintext.dropFirst(Envelope.frameLength)
         }
         let content = plaintext.prefix(contentLeft)
@@ -126,7 +152,7 @@ public struct EnvelopeOpener: Sendable {
             throw JunkObject.paddingNotZero
         }
         contentLeft -= content.count
-        check.update(content)
+        check?.update(content)
         return content
     }
 }

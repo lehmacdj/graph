@@ -234,6 +234,7 @@ public actor BlobTransfers {
     public func serveWants() async throws -> ContinuousClock.Instant? {
         let changes = await store.changes()
         defer { activity = nil }
+        try await store.freeDownloads()
         for (hash, error) in failures {
             if let size = (error as? LacksSpace)?.file, lackOfSpace(for: size) == nil {
                 retries[hash] = nil
@@ -294,7 +295,9 @@ public actor BlobTransfers {
                 group.addTask { [store] in
                     var failures = store.blobs.store(downloads.map { ($0.hash, $0.writer) })
                     for download in downloads {
-                        failures[download.hash] = failures[download.hash].map(download.explained)
+                        guard let error = failures[download.hash] else { continue }
+                        failures[download.hash] = download.explained(error)
+                        store.blobs.deleteDownloads(of: download.hash)
                     }
                     let hashes = downloads.map(\.hash)
                     let stored = hashes.filter { failures[$0] == nil }
@@ -302,11 +305,11 @@ public actor BlobTransfers {
                     return .stored(hashes, failures: failures, isAlone: isAlone)
                 }
             }
-            /// Before the first part, all that is expected has to fit, and then only the rest of
-            /// this file, since others can wait.
+            /// Before the first part, also of a download that goes on, all that is expected has to
+            /// fit, and then only the rest of this file, since others can wait.
             func lack(for download: Download) -> LacksSpace? {
                 guard let size = download.progress else { return nil }
-                let isNew = size.done == 0
+                let isNew = size.done == 0 || !begun.contains(download.hash)
                 return lackOfSpace(
                     for: (isNew ? Array(sizes.values) : [size]).reduce(0) { $0 + $1.all - $1.done },
                     file: size.all)
@@ -423,6 +426,7 @@ public actor BlobTransfers {
                         request(download)
                     } else if !ofClients.contains(hash), let error = lack(for: download) {
                         end(hash)
+                        store.blobs.deleteDownloads(of: hash)
                         try await fail(hash, error)
                     } else {
                         large.insert(download, at: begun.contains(hash) ? 0 : large.count)
@@ -538,6 +542,9 @@ private struct Download: Sendable {
     private var parts: ObjectParts?
     /// The file here, if it can't be read, and why. It stays until a whole one takes its place.
     private var unreadable: (path: String, reason: String)?
+    /// Whether all of it was here once, with other content, as the name of its file says too.
+    private var isAnew = false
+    /// Whether the object was junk once for another reason.
     private var isSecondTry = false
     /// How often another envelope has taken the object's place.
     private var replacements = 0
@@ -563,15 +570,26 @@ private struct Download: Sendable {
             // Here, so that the files of one group are handed to the drive side by side.
             if hasArrived { try writer?.sync() }
         } catch let junk as JunkObject {
-            guard !isSecondTry else {
+            // Whether a chunk opens doesn't depend on what is here, so that stays: it ends before
+            // the part with that chunk.
+            let isContentWrong = junk == .contentDoesNotMatchName
+            guard !(isContentWrong ? isAnew : isSecondTry) else {
+                blobs.deleteDownloads(of: hash)
                 throw BlobDownloadError.damaged(
-                    object: remote.key(.blob(remote.keys.blobTag(hash))),
-                    reason: junk.reason)
+                    object: remote.key(.blob(remote.keys.blobTag(hash))), reason: junk.reason)
             }
-            // It may have been damaged on the way.
-            isSecondTry = true
-            (parts, writer) = (nil, nil)
+            if isContentWrong {
+                isAnew = true
+                try writer?.beginAnew()
+            } else {
+                // It may have been damaged on the way.
+                isSecondTry = true
+            }
+            parts = nil
             try await remote.retries.pause(1)
+        } catch where error is BlobDownloadError || writer != nil && error is GraphStoreError {
+            blobs.deleteDownloads(of: hash)
+            throw error
         }
     }
 
@@ -618,25 +636,41 @@ private struct Download: Sendable {
         case .tooLarge(let info):
             parts = try ObjectParts(
                 name, of: info, partSize: RemoteGraph.partSize, keys: remote.keys)
+            if let kept = blobs.keptDownload(of: hash) {
+                parts!.kept = min(kept.length, Int(info.size))
+                if kept.isAnew { isAnew = true }
+            }
         }
     }
 
     private mutating func readNextPart(_ remote: RemoteGraph, _ blobs: ContentStore) async throws {
         // Not before, as any number of large files can wait for their first part.
-        if writer == nil { writer = try blobs.writer(isDownload: true) }
-        let answer = try await parts!.readNext(from: remote, write: writer!.write)
+        let writer = try self.writer ?? blobs.writer(for: hash, isAnew: isAnew)
+        self.writer = writer
+        let place = parts!.opener.contentOpened
+        let answer = try await parts!.readNext(from: remote) { try writer.write($0, at: place) }
         wasAnswered = true
         switch answer {
-        case .read: hasArrived = parts!.isComplete
+        case .read:
+            let opener = parts!.opener
+            // Only now, so that the length counts no chunk that isn't open and checked.
+            try writer.setLength(parts!.isComplete ? opener.contentLength : opener.opened)
+            if !parts!.isComplete { return }
+            // What is in the file decides, whoever wrote it.
+            guard try writer.holds(hash, length: opener.contentLength) else {
+                throw JunkObject.contentDoesNotMatchName
+            }
+            hasArrived = true
         case .absent: throw BlobDownloadError.notInRemote
         case .changed:
-            // It was uploaded again, in another envelope.
+            // It was uploaded again, in another envelope. What is here still fits: it is opened,
+            // and the same content has the same chunks.
             replacements += 1
             guard replacements < remote.retries.attempts else {
                 throw ObjectStoreError.replacedDuringDownload(
                     remote.key(.blob(remote.keys.blobTag(hash))))
             }
-            (parts, writer) = (nil, nil)
+            parts = nil
             try await remote.retries.pause(replacements)
         }
     }

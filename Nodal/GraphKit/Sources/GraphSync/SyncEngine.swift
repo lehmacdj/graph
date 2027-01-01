@@ -402,6 +402,7 @@ public actor SyncEngine {
             unlink(options.cache.appending(path: name).path)
         }
         store.blobs.deleteTemporaryFiles(olderThan: Date(timeIntervalSinceNow: -86_400))
+        try await store.freeDownloads()
         hasCleanedUp = true
     }
 
@@ -851,6 +852,7 @@ public actor SyncEngine {
         let task = Task { () async throws -> ContinuousClock.Instant? in
             if try await store.syncState().isRetired {
                 try await store.refuseWants("\(DeviceIsRetired())")
+                try await store.freeDownloads()
                 return nil
             }
             guard try await maySync(), let parts, wrongKey == nil else {

@@ -58,6 +58,23 @@ package final class LocalFile: Sendable {
         }
     }
 
+    /// Where the next `write` and `read(upTo:)` begin.
+    package func seek(to offset: Int) throws(GraphStoreError) {
+        guard lseek(fd, off_t(offset), SEEK_SET) >= 0 else { throw failure() }
+    }
+
+    /// Whether the path still leads to this file.
+    package func isAt(_ path: String) -> Bool {
+        var (own, other) = (stat(), stat())
+        return fstat(fd, &own) == 0 && lstat(path, &other) == 0
+            && (own.st_dev, own.st_ino) == (other.st_dev, other.st_ino)
+    }
+
+    /// Cuts the file, or fills it up with zeros.
+    package func setLength(_ length: Int) throws(GraphStoreError) {
+        guard ftruncate(fd, off_t(length)) == 0 else { throw failure() }
+    }
+
     /// Waits until the file is on stable storage: `F_FULLFSYNC`, since plain
     /// `fsync` doesn't reach it on Apple platforms; some file systems have only
     /// that.

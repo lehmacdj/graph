@@ -1134,7 +1134,7 @@ gap = "No test sees where the opened chunks go."
 
 [[rule]]
 section = "fetching"
-text = "Before it renames the file, the last chunk must have opened, the padding must be valid, and the content's hash must match."
+text = "Before it renames the file, every chunk must have been opened and its padding checked, and the content's hash must match."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects",
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#contentOfAnotherName",
@@ -1185,6 +1185,131 @@ text = "A client's file goes first, and is stored without waiting for a group."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#clientTakesOver",
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#pinnedOnesPauseForAClient",
+]
+ge = "-"
+
+[[rule]]
+section = "fetching"
+text = "What has arrived of it stays when the download stops, also when the program is killed, and the next engine fetches only the rest, and the first chunk again."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#nextEngineGoesOn",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#manyStops",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#goesOnAfterALostConnection",
+  "Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#goesOnAfterAnyChunk",
+]
+ge = "-"
+gap = "No test kills a program during a download. The tests change its file as a kill would leave it."
+
+[[rule]]
+section = "fetching"
+text = "its length, with zeros for the padding, tells where to go on"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#goesOnWithinThePadding",
+  "Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#goesOnAfterAnyChunk",
+]
+ge = "-"
+
+[[rule]]
+section = "fetching"
+text = "The length grows only when a chunk has been opened and its padding checked"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedBehindWhatIsHere",
+]
+ge = "-"
+gap = "No test has a large object whose padding is wrong, or looks at the file between the write and the change of its length."
+
+[[rule]]
+section = "fetching"
+text = "If the object has another ETag by then, the download goes on all the same"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#replacedMeanwhile",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#replacedDuringADownload",
+]
+ge = "-"
+
+[[rule]]
+section = "fetching"
+text = "Nothing of the file is read when a download goes on"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#readsNothingBeforeTheEnd",
+]
+ge = "-"
+
+[[rule]]
+section = "fetching"
+text = "the engine cuts the file to the content's length, which the first chunk tells, and hashes all of it from the disk"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#tornFile",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#goesOnWithinThePadding",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#wholeObjectForTheFirstPart",
+]
+ge = "-"
+
+[[rule]]
+section = "fetching"
+text = "Nothing writes to it from then until it is renamed, and the engine holds a lock on it."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#secondEngine",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#anotherFileInItsPlace",
+]
+ge = "-"
+gap = "The second engine comes during the download, not between the hash and the rename."
+
+[[rule]]
+section = "fetching"
+text = "The engine empties the file, notes in its name that it begins anew, and downloads everything again."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#tornFile",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#otherContentOverVisits",
+]
+ge = "-"
+
+[[rule]]
+section = "fetching"
+text = "If the hash is wrong again, the object counts as junk."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#otherContentOverVisits",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#tornFileAndJunk",
+]
+ge = "-"
+
+[[rule]]
+section = "fetching"
+text = "A chunk that doesn't open counts as junk at once, and what was kept stays for the second try."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedBehindWhatIsHere",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedOnce",
+]
+ge = "-"
+
+[[rule]]
+section = "fetching"
+text = "The engine deletes the temporary file of a blob that nobody wants any more, that the bucket lacks or has only as junk, or that can't be written."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#freesWhatNobodyWants",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#goneFromTheBucketMeanwhile",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#freesWhatCannotBeStored",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#tornFileAndJunk",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#temporaryFiles",
+]
+ge = "-"
+
+[[rule]]
+section = "fetching"
+text = "It deletes all of them when the graph goes to another bucket or the device is retired."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#freesDownloadsOfTheOldBucket",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#freesWhatNobodyWants",
+]
+ge = "-"
+
+[[rule]]
+section = "fetching"
+text = "While less than 1 GB of the disk is free, or the rest doesn't fit, it deletes those that no client waits for, since they may be what fills the disk."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#freesPartsOnAFullDisk",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#roomForTheRest",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#roomForTwoRests",
 ]
 ge = "-"
 
