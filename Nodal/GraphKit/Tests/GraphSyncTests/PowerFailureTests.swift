@@ -11,7 +11,7 @@ import Testing
 ///
 /// Files count as flushed once they have their names. That they are is tested with
 /// the store of files.
-@Suite struct PowerFailureTests {
+@Suite(.removingGraphs) struct PowerFailureTests {
     @Test(arguments: [false, true]) func afterEachCommit(losesWhatIsNotFlushed: Bool) async throws {
         var commits = 0
         var lost = 0, withSegments = 0

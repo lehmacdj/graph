@@ -8,7 +8,7 @@ import Testing
 
 /// Somebody who has the bucket's credential, but not the graph's key, can still put one valid object
 /// in the place of another. Readers refuse it like a damaged one.
-@Suite struct SwappedObjectsTests {
+@Suite(.removingGraphs) struct SwappedObjectsTests {
     let bucket = InMemoryObjectStore()
     let cache = temporaryGraphDirectory("cache")
     let remote: RemoteGraph

@@ -6,7 +6,7 @@ import Testing
 @testable import GraphSync
 
 /// What a running engine says of its files and of its next try.
-@Suite struct ActivityReportTests {
+@Suite(.removingGraphs) struct ActivityReportTests {
     let clock = TimeBox()
     let bucket = InMemoryObjectStore()
     let front: HookedStore

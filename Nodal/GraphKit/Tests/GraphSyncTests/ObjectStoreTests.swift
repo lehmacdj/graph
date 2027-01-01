@@ -4,7 +4,7 @@ import GraphStore
 import Synchronization
 import Testing
 
-@Suite struct InMemoryObjectStoreTests {
+@Suite(.removingGraphs) struct InMemoryObjectStoreTests {
     @Test func listingSemantics() async throws {
         let store = InMemoryObjectStore(pageSize: 2)
         for key in ["p/a/1", "p/a/2", "p/b/1", "p/c", "p/d/x/y", "q/z"] {
@@ -39,7 +39,7 @@ import Testing
 }
 
 /// What every store does alike. Those of services run against servers on this machine.
-@Suite struct ObjectStoreSemanticsTests {
+@Suite(.removingGraphs) struct ObjectStoreSemanticsTests {
     enum Kind: CaseIterable { case memory, files, s3, azure }
 
     /// Runs a test on a new store of this kind.
@@ -154,7 +154,7 @@ import Testing
     }
 }
 
-@Suite struct S3XMLTests {
+@Suite(.removingGraphs) struct S3XMLTests {
     @Test func listBucketResult() throws {
         let xml = """
             <?xml version="1.0" encoding="UTF-8"?>
@@ -267,7 +267,7 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
 }
 
 /// Serialized, since the tests share the stub's handler.
-@Suite(.serialized) struct S3ObjectStoreTests {
+@Suite(.serialized, .removingGraphs) struct S3ObjectStoreTests {
     static let etag = ETag(rawValue: "\"e1\"")
     static let headers = ["ETag": "\"e1\"", "Last-Modified": "Wed, 21 Oct 2026 07:00:00 GMT"]
     static let modified = Date(timeIntervalSince1970: 1_792_566_000)

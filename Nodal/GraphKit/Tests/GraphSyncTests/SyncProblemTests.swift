@@ -6,7 +6,7 @@ import Synchronization
 import Testing
 
 /// `ge` checks the same cases (DAL/Log/SyncWarnings.hs).
-@Suite struct SyncProblemTests {
+@Suite(.removingGraphs) struct SyncProblemTests {
     private struct Cases: Decodable {
         var directory: String
         var now: Date

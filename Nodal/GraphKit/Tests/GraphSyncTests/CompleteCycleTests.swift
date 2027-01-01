@@ -7,7 +7,7 @@ import Testing
 @testable import GraphSync
 
 /// Where `completeCycle` ends if something fails.
-@Suite struct CompleteCycleTests {
+@Suite(.removingGraphs) struct CompleteCycleTests {
     private let files = FileUploadsTests()
     private var front: HookedStore { files.front }
 

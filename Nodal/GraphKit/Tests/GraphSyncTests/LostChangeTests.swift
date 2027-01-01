@@ -7,7 +7,7 @@ import Testing
 
 /// Damage takes a change out of the log of a device, and a rebuild gets it from the bucket again
 /// (docs/storage-sync/rebuilding-and-recovery.md, Rebuilding).
-@Suite struct LostChangeTests {
+@Suite(.removingGraphs) struct LostChangeTests {
     let base = RetiringTests()
 
     enum What: String, CaseIterable { case newest, own, previous, removal, replacedData, newData }

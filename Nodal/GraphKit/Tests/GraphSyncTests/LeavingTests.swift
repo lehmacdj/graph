@@ -8,7 +8,7 @@ import Testing
 
 /// The look at the old bucket before a graph leaves it, and moving a graph
 /// (docs/storage-sync/rebuilding-and-recovery.md, Moving a graph).
-@Suite struct LeavingTests {
+@Suite(.removingGraphs) struct LeavingTests {
     var world = World()
 
     /// Two devices of one graph in the old bucket.

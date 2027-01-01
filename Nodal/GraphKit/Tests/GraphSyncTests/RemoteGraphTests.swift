@@ -25,7 +25,7 @@ func testStatus(
         retired: retired, laterElements: laterElements)
 }
 
-@Suite struct DeviceRecordTests {
+@Suite(.removingGraphs) struct DeviceRecordTests {
     /// The contents in docs/storage-sync-vectors/encryption.json.
     struct Vectors: Decodable {
         struct Graph: Decodable {
@@ -273,7 +273,7 @@ func testStatus(
     }
 }
 
-@Suite struct DeviceNameTests {
+@Suite(.removingGraphs) struct DeviceNameTests {
     @Test func names() {
         for (name, written) in [
             ("Mac", "Mac"), ("", ""), ("a\0b\0", "ab"),
@@ -305,7 +305,7 @@ func testStatus(
     }
 }
 
-@Suite struct RemoteGraphTests {
+@Suite(.removingGraphs) struct RemoteGraphTests {
     let store = InMemoryObjectStore()
     let remote: RemoteGraph
 

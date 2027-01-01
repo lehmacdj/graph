@@ -14,7 +14,7 @@ extension LogStore {
 
 /// What becomes of the facts of both graphs in a merge
 /// (docs/storage-sync/rebuilding-and-recovery.md, Merging graphs).
-@Suite struct MergedFactsTests {
+@Suite(.removingGraphs) struct MergedFactsTests {
     /// A graph was copied while it was local. The original was synced, both went on, and now
     /// the copy is merged into the original.
     @Test func ofAGraphAndItsCopy() async throws {

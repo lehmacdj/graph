@@ -8,7 +8,7 @@ import Testing
 
 /// A removal that no device, backup or bucket has any more
 /// (docs/storage-sync/rebuilding-and-recovery.md, The repair).
-@Suite struct LostRemovalTests {
+@Suite(.removingGraphs) struct LostRemovalTests {
     /// The device that removed something is restored from an older backup, and the bucket
     /// loses the removal, or everything.
     @Test(arguments: [false, true]) func whatItRemovedIsBack(losesAll: Bool) async throws {

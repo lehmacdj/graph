@@ -30,7 +30,7 @@ enum LocalServiceKind: CaseIterable {
 }
 
 /// The stores on a service over real HTTP, against servers on this machine.
-@Suite struct HTTPObjectStoreTests {
+@Suite(.removingGraphs) struct HTTPObjectStoreTests {
     @Test(arguments: LocalServiceKind.allCases) func signsWhatItSends(kind: LocalServiceKind) async throws {
         let server = try await kind.server()
         let store = server.client()

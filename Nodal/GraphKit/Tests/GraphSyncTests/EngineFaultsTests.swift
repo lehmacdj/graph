@@ -7,7 +7,7 @@ import Testing
 @testable import GraphSync
 
 /// Orders of events that the engine once got wrong.
-@Suite struct EngineFaultsTests {
+@Suite(.removingGraphs) struct EngineFaultsTests {
     let bucket = InMemoryObjectStore(pageSize: 3)
     let front: HookedStore
     let clock = TimeBox()

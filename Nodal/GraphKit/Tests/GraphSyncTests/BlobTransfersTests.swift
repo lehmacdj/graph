@@ -9,7 +9,7 @@ import VectorBytes
 @testable import GraphLogStore
 @testable import GraphSync
 
-@Suite struct BlobTransfersTests {
+@Suite(.removingGraphs) struct BlobTransfersTests {
     let bucket = InMemoryObjectStore()
     let cache = temporaryGraphDirectory("cache")
 

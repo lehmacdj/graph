@@ -148,7 +148,7 @@ struct Statuses: Sendable {
 
 /// Retiring, pausing and rejoining
 /// (docs/storage-sync/retiring-pausing-and-rejoining.md).
-@Suite struct RetiringTests {
+@Suite(.removingGraphs) struct RetiringTests {
     let world: World
     let statuses: Statuses
 

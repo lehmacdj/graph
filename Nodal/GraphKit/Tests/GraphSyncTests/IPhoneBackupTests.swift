@@ -8,7 +8,7 @@ import Testing
 /// Which files the iPhone's own backup leaves out
 /// (docs/storage-sync/rebuilding-and-recovery.md, Backups). What the system does with the mark
 /// can't be tested here, only that the files have it.
-@Suite struct IPhoneBackupTests {
+@Suite(.removingGraphs) struct IPhoneBackupTests {
     let world: World
 
     init() { self.init(isOnIPhone: true) }

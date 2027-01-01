@@ -43,7 +43,7 @@ extension LogStore {
 /// Switching a local graph to synced, and the first-sync check
 /// (docs/storage-sync/encryption.md, Keys when a graph is first synced,
 /// joined or merged).
-@Suite struct FirstSyncTests {
+@Suite(.removingGraphs) struct FirstSyncTests {
     let bucket = InMemoryObjectStore(pageSize: 3)
     let front: HookedStore
     let clock = TimeBox()

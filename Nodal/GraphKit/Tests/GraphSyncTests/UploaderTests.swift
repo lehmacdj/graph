@@ -6,7 +6,7 @@ import Testing
 @testable import GraphLogStore
 @testable import GraphSync
 
-@Suite struct UploaderTests {
+@Suite(.removingGraphs) struct UploaderTests {
     let bucket: InMemoryObjectStore
     /// What the engine sees of it.
     let front: HookedStore

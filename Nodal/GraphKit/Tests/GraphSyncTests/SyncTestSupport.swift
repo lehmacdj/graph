@@ -3,6 +3,7 @@ import GraphEncryption
 import GraphLogStore
 import GraphStore
 import Synchronization
+import Testing
 @testable import GraphSync
 
 extension RemoteGraph {
@@ -66,8 +67,35 @@ private let directoryOfTheRun: URL = {
         .appending(path: "GraphSyncTests-\(UUID().uuidString)")
 }()
 
+/// Gives each test a directory of its own, and removes it when the test ends, also if it failed: the
+/// graphs of all tests together would fill a disk in memory. What still has a file open there goes on
+/// with it. What such a one makes after that goes with the directory of the run.
+struct RemovingGraphs: SuiteTrait, TestTrait, TestScoping {
+    @TaskLocal fileprivate static var directoryOfTheTest: URL?
+
+    var isRecursive: Bool { true }
+
+    func provideScope(
+        for test: Test, testCase: Test.Case?,
+        performing function: @Sendable () async throws -> Void
+    ) async throws {
+        if testCase == nil { return try await function() }
+        let directory = directoryOfTheRun.appending(path: UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try await Self.$directoryOfTheTest.withValue(directory) { try await function() }
+    }
+}
+
+extension Trait where Self == RemovingGraphs {
+    static var removingGraphs: Self { Self() }
+}
+
 func temporaryGraphDirectory(_ name: String = "graph") -> URL {
-    directoryOfTheRun.appending(path: UUID().uuidString).appending(path: name)
+    if RemovingGraphs.directoryOfTheTest == nil {
+        Issue.record("nothing removes this directory: the suite needs the trait removingGraphs")
+    }
+    return (RemovingGraphs.directoryOfTheTest ?? directoryOfTheRun)
+        .appending(path: UUID().uuidString).appending(path: name)
 }
 
 /// The time of a test, which goes on only when it says so, or when somebody

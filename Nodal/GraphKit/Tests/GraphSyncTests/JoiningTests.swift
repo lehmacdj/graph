@@ -9,7 +9,7 @@ import VectorBytes
 
 /// A new device of a graph that is in the bucket
 /// (docs/storage-sync/rebuilding-and-recovery.md, New devices).
-@Suite struct JoiningTests {
+@Suite(.removingGraphs) struct JoiningTests {
     let test = FirstSyncTests()
     var bucket: InMemoryObjectStore { test.bucket }
     var front: HookedStore { test.front }

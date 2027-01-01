@@ -76,7 +76,7 @@ private final class SmallDisk {
 
 /// An engine on a disk that is really full: how much APFS shows as free then, and what SQLite can
 /// still write, no error that a test makes up would tell.
-@Suite(.serialized) struct FullDiskTests {
+@Suite(.serialized, .removingGraphs) struct FullDiskTests {
     let clock = TimeBox()
 
     @Test(.timeLimit(.minutes(5)), arguments: [0, 5]) func saysThatTheDiskIsFull(

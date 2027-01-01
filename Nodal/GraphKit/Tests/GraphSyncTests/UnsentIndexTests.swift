@@ -97,7 +97,7 @@ extension LogStore {
 
 /// SQLite reports nothing if the marks of the changes that aren't sent differ between the table
 /// and its index (`LogStore.mendUnsentMarks`).
-@Suite struct UnsentIndexTests {
+@Suite(.removingGraphs) struct UnsentIndexTests {
     enum Damage: String, CaseIterable {
         case indexLacksAll, indexLacksOne
         /// The index is right.

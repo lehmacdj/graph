@@ -5,7 +5,7 @@ import GraphStore
 @testable import GraphSync
 import Testing
 
-@Suite struct FileSystemObjectStoreTests {
+@Suite(.removingGraphs) struct FileSystemObjectStoreTests {
     func makeStore(pageSize: Int = 1000) -> FileSystemObjectStore {
         FileSystemObjectStore(
             endpoint: temporaryGraphDirectory("remote"), bucket: "bucket", pageSize: pageSize)!

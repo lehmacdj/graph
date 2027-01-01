@@ -8,7 +8,7 @@ import Testing
 
 /// Changes that a device can't read or takes for invalid, when it sends them
 /// (docs/storage-sync/unknown-and-invalid-operations.md).
-@Suite struct UnreadableChangesTests {
+@Suite(.removingGraphs) struct UnreadableChangesTests {
     let world = World()
 
     /// A change with other CBOR than version 1 allows or knows.

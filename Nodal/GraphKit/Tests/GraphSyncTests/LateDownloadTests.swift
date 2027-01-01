@@ -9,7 +9,7 @@ import Testing
 /// A download from before a loss, and the repair after it
 /// (docs/storage-sync/rebuilding-and-recovery.md, The repair; the theorem
 /// old_download_undoes_repair in formalization/lean/Sync.lean).
-@Suite struct LateDownloadTests {
+@Suite(.removingGraphs) struct LateDownloadTests {
     /// The bucket loses a segment, and the user asks for a repair, after this device has
     /// fetched the segment and before it has stored it. It is the only one that has the
     /// change then.

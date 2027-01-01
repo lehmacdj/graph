@@ -38,7 +38,7 @@ private struct RecordingEntry: GraphEntry {
 
 /// How a graph goes to another place: the entry carries the request, and whoever starts an engine
 /// does the step (docs/storage-sync/rebuilding-and-recovery.md, The place of a graph).
-@Suite struct PlaceOfAGraphTests {
+@Suite(.removingGraphs) struct PlaceOfAGraphTests {
     let world = World()
     private let third = RemoteOptions(endpoint: "https://third.example", bucket: "c", prefix: "")
 

@@ -8,7 +8,7 @@ import Testing
 
 /// Merging a graph into another one
 /// (docs/storage-sync/rebuilding-and-recovery.md, Merging graphs).
-@Suite struct MergingTests {
+@Suite(.removingGraphs) struct MergingTests {
     let world = World()
 
     enum Source: CaseIterable {

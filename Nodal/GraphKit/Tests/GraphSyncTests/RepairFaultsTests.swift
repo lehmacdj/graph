@@ -7,7 +7,7 @@ import Testing
 @testable import GraphSync
 
 /// The repair when requests, failures and other devices come at a bad moment.
-@Suite struct RepairFaultsTests {
+@Suite(.removingGraphs) struct RepairFaultsTests {
     let base = RepairTests()
     var bucket: InMemoryObjectStore { base.bucket }
     var front: HookedStore { base.front }

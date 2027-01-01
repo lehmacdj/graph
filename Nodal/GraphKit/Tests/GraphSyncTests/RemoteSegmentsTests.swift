@@ -43,7 +43,7 @@ extension RemoteGraph {
     }
 }
 
-@Suite struct RemoteSegmentsTests {
+@Suite(.removingGraphs) struct RemoteSegmentsTests {
     let store = InMemoryObjectStore(pageSize: 2)
     let remote: RemoteGraph
     let cache = temporaryGraphDirectory("cache")

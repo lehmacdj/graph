@@ -17,7 +17,7 @@ extension LogStore {
 
 /// The chain of changes, by which a loss is noticed
 /// (docs/storage-sync/operations.md, The fields).
-@Suite struct PreviousChangeTests {
+@Suite(.removingGraphs) struct PreviousChangeTests {
     enum NewID: CaseIterable { case add, rejoin, merge }
 
     /// It belongs to the database, and not to the device id. A copy goes on from the same

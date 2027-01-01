@@ -6,7 +6,7 @@ import Testing
 @testable import GraphSync
 
 /// Files are uploaded beside the cycle, and hold up only what names them.
-@Suite struct FileUploadsTests {
+@Suite(.removingGraphs) struct FileUploadsTests {
     let bucket = InMemoryObjectStore()
     let front: HookedStore
     let clock = TimeBox()

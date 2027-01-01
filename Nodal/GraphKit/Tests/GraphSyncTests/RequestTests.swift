@@ -30,7 +30,7 @@ private actor SlowEntry: GraphEntry {
 
 /// Requests end with their command, and a retirement says what is only here
 /// (docs/storage-sync/retiring-pausing-and-rejoining.md).
-@Suite struct RequestTests {
+@Suite(.removingGraphs) struct RequestTests {
     let base = RetiringTests()
     var world: World { base.world }
     var statuses: Statuses { base.statuses }

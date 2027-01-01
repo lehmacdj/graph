@@ -6,7 +6,7 @@ import Testing
 @testable import GraphSync
 
 /// Segments that are fetched beside each other are stored together.
-@Suite struct SegmentGroupsTests {
+@Suite(.removingGraphs) struct SegmentGroupsTests {
     let front = HookedStore(InMemoryObjectStore())
     let remote: RemoteGraph
     let store: LogStore

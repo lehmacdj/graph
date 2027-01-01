@@ -14,7 +14,7 @@ private extension BlobTransfers {
 
 /// Files that only the setting "keep all files" wants wait for a connection that isn't metered, and in
 /// Low Power Mode on battery also for power (docs/storage-sync/blobs.md, Wants and pins).
-@Suite struct MeteredConnectionTests {
+@Suite(.removingGraphs) struct MeteredConnectionTests {
     let bucket = InMemoryObjectStore(), clock = TimeBox()
     let front: HookedStore
     /// The keys of the files that were asked for, one for each request.

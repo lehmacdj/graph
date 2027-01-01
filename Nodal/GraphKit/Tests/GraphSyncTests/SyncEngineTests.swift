@@ -97,7 +97,7 @@ extension LogStore {
     }
 }
 
-@Suite struct SyncEngineTests {
+@Suite(.removingGraphs) struct SyncEngineTests {
     let bucket = InMemoryObjectStore(pageSize: 3)
     let front: HookedStore
     let clock = TimeBox()
