@@ -27,7 +27,7 @@ Blob contents are partial: <b>a device downloads a blob when it is needed, or on
 
 <b>Everything in object storage is encrypted and authenticated</b> (see Encryption, also for what isn't).
 
-- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L892) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
+- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L895) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
 - shared case: [docs/storage-sync-vectors/encryption.json](../../docs/storage-sync-vectors/encryption.json)
 
 ## [The graph and its log](../../docs/storage-sync-next/data-model.md#the-graph-and-its-log)

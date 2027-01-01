@@ -580,13 +580,13 @@ Failed edits in the app <b>are told over any screen until the user dismisses the
 
 `ge sync status` and the app <b>show waiting changes by reason</b>, and whether a long write is running.
 
-- ge: [changes that wait](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1924) – By their reasons: an update, or what the error says.
+- ge: [changes that wait](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1925) – By their reasons: an update, or what the error says.
 - app: **no test**
 
 … <b>whether a long write is running</b>.
 
 - ge: **no test**
-- app: [status during a long write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2008)
+- app: [status during a long write](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2009)
 
 ## [Tombstones](../../docs/storage-sync-next/writing-and-applying-changes.md#tombstones)
 

@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/object-storage.md) · [All documents](README.md)
 
-<details><summary>10 of 147 rules have no test</summary>
+<details><summary>10 of 152 rules have no test</summary>
 
 - The bucket holds every change that a device has sent, the blobs, and the small objects that the protocol uses for its own bookkeeping. [↓](#no-test-1)
 - A new envelope version or a new plaintext format uses a new component, such as `ops/v2/`, and readers of version 1 never read it. [↓](#no-test-2)
@@ -38,7 +38,7 @@
 
 - ge: **no test**
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
-- app: [expect nothing in the clear, in Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L959) – Neither the words, nor ids of nodes, names of devices or hashes of files, in the names or in the contents of the objects.
+- app: [expect nothing in the clear, in Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L962) – Neither the words, nor ids of nodes, names of devices or hashes of files, in the names or in the contents of the objects.
 
 ## [Layout](../../docs/storage-sync-next/object-storage.md#layout)
 
@@ -54,7 +54,7 @@ The prefix is chosen in the sync configuration, <b>has no leading or trailing `/
 
 … <b>may be empty (then keys start with the graph id)</b>.
 
-- app: [takes only graphs](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L57) – Others can keep something there too, and a page can be empty before the last one.
+- app: [takes only graphs](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L58) – Others can keep something there too, and a page can be empty before the last one.
 
 <b>All hex is lowercase.</b>
 
@@ -153,11 +153,11 @@ A retried upload may put different bytes with the same plaintext there, because 
 <b>`PUT`, `GET` and `HEAD`</b>.
 
 - app: [signs what it sends](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L34) – The stores on a service over real HTTP, against servers on this machine.
-- app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L62)
+- app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L64)
 
 <b>A read or a listing that starts after a write has completed sees that write.</b>
 
-- app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L62)
+- app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L64)
 - Not checked: The external providers are simulated.
 
 <a name="no-test-4"></a><b>An object is read and listed only once it is complete.</b>
@@ -168,61 +168,61 @@ A retried upload may put different bytes with the same plaintext there, because 
 <b>Listings in ascending order of key, paginated by continuation token</b> (1,000 keys a page on R2 and S3), with a start position and a delimiter.
 
 - app: [lists page by page](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L62)
-- app: [list bucket result](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L156)
+- app: [list bucket result](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L158)
 - Not checked: The public providers' page limits are not tested.
 
 … <b>with a start position and a delimiter</b>.
 
-- app: [requests and responses](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L405)
+- app: [requests and responses](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L407)
 - app: [lists page by page](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L62)
 
 They <b>return each key's ETag, size and `LastModified`</b>.
 
-- app: [list bucket result](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L156)
+- app: [list bucket result](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L158)
 - app: [parses listings](../../Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#L130)
 
 A client takes an answer as a page of a listing <b>only if it has the expected root element and says whether more pages follow</b>, whatever prefixes its XML uses for namespaces.
 
-- app: [answers that are no listing](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L212)
-- app: [listings that lack something](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L177)
+- app: [answers that are no listing](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L214)
+- app: [listings that lack something](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L179)
 - app: [answers that are no listing](../../Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#L161)
 
 … <b>whatever prefixes its XML uses for namespaces</b>.
 
-- app: [listing with a namespace prefix](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L193) – An endpoint may use any prefix for the namespace.
+- app: [listing with a namespace prefix](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L195) – An endpoint may use any prefix for the namespace.
 - app: [namespaces in a listing](../../Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#L166) – Names with a prefix of XML are the same names.
 
 <b>Anything else is a failed request and never an empty listing</b>, since a device that takes a full bucket for an empty one would say that nothing is missing.
 
 - app: [listings of another request](../../Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#L175) – What doesn't fit the request is no listing, or it would seem to have fewer objects.
-- app: [answers that are no listing](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L212)
+- app: [answers that are no listing](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L214)
 - Not checked: The S3 parser rejects malformed pages without checking the caller's error path.
 
 Conditional writes: <b>`If-Match` with an ETag and `If-None-Match: *`, checked atomically</b> against the committed object.
 
-- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L463)
-- app: [conditional writes](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L94)
-- app: [racing writers](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L121) – Of writers that all read the same version, one gets through each time.
+- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L465)
+- app: [conditional writes](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L96)
+- app: [racing writers](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L123) – Of writers that all read the same version, one gets through each time.
 
 <b>Each successful write returns the new ETag.</b>
 
-- app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L62)
+- app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L64)
 - app: [etags are equal everywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#L106) – A listing gives ETags as the headers do, so that they can be compared.
 
 Conditional reads: <b>a `GET` with `If-None-Match` and an ETag, which answers 304</b> when the object has not changed.
 
-- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L463)
-- app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L62)
+- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L465)
+- app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L64)
 
 <b>Readers also use the object's `LastModified` from responses.</b>
 
-- app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L62)
+- app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L64)
 - Not checked: Only the returned metadata is checked.
 
 <b>Ranged reads that carry `If-Match`.</b>
 
-- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L463)
-- app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L62)
+- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L465)
+- app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L64)
 
 <b>A `Date` header on responses</b>, which the engine uses to notice clock skew (see Identifiers and clocks).
 
@@ -293,7 +293,7 @@ The error <b>409 with the code `BlobAlreadyExists` means the same as that 412</b
 
 <b>Get Blob and Get Blob Properties take `If-None-Match` and answer 304.</b>
 
-- app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L62)
+- app: [reads](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L64)
 - Not checked: Only conditional GET is checked.
 
 <a name="no-test-6"></a><b>One Put Blob request may be up to 5,000 MiB</b> with service version 2019-12-12 or later, which is more than the largest envelope (about 4.06 GiB).
@@ -396,19 +396,42 @@ So <b>the message for a refused SAS names all three</b>, and the engine tries ag
 
 <b>An endpoint may be a `file:` URL of a local directory that holds buckets</b>, with the same semantics as object storage.
 
-- app: [endpoints](../../Nodal/GraphKit/Tests/GraphSyncTests/FileSystemObjectStoreTests.swift#L60)
-- app: [listing semantics match the in memory store](../../Nodal/GraphKit/Tests/GraphSyncTests/FileSystemObjectStoreTests.swift#L12)
+- app: [endpoints](../../Nodal/GraphKit/Tests/GraphSyncTests/FileSystemObjectStoreTests.swift#L259)
+- app: [listing semantics match the in memory store](../../Nodal/GraphKit/Tests/GraphSyncTests/FileSystemObjectStoreTests.swift#L14)
 
 It <b>checks and performs each conditional write under a lock</b>.
 
-- app: [racing writers](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L121)
-- app: [objects](../../Nodal/GraphKit/Tests/GraphSyncTests/FileSystemObjectStoreTests.swift#L44)
+- app: [racing writers](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L123)
+- app: [objects](../../Nodal/GraphKit/Tests/GraphSyncTests/FileSystemObjectStoreTests.swift#L47)
 - Not checked: Atomic results and a lock file do not establish the lock scope.
 
 <b>Objects are encrypted there too, with a fixed test key.</b>
 
-- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L892) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
+- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L895) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
 - Not checked: The key there is made for the graph, as elsewhere.
+
+<b>Only a step of a person that begins a bucket makes it</b>: adding a graph, or moving one to another bucket.
+
+- app: [add and move make the buckets folder](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2367) – Only these make the folder of a `file:` bucket.
+- app: [commands without the buckets folder](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2329) – The drive of a `file:` bucket isn't connected. What the user asks for then waits.
+
+<b>Neither makes it if the configuration, or the graph, names that bucket already</b>, since its drive is away then.
+
+- app: [another graph makes no stand in](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2426) – Made for another graph, it would take the edits of the first.
+
+<b>If `.lock` isn't there, or disappears during a request, the request fails with `bucket-folder-missing` and makes no directory.</b>
+
+- app: [bucket that is gone](../../Nodal/GraphKit/Tests/GraphSyncTests/FileSystemObjectStoreTests.swift#L64) – Its drive isn't connected. There can be an empty directory in its place.
+- app: [bucket that goes during a put](../../Nodal/GraphKit/Tests/GraphSyncTests/FileSystemObjectStoreTests.swift#L125) – Another bucket can be in its place then.
+
+<b>The error counts as a lack of connection, so edits stay unsent and the engine tries again.</b>
+
+- app: [drive that is away](../../Nodal/GraphKit/Tests/GraphSyncTests/FileSystemObjectStoreTests.swift#L196) – Edits made meanwhile wait, and nothing counts as missing. The place of the drive can be one where anybody can make a directory.
+- app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L54)
+
+So <b>the error says to move back a directory that was moved, and only in these two cases to make `.lock` and then repair the bucket</b>.
+
+- app: [buckets folder that never comes back](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2398) – The folder is a copy without hidden files, or there is none any more. The error says what helps.
 
 ## [Conditional writes](../../docs/storage-sync-next/object-storage.md#conditional-writes)
 
@@ -421,11 +444,11 @@ It <b>checks and performs each conditional write under a lock</b>.
 It carries <b>`If-Match` with the ETag of the version that the writer last read or wrote</b>, or `If-None-Match: *` when it knows of none.
 
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
-- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L463)
+- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L465)
 
 … <b>`If-None-Match: *` when it knows of none</b>.
 
-- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L463)
+- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L465)
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
 - model: [controls](../../formalization/test_first_sync.py#L238)
 
@@ -435,7 +458,7 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 
 <b>412 means that the condition failed</b> (on Azure, only with the codes named above).
 
-- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L463)
+- app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L465)
 - app: [refusals](../../Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#L23)
 
 <b>The writer reads the object again and decides by what it finds.</b>
@@ -446,7 +469,7 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 
 <b>409, 429 and server errors alone establish neither success nor a competing write.</b>
 
-- app: [failed writes](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L502)
+- app: [failed writes](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L504)
 - app: [other reasons](../../Nodal/GraphKit/Tests/GraphSyncTests/AzureObjectStoreTests.swift#L50)
 
 <b>A lost response can also hide a successful write.</b>

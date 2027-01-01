@@ -143,12 +143,12 @@ A listed segment that answers 404 is gone, for example because the user deleted 
 
 <b>A request in which nothing moves for 60 seconds fails</b>, so that a dead connection doesn't hold up the engine.
 
-- app: [a silent request ends](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L401)
+- app: [a silent request ends](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L403)
 - Not checked: The test reads the session's setting, and waits for no request.
 
 <b>A listing also fails if a continuation token comes twice or 1,000 pages in a row are empty</b>, since it could go on for ever, and the engine sends no edits while it lists.
 
-- app: [endless listing](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L294) – A listing that would never end fails. Until then the engine sends no edits.
+- app: [endless listing](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L296) – A listing that would never end fails. Until then the engine sends no edits.
 - app: [edits go though no listing works](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1070) – A listing that would never end is reported, and isn't taken for complete. The edits go in the same cycle, and the next one lists again.
 - app: [report after a failed listing](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1216) – Without the bucket, uploads of files wait, so that they are counted.
 

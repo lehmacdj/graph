@@ -23,7 +23,7 @@
 <b>A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory is a node-file graph, unless its database is gone.</b>
 
 - ge: [creates a SQLite graph with --new --sqlite, and opens it as one](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L163)
-- app: [lists only graphs](../../Nodal/NodalTests/GraphJoiningTests.swift#L282) – What an interrupted creation leaves isn't shown as a graph, and its name can be used.
+- app: [lists only graphs](../../Nodal/NodalTests/GraphJoiningTests.swift#L302) – What an interrupted creation leaves isn't shown as a graph, and its name can be used.
 
 <b>The database is gone if a directory has no node files, but something that only a SQLite graph has beside its database: a `-wal`, `-shm` or `-journal` of it, one of the lock files, or a blob under its hash.</b>
 
@@ -218,7 +218,7 @@ The one exception is the index of the changes that aren't sent: <b>the service m
 
 In the other direction, <b>it flushes a changed configuration file before it commits anything that relies on it</b>, such as that step, or a new graph that `ge sync join` creates.
 
-- app: [entry is flushed first](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L272) – The database would outlast an entry that a power failure takes.
+- app: [entry is flushed first](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L273) – The database would outlast an entry that a power failure takes.
 - app: [file that can not be flushed](../../Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#L202) – Without a request on stable storage, a power failure could take the database to a place that no entry names. So no engine starts, and nothing has happened.
 
 After the first commit, <b>the program that creates a graph flushes the graph's directory, and then the parent of each directory that it made</b>.
@@ -250,7 +250,7 @@ After the first commit, <b>the program that creates a graph flushes the graph's 
 
 <b>The app doesn't list it.</b>
 
-- app: [lists only graphs](../../Nodal/NodalTests/GraphJoiningTests.swift#L282)
+- app: [lists only graphs](../../Nodal/NodalTests/GraphJoiningTests.swift#L302)
 
 <b>Creating a graph there goes on with it, in one transaction that writes all tables and `user_version`.</b>
 
@@ -363,7 +363,7 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 <b>A client writes `retire_requested_ms`, in the device's own row to retire this device, renews it while it waits, and clears it when it stops waiting</b> (see Retiring, pausing and rejoining: Requests end with their command).
 
 - app: [renewal](../../Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#L536) – Renewing keeps a request, tells nobody, and brings none back.
-- app: [interrupted request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2515)
+- app: [interrupted request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2677)
 
 <b>Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later</b> (see Devices and the directory).
 
@@ -527,7 +527,7 @@ INTEGER 1: <b>set by `ge sync add` until the engine creates `devices/v1/director
 So <b>any device, and any copy of its directory, can bring back what the bucket loses</b>.
 
 - app: [any loss](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1297) – Edits, cycles, failures, stops, copies, restored disks and repairs, while the bucket is emptied, goes back or loses any of its objects. One repair on each device then brings back all that some device has.
-- app: [backup repairs the bucket](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1031) – No device is left, and the bucket has lost some objects, or all of them. A repair of the backup brings back what it holds.
+- app: [backup repairs the bucket](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1034) – No device is left, and the bucket has lost some objects, or all of them. A repair of the backup brings back what it holds.
 - model: [a repair leaves nothing out](../../formalization/test_repair.py#L166)
 
 ## [Modes](../../docs/storage-sync-next/local-database.md#modes)
@@ -566,7 +566,7 @@ Switching a local graph to synced (`ge sync add`) <b>sets `mode`, stores or reus
 <b>If the graph is there already and isn't this device's own create, the engine stops with `graph-already-exists`</b>, and `ge sync join --merge` is the way on.
 
 - app: [two copies](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L752)
-- app: [copies added at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1104) – Copies of a local graph are added to one place, on devices with the same key or with one each, and neither `add` finds anything there, since no service has sent anything yet. The services then begin at once. One goes on, and the other stops and is merged.
+- app: [copies added at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1107) – Copies of a local graph are added to one place, on devices with the same key or with one each, and neither `add` finds anything there, since no service has sent anything yet. The services then begin at once. One goes on, and the other stops and is merged.
 - model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L224)
 
 <b>The repair then sends whatever the bucket lacks, which is the whole log if the bucket is empty</b> (see Rebuilding and recovery: The repair).

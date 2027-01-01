@@ -17,7 +17,7 @@ What storage and sync and the language of paths promise, and what checks it. Eac
 | [Rebuilding and recovery](rebuilding-and-recovery.md) | 351 | 16 |
 | [Blobs](blobs.md) | 160 | 5 |
 | [Processes on one device](processes-on-one-device.md) | 93 | 17 |
-| [Object storage](object-storage.md) | 147 | 10 |
+| [Object storage](object-storage.md) | 152 | 10 |
 | [Encryption](encryption.md) | 272 | 21 |
 | [Devices and the directory](devices-and-the-directory.md) | 107 | 7 |
 | [Discovery and upload](discovery-and-upload.md) | 138 | 3 |
@@ -27,11 +27,11 @@ What storage and sync and the language of paths promise, and what checks it. Eac
 | [Commands that rearrange facts](commands-that-rearrange-facts.md) | 101 | 6 |
 | [Data conflicts in use](data-conflicts-in-use.md) | 59 | 3 |
 | [Imports, types and migration](imports-types-and-migration.md) | 93 | 3 |
-| [Commands and configuration](commands-and-configuration.md) | 105 | 14 |
+| [Commands and configuration](commands-and-configuration.md) | 106 | 14 |
 | [Commands and paths](commands.md) | 368 | 5 |
 | [The path language](path-language.md) | 279 | 1 |
-| **All** | **3075** | **139** |
+| **All** | **3081** | **139** |
 
-[Tests that no rule names](tests-that-no-rule-names.md): 1976.
+[Tests that no rule names](tests-that-no-rule-names.md): 1980.
 
 scripts/merge.sh makes these pages at each landing. Don't edit them.

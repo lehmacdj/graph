@@ -118,7 +118,7 @@ Graph id: <b>16 random bytes, generated when the graph is created</b>.
 
 <b>It names the graph's prefix in object storage.</b>
 
-- app: [takes only graphs](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L57) – Others can keep something there too, and a page can be empty before the last one.
+- app: [takes only graphs](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L58) – Others can keep something there too, and a page can be empty before the last one.
 - Not checked: Only listing graphs is checked, not the names of what is written.
 
 Together with the graph's encryption key (see Encryption), <b>it guards against syncing a database with another graph's bucket</b>.
@@ -367,12 +367,12 @@ The engine and the CLI <b>warn when the offset exceeds half of `maxDrift`</b>.
 
 <b>Only a time before or after the whole request counts as an offset</b>, since the body of an answer can take minutes to come after its `Date`, and a …
 
-- app: [clock offset of a slow request](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L358)
-- app: [clock that was corrected](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L396) – Also if the first request after that is slow.
+- app: [clock offset of a slow request](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L360)
+- app: [clock that was corrected](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L398) – Also if the first request after that is slow.
 
 <b>The last offset stays as long as it fits the request</b>, since a request that is longer than the offset can't tell it, and the warning would come and go.
 
-- app: [clock offset after a slow request](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L372) – A request that is longer than the offset can't tell it, and says nothing against it. One that can does.
+- app: [clock offset after a slow request](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L374) – A request that is longer than the offset can't tell it, and says nothing against it. One that can does.
 
 <b>The warning is computed from that number and goes by itself</b>, so there is nothing to dismiss.
 
