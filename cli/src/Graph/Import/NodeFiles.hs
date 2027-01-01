@@ -419,7 +419,7 @@ contentsOf source noted files nodeFiles = do
   forbidden <- filterM (\path -> not <$> fileAccess path True False False) (toList dataFiles)
   hasFileProgram <- isJust <$> findExecutable "file"
   random <- newStdGen
-  pure . withMissingData $
+  pure . withMissingData (\n -> lookup (name n) copies) $
     Contents
       { outgoing = map (.outgoing) nodes,
         dataFiles = dataFiles `Map.intersection` nodes,
@@ -441,6 +441,7 @@ contentsOf source noted files nodeFiles = do
   where
     file = legacyNodeDataFile source
     name = takeFileName . file
+    copies = copiesOfMissing source noted
 
 casesNotDownloaded :: SourceFiles -> [Case]
 casesNotDownloaded noted = [NotDownloaded n isNode kind name | (n, isNode, kind, name) <- notDownloaded noted]

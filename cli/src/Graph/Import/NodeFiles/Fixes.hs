@@ -77,9 +77,9 @@ data Case
   | -- | what has the name of a data file, and what it is
     NoFile NID Text
   | -- | The data file of this node isn't there, but the graph has a hash of its
-    -- data. With the latest time of the node, in milliseconds, and a label that
-    -- leads to it.
-    DataMissing NID (Maybe Int64) (Maybe Text)
+    -- data. With the latest time of the node, in milliseconds, a label that
+    -- leads to it, and the conflict copies of the file, with how to use them.
+    DataMissing NID (Maybe Int64) (Maybe Text) (Maybe Text)
   | NoFileProgram
   | -- | with the times
     LaterThanNow NID (Set Int64)
@@ -188,9 +188,10 @@ ignoringCapitals = toLower . nidRepresentation
 -- is settled. The file may still be on its way from another device. But what
 -- removes data leaves the hash too, and so may an import that was stopped. So
 -- the newest come first: among many whose data was removed long ago, those are
--- the ones that may be missing.
-withMissingData :: Contents -> Contents
-withMissingData c = c {found = c.found <> [DataMissing n time (labelOf n) | (n, time) <- sortOn (Down . snd) missing]}
+-- the ones that may be missing. Given is also what there is to say of conflict
+-- copies of a node's data file.
+withMissingData :: (NID -> Maybe Text) -> Contents -> Contents
+withMissingData copiesOf c = c {found = c.found <> [DataMissing n time (labelOf n) (copiesOf n) | (n, time) <- sortOn (Down . snd) missing]}
   where
     missing =
       [ (n, maximumMay =<< lookup n plan.times)

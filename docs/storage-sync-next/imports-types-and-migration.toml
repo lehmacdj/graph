@@ -650,6 +650,14 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
+text = "If iCloud left only a conflict copy of the data file (`<id> 2.data`), the question names it"
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#names the conflict copy of a data file that is gone",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
 text = "If a file with a problem was changed on several devices at once, the question says so"
 ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#says beside damage how many of its files have other versions or conflict copies",

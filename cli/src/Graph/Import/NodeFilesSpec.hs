@@ -903,6 +903,36 @@ spec_importNodeFiles = do
     let named text = [i | line <- lines text, i <- [20 .. 31], ("  the data of " <> tshow (n i)) `isPrefixOf` line]
     map named asked `shouldBe` [[31, 30 .. 22], [31, 30 .. 20], []]
     map (("  and 2 more" `elem`) . lines) asked `shouldBe` [True, False, False]
+  it "names the conflict copy of a data file that is gone" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+        copyOf i = source </> digits (n i) <> " 2.data"
+    write source [Edge fileHashesNID (replicate 127 'a' <> tshow i) (n i) | i <- [1, 2, 3]] [(n 1, "text")]
+    for_ [1, 2] \i -> writeFile (copyOf i) (encodeUtf8 (tshow i))
+    asked <- newIORef []
+    void $
+      importNodeFilesWith
+        theSystem
+        (\_ -> pure ())
+        ( Just \text -> do
+            modifyIORef' asked (<> [text])
+            count <- length <$> readIORef asked
+            when (count == 1) $ renameFile (copyOf 2) (legacyNodeDataFile source (n 2))
+            pure (headMay (drop (count - 1) ["", "w", ""]))
+        )
+        "ge test"
+        False
+        source
+        target
+    let about = filter (" 2.data" `isInfixOf`) . lines
+    map about
+      <$> readIORef asked
+        `shouldReturn` [ [ "  \"" <> pack (digits (n 2)) <> " 2.data\" may be the missing " <> pack (digits (n 2)) <> ".data. To use it: `mv -n " <> shellWord (pack (copyOf 2)) <> " " <> pack (legacyNodeDataFile source (n 2)) <> "`"
+                         ],
+                         [],
+                         []
+                       ]
+    contents <- sqliteContents target
+    contents.nodeData `shouldBe` mapFromList [(n 1, "text"), (n 2, "2")]
   it "asks once about data that isn't usable, also if the node has a hash" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         node = unsafeNID "aBcDeFgHiJkL"

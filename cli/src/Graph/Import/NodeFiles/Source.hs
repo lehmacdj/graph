@@ -15,6 +15,7 @@ module Graph.Import.NodeFiles.Source
     isDataFile,
     isAway,
     besideMissingNodeFiles,
+    copiesOfMissing,
     withConflictCopies,
     notDownloaded,
     notFiles,
@@ -219,17 +220,22 @@ notDownloaded files =
   ]
 
 -- | What may hold nodes whose files are missing: placeholders, all in one
--- line, and conflict copies without the file that they are copies of, a line
--- for each file. Both with commands for a shell. The first argument is the
--- directory.
+-- line, and conflict copies, a line for each file. Both with commands for a
+-- shell. The first argument is the directory.
 besideMissingNodeFiles :: FilePath -> SourceFiles -> (Maybe Text, [Text])
 besideMissingNodeFiles dir files =
   ( justIfTrue (not (null missing)) $
       counted (length missing) "node file" <> " not downloaded from iCloud. To download: " <> downloadCommand dir missing,
-    map (uncurry copied) (mapToList copies)
+    toList (Map.filterWithKey (\original _ -> isNodeFile original) (copiesOfMissing dir files))
   )
   where
     missing = [(kind, name) | (_, True, kind, name) <- notDownloaded files]
+
+-- | By the names of the files that aren't there but have conflict copies, which
+-- these are, with a command for a shell
+copiesOfMissing :: FilePath -> SourceFiles -> Map FilePath Text
+copiesOfMissing dir files = Map.mapWithKey copied copies
+  where
     copies =
       Map.fromListWith
         (flip (<>))
@@ -237,7 +243,7 @@ besideMissingNodeFiles dir files =
         | (name, f) <- mapToList files,
           isNothing (insteadOfFile f.kind),
           Just original <- [originalOf name],
-          isNodeFile original,
+          isJust (nodeOfFile original),
           original `notMember` files
         ]
     copied original names =

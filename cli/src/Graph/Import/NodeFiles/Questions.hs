@@ -242,6 +242,7 @@ advice source clock topic cases = case topic of
     [ "If another device added them, the files may still be on their way: let it finish uploading, then look again.\
       \ A node whose data you removed, such as with sd ^deleted, is here too, and can go without. The newest are first."
     ]
+      <> upToThree [copies | DataMissing _ _ _ (Just copies) <- cases]
   FileProgramMissing
     | os == "darwin" -> ["It is in /usr/bin, which isn't in your PATH."]
     | otherwise -> ["To install it: " <> shellCommand "sudo apt install file"]
@@ -340,7 +341,7 @@ describeCase name = \case
   LaterThanNow n times -> do
     shown <- traverse (shownTime . (/ 1000) . fromIntegral) (toList times)
     pure (name n <> ": " <> intercalate ", " (ordNub shown))
-  DataMissing n time label -> do
+  DataMissing n time label _ -> do
     shown <- traverse (shownTime . (/ 1000) . fromIntegral) time
     pure ("the data of " <> name n <> foldMap (\t -> " (changed " <> t <> ")") shown <> foldMap ((", " <>) . quoteLabel) label)
   x -> pure (describe name x)
@@ -351,7 +352,7 @@ describe name = \case
   NotDownloaded n isNode _ _ -> (if isNode then "the node file of " else "the data of ") <> name n
   Forbidden n _ -> "the data of " <> name n
   NoFile n what -> "the data of " <> name n <> " is " <> what
-  DataMissing n _ _ -> "the data of " <> name n
+  DataMissing n _ _ _ -> "the data of " <> name n
   NoFileProgram -> "file"
   LaterThanNow n _ -> name n
   TooLarge n -> "the data of " <> name n
