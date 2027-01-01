@@ -14,8 +14,12 @@ public struct ContentStore: Sendable {
 
     /// The graph's `blobs` directory.
     public let root: URL
+    private let rootPath: String
 
-    public init(root: URL) { self.root = root }
+    public init(root: URL) {
+        self.root = root
+        rootPath = root.path
+    }
 
     public func url(for hash: ContentHash) -> URL {
         root.appending(path: String(hash.hex.prefix(2))).appending(path: hash.hex)
@@ -25,7 +29,9 @@ public struct ContentStore: Sendable {
     /// without permission: it may hold the only copy. Only reading it tells
     /// whether it is intact.
     public func contains(_ hash: ContentHash) -> Bool {
-        access(url(for: hash).path, F_OK) == 0 || errno != ENOENT
+        // Each new engine asks for every file that it pinned, and a URL takes three times as long.
+        let name = hash.hex
+        return access("\(rootPath)/\(name.prefix(2))/\(name)", F_OK) == 0 || errno != ENOENT
     }
 
     /// Stores the content. When this returns, the file is complete on stable
