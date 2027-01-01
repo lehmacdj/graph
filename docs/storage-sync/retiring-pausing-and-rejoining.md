@@ -44,7 +44,7 @@ A device learns that its own id is retired from its own status: at start, when a
 
 - **It is final for this id.** Once the `device` row of its own id says that it is retired, that is never cleared, even if the bucket later shows the id as live.
 - **It stops syncing.** The engine neither uploads nor downloads, and runs only to watch for a request to rejoin. It records `device-retired` in `sync_state.last_error`, and the notice `retired: this device was retired from the graph on <date> from <device label>; what wasn't sent is kept here until it rejoins`.
-- **What is here already still applies.** Received changes that wait for an update apply when they can, since that needs no bucket. A client that wants a file gets the error `device-retired`, which names `ge sync rejoin`, and doesn't wait.
+- **What is here already still applies.** Received changes that wait for an update apply when they can, since that needs no bucket. A client that wants a file gets the error `device-retired`, which names `ge sync rejoin`, and doesn't wait. If no engine runs, `ge` says `sync-service-not-running` instead.
 - **Programs go on reading and writing the database.** Only a device that was retired while it was still joining goes on refusing edits, since its graph is incomplete. `ge` warns, as when no engine runs, and names the retirement and `ge sync rejoin <dir>`.
 
 ## Rejoining

@@ -483,7 +483,7 @@ app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#appliesAfterAnUp
 
 [[rule]]
 section = "a-retired-device"
-text = "A client that wants a file gets the error `device-retired`, which names `ge sync rejoin`, and doesn't wait."
+text = "A client that wants a file gets the error `device-retired`, which names `ge sync rejoin`, and doesn't wait. If no engine runs, `ge` says `sync-service-not-running` instead."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#wants"]
 gap = "The client wait time is unchecked."
 

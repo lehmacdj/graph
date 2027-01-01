@@ -66,7 +66,7 @@ gap = "Changes, requests and their ends are checked, not every commit."
 
 [[rule]]
 section = "the-database-is-the-channel"
-text = "An engine posts `io.github.lehmacdj.graph.engine-started` when it begins, so that a program which shows that syncing isn't running looks again."
+text = "An engine posts `io.github.lehmacdj.graph.engine-started` when it begins, except for a refresh in the background of iOS, so that a program which shows that syncing isn't running looks again."
 app = ["Nodal/NodalTests/GraphSyncStatusTests.swift#noticesThatTheEngineStarts"]
 ge = "-"
 gap = "The test checks detection, not the Darwin notification name."
@@ -115,7 +115,7 @@ ge = "-"
 
 [[rule]]
 section = "the-database-is-the-channel"
-text = "On receiving it, a process compares `PRAGMA data_version`, which changes only when another connection commits, and reads again whatever it watches."
+text = "On receiving it, a process reads again whatever it watches. GraphKit first compares `PRAGMA data_version`, which changes only when another connection commits."
 app = [
   "Nodal/NodalTests/LogGraphRepositoryTests.swift#followsChangesOfThisStoreAndOthers",
 ]
@@ -208,7 +208,7 @@ app = [
 
 [[rule]]
 section = "one-engine-per-database"
-text = "Only the service waits to become the engine when another one exits"
+text = "Only the service and the embedded engine wait to become the engine when another one exits"
 app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#serviceIsKilled"]
 ge = "-"
 gap = "Other processes are unchecked."
