@@ -109,7 +109,7 @@ An add that the user asks for, such as inserting an edge or adding a node, <b>wr
 
 A command that rearranges facts (merging, renaming, moving or deduplicating) <b>never removes and re-adds a fact that stays, and never sets a node's data to the value it already has, except in the two cases that `mg` needs</b>.
 
-- ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2682)
+- ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2691)
 - app: **no test**
 - model: [formalization/test\_commands.py](../../formalization/test_commands.py)
 
@@ -175,20 +175,20 @@ If the user deletes the node then, <b>it comes back when the missing change arri
 <b>A set-data replaces exactly the versions of its node that its writer saw.</b>
 
 - ge: [has versions that saw nothing of each other in conflict](../../cli/src/DAL/Log/StoreSpec.hs#L224)
-- ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3968)
+- ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3977)
 - app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L735) – An edit replaces the versions that the user saw, not one that arrived while they edited.
 
 <b>A write that would not change the value writes nothing, provided the node is not in conflict.</b>
 
 - ge: [writes nothing when nothing changes, or when the change fails](../../cli/src/DAL/Log/StoreSpec.hs#L124)
-- ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2682)
+- ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2691)
 - app: [nothing changed or failed writes nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L549)
 - app: [concurrent data is a conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L695)
 - app: [equal data is written only in a conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L573) – A write of the same content would undo a concurrent edit. In a conflict it is the user's choice, and has to be written.
 
 <b>Resolving a conflict writes one new version with the chosen content, or a deletion, that replaces all the versions the writer saw.</b>
 
-- ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3968)
+- ge: [replaces every current version of the nodes whose data it changes, and no other](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3977)
 - app: [concurrent data is a conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L695)
 - shared case: [conflict resolved](../../docs/storage-sync-vectors/merge.json#L1606) – One version replaces both.
 - shared case: [resolved twice](../../docs/storage-sync-vectors/merge.json#L1659) – Two devices resolve a conflict in opposite ways, which is a conflict again.

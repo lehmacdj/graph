@@ -508,7 +508,7 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 
 <b>The message says that a lot is being written to the graph and that this can take minutes.</b>
 
-- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2228)
+- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2237)
 - app: **no test**
 - Not checked: Only the start of the message is checked in ge, and nothing in the app.
 
@@ -533,7 +533,7 @@ Failed edits in the app <b>are told over any screen until the user dismisses the
 <b>In `ge`, the user can interrupt it.</b>
 
 - ge: [says that it waits, so that the engine lets it write first](../../cli/src/DAL/Log/StoreSpec.hs#L336)
-- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2228)
+- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2237)
 
 <a name="no-test-5"></a><b>In the app, an edit that waits can't be cancelled.</b>
 
