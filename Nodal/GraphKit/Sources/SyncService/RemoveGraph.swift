@@ -4,12 +4,41 @@ import GraphLogStore
 import GraphStore
 import GraphSync
 
+/// That of macOS, or a stand-in for tests.
+public struct Trash: Sendable {
+    /// Throws if the disk of a folder has none.
+    var check: @Sendable (URL) throws -> Void
+    /// Gives the place where the folder is then, whose name can be another one.
+    var move: @Sendable (URL) throws -> URL?
+
+    public static let system = Trash(
+        check: {
+            // A disk from which nothing was deleted yet lacks its folder until then.
+            _ = try FileManager.default.url(
+                for: .trashDirectory, in: .userDomainMask, appropriateFor: $0, create: true)
+        },
+        move: {
+            var place: NSURL?
+            try FileManager.default.trashItem(at: $0, resultingItemURL: &place)
+            return place as URL?
+        })
+
+    /// Whether a folder is in the Trash of whichever disk it is on.
+    public static func contains(_ folder: URL) -> Bool {
+        var place = FileManager.URLRelationship.other
+        // .userDomainMask would mean that of the home directory only
+        try? FileManager.default.getRelationship(&place, of: .trashDirectory, in: [], toItemAt: folder)
+        return place == .contains
+    }
+}
+
 /// Removing a graph from this device (commands-and-configuration.md, Removing a graph from this device).
-/// Nothing that may be only here is deleted before the user has typed the graph's name.
+/// Nothing that may be only here is given up before the user has typed the graph's name.
 extension GraphActions {
     private var name: String { store.directory.lastPathComponent }
 
-    /// Sends everything and retires this device, if the graph is synced, and then deletes the graph here.
+    /// Sends everything and retires this device, if the graph is synced, and then deletes the graph here, or
+    /// moves it to the Trash.
     /// - Returns: what came of it, for the user. It is too late for a question or an error then.
     public func remove() async throws -> String {
         var wasRetired: Bool?
@@ -62,6 +91,12 @@ extension GraphActions {
         try entry?.checkNotStopped(store.directory)
         let folder = store.directory.deletingLastPathComponent().path
         if access(folder, W_OK) != 0 { throw GraphStoreError.fileSystem(path: folder, errno: errno) }
+        do {
+            try context.trash?.check(store.directory)
+        } catch {
+            throw RemovalFailure("\(name) wasn't removed, since its disk has no Trash that it can go to: "
+                + "\(describe(error)). Nothing was changed")
+        }
     }
 
     /// Retires this device once everything is sent.
@@ -102,17 +137,21 @@ extension GraphActions {
 
     /// What to say of a graph that stays. `error` doesn't know that this device is retired by now.
     private func failure(_ error: any Error, isRetiredNow: Bool) -> any Error {
-        guard isRetiredNow else { return error }
+        let reason = (error as? TrashRefused)?.reason ?? error
+        let isDone = context.trash == nil ? "deleted" : "moved to the Trash"
+        guard isRetiredNow else {
+            return error is TrashRefused ? RemovalFailure("\(name) wasn't \(isDone): \(describe(reason))") : error
+        }
         let stays = "\(name) stays on this device, which doesn't sync it any more, since it is retired. "
             + "\(shellCommand("ge sync rejoin", shellQuoted(path))) lets it sync again"
         switch error {
         case is CancellationError, ServiceError.declined, ServiceError.interrupted:
             return ServiceError.interrupted(stays)
         case RecoveryError.serviceBusy:
-            return RemovalFailure("\(stays). It wasn't deleted, since another program still syncs or changes "
+            return RemovalFailure("\(stays). It wasn't \(isDone), since another program still syncs or changes "
                 + "it. Try again later (sync-service-busy)")
         default:
-            return RemovalFailure("\(stays). It wasn't deleted: \(describe(error))")
+            return RemovalFailure("\(stays). It wasn't \(isDone): \(describe(reason))")
         }
     }
 
@@ -129,10 +168,13 @@ extension GraphActions {
     }
 
     private func question(_ here: OnlyHere, _ state: SyncState, _ doubt: String?) -> String {
+        let isKept = context.trash != nil
         if here.isUnsynced {
             return (state.mode == .synced
                 ? "Nothing of \(name) has been sent to the bucket" : "\(name) isn't synced")
-                + ", so this may be the only copy of it. If you go on, it is deleted for good."
+                + ", so this may be the only copy of it. If you go on, "
+                + (isKept ? "its folder goes to the Trash. Once that is emptied, it is gone for good."
+                    : "it is deleted for good.")
         }
         let unsent = DeviceRequest.unsent(here.unsent, here.files)
         return [
@@ -147,11 +189,14 @@ extension GraphActions {
             here.isNothing
                 ? "As far as this device knows, everything was sent, but nothing has confirmed that" : nil,
             doubt.map { "The reason: \($0)" },
-            "If you go on, what is only here is lost for good.",
+            isKept
+                ? "If you go on, the graph's folder goes to the Trash. Once that is emptied, what is only here is "
+                    + "lost for good."
+                : "If you go on, what is only here is lost for good.",
         ].compactMap(\.self).joined(separator: ". ")
     }
 
-    /// Deletes the graph.
+    /// Deletes the graph, or moves it to the Trash.
     /// - Returns: what came of it. Nil if more is only here than what the user gave up, so that nothing
     ///   was done.
     private func takeAway(givingUp agreed: OnlyHere) async throws -> String? {
@@ -163,6 +208,18 @@ extension GraphActions {
         try await recovery.remove {
             try Task.checkCancellation()
             let state = try await store.syncState()
+            if let trash = context.trash {
+                let folder = URL(filePath: realPath(store.directory.path)).deletingLastPathComponent()
+                guard let moved = try await store.moveAway(givingUp: agreed, {
+                    do {
+                        let place = try trash.move($0)
+                        if access($0.path, F_OK) == 0 { throw StillThere(path: $0.path) }
+                        return place
+                    } catch { throw TrashRefused(reason: error) }
+                }) else { throw MoreIsOnlyHere() }
+                text = end(inTrash: moved.place, from: folder, moved.here, state)
+                return
+            }
             let here = try await store.beginRemoval(givingUp: agreed)
             guard here.isWithin(agreed) else { throw MoreIsOnlyHere() }
             let removed: RemovedGraph
@@ -177,6 +234,27 @@ extension GraphActions {
         return text
     }
 
+    private func end(inTrash place: URL?, from folder: URL, _ here: OnlyHere, _ state: SyncState) -> String {
+        var sentences = ["\(name) is removed from this device"]
+        sentences.append("Its folder is in the Trash now" + (place.map { ": \($0.path)" } ?? ""))
+        if !here.isUnsynced {
+            if let unsent = DeviceRequest.unsent(here.unsent, here.files) { sentences.append("\(unsent) only there") }
+            sentences += whatStays(state)
+        }
+        do {
+            try context.forgetRemoved(in: folder)
+        } catch {
+            sentences.append("Its sync settings couldn't be deleted: \(describe(error)). "
+                + "\(shellCommand("ge sync forget", shellQuoted(path))) deletes them")
+        }
+        return sentences.joined(separator: ". ")
+    }
+
+    private func whatStays(_ state: SyncState) -> [String] {
+        ["The bucket keeps the graph, and its key and the bucket's credentials stay, so you can join it again"]
+            + (state.isRetired ? [] : ["The other devices go on showing this one. Retire it from one of them"])
+    }
+
     /// Finishes what can't be taken back any more.
     private func end(of removed: RemovedGraph, _ here: OnlyHere, _ state: SyncState) -> String {
         var sentences = ["\(name) is removed from this device"]
@@ -184,11 +262,7 @@ extension GraphActions {
             if let unsent = DeviceRequest.unsent(here.unsent, here.files) {
                 sentences.append("\(unsent) lost that only it had")
             }
-            sentences.append("The bucket keeps the graph, and its key and the bucket's credentials stay, so you "
-                + "can join it again")
-            if !state.isRetired {
-                sentences.append("The other devices go on showing this one. Retire it from one of them")
-            }
+            sentences += whatStays(state)
         }
         do {
             try removed.delete()
@@ -208,6 +282,16 @@ extension GraphActions {
 
 private struct MoreIsOnlyHere: Error {}
 
+private struct TrashRefused: Error {
+    let reason: any Error
+}
+
+private struct StillThere: LocalizedError, CustomStringConvertible {
+    let path: String
+    var description: String { "macOS reported no error, but the folder is still at \(path)" }
+    var errorDescription: String? { description }
+}
+
 private struct RemovalFailure: LocalizedError, CustomStringConvertible {
     let description: String
     var errorDescription: String? { description }
@@ -215,14 +299,20 @@ private struct RemovalFailure: LocalizedError, CustomStringConvertible {
     init(_ description: String) { self.description = description }
 }
 
+extension GraphConfiguration {
+    /// Whether only the entry is left of a graph that was being removed from this device. It can name
+    /// another graph than its folder held, so the mark and the path tell.
+    public var isLeftByARemoval: Bool {
+        recoveries.contains { $0.kind == .removal } && access(directory, F_OK) != 0 && errno == ENOENT
+    }
+}
+
 extension ServiceContext {
-    /// Removes the entries of graphs that have got a hidden name, and the engine's files for them. An entry
-    /// can name another graph than its folder held, so the mark and the path tell.
+    /// Removes the entries of graphs that have got a hidden name, and the engine's files for them.
     fileprivate func forgetRemoved(in folder: URL) throws {
         func isRemoved(_ entry: GraphConfiguration) -> Bool {
-            entry.recoveries.contains { $0.kind == .removal }
+            entry.isLeftByARemoval
                 && realPath(entry.url.deletingLastPathComponent().path) == realPath(folder.path)
-                && access(entry.directory, F_OK) != 0 && errno == ENOENT
         }
         guard try configuration.load().graphs.contains(where: isRemoved) else { return }
         try configuration.change { configuration in

@@ -83,8 +83,12 @@ warningsOf dir now s
         not (s.runs && any isRemoteChanged s.lastErrors) =
           -- a rejoin needs an engine
           let stops = if s.runs then [] else stopped
+              before
+                | not (null stops) = Just "resume"
+                | not (s.runs || s.isConfigured) = Just "add"
+                | otherwise = Nothing
            in ( "this device is retired from the graph, so changes made here reach no other device; "
-                  <> (if null stops then "" else "after " <> command "resume" <> ", ")
+                  <> foldMap (\name -> "after " <> command name <> ", ") before
                   <> command "rejoin"
                   <> " makes it a new device (device-retired)"
               )

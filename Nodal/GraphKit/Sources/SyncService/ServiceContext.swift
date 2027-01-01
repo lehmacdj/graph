@@ -41,6 +41,9 @@ public struct ServiceContext: Sendable {
     public var confirmByName: (@Sendable (_ text: String, _ name: String) async -> Bool)?
     /// Gets how far an action is, in place of what it got before. nil: it goes to the output.
     public var showProgress: (@Sendable (String) -> Void)?
+    /// Where a graph's folder goes that is removed from this device. Nil if it is deleted, as on iOS,
+    /// where the user has no Trash.
+    public var trash: Trash?
     /// Whether SIGINT and the like cut short what an action waits for. Otherwise only a
     /// cancellation of its task does.
     public var handlesSignals = true

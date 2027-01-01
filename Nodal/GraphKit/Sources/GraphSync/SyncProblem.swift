@@ -208,9 +208,10 @@ extension GraphSyncState {
         if isRetired, problems.isEmpty, !(isRunning && lastErrors.contains(where: RemoteHasChanged.isOne)) {
             // A rejoin needs an engine.
             let isStopped = !isRunning && (pausedSince != nil || !recoveries.isEmpty)
+            let first = isStopped ? "resume" : !isRunning && !isConfigured ? "add" : nil
             add("device-retired", .repair, "This device is retired",
                 "this device is retired from the graph, so changes made here reach no other device; "
-                + (isStopped ? "after \(command("resume")), " : "") + todo("rejoin", "makes it a new device"))
+                + (first.map { "after \(command($0)), " } ?? "") + todo("rejoin", "makes it a new device"))
             if isStopped { stopped() }
         } else if !isRunning {
             stopped()

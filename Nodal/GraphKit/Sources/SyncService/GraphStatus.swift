@@ -47,6 +47,12 @@ public enum GraphStatus {
         var lines: [String] = []
         func say(_ line: String) { lines.append(line) }
         let place = entry.map { "bucket: \($0.remote.remote)" }
+        if entry?.isLeftByARemoval == true {
+            // There is nothing to resume.
+            return [place].compactMap(\.self)
+                + ["the directory is gone, since this graph was being removed from this device. It may be in "
+                    + "the Trash. \(ServiceError.forget(path)) removes the configuration that is left"]
+        }
         if entry?.graph.isStopped == true || unreadable != nil,
             !FileManager.default.fileExists(atPath: path)
         {

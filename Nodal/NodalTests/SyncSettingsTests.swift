@@ -446,6 +446,37 @@ struct SlowBucket: ObjectStore {
         #expect(try await GraphSessions.shared.repository(for: directory) !== opened)
     }
 
+    /// As on a Mac, with a stand-in for the Trash.
+    @Test func movesAGraphToTheTrash() async throws {
+        let store = try await graph("g"), place = root.appending(path: "trash")
+        let directory = store.directory
+        var context = context
+        context.trash = Trash(check: { _ in }, move: {
+            try FileManager.default.moveItem(at: $0, to: place)
+            return place
+        })
+        let settings = SyncSettings(store: store, context: context, onNewGraph: { _ in })
+        settings.configure(remote)
+        #expect(try await end(settings) == .done)
+        try await whileSyncing {
+            try await eventually("the first sync") { try await !store.syncState().isFirstSyncPending }
+            await settings.load().value
+            settings.removeFromThisDevice()
+            let action = try #require(settings.action)
+            #expect(action.explanation?.hasPrefix("Everything that isn't sent yet goes to \(remote.remote) first. "
+                + "Then g goes to the Trash, with all that is in its folder. The bucket keeps it") == true)
+            #expect(action.explanation?.contains(
+                "No other device syncs this graph. Once the Trash is emptied, only the bucket has it") == true)
+            action.start(action.choices[0])
+            #expect(try await end(settings) == .done)
+        }
+        #expect(GraphSessions.shared.removal?.directory == directory.standardizedFileURL)
+        #expect(GraphSessions.shared.removal?.text.hasPrefix(
+            "g is removed from this device. Its folder is in the Trash now: \(place.path). The bucket keeps") == true)
+        GraphSessions.shared.forgetRemoval()
+        #expect(LogStore.isGraph(place) && !LogStore.isGraph(directory))
+    }
+
     /// What is said first depends on who else has the graph.
     @Test func explainsARemoval() async throws {
         let store = try await graph("g")

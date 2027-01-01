@@ -75,6 +75,12 @@ struct FileSelectorScreen: View {
         var stale = false
         let fileUrl = try? URL(resolvingBookmarkData: fileUrlBookmark, bookmarkDataIsStale: &stale)
 
+        // The bookmark finds a folder that was moved, also to the Trash.
+        if let fileUrl, Trash.contains(fileUrl) {
+            self.fileUrlBookmark = nil
+            return
+        }
+
         guard let fileUrl, Self.canAccess(fileUrl) else {
             logWarn("unable to start accessing fileUrl resolved from bookmark data")
             return
@@ -253,10 +259,17 @@ private struct GraphPickerView: View {
                     Text(URL(filePath: entry.directory).lastPathComponent)
                     Text("Graph \(entry.graphID.hex) in \(entry.remote.remote.description)")
                         .font(.footnote).foregroundStyle(.secondary)
+                    if entry.isLeftByARemoval {
+                        Text("It was being removed from this device, and its folder is gone."
+                            + (ServiceContext.app.trash == nil ? "" : " It may be in the Trash."))
+                            .font(.footnote)
+                    }
                     HStack(spacing: 24) {
-                        Button("Join it again…") {
-                            bucketToJoin = entry.remote
-                            joining = true
+                        if !entry.isLeftByARemoval {
+                            Button("Join it again…") {
+                                bucketToJoin = entry.remote
+                                joining = true
+                            }
                         }
                         // Whoever has something there still decides what becomes of it.
                         if !FileManager.default.fileExists(atPath: entry.directory) {

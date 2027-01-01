@@ -93,6 +93,31 @@ extension LogStore {
         return here
     }
 
+    /// Moves the graph's folder away, to the Trash, unless more is only here than what the user has given
+    /// up. Nobody can write while `move` runs, and whoever has the graph open notices afterwards that it
+    /// is gone (`checkInPlace`). So it needs no mark, which would stay in the folder that the user can
+    /// put back.
+    /// - Returns: what was only here, and where `move` has put the folder. Nil if nothing was done.
+    public func moveAway(
+        givingUp agreed: OnlyHere, _ move: @Sendable (URL) throws -> URL?
+    ) async throws -> (here: OnlyHere, place: URL?)? {
+        let folder = URL(filePath: realPath(directory.path), directoryHint: .isDirectory)
+        var moved: (OnlyHere, URL?)?
+        do {
+            try await transaction(by: .request) {
+                try checkInPlace()
+                if let maintenance = try tables.maintenance(), maintenance != .joining {
+                    throw GraphStoreError.inMaintenance(maintenance)
+                }
+                let here = try onlyHere()
+                if here.isWithin(agreed) { moved = (here, try move(folder)) }
+            }
+        } catch LogStoreError.graphMoved where moved != nil {
+            // The transaction has nothing to write, and notices it too.
+        }
+        return moved
+    }
+
     /// Lets programs use the graph again, if its removal has begun and its folder still has its name.
     /// Only for whoever has the engine lock.
     /// - Returns: whether it had begun.

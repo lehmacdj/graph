@@ -874,6 +874,61 @@ ge = "-"
 
 [[rule]]
 section = "settings-in-the-app"
+text = "On a Mac, its directory goes to the Trash, with all that is in it."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#movesASyncedGraphToTheTrash",
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#asksBeforeALocalGraphGoesToTheTrash",
+  "Nodal/NodalTests/SyncSettingsTests.swift#movesAGraphToTheTrash",
+]
+ge = "-"
+gap = "The tests have a stand-in for the Trash."
+
+[[rule]]
+section = "settings-in-the-app"
+text = "If there is none, it refuses before it asks the user anything or retires this device"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#refusesADiskWithoutATrash",
+]
+ge = "-"
+gap = "The tests have a stand-in for the Trash."
+
+[[rule]]
+section = "settings-in-the-app"
+text = "it holds the database's write lock while it looks once more that nothing was added and moves the directory"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#movesASyncedGraphToTheTrash",
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#movesNothingIfMoreIsOnlyHere",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "once it is back, `ge sync add` and then `ge sync rejoin` let it sync again"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#movesASyncedGraphToTheTrash",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "A program that still has it open fails at its next write (`graph-moved`)."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#movesASyncedGraphToTheTrash",
+]
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#writes nothing while another graph is at its path, where a file would go",
+]
+
+[[rule]]
+section = "settings-in-the-app"
+text = "Before the move, the entry keeps the mark until the user resumes syncing. After it, only the entry is left, until the user forgets it, and the status says that the directory may be in the Trash. In each case, the status names only the command that helps."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#canBeStoppedAroundTheMove",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
 text = "the graph's key in the iCloud Keychain, which the other devices need, and the credentials of the bucket"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#removesASyncedGraph",

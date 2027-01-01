@@ -31,6 +31,9 @@ extension ServiceContext {
             configuration: .app, workingDirectory: .applicationSupportDirectory,
             keys: KeychainGraphKeyStore(), credentials: KeychainCredentialStore())
         context.conditions = DeviceConditions.changes
+        #if targetEnvironment(macCatalyst)
+        context.trash = .system
+        #endif
         #if DEBUG && targetEnvironment(simulator)
         // An unsigned build can't use the Keychain. This is only for trying the app.
         if let path = ProcessInfo.processInfo.environment["SYNC_SECRETS_DIRECTORY"] {

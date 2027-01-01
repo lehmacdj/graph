@@ -366,8 +366,8 @@ final class SyncSettings: Identifiable {
             .init(label: "Rebuild this graph") { try await $0.rebuild() })
     }
 
-    /// Deletes the graph here once the bucket has all of it. Otherwise it asks by itself, as it does for
-    /// one that isn't synced.
+    /// Deletes the graph here, or moves it to the Trash, once the bucket has all of it. Otherwise it asks
+    /// by itself, as it does for one that isn't synced.
     func removeFromThisDevice() {
         let details = details.loaded, text = Mutex("")
         let remove = SyncAction.Choice(label: "Remove from this device", isDestructive: true) {
@@ -385,19 +385,22 @@ final class SyncSettings: Identifiable {
         let isLast = !details.status.devices.contains { !$0.isOwn && $0.record.retired == nil }
         let hasKey = details.state.key != nil && !details.isKeyNeeded
         let keepers = isLast ? "The bucket keeps" : "The bucket and your other devices keep"
+        let goes = context.trash == nil
+            ? "\(name) is deleted from this device" : "\(name) goes to the Trash, with all that is in its folder"
         var explanation = details.state.isRetired
             ? """
-                This device is retired, so nothing more is sent to \(bucket). \(name) is deleted from this \
-                device. \(keepers) what was sent, and you can join the graph again.
+                This device is retired, so nothing more is sent to \(bucket). \(goes). \
+                \(keepers) what was sent, and you can join the graph again.
                 """
             : """
-                Everything that isn't sent yet goes to \(bucket) first. Then \(name) is deleted from this \
-                device. \(keepers) it, and you can join it again. If the graph has moved to another bucket, \
+                Everything that isn't sent yet goes to \(bucket) first. Then \(goes). \
+                \(keepers) it, and you can join it again. If the graph has moved to another bucket, \
                 move this device there first.
                 """
         if isLast {
+            let then = context.trash == nil ? "After this" : "Once the Trash is emptied,"
             explanation += "\n\n" + """
-                No other device syncs this graph. After this only the bucket has it, and only its key can read \
+                No other device syncs this graph. \(then) only the bucket has it, and only its key can read \
                 it. 
                 """ + (hasKey
                     ? "The key stays in the Keychain. Save its code first."

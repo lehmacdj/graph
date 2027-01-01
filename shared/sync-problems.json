@@ -38,6 +38,23 @@
       ]
     },
     {
+      "name": "retired, without an entry in the configuration",
+      "state": {
+        "runs": false,
+        "isRetired": true,
+        "unsent": 1,
+        "isConfigured": false
+      },
+      "warnings": [
+        {
+          "code": "device-retired",
+          "kind": "repair",
+          "ge": "this device is retired from the graph, so changes made here reach no other device; after `ge sync add '/graphs/my notes'`, `ge sync rejoin '/graphs/my notes'` makes it a new device (device-retired)",
+          "app": "this device is retired from the graph, so changes made here reach no other device; after “Enable sync” in the sync settings, “Rejoin as a new device” in the sync settings makes it a new device (device-retired)"
+        }
+      ]
+    },
+    {
       "name": "retired and paused",
       "state": {
         "runs": false,

@@ -26,9 +26,11 @@ import Testing
     }
 
     private func remove(
-        from mac: Mac, _ questions: Questions = .init(), onProgress: @escaping @Sendable (String) -> Void = { _ in }
+        from mac: Mac, _ questions: Questions = .init(), trash: Trash? = nil,
+        onProgress: @escaping @Sendable (String) -> Void = { _ in }
     ) async throws -> String {
         var context = mac.context
+        context.trash = trash
         context.showProgress = onProgress
         context.confirmByName = { text, name in
             #expect(name == "g")
@@ -339,6 +341,184 @@ import Testing
             + "can be removed") == isSynced, "\(text)")
         #expect(questions.texts.isEmpty)
         #expect(LogStore.isGraph(store.directory))
+    }
+
+    // MARK: The Trash
+
+    /// A stand-in, which gives the folder another name.
+    private func trash(_ mac: Mac, before: @escaping @Sendable (URL) throws -> Void = { _ in }) -> Trash {
+        Trash(check: { _ in }, move: { [place = mac.path("trash/g 2")] folder in
+            try before(folder)
+            try FileManager.default.createDirectory(
+                atPath: mac.path("trash"), withIntermediateDirectories: true)
+            try FileManager.default.moveItem(atPath: folder.path, toPath: place)
+            return URL(filePath: place)
+        })
+    }
+
+    /// The whole folder goes there, as an ordinary retired graph, which can rejoin if the user puts it back.
+    @Test func movesASyncedGraphToTheTrash() async throws {
+        let (mac, store) = try await synced()
+        let open = try mac.store("g"), questions = Questions()
+        try Data().write(to: store.directory.appending(path: "notes.txt"))
+        let isLocked = Mutex(false)
+        let text = try await mac.whileServing {
+            try await remove(from: mac, questions, trash: trash(mac) { folder in
+                let other = try LogStore.openDatabase(in: folder, create: false)
+                let isFree = try other.beginIfFree()
+                isLocked.withLock { $0 = !isFree }
+            })
+        }
+        #expect(questions.texts.isEmpty)
+        #expect(text == "g is removed from this device. Its folder is in the Trash now: \(mac.path("trash/g 2")). "
+            + "The bucket keeps the graph, and its key and the bucket's credentials stay, so you can join it again")
+        #expect(isLocked.withLock { $0 })
+        #expect(try mac.configuration.load().graphs.isEmpty)
+        #expect(isThere(mac.path("trash/g 2/notes.txt")))
+
+        // Whoever still has it open writes nothing, there or where it was.
+        let error = await #expect(throws: (any Error).self) { try await open.write { _ = try $0.createNode() } }
+        #expect(describe(try #require(error)).contains("(graph-moved)"))
+        #expect(!isThere(mac.path("g")))
+
+        try FileManager.default.moveItem(atPath: mac.path("trash/g 2"), toPath: mac.path("g"))
+        let back = try mac.store("g")
+        #expect(try await back.maintenance() == nil)
+        #expect(try await back.syncState().isRetired)
+        try await back.write { _ = try $0.createNode() }
+        let status = try await mac.run(["status", "g"]).text
+        #expect(status.contains("after `ge sync add \(mac.path("g"))`, `ge sync rejoin \(mac.path("g"))` makes it"),
+            "\(status)")
+        #expect(try await mac.run(["add", "g"]).status == 0)
+        try await mac.whileServing {
+            #expect(try await mac.run(["rejoin", "g"]).status == 0)
+            try await eventually { try await back.syncStatus().isEverythingSent }
+        }
+    }
+
+    /// Before anything is asked or done.
+    @Test func refusesADiskWithoutATrash() async throws {
+        let (mac, store) = try await synced()
+        try await store.write { _ = try $0.createNode() }
+        let questions = Questions()
+        let none = Trash(
+            check: { _ in throw CocoaError(.featureUnsupported) },
+            move: { _ in
+                Issue.record("it was moved")
+                return nil
+            })
+        let error = await #expect(throws: (any Error).self) { try await remove(from: mac, questions, trash: none) }
+        let text = describe(try #require(error))
+        #expect(text.hasPrefix("g wasn't removed, since its disk has no Trash that it can go to: "), "\(text)")
+        #expect(text.contains("NSCocoaErrorDomain 3328") && text.hasSuffix(". Nothing was changed"), "\(text)")
+        #expect(questions.texts.isEmpty)
+        #expect(try await !store.syncState().isRetired)
+        #expect(LogStore.isGraph(store.directory))
+    }
+
+    /// As if the user doesn't let the app do it when macOS asks.
+    @Test(arguments: [false, true]) func staysIfMacOSRefusesTheMove(isSynced: Bool) async throws {
+        let mac = isSynced ? try await synced().0 : Mac()
+        if !isSynced { _ = try await mac.create("g") }
+        let refusing = trash(mac) { _ in throw CocoaError(.fileWriteNoPermission) }
+        let error = try await mac.whileServing {
+            await #expect(throws: (any Error).self) { try await remove(from: mac, trash: refusing) }
+        }
+        let text = describe(try #require(error))
+        #expect(text.hasPrefix(isSynced
+            ? "g stays on this device, which doesn't sync it any more, since it is retired. `ge sync rejoin "
+                + "\(mac.path("g"))` lets it sync again. It wasn't moved to the Trash: "
+            : "g wasn't moved to the Trash: "), "\(text)")
+        #expect(text.contains("NSCocoaErrorDomain 513"), "\(text)")
+        #expect(try mac.configuration.load().graphs.allSatisfy { $0.recoveries.isEmpty })
+        try await mac.store("g").write { _ = try $0.createNode() }
+    }
+
+    @Test func staysIfMacOSOnlySaysThatItHasMovedIt() async throws {
+        let (mac, _) = try await synced()
+        let error = try await mac.whileServing {
+            await #expect(throws: (any Error).self) {
+                try await remove(from: mac, trash: Trash(check: { _ in }, move: { $0 }))
+            }
+        }
+        #expect(describe(try #require(error)).hasSuffix("lets it sync again. It wasn't moved to the Trash: "
+            + "macOS reported no error, but the folder is still at \(mac.path("g"))"))
+        #expect(try mac.configuration.load().graphs[0].recoveries.isEmpty)
+        try await mac.store("g").write { _ = try $0.createNode() }
+    }
+
+    /// On a disk of its own, in what macOS takes for its Trash.
+    @Test func knowsTheTrashOfAnotherDisk() throws {
+        let root = Mac().root
+        let (disk, image) = (root.appending(path: "disk"), root.appending(path: "image").path)
+        func hdiutil(_ arguments: String...) throws {
+            let process = Process()
+            process.executableURL = URL(filePath: "/usr/bin/hdiutil")
+            process.arguments = arguments
+            (process.standardOutput, process.standardError) = (FileHandle.nullDevice, FileHandle.nullDevice)
+            try process.run()
+            process.waitUntilExit()
+            try #require(process.terminationStatus == 0, "hdiutil \(arguments)")
+        }
+        try FileManager.default.createDirectory(at: disk, withIntermediateDirectories: true)
+        try hdiutil("create", "-size", "20m", "-type", "SPARSE", "-fs", "APFS", "-volname", "trash", image)
+        try hdiutil("attach", "-nobrowse", "-mountpoint", disk.path, "\(image).sparseimage")
+        defer { try? hdiutil("detach", "-force", disk.path) }
+        let folders = ["g", ".Trashes/\(getuid())/g"].map { disk.appending(path: $0) }
+        for folder in folders {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        }
+        #expect(folders.map(Trash.contains) == [false, true])
+    }
+
+    @Test func asksBeforeALocalGraphGoesToTheTrash() async throws {
+        let mac = Mac()
+        _ = try await mac.create("g")
+        let questions = Questions()
+        #expect(try await remove(from: mac, questions, trash: trash(mac))
+            == "g is removed from this device. Its folder is in the Trash now: \(mac.path("trash/g 2"))")
+        #expect(questions.texts == ["g isn't synced, so this may be the only copy of it. If you go on, its folder "
+            + "goes to the Trash. Once that is emptied, it is gone for good."])
+    }
+
+    /// The question is asked again then.
+    @Test func movesNothingIfMoreIsOnlyHere() async throws {
+        let (mac, store) = try await synced()
+        let agreed = try await store.onlyHere()
+        try await store.write { _ = try $0.createNode() }
+        #expect(try await store.moveAway(givingUp: agreed, trash(mac).move) == nil)
+        #expect(LogStore.isGraph(store.directory))
+        let moved = try await store.moveAway(givingUp: store.onlyHere(), trash(mac).move)
+        #expect(moved?.here.unsent == 1)
+        #expect(isThere(mac.path("trash/g 2")))
+    }
+
+    /// What is left is ended by the commands that `ge sync status` names, or in the app.
+    @Test(arguments: [false, true]) func canBeStoppedAroundTheMove(isMoved: Bool) async throws {
+        let (mac, store) = try await synced()
+        _ = try await mac.whileServing { try await mac.run(["retire", "g"]) }
+        try markEntry(mac)
+        if isMoved { _ = try await store.moveAway(givingUp: store.onlyHere(), trash(mac).move) }
+        let command = isMoved ? "forget" : "resume"
+        let status = try await mac.run(["status", "g"]).text
+        #expect(status.contains("`ge sync \(command) \(mac.path("g"))`"), "\(status)")
+        #expect(status.contains("It may be in the Trash") == isMoved && !(isMoved && status.contains("resume")))
+        #expect(try await mac.run([command, "g"]).status == 0)
+        #expect(try mac.configuration.load().graphs.allSatisfy { $0.recoveries.isEmpty && !isMoved })
+        if !isMoved { _ = try await remove(from: mac, trash: trash(mac)) }
+        #expect(isThere(mac.path("trash/g 2")) && !isThere(mac.path("g")))
+    }
+
+    /// Not the link, which would leave the graph where it is.
+    @Test func movesTheFolderThatALinkLeadsTo() async throws {
+        let mac = Mac()
+        _ = try await mac.create("g")
+        try FileManager.default.moveItem(atPath: mac.path("g"), toPath: mac.path("real"))
+        try FileManager.default.createSymbolicLink(atPath: mac.path("g"), withDestinationPath: mac.path("real"))
+        let store = try LogStore(at: mac.root.appending(path: "g", directoryHint: .isDirectory), options: .test)
+        _ = try await store.moveAway(givingUp: store.onlyHere(), trash(mac).move)
+        let moved = mac.path("trash/g 2")
+        #expect(LogStore.isGraph(URL(filePath: moved)) && !isThere("\(mac.root.path)/real"))
     }
 
     // MARK: Interruptions
