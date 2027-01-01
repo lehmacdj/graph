@@ -35,7 +35,7 @@ Features that might be built after version 1. Nothing here is a rule or a decisi
 - **Signed changes,** so that a holder of the key can't write as another device.
 - **A new key for a graph** (rotation). Version 1 repairs what has another key id as damage, so it would need new paths in the bucket.
 - **A single sync from `ge`** without the service.
-- **Noticing damage without being asked:** the sync service runs the check of `ge fsck` now and then.
+- **Checking a graph on the iPhone.** The full check (`ge fsck`) exists only on the Mac, for the Mac's copy. The sync settings of the app could offer "Check this graph".
 - **Log exports:** the changes of a graph in plain files, as a backup that is smaller than a copy and can be read without the database.
 - **Entering a key code in `ge`.**
 

@@ -10,6 +10,7 @@ What `fsck` does with a SQLite graph:
 
 - **It checks a copy of the database,** made in one short read, since a check in place would keep one long read open while other programs write. [AGENT CHOICE: fsck-of-sqlite-graphs]
 - **It hashes every file of data each time,** not only with an option, since damage is otherwise noticed only when a program reads the file, and by `ge backup` (see Blobs). [AGENT CHOICE: fsck-of-sqlite-graphs] So it takes long with many files, and needs room for the copy. [AGENT CHOICE: fsck-of-sqlite-graphs]
+- **Nothing runs such a check by itself.** A weekly one by the sync service was built and dropped. A damaged file is noticed when it is opened or uploaded, and the bucket normally has a good copy. And if the check couldn't run, silence would look as if all were well.
 - **It can't notice** a mistake in `ge`'s own merge rules, a last change that vanished without a trace, or a wrong sync state. [AGENT CHOICE: fsck-of-sqlite-graphs]
 
 ## How `ge` behaves
