@@ -10,6 +10,7 @@ import DAL.Log.Store qualified as Store
 import DAL.Log.Versions (contentsHere)
 import DAL.SQLite.Database
 import Data.Text qualified as T
+import Executable.GraphEditor.GoldenSpec (againIfKilled)
 import Executable.GraphEditor.SQLiteGraphSpec (changing, geWith, link, reading, servingHttp)
 import Graph.SystemNodes (fileExtensionsNID, memberLabelNID, mimeTypesNID)
 import Graph.SystemNodes.Shared (hierarchyLabels, kindOfNID, plainLabelsNID)
@@ -448,7 +449,7 @@ spec_typesOfData = do
       replaced `shouldBe` 0
       says "(type-changed)" warning
       ge dir ("at " <> show (smallNID k) <> " cat") `shouldReturn` (0, "hello", "")
-  it "lists the files whose types don't fit, with commands that correct them" $ inGraph \scratch dir -> do
+  it "lists the files whose types don't fit, with commands that correct them" $ againIfKilled $ inGraph \scratch dir -> do
     let node = smallNID
         setData k content = changing dir \tx -> Store.setData tx (node k) content
         setType name k = void (ge dir ("tag " <> show mimeTypesNID <> "/" <> name <> " " <> show (node k)))
@@ -571,7 +572,7 @@ spec_typesOfData = do
     code `shouldBe` 0
     after <- textEdgesIn dir
     length after `shouldBe` length edges
-  it "makes no type if the command changes nothing" $ inGraph \scratch dir -> do
+  it "makes no type if the command changes nothing" $ againIfKilled $ inGraph \scratch dir -> do
     done "text a hello" dir
     let jar = show fileExtensionsNID <> "/jar"
         zipped = show mimeTypesNID <> "/application/zip"

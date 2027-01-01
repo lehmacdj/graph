@@ -296,7 +296,8 @@ data GeKilled = GeKilled
 -- | Run a test again, from its start, if @ge@ was killed in it, and say so. macOS
 -- does that to about one in 1,000 processes that read the node files of a graph: its
 -- @filecoordinationd@ does it when @ge@ gets the process id that a system extension
--- had earlier. A test in which this happens three times in a row fails.
+-- had earlier. A test in which this happens three times in a row fails. Any other
+-- signal is a fault of @ge@ and fails the test at once.
 againIfKilled :: IO a -> IO a
 againIfKilled test = go (2 :: Int)
   where

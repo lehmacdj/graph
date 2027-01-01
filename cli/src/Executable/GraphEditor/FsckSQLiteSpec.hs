@@ -16,6 +16,7 @@ import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as L
 import Data.Text qualified as T
 import Error.UserError
+import Executable.GraphEditor.GoldenSpec (againIfKilled)
 import Executable.GraphEditor.SQLiteGraphSpec (big, eventuallyWithin, geWith, link)
 import Models.NID
 import MyPrelude hiding (link)
@@ -182,7 +183,7 @@ spec_fsckSQLite = do
       createLogGraph dir
       fsck dir `shouldReturn` (0, "no damage found in 0 changes and 0 files\n", "")
       select dir "SELECT count(*) FROM change" `shouldReturn` [[SQLInteger 0]]
-    it "after an import of node files" $ withSystemTempDirectory "ge-check" \scratch -> do
+    it "after an import of node files" $ againIfKilled . withSystemTempDirectory "ge-check" $ \scratch -> do
       let source = scratch </> "source"
           dir = scratch </> "g"
       (0, _, _) <- geWith [] source ["--new", "-e", "mk a; mk a/b; text t \"x\"; rm a/b"]

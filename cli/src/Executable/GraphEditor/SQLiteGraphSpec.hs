@@ -2480,7 +2480,7 @@ spec_changesOfCommands = do
             pure [n | AddEdge e <- actions, e.source == systemNodeNamed "https"]
         concat imports `shouldBe` expected
   it "keeps the import of a URL on node files when its command fails" $
-    inScratch \scratch -> servingHttp "fetched" \port -> do
+    againIfKilled . inScratch $ \scratch -> servingHttp "fetched" \port -> do
       let dir = scratch </> "g"
           url = "http://127.0.0.1:" <> show port <> "/data"
       _ <- ge dir ["--new", "-e", "mk b/c"]
@@ -3039,7 +3039,7 @@ spec_labelsInCommands = do
       entries `shouldReturn` []
       labelOf "z" `shouldReturn` [twin]
   it "has no labels or plain-labels in node files" $
-    withSystemTempDirectory "ge-files" \scratch -> do
+    againIfKilled . withSystemTempDirectory "ge-files" $ \scratch -> do
       let dir = scratch </> "g"
           state' = (,) <$> nodeFilesContents dir <*> (sort <$> listDirectory dir)
       _ <- geWith [] dir ["--new", "-e", "mk a/b"]
@@ -3057,7 +3057,7 @@ spec_labelsInCommands = do
       labels `shouldNotBe` labelsNID
       length [() | e <- toList contents.edges, e.source == labels, e.transition == "a"] `shouldBe` 1
   it "writes no types in node files" $
-    withSystemTempDirectory "ge-files" \scratch -> servingHttp "fetched" \port -> do
+    againIfKilled . withSystemTempDirectory "ge-files" $ \scratch -> servingHttp "fetched" \port -> do
       let dir = scratch </> "g"
           files = scratch </> "files"
       _ <- geWith [] dir ["--new", "-e", "mk a; mk b"]
@@ -4245,7 +4245,7 @@ spec_versionsInCommands = do
         <*> labelsWithText (connection tx) "key"
     length copies `shouldBe` 3
     entries.indexed `shouldBe` [n1]
-  it "says that node files have no versions" $ withSystemTempDirectory "ge-files" \scratch -> do
+  it "says that node files have no versions" $ againIfKilled . withSystemTempDirectory "ge-files" $ \scratch -> do
     let dir = scratch </> "g"
     _ <- ge dir ["--new", "-e", "text a b"]
     ge dir ["-e", "at a cat"] `shouldReturn` (0, "b", "")
@@ -4534,7 +4534,7 @@ spec_unreachedNodes = do
                            <> indexed,
                          ""
                        )
-  it "refuses a graph of node files" $ withSystemTempDirectory "ge-files" \scratch -> do
+  it "refuses a graph of node files" $ againIfKilled . withSystemTempDirectory "ge-files" $ \scratch -> do
     (code, _, err) <- printed <$> ge (scratch </> "g") ["--new", "-e", "gc"]
     code `shouldBe` 1
     err `shouldSatisfy` isInfixOf "(gc-on-node-files)"

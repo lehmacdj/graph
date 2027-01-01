@@ -15,7 +15,7 @@ import DAL.SQLite.Operation (Hlc (..))
 import Data.Bits ((.|.))
 import Data.Text qualified as T
 import Database.SQLite3 qualified as Direct
-import Executable.GraphEditor.GoldenSpec (geEnvironment)
+import Executable.GraphEditor.GoldenSpec (againIfKilled, geEnvironment)
 import Executable.GraphEditor.SQLiteGraphSpec (big, geWith, link)
 import Models.NID
 import MyPrelude hiding (at, from, is, link, second, send, to)
@@ -620,7 +620,7 @@ spec_backup = do
       says "graph-not-readable" err
       for_ ["directory", "writable", "free space"] \part ->
         err `shouldSatisfy` (part `isInfixOf`)
-  it "refuses what is no SQLite graph, and places that can't be used" $ inScratch \dir -> do
+  it "refuses what is no SQLite graph, and places that can't be used" $ againIfKilled $ inScratch \dir -> do
     let graph = dir </> "g"
         refused code source target = do
           (exit, out, err) <- backup source target
