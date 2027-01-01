@@ -39,9 +39,14 @@ public struct EngineActivity: Codable, Sendable, Equatable {
     public var receiving: Files?
     /// By this device's clock, in milliseconds.
     public var nextTry: Int64?
+    /// How many files aren't downloaded before the device is on Wi-Fi. Nil if none.
+    public var waitingForWiFi: Int?
 
-    public init(sending: Files? = nil, receiving: Files? = nil, nextTry: Int64? = nil) {
+    public init(
+        sending: Files? = nil, receiving: Files? = nil, nextTry: Int64? = nil, waitingForWiFi: Int? = nil
+    ) {
         (self.sending, self.receiving, self.nextTry) = (sending, receiving, nextTry)
+        self.waitingForWiFi = waitingForWiFi
     }
 
     public var isEmpty: Bool { self == EngineActivity() }

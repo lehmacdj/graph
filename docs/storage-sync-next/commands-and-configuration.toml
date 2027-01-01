@@ -812,6 +812,23 @@ app = [
 ]
 
 [[rule]]
+section = "settings-in-the-app"
+text = "On mobile data and the like, the files wait for Wi-Fi (see Blobs: Wants and pins), and the app asks whether to wait or to load them now."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#allFilesOnAMeteredConnection",
+  "Nodal/NodalTests/SyncSettingsTests.swift#asksOnMobileData",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "`ge sync all-files` only says that they wait."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#allFilesOnAMeteredConnection",
+]
+ge = "-"
+
+[[rule]]
 section = "ge-sync"
 text = "waits until a look has ended that began after the request, at most 100 seconds"
 app = [

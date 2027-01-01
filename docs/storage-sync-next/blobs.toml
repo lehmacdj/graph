@@ -1019,6 +1019,149 @@ ge = "-"
 
 [[rule]]
 section = "wants-and-pins"
+text = "While the system calls the connection expensive or constrained, as with mobile data, a personal hotspot or Low Data Mode, the engine requests no file that only a pin wants."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#onlyWhatAClientAsksForComes",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#stopsWhileItAsks",
+]
+ge = "-"
+gap = "The tests say how the device is connected. What the system says of a real connection is unchecked."
+
+[[rule]]
+section = "wants-and-pins"
+text = "What a client wants, label texts included, and everything else that the engine sends and receives uses any connection."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#onlyWhatAClientAsksForComes",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#stoppedLargeFileIsOpened",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#goesOnByItself",
+]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "A large file stops before its next part then, and goes on later where it stopped."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#largeFileStopsAtTheNextPart",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#largeFileBegunAnewStopsToo",
+]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "The engine goes on by itself when the system says that the connection has changed."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#goesOnByItself",
+]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "That lasts until this loading is done or the setting is turned off."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#loadsAnywhereUntilAllIsThere",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#turningItOffOrOnAgainEndsThePermission",
+]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "A client writes it together with `pin_all`, and the engine deletes it once it has asked for every pinned file, none of those left failed in a way that can pass by itself, and the device has read the whole history."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#loadsAnywhereUntilAllIsThere",
+  "Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#allFilesOnAMeteredConnection",
+]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "A file that the bucket lacks or refuses, or that doesn't fit on the disk, doesn't keep it, since files that are added later would load over mobile data then."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#endsWithoutAFile",
+]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "One that gets no answer, a cut-off one or a server error keeps it, for ever if that never ends, since the engine can't tell that from trouble that passes."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#endsWithoutAFile",
+]
+ge = "-"
+gap = "A cut-off answer is unchecked."
+
+[[rule]]
+section = "wants-and-pins"
+text = "If the engine stops asking because the disk is full, it deletes it at once."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#endsWithoutAFile",
+]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "The engine deletes only the value that it read before it looked for files, so one that the user gives meanwhile stays."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#turningItOffOrOnAgainEndsThePermission",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#allowedAgainMeanwhile",
+]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "The graph's status says how many files wait, and not as an error."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#goesOnByItself",
+  "Nodal/NodalTests/SyncSettingsTests.swift#asksOnMobileData",
+]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "It doesn't count those of which the bucket is known to have no usable copy, since the permission wouldn't bring them."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#endsWithoutAFile",
+]
+ge = "-"
+gap = "The known junk is unchecked."
+
+[[rule]]
+section = "wants-and-pins"
+text = "On a retired device, which loads nothing, none waits."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#nothingWaitsOnARetiredDevice",
+]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "What failed before is tried at once on the next connection, except a file that the bucket lacks or has only as junk, which keeps its time."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#lostWiFi",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#failedBeforeAStoredFile",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#aMissingFileKeepsItsTime",
+]
+ge = "-"
+gap = "Junk is unchecked."
+
+[[rule]]
+section = "wants-and-pins"
+text = "Without a connection, and until the system has said how the device is connected, no pinned file is requested either, since the next connection can be mobile data."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#unknownConnection",
+]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "A `file:` bucket needs no connection, so nothing waits there."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#aDirectoryNeedsNoConnection",
+  "Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#allFilesWithoutAConnection",
+]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
 text = "**The graph's status says why pinned files don't come,** also if discovery works and only files get no answer."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#saysWhyDuringALongPass",

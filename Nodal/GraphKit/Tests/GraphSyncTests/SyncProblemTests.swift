@@ -256,6 +256,10 @@ import Testing
             == "Repairing the bucket, 120 of 800 MB")
         #expect(line { $0.activity.receiving = Files(done: 40, all: 300) }
             == "Receiving files, 40 of 300")
+        #expect(line { $0.activity.waitingForWiFi = 1 }
+            == "Up to date, 1 minute ago. 1 file waits for Wi-Fi")
+        #expect(line { $0.activity.waitingForWiFi = 12 }
+            == "Up to date, 1 minute ago. 12 files wait for Wi-Fi")
         #expect(line { ($0.unsent, $0.activity) = (1, .init(sending: large, receiving: large)) }
             == "Sending 1 change, 120 of 800 MB")
         #expect(EngineActivity.Size(done: 1_250_000, all: 4_000_000).shown == "1.2 of 4.0 MB")

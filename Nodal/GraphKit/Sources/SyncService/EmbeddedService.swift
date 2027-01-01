@@ -21,7 +21,8 @@ public final class EmbeddedService {
     /// - Parameter program: with the system, only to be shown, such as "Nodal 1.0, iOS 27.1".
     public convenience init(
         configuration: ConfigurationFile, keys: any GraphKeyStore, credentials: any CredentialStore,
-        options: LogStore.Options, deviceName: @escaping @Sendable () -> String, program: String
+        options: LogStore.Options, deviceName: @escaping @Sendable () -> String, program: String,
+        connections: (@Sendable () -> AsyncStream<Bool?>)? = nil
     ) {
         var context = ServiceContext(
             configuration: configuration, workingDirectory: configuration.url, keys: keys,
@@ -29,6 +30,7 @@ public final class EmbeddedService {
         context.storeOptions = options
         context.deviceName = deviceName
         context.program = program
+        context.connections = connections
         self.init(context: context)
     }
 

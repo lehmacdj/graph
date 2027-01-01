@@ -125,6 +125,8 @@ public actor SyncEngine {
     private var askedLook: Int64?
     private let activity: ActivityReport
     private var isDiskFull = false
+    /// See `BlobTransfers.connectionChanged`.
+    private var isMetered: Bool?
 
     /// What there was to send at one moment. A file that is done can make a change
     /// ready, so it counts like a new change.
@@ -173,6 +175,7 @@ public actor SyncEngine {
             store: store, keyStore: keys, bucket: bucket, prefix: remote.prefix,
             retries: options.retries)
         self.options = options
+        isMetered = options.connections == nil ? false : nil
         activity = ActivityReport(store, options)
     }
 
@@ -472,7 +475,8 @@ public actor SyncEngine {
                 transfers: BlobTransfers(
                     remote: remote, store: store, cache: options.cache,
                     requestsInFlight: options.fetchesInFlight, now: options.now,
-                    pinnedFiles: options.pinnedFiles, problem: problems[.downloads]?.first
+                    pinnedFiles: options.pinnedFiles, isMetered: isMetered,
+                    problem: problems[.downloads]?.first
                 ) { [cycleSignals] in
                     cycleSignals.continuation.yield()
                 } filesBegan: { [activity] in activity.filesChanged() },
@@ -1047,14 +1051,30 @@ public actor SyncEngine {
             group.addTask { await self.runFiles() }
             group.addTask { [activity] in
                 await activity.run {
-                    (sending: await self.parts?.files.activity,
-                     receiving: await self.parts?.transfers.activity)
+                    let parts = await self.parts
+                    return EngineActivity(
+                        sending: await parts?.files.activity, receiving: await parts?.transfers.activity,
+                        waitingForWiFi: try? await parts?.transfers.waitingForWiFi)
+                }
+            }
+            if let connections = options.connections {
+                group.addTask {
+                    for await isMetered in connections() {
+                        await self.connectionChanged(isMetered: isMetered)
+                    }
                 }
             }
             await runCycles()
             group.cancelAll()
         }
         await parts?.files.stop()
+    }
+
+    private func connectionChanged(isMetered: Bool?) async {
+        self.isMetered = isMetered
+        await parts?.transfers.connectionChanged(isMetered: isMetered)
+        activity.filesChanged()
+        wantSignals.continuation.yield()
     }
 
     /// Makes the next cycle one of this occasion. A flush doesn't wait for a

@@ -30,10 +30,8 @@ actor ActivityReport {
     }
 
     /// Until the task is cancelled.
-    /// - Parameter files: what goes up and down at the moment.
-    func run(
-        _ files: @Sendable () async -> (sending: EngineActivity.Files?, receiving: EngineActivity.Files?)
-    ) async {
+    /// - Parameter files: what goes up and down at the moment, and what waits for Wi-Fi.
+    func run(_ files: @Sendable () async -> EngineActivity) async {
         var timer: Task<Void, any Error>?
         defer { timer?.cancel() }
         // An engine leaves what it said last, since its end waits for nothing that is only shown.
@@ -43,7 +41,8 @@ actor ActivityReport {
         signals.continuation.yield()
         for await _ in signals.stream {
             let now = await files()
-            var activity = EngineActivity(sending: now.sending, receiving: now.receiving, nextTry: nextTry)
+            var activity = now
+            activity.nextTry = nextTry
             if now.sending == nil, now.receiving == nil {
                 timer?.cancel()
                 timer = nil

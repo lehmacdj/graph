@@ -362,6 +362,7 @@ private actor EntryRunner {
         }
         options.leavesOutGaps = context.leavesOutGaps
         options.pinnedFiles = context.pinnedFiles
+        options.connections = context.connections(to: remote)
         options.didCycle = { [weak self] in
             await self?.logUnrecorded($0)
             await self?.removeRequest(of: store)

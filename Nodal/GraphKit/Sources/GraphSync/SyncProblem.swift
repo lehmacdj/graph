@@ -375,6 +375,9 @@ extension GraphSyncState {
         }
         // An older engine doesn't say when it looked.
         return work ?? "Up to date" + (lastLook.map { ", \(Self.ago($0, now: now))" } ?? "")
+            + (activity.waitingForWiFi.map {
+                ". \($0) \($0 == 1 ? "file waits" : "files wait") for Wi-Fi"
+            } ?? "")
     }
 
     /// What is still to be done if no problem is in the way. Nil if the graph is up to date. The

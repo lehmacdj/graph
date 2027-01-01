@@ -84,12 +84,15 @@ extension LogStore {
 
     /// The engine downloads them, replaced versions included. Turning it off deletes no
     /// file.
-    public func keepAllFiles(_ isOn: Bool) async throws {
+    /// - Parameter anywhere: whether those that are still to be downloaded don't wait for Wi-Fi.
+    public func keepAllFiles(_ isOn: Bool, anywhere: Bool = false) async throws {
         // Before the transaction, which would keep others from writing meanwhile.
         let gone = isOn ? try disappearedFiles() : []
         try await transaction {
             guard try tables.mode() == .synced else { throw LogStoreError.notSynced }
             try tables.setMeta("pin_all", isOn ? 1 : 0)
+            try db.run("DELETE FROM meta WHERE key = 'load_anywhere'")
+            if isOn, anywhere { try tables.setMeta("load_anywhere", options.now()) }
             if !isOn {
                 let bit = BlobWant.Reasons.pinnedByAll.rawValue
                 try db.run("DELETE FROM blob_want WHERE pinned = ?", [bit])
@@ -101,6 +104,33 @@ extension LogStore {
             try tables.wantAgain(gone)
         }
         announceChange()
+    }
+
+    /// Since when the files that this device keeps may load over any connection. Nil if they wait for
+    /// Wi-Fi.
+    package func loadingAnywhere() throws -> Int64? {
+        try read { try db.row("SELECT value FROM meta WHERE key = 'load_anywhere'")?.int(0) }
+    }
+
+    /// Ends that, unless a client has allowed it again since.
+    package func endLoadingAnywhere(_ since: Int64) async throws {
+        try await transaction(by: .engine) {
+            try db.run("DELETE FROM meta WHERE key = 'load_anywhere' AND value = ?", [since])
+        }
+    }
+
+    /// How many files aren't here yet that only the setting wants, without those of which the bucket
+    /// has no usable copy.
+    package func pinnedFilesToDownload() throws -> Int {
+        try read {
+            let condition = "pinned = \(BlobWant.Reasons.pinnedByAll.rawValue) AND present_at IS NULL"
+            let all = try db.row("SELECT count(*) FROM blob_want WHERE \(condition)")!.int(0)
+            let unusable: [String: String] = try tables.json(SyncStateKey.unusableFiles) ?? [:]
+            let useless = try tables.missingFiles().union(unusable.keys.compactMap(ContentHash.init(hex:)))
+            return try Int(all) - useless.count {
+                try db.row("SELECT 1 FROM blob_want WHERE hash = ? AND \(condition)", [$0]) != nil
+            }
+        }
     }
 
     /// Those that had arrived and aren't there any more.

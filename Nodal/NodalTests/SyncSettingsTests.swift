@@ -14,7 +14,7 @@ import GraphSync
 import LocalAuthentication
 @testable import Nodal
 import SwiftUI
-import SyncService
+@testable import SyncService
 import Synchronization
 import Testing
 
@@ -101,10 +101,15 @@ struct SlowBucket: ObjectStore {
         return action.phase
     }
 
-    private func whileSyncing(_ body: () async throws -> Void) async throws {
-        let service = EmbeddedService(
-            configuration: context.configuration, keys: keys, credentials: credentials,
-            options: .app, deviceName: { "test" }, program: "test")
+    /// - Parameter other: in place of `context`.
+    private func whileSyncing(
+        in other: ServiceContext? = nil, _ body: () async throws -> Void
+    ) async throws {
+        var context = other ?? context
+        context.storeOptions = .app
+        context.deviceName = { "test" }
+        context.program = "test"
+        let service = EmbeddedService(context: context)
         service.start()
         do {
             try await body()
@@ -322,18 +327,68 @@ struct SlowBucket: ObjectStore {
         settings.keepAllFiles(true)
         let refused = try #require(settings.action)
         try await eventually("the question") {
-            refused.phase == .asking("This device has every file of “g”")
+            refused.phase == .asking("This device has every file of “g”", choices: ["Go on"])
         }
-        refused.reply(false)
+        refused.reply(nil)
         #expect(try await end(settings) == .declined)
         #expect(settings.details.loaded?.keepsAllFiles == false)
 
         settings.keepAllFiles(true)
         let agreed = try #require(settings.action)
         try await eventually("the question") { agreed.phase != .running }
-        agreed.reply(true)
+        agreed.reply(0)
         #expect(try await end(settings) == .done)
         #expect(settings.details.loaded?.keepsAllFiles == true)
+    }
+
+    /// The files wait for Wi-Fi unless the user lets them load at once.
+    @Test func asksOnMobileData() async throws {
+        let store = try await graph("g")
+        let content = try store.content(Data(repeating: 1, count: 1_500_000))
+        try await store.edit { _ = try $0.setData(content, of: $0.createNode()) }
+        let hash = try #require(content.hash)
+        var context = context
+        context.connections = { AsyncStream { $0.yield(true) } }
+        // A directory needs no connection, so it stands in for a bucket that does.
+        context.bucket = { [remote] in try remote.objectStore(credentials: $1) }
+        let settings = SyncSettings(store: store, context: context) { _ in }
+        settings.configure(RemoteOptions(endpoint: "https://e.example", bucket: "b", prefix: "p"))
+        #expect(try await end(settings) == .done)
+        try await whileSyncing(in: context) {
+            try await eventually("the first sync") { try await !store.syncState().isFirstSyncPending }
+            try await eventually("everything is sent") { try await store.unsentChanges().count == 0 }
+        }
+        try FileManager.default.removeItem(at: store.blobs.url(for: hash))
+
+        func asked() async throws -> SyncAction {
+            settings.keepAllFiles(true)
+            let action = try #require(settings.action)
+            try await eventually("the question") { action.phase != .running }
+            guard case .asking(let text, let choices) = action.phase else {
+                Issue.record("\(action.phase)")
+                return action
+            }
+            #expect(text.hasPrefix("To be downloaded: 1 file (1.5 MB)\nThis device is on mobile data"))
+            #expect(choices == ["Wait for Wi-Fi", "Load over mobile data now"])
+            return action
+        }
+        try await asked().reply(nil)
+        #expect(try await end(settings) == .declined)
+        #expect(settings.details.loaded?.keepsAllFiles == false)
+
+        try await whileSyncing(in: context) {
+            try await asked().reply(0)
+            #expect(try await end(settings) == .done)
+            try await eventually("it waits") { settings.status.state?.activity.waitingForWiFi == 1 }
+            #expect(settings.statusLine.hasSuffix(". 1 file waits for Wi-Fi"))
+            #expect(settings.indicator == .upToDate)
+            #expect(!store.blobs.contains(hash))
+
+            try await asked().reply(1)
+            #expect(try await end(settings) == .done)
+            try await eventually("it has come") { store.blobs.contains(hash) }
+            try await eventually("none waits") { settings.status.state?.activity.isEmpty == true }
+        }
     }
 
     @Test func explainsFirst() async throws {
@@ -473,13 +528,13 @@ struct SlowBucket: ObjectStore {
             settings.merge(into: id, at: remote)
             let action = try #require(settings.action)
             try await eventually("the question") { action.phase != .running }
-            guard case .asking(let question) = action.phase else {
+            guard case .asking(let question, _) = action.phase else {
                 Issue.record("\(action.phase)")
                 return
             }
             #expect(question.contains("This can't be undone"))
             #expect(opened == [])
-            action.reply(true)
+            action.reply(0)
             #expect(try await end(settings) == .done, "\(action.lines)")
             try await eventually("opening it again") { opened == [source.directory] }
             #expect(settings.details.loaded?.state.graph == id)
@@ -521,7 +576,7 @@ struct SlowBucket: ObjectStore {
             dump(action, to: &shown)
             #expect(!shown.contains(code))
             try await eventually("the question") { action.phase != .running }
-            action.reply(true)
+            action.reply(0)
             #expect(try await end(settings) == .done, "\(action.lines) \(action.phase)")
             #expect(try await source.graphID() == id)
             #expect(await keys.items(of: id) == [key.id: key.key.bytes])
@@ -542,7 +597,7 @@ struct SlowBucket: ObjectStore {
         let settings = SyncSettings(store: source, context: context) { opened.append($0) }
         try await eventually("the first state") { settings.status.state != nil }
         var agreeing = context
-        agreeing.confirm = { _ in true }
+        agreeing.confirm = { _, _ in 0 }
         try await GraphActions(source, agreeing).merge(into: try await target.graphID(), remote: remote)
         #expect(opened == [])
         // the next engine does it
@@ -567,7 +622,7 @@ struct SlowBucket: ObjectStore {
         try await eventually("the question") { first.phase != .running }
         settings.keepAllFiles(false)
         #expect(settings.action === first)
-        first.reply(false)
+        first.reply(nil)
         #expect(try await end(settings) == .declined)
         #expect(settings.details.loaded?.isStopped == false)
         settings.pause()
@@ -592,7 +647,7 @@ struct SlowBucket: ObjectStore {
         try await eventually("the question") {
             if case .asking = asking.phase { true } else { false }
         }
-        asking.reply(false)
+        asking.reply(nil)
         let stopped = await action()
         stopped.start(stopped.choices[0])
         stopped.stop()

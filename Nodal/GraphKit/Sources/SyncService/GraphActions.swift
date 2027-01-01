@@ -40,7 +40,7 @@ public struct GraphActions: Sendable {
         _ text: String, _ prompt: String = "Go on? [y/N] ", isAgreed: Bool
     ) async throws {
         if !isAgreed, let confirm = context.confirm {
-            guard await confirm(text) else { throw ServiceError.declined }
+            guard await confirm(text, ["Go on"]) != nil else { throw ServiceError.declined }
             return
         }
         guard isAgreed || context.isInteractive else {
@@ -757,7 +757,8 @@ public struct GraphActions: Sendable {
                 + "a program asks for them")
             return
         }
-        guard try await store.mode() == .synced else { throw LogStoreError.notSynced }
+        let state = try await store.syncState()
+        guard state.mode == .synced else { throw LogStoreError.notSynced }
         func shown(_ total: FilesToDownload.Total) -> String {
             "\(shownNumber(total.files)) \(total.files == 1 ? "file" : "files") "
                 + "(\(shownSize(total.bytes)))"
@@ -766,12 +767,24 @@ public struct GraphActions: Sendable {
             try await store.filesToDownload()
         }
         var lines: [String] = []
+        var (choices, isMetered) = (["Go on"], false)
+        let remote = state.remote.map {
+            RemoteOptions(endpoint: $0.endpoint, bucket: $0.bucket, prefix: $0.prefix)
+        }
+        if files.all.files > 0, let connections = remote.flatMap(context.connections) {
+            for await now in connections() { isMetered = now == true; break }
+        }
         if files.all.files == 0 {
             lines.append("This device has every file of \(path)")
         } else {
             lines.append("To be downloaded: \(shown(files.all))"
                 + (files.replaced.files == 0
                     ? "" : ", of which \(shown(files.replaced)) only for replaced versions"))
+            if isMetered {
+                lines.append("This device is on mobile data, a hotspot or in Low Data Mode, so they wait "
+                    + "for Wi-Fi. Files that you open still load")
+                choices = ["Wait for Wi-Fi", "Load over mobile data now"]
+            }
             let left = shownSize(UInt64(LogStore.spaceLeftFree))
             if let free = store.freeSpace(),
                 files.all.bytes > UInt64(max(0, free - LogStore.spaceLeftFree))
@@ -791,12 +804,16 @@ public struct GraphActions: Sendable {
                 + " for an update of this program, which can't tell yet which files they name "
                 + "(upgrade-needed)")
         }
+        var choice = 0
         if let confirm = context.confirm {
-            guard await confirm(lines.joined(separator: "\n")) else { throw ServiceError.declined }
+            guard let chosen = await confirm(lines.joined(separator: "\n"), choices) else {
+                throw ServiceError.declined
+            }
+            choice = chosen
         } else {
             for line in lines { say(line) }
         }
-        try await store.keepAllFiles(true)
+        try await store.keepAllFiles(true, anywhere: choice == 1)
         say("The sync service keeps every file of the graph on this device from now on, replaced "
             + "versions included")
     }

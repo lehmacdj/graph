@@ -13,10 +13,14 @@ private struct App {
     let keys: InMemoryGraphKeyStore
     let bucket: HangingBucket
     let clock = Clock()
-    let remote = RemoteOptions(endpoint: "https://e.example", bucket: "b", prefix: "p")
+    let remote: RemoteOptions
 
-    init(support: URL = temporaryDirectory(), sharing other: App? = nil) {
+    init(
+        support: URL = temporaryDirectory(), sharing other: App? = nil,
+        endpoint: String = "https://e.example"
+    ) {
         self.support = support
+        remote = RemoteOptions(endpoint: endpoint, bucket: "b", prefix: "p")
         keys = other?.keys ?? InMemoryGraphKeyStore()
         bucket = other?.bucket ?? HangingBucket()
     }
@@ -206,6 +210,22 @@ private final class HangingBucket: PassingObjectStore {
         await service.stop().value
         let again = try await store.statements(toPinSince: context.pinnedFiles[store])
         #expect(try await store.statements(toPinSince: PinnedFiles()) > again + 30)
+    }
+
+    /// A Mac that is offline can have its bucket on a drive.
+    @Test func aDirectoryNeedsNoConnection() async throws {
+        let app = App(endpoint: "file:///bucket"), store = try await app.create("g")
+        let content = try store.content(Data(repeating: 1, count: 2_000))
+        try await store.write { try $0.setData(content, of: try $0.createNode()) }
+        var context = app.context()
+        context.connections = { AsyncStream { $0.yield(nil) } }
+        let service = EmbeddedService(context: context)
+        await service.start().value
+        try await eventually("everything is sent") { try await store.unsentChanges().count == 0 }
+        try FileManager.default.removeItem(at: store.blobs.url(for: content.hash!))
+        try await store.keepAllFiles(true)
+        try await eventually("the file comes") { store.blobs.contains(content.hash!) }
+        await service.stop().value
     }
 
     /// Nothing is cut short unless the system says that the time is up.

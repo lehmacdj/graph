@@ -129,6 +129,8 @@ public actor BlobTransfers {
     private var failuresInARow = 0
     /// The pinned files that didn't come since a file was stored, and those that don't fit.
     private var failures: [ContentHash: any Error] = [:]
+    /// Why each wanted file didn't come when it was asked for last.
+    private var lastErrors: [ContentHash: any Error] = [:]
     /// Set while no pinned file is asked for because of the disk.
     private var lacksSpace: LacksSpace?
     /// Why pinned files don't come, for the graph's status, as nobody waits for one of them.
@@ -141,6 +143,8 @@ public actor BlobTransfers {
         didSet { pinnedFiles[store] = pinned }
     }
     private let pinnedFiles: PinnedFilesMemory
+    /// See `EngineOptions.connections`. Nil also until it is known.
+    private var isMetered: Bool?
 
     /// - Parameter requestsInFlight: how many requests are made at once, or twice as many while
     ///   clients ask for files.
@@ -148,6 +152,7 @@ public actor BlobTransfers {
     ///   files that go on failing would keep each other's pass from ending.
     /// - Parameter problem: what the engine before this one said. It stands until a file is
     ///   stored, or all have been tried.
+    /// - Parameter isMetered: see `connectionChanged`.
     public init(
         remote: RemoteGraph, store: LogStore, cache: URL,
         requestsInFlight: Int = RemoteGraph.fetchesInFlight,
@@ -156,7 +161,8 @@ public actor BlobTransfers {
             try await Task.sleep(for: $0)
         },
         pinnedFiles: PinnedFilesMemory = PinnedFilesMemory(),
-        problem: (any Error)? = nil, problemBeganOrEnded: @escaping @Sendable () -> Void = {},
+        isMetered: Bool? = false, problem: (any Error)? = nil,
+        problemBeganOrEnded: @escaping @Sendable () -> Void = {},
         filesBegan: @escaping @Sendable () -> Void = {}
     ) {
         self.remote = remote
@@ -166,7 +172,53 @@ public actor BlobTransfers {
         (self.now, self.sleep) = (now, sleep)
         (self.pinnedFiles, pinned) = (pinnedFiles, pinnedFiles[store])
         (self.problem, self.problemBeganOrEnded) = (problem, problemBeganOrEnded)
-        self.filesBegan = filesBegan
+        (self.filesBegan, self.isMetered) = (filesBegan, isMetered)
+    }
+
+    /// The pinned files wait while `isMetered` isn't false, unless the user lets them load anywhere.
+    /// The next `serveWants` goes on with them. One that runs stops before its next request for one.
+    func connectionChanged(isMetered: Bool?) { self.isMetered = isMetered }
+
+    private func holdsPinnedFiles() async throws -> Bool {
+        if isMetered == false { return false }
+        return try await store.loadingAnywhere() == nil
+    }
+
+    /// How many files wait for a connection that isn't metered. Nil if none does.
+    var waitingForWiFi: Int? {
+        get async throws {
+            guard isMetered == true, try await holdsPinnedFiles(),
+                try await !store.syncState().isRetired
+            else { return nil }
+            let count = try await store.pinnedFilesToDownload()
+            return count == 0 ? nil : count
+        }
+    }
+
+    /// On the next connection, what failed is tried at once, unless it is of no use in the bucket.
+    private func forgetFailures() async throws {
+        let ofClients = Set(try await store.wants(ofClients: true).map(\.hash))
+        retries = retries.filter {
+            lastErrors[$0.key] is BlobDownloadError || ofClients.contains($0.key)
+        }
+        unanswered = unanswered.filter { ofClients.contains($0.key) }
+        (failures, failuresInARow, lacksSpace) = ([:], 0, nil)
+    }
+
+    /// Ends the user's permission if all that it can bring is here, as it would hold for later files
+    /// too. Only a file whose error can pass by itself keeps it.
+    /// - Parameter permission: from before anything was asked for. A later one stays.
+    private func endLoadingAnywhere(_ permission: Int64, isFull: Bool) async throws {
+        if !isFull {
+            pinned = try await store.pinArrivals(since: pinned)
+            // A new device doesn't know all of them before it has read the history.
+            guard try await store.historyProgress() == nil,
+                try await !store.wants().contains(where: {
+                    isDue($0) || (lastErrors[$0.hash] as? ObjectStoreError)?.mayHaveWritten == true
+                })
+            else { return }
+        }
+        try await store.endLoadingAnywhere(permission)
     }
 
     /// When the first of the pinned files that didn't come is asked for again. Nil if that waits for
@@ -234,6 +286,7 @@ public actor BlobTransfers {
     public func serveWants() async throws -> ContinuousClock.Instant? {
         let changes = await store.changes()
         defer { activity = nil }
+        let permission = try await store.loadingAnywhere()
         try await store.freeDownloads()
         for (hash, error) in failures {
             if let size = (error as? LacksSpace)?.file, lackOfSpace(for: size) == nil {
@@ -263,6 +316,8 @@ public actor BlobTransfers {
             var version: [Int64] = []
             // Until the next call, which each cycle of the engine brings.
             var isFull = false
+            // What `holdsPinnedFiles` said last.
+            var isHeld = false
             // For `activity`.
             var countOfStored = 0
             var sizes: [ContentHash: EngineActivity.Size] = [:]
@@ -280,6 +335,10 @@ public actor BlobTransfers {
                         return .answered(download, download.explained(error))
                     }
                 }
+            }
+            func holds() async throws -> Bool {
+                isHeld = try await holdsPinnedFiles()
+                return isHeld
             }
             func requestLarge(isOfClient: Bool) -> Bool {
                 let isMeant = { ofClients.contains($0) == isOfClient }
@@ -351,7 +410,8 @@ public actor BlobTransfers {
                     }
                 }
                 while requestLarge(isOfClient: true) {}
-                while ofClients.isEmpty, requested.count < requestsInFlight, !isFull,
+                // The connection can change after each request.
+                while try await !holds(), ofClients.isEmpty, requested.count < requestsInFlight, !isFull,
                     arrived.count < Self.mostWaiting, failuresInARow < Discovery.failuresInARow
                 {
                     if requestLarge(isOfClient: false) { continue }
@@ -365,6 +425,7 @@ public actor BlobTransfers {
                     underWay.insert(next)
                     request(Download(next))
                 }
+                if isHeld { waiting = WaitingFiles() }
                 if !arrived.isEmpty, !isStoring {
                     isStoring = true
                     keep(arrived, isAlone: false)
@@ -372,9 +433,20 @@ public actor BlobTransfers {
                 }
                 if underWay.count == large.count {
                     group.cancelAll()
+                    if isHeld {
+                        try await forgetFailures()
+                        if isMetered == true {
+                            say(nil)
+                            pinned = try await store.pinArrivals(since: pinned)
+                        }
+                        return nextAsked
+                    }
                     let isCutOff = isFull || failuresInARow >= Discovery.failuresInARow
                     // If only clients' files were tried, what was said of the pinned ones stands.
                     if !failures.isEmpty || !isCutOff { sayWhatFailed() }
+                    if let permission, isFull || !isCutOff {
+                        try await endLoadingAnywhere(permission, isFull: isFull)
+                    }
                     // Without `goOn`, pinned files don't become due.
                     return isCutOff ? nextAsked : retries.values.min()
                 }
@@ -423,7 +495,12 @@ public actor BlobTransfers {
                             arrived.append(download)
                         }
                     } else if !download.isLarge {
-                        request(download)
+                        // It begins again.
+                        if !ofClients.contains(hash), try await holdsPinnedFiles() {
+                            end(hash)
+                        } else {
+                            request(download)
+                        }
                     } else if !ofClients.contains(hash), let error = lack(for: download) {
                         end(hash)
                         store.blobs.deleteDownloads(of: hash)
@@ -465,6 +542,7 @@ public actor BlobTransfers {
                 retries = retries.filter { hashes.contains($0.key) }
                 unanswered = unanswered.filter { hashes.contains($0.key) }
                 failures = failures.filter { hashes.contains($0.key) }
+                lastErrors = lastErrors.filter { hashes.contains($0.key) }
                 waiting = WaitingFiles(
                     wants.filter { isDue($0) && !underWay.contains($0.hash) }.map(\.hash))
             }
@@ -491,6 +569,7 @@ public actor BlobTransfers {
         try rethrowCancellation(error)
         let want = try await store.want(for: hash)
         let isWaitedFor = want?.reasons.contains(.client) == true
+        lastErrors[hash] = error
         if !(error is BlobDownloadError) {
             failuresInARow += 1
             if !isWaitedFor { failures[hash] = error }

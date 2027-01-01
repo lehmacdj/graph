@@ -34,8 +34,9 @@ public struct ServiceContext: Sendable {
     public var readSecret: @Sendable (_ prompt: String) -> String = { _ in "" }
     /// For whom the actions say what else to do.
     public var advice = SyncAdvice.ge
-    /// Asks a question that takes a yes to go on. nil: `readLine` asks it.
-    public var confirm: (@Sendable (_ text: String) async -> Bool)?
+    /// Asks a question before something is done, and returns the index of the choice that the user
+    /// made, or nil for none of them. nil: `readLine` asks for a yes, which is the first.
+    public var confirm: (@Sendable (_ text: String, _ choices: [String]) async -> Int?)?
     /// Gets how far an action is, in place of what it got before. nil: it goes to the output.
     public var showProgress: (@Sendable (String) -> Void)?
     /// Whether SIGINT and the like cut short what an action waits for. Otherwise only a
@@ -60,6 +61,8 @@ public struct ServiceContext: Sendable {
     /// What the service calls this device in the bucket, and itself.
     var deviceName: @Sendable () -> String = hostName
     var program = ServiceContext.serviceProgram
+    /// See `EngineOptions`. Nil for tests, which must not depend on how the machine is connected.
+    public var connections: (@Sendable () -> AsyncStream<Bool?>)?
     /// How the service and the commands open graphs.
     var storeOptions = LogStore.Options.service
     /// See `EngineOptions`.
@@ -146,6 +149,11 @@ public struct ServiceContext: Sendable {
         return EngineBucket(
             opened, first, stored: { [credentials] in try credentials.load(for: remote.bucketID) },
             open: { [bucket] credentials in try bucket(remote) { credentials } })
+    }
+
+    /// See `EngineOptions`. A bucket in a directory needs no connection.
+    func connections(to remote: RemoteOptions) -> (@Sendable () -> AsyncStream<Bool?>)? {
+        remote.localBucket == nil ? connections : nil
     }
 
     /// Where the engine of a graph puts what it doesn't keep.

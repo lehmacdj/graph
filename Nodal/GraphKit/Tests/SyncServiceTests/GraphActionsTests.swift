@@ -31,23 +31,36 @@ extension LogStore {
     private final class Dialog: Sendable {
         let said = Mutex<[String]>([])
         let asked = Mutex<[String]>([])
-        let agrees: Bool
+        /// Those of the last question.
+        let choices = Mutex<[String]>([])
+        let choice: Int?
 
-        init(agrees: Bool = true) { self.agrees = agrees }
+        init(choice: Int? = 0) { self.choice = choice }
 
         func actions(_ store: LogStore, on mac: Mac) -> GraphActions {
             var context = mac.context
             context.output = { [self] text in said.withLock { $0.append(text) } }
             context.errorOutput = context.output
             context.showProgress = { _ in }
-            context.confirm = { [self] text in
+            context.confirm = { [self] text, offered in
                 asked.withLock { $0.append(text) }
-                return agrees
+                choices.withLock { $0 = offered }
+                return choice
             }
             context.handlesSignals = false
             context.advice = .app
             return GraphActions(store, context)
         }
+    }
+
+    /// A device that is connected like this, with a bucket that isn't in a directory.
+    private func mac(isMetered: Bool?) -> (Mac, RemoteOptions) {
+        let bucket = InMemoryObjectStore()
+        let mac = Mac {
+            $0.connections = { AsyncStream { $0.yield(isMetered) } }
+            $0.bucket = { _, _ in bucket }
+        }
+        return (mac, RemoteOptions(endpoint: "https://e.example", bucket: "b", prefix: "p"))
     }
 
     private func remote(_ mac: Mac, prefix: String = "p") -> RemoteOptions {
@@ -96,10 +109,10 @@ extension LogStore {
 
         var context = mac.context
         context.output = { _ in }
-        context.confirm = { _ in
+        context.confirm = { _, _ in
             let entry = mac.configuration.entry(directory: mac.path("g"))
             let step = try? await entry.finishRequest(of: store, as: request.graph)
-            return step != nil && step?.failure == nil
+            return step != nil && step?.failure == nil ? 0 : nil
         }
         await #expect(throws: RecoveryError.placeChanged(store.directory)) {
             try await GraphActions(store, context).add(remote(mac))
@@ -131,7 +144,7 @@ extension LogStore {
     @Test func namesWhatTheAppHasForAnotherBucket() async throws {
         let mac = Mac()
         let store = try await mac.create("g")
-        let dialog = Dialog(agrees: false)
+        let dialog = Dialog(choice: nil)
         let actions = dialog.actions(store, on: mac)
         let old = remote(mac), new = remote(mac, prefix: "q")
         try await actions.configure(old)
@@ -158,7 +171,7 @@ extension LogStore {
     @Test func doesNothingWithoutAYes() async throws {
         let mac = Mac()
         let store = try await mac.create("g")
-        let dialog = Dialog(agrees: false)
+        let dialog = Dialog(choice: nil)
         let actions = dialog.actions(store, on: mac)
         try await actions.configure(remote(mac))
         await #expect(throws: ServiceError.declined) { try await actions.keepAllFiles(true) }
@@ -166,6 +179,48 @@ extension LogStore {
         #expect(try await !store.keepsAllFiles())
         try await Dialog().actions(store, on: mac).keepAllFiles(true)
         #expect(try await store.keepsAllFiles())
+    }
+
+    /// On a metered connection, the user chooses whether the files wait. `ge` only says that they do.
+    @Test func allFilesOnAMeteredConnection() async throws {
+        let (mac, remote) = mac(isMetered: true)
+        let store = try await mac.create("g")
+        let content = try store.content(Data(repeating: 1, count: 1_500_000))
+        try await store.write { try $0.setData(content, of: try $0.createNode()) }
+        try await Dialog().actions(store, on: mac).configure(remote)
+        try FileManager.default.removeItem(at: store.blobs.url(for: content.hash!))
+        let text = "To be downloaded: 1 file (1.5 MB)\nThis device is on mobile data, a hotspot or in "
+            + "Low Data Mode, so they wait for Wi-Fi. Files that you open still load"
+        for choice in [nil, 0, 1] as [Int?] {
+            let dialog = Dialog(choice: choice)
+            try? await dialog.actions(store, on: mac).keepAllFiles(true)
+            #expect(dialog.asked.withLock { $0 } == [text])
+            #expect(dialog.choices.withLock { $0 } == ["Wait for Wi-Fi", "Load over mobile data now"])
+            #expect(try await store.keepsAllFiles() == (choice != nil))
+            #expect(try await (store.loadingAnywhere() != nil) == (choice == 1))
+        }
+        let said = try await mac.run(["all-files", "g", "on"]).text
+        #expect(said.hasPrefix(text + "\n"), "\(said)")
+        #expect(try await store.loadingAnywhere() == nil)
+    }
+
+    /// Without a connection, the engine waits by itself, and nobody can say for which one. A bucket in
+    /// a directory needs none.
+    @Test(arguments: [(nil, false), (true, true)])
+    func allFilesWithoutAConnection(isMetered: Bool?, isDirectory: Bool) async throws {
+        let (mac, far) = mac(isMetered: isMetered)
+        let store = try await mac.create("g")
+        let content = try store.content(Data(repeating: 1, count: 1_500_000))
+        try await store.write { try $0.setData(content, of: try $0.createNode()) }
+        try await Dialog().actions(store, on: mac).configure(isDirectory ? remote(mac) : far)
+        try FileManager.default.removeItem(at: store.blobs.url(for: content.hash!))
+        let dialog = Dialog()
+        try await dialog.actions(store, on: mac).keepAllFiles(true)
+        #expect(dialog.asked.withLock { $0 } == ["To be downloaded: 1 file (1.5 MB)"])
+        #expect(dialog.choices.withLock { $0 } == ["Go on"])
+        #expect(try await store.keepsAllFiles())
+        #expect(try await store.loadingAnywhere() == nil)
+        #expect(try await !mac.run(["all-files", "g", "on"]).text.contains("Wi-Fi"))
     }
 
     @Test func allFilesThatDoNotFit() async throws {
@@ -302,7 +357,7 @@ extension LogStore {
     @Test func retiresOnlyWhileTheGraphSyncs() async throws {
         let mac = Mac()
         let store = try await mac.create("g")
-        let dialog = Dialog(agrees: false)
+        let dialog = Dialog(choice: nil)
         let actions = dialog.actions(store, on: mac)
         try await actions.configure(remote(mac))
         try await store.run(
@@ -377,7 +432,7 @@ extension LogStore {
                 try? mac.configuration.change { $0.graphs = [changed] }
             }
         }
-        context.confirm = { _ in false }
+        context.confirm = { _, _ in nil }
         var given = remote(mac)
         given.region = "x"
         await #expect { try await GraphActions(store, context).repair(given) } throws: {

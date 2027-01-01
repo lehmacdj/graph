@@ -30,6 +30,7 @@ extension ServiceContext {
         var context = ServiceContext(
             configuration: .app, workingDirectory: .applicationSupportDirectory,
             keys: KeychainGraphKeyStore(), credentials: KeychainCredentialStore())
+        context.connections = Connection.changes
         #if DEBUG && targetEnvironment(simulator)
         // An unsigned build can't use the Keychain. This is only for trying the app.
         if let path = ProcessInfo.processInfo.environment["SYNC_SECRETS_DIRECTORY"] {
@@ -142,7 +143,8 @@ final class EmbeddedSync {
         service = EmbeddedService(
             configuration: context.configuration, keys: context.keys, credentials: context.credentials,
             options: .app, deviceName: { [name = DeviceName.system] in DeviceName.chosen ?? name },
-            program: "Nodal\(version.map { " \($0)" } ?? ""), \(device.systemName) \(device.systemVersion)")
+            program: "Nodal\(version.map { " \($0)" } ?? ""), \(device.systemName) \(device.systemVersion)",
+            connections: context.connections)
         service.finishInterrupted()
     }
 

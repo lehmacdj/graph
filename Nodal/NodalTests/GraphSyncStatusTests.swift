@@ -209,6 +209,8 @@ import UIKit
 
         #expect(rows(.init()) == [])
         #expect(rows(.init(sending: .init(done: 0, all: 1, large: [file("a")]))) == [video])
+        #expect(rows(.init(waitingForWiFi: 12))
+            == [Row(id: "Waiting", title: "Waiting for Wi-Fi", progress: "12 files")])
         #expect(
             rows(
                 .init(

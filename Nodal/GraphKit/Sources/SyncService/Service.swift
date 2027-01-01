@@ -6,11 +6,16 @@ import GraphStore
 public enum GraphSyncd {
     /// Runs a command line (`argv`, the program name first) and returns the
     /// exit status.
-    public static func main(_ argv: [String]) async -> Int32 {
+    /// - Parameter connections: see `ServiceContext`.
+    public static func main(
+        _ argv: [String], connections: (@Sendable () -> AsyncStream<Bool?>)? = nil
+    ) async -> Int32 {
         let name = Invocation.programName(argv0: argv.first)
         do {
             let invocation = try Invocation.parse(Array(argv.dropFirst()), programName: name)
-            return await execute(invocation.command, ServiceContext(for: invocation))
+            var context = ServiceContext(for: invocation)
+            context.connections = connections
+            return await execute(invocation.command, context)
         } catch {
             FileHandle.standardError.write(Data("\(name): \(error.description)\n".utf8))
             return error.exitStatus

@@ -72,10 +72,12 @@ struct SyncActionScreen: View {
                 Text(action.isStopping ? "Stopping…" : action.progress ?? "Working…")
             }
             Button("Stop") { action.stop() }.disabled(action.isStopping)
-        case .asking(let question):
+        case .asking(let question, let choices):
             Text(question).textSelection(.enabled)
-            Button("Go on") { action.reply(true) }
-            Button("Cancel", role: .cancel) { action.reply(false) }
+            ForEach(Array(choices.enumerated()), id: \.offset) { i, choice in
+                Button(choice) { action.reply(i) }
+            }
+            Button("Cancel", role: .cancel) { action.reply(nil) }
         case .done:
             Label("Done", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
         case .interrupted(let text):

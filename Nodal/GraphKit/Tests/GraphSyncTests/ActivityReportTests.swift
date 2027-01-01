@@ -288,7 +288,7 @@ import Testing
         try await device.store.setActivity(EngineActivity(nextTry: 5))
         let options = EngineOptions(cache: device.cache, deviceName: { "test" }, program: "test")
         let report = Task {
-            await ActivityReport(device.store, options).run { (sending: nil, receiving: nil) }
+            await ActivityReport(device.store, options).run { EngineActivity() }
         }
         try await eventually { try await device.store.activity().isEmpty }
         report.cancel()

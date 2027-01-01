@@ -28,7 +28,7 @@ final class SyncAction: Identifiable {
         /// It waits for the user to choose what is explained.
         case explained
         case running
-        case asking(String)
+        case asking(String, choices: [String])
         case done
         /// The user ended the wait, and this says what goes on.
         case interrupted(String)
@@ -60,7 +60,7 @@ final class SyncAction: Identifiable {
     private(set) var isStopping = false
 
     @ObservationIgnored private let settings: SyncSettings
-    @ObservationIgnored private var answer: CheckedContinuation<Bool, Never>?
+    @ObservationIgnored private var answer: CheckedContinuation<Int?, Never>?
     @ObservationIgnored private(set) var task: Task<Void, Never>?
 
     private enum Event {
@@ -92,7 +92,7 @@ final class SyncAction: Identifiable {
         context.configuration.onWait = {
             event.yield(.progress("Waiting until another program has changed the configuration…"))
         }
-        context.confirm = { [weak self] text in await self?.ask(adapted(text)) ?? false }
+        context.confirm = { [weak self] in await self?.ask(adapted($0), $1) }
         context.handlesSignals = false
         context.advice = .app
         let actions = GraphActions(settings.store, context)
@@ -129,23 +129,24 @@ final class SyncAction: Identifiable {
         }
     }
 
-    private func ask(_ text: String) async -> Bool {
-        if Task.isCancelled || isStopping { return false }
-        phase = .asking(text)
+    private func ask(_ text: String, _ choices: [String]) async -> Int? {
+        if Task.isCancelled || isStopping { return nil }
+        phase = .asking(text, choices: choices)
         return await withCheckedContinuation { answer = $0 }
     }
 
     /// Answers the question of the phase `asking`.
-    func reply(_ isYes: Bool) {
+    /// - Parameter choice: the index of one, or nil to do nothing.
+    func reply(_ choice: Int?) {
         guard let answer else { return }
         self.answer = nil
         phase = .running
-        answer.resume(returning: isYes)
+        answer.resume(returning: choice)
     }
 
     /// Ends the wait. The action says what goes on without it, or that it is too late.
     func stop() {
-        guard phase == .running else { return reply(false) }
+        guard phase == .running else { return reply(nil) }
         isStopping = true
         task?.cancel()
     }
