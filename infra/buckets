@@ -287,9 +287,17 @@ apply() {
   local answer=
   plan
   if [[ $changes == 0 ]]; then return; fi
-  printf '\nType yes to do this: '
-  read -r answer || true
-  if [[ $answer != yes ]]; then die "nothing was changed"; fi
+  # Something else can be in the input before the answer, such as keys pressed
+  # while the plan was made, or what the terminal sent to a program.
+  while [[ $answer != yes ]]; do
+    printf '\nType yes to do this, or no: '
+    if ! read -r answer || [[ $answer == no ]]; then
+      die "nothing was changed"
+    fi
+    if [[ $answer != yes ]]; then
+      printf 'This was neither yes nor no: %q\n' "$answer"
+    fi
+  done
   with_secrets tofu apply tofu.plan
 }
 

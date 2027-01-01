@@ -424,6 +424,21 @@ echo "The browser passes"
 
 echo other >accounts
 refuses yes "doesn't exist yet" azure add mac
+
+# What a terminal sent to a program can be in the input before the answer.
+garbled=$'\033[5;1Ryes'
+unchanged() { [[ ! -e azure/terraform.tfstate ]] || fail "$1 is taken for yes"; }
+refuses "$garbled" "nothing was changed" azure apply
+expect out 'E[5;1Ryes' "it doesn't say what it read"
+unchanged "a garbled yes"
+refuses "$garbled"$'\nno\nyes' "nothing was changed" azure apply
+unchanged "no"
+if ./buckets azure apply </dev/null >out 2>&1; then fail "it needs no answer"; fi
+expect out "nothing was changed" "it doesn't say that nothing was changed"
+unchanged "the end of the input"
+printf '%s\n\nyes\n' "$garbled" | ./buckets azure apply >out 2>&1 ||
+  { cat out; fail "it doesn't ask again"; }
+[[ -e azure/terraform.tfstate ]] || fail "yes does nothing"
 ok azure apply
 for device in mac mac-2 phone pad old; do ok azure add "$device"; done
 expect out "set-credentials --endpoint https://a.blob.core.windows.net --bucket graphs" \
