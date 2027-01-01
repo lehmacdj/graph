@@ -735,7 +735,11 @@ spec_sqliteGraph = againIfGeIsKilled do
     refused `shouldBe` 1
     decodeUtf8 reason `shouldSatisfy` \r -> all (`isInfixOf` r) ["(target-exists)" :: Text, ": file"]
     removeFile (dir </> "file")
-    -- which Finder adds
+    -- Finder adds a file of this name, and no directory
+    createDirectory (dir </> ".DS_Store")
+    (notFinders, _, _) <- create
+    notFinders `shouldBe` 1
+    removeDirectory (dir </> ".DS_Store")
     writeFile (dir </> ".DS_Store") ("x" :: ByteString)
     (created, _, _) <- create
     created `shouldBe` 0

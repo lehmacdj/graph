@@ -293,16 +293,17 @@ besidesUnfinishedGraph dir =
         else pure Nothing
     False ->
       doesDirectoryExist dir >>= \case
-        True -> Just . filter (/= finderFile) . sort <$> listDirectory dir
+        True -> Just <$> (listDirectory dir >>= filterM (fmap not . isFinderFile) . sort)
         False -> pure (Just [])
   where
     isOfCreation name
       | dir </> name == blobsDirectory dir = null <$> listDirectory (dir </> name)
-      | otherwise =
-          pure $
-            name `elem` (finderFile : map (databaseFileName <>) ["", "-wal", "-shm", "-journal"])
+      | name `elem` map (databaseFileName <>) ["", "-wal", "-shm", "-journal"] = pure True
+      | otherwise = isFinderFile name
     -- which macOS adds to a directory that the user looks at
-    finderFile = ".DS_Store"
+    isFinderFile name
+      | name == ".DS_Store" = doesFileExist (dir </> name)
+      | otherwise = pure False
 
 -- | Open the graph in this directory, which has a database. This writes
 -- nothing. The text is this program and its version, for the changes that it

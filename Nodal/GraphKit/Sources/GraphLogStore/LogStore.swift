@@ -248,12 +248,17 @@ public actor LogStore {
     }
 
     /// Whether the directory holds nothing but the database's files and an empty
-    /// folder for blobs.
+    /// folder for blobs. `ge` decides the same (DAL/Log/Database.hs).
     private static func hasOnlyDatabase(_ directory: URL) throws -> Bool {
         let own = ["", "-wal", "-shm", "-journal"].map { databaseFileName + $0 }
         let blobs = directory.appending(path: "blobs").path
+        // Finder adds its own to a directory that the user looks at.
+        let finderFile = directory.appending(path: ".DS_Store")
+        let isFinderFile = try? finderFile.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile
         return try FileManager.default.contentsOfDirectory(atPath: directory.path)
-            .allSatisfy { own.contains($0) || $0 == "blobs" }
+            .allSatisfy {
+                own.contains($0) || $0 == "blobs" || $0 == ".DS_Store" && isFinderFile == true
+            }
             && (!FileManager.default.fileExists(atPath: blobs)
                 || FileManager.default.contentsOfDirectory(atPath: blobs).isEmpty)
     }

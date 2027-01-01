@@ -98,6 +98,19 @@ import Testing
         #expect(try await store.nodeExists(node(1)))
     }
 
+    @Test func createsAGraphWhereOnlyFinderHasWritten() throws {
+        let directory = scratch.root.appending(path: "g"), file = directory.appending(path: ".DS_Store")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: file, withIntermediateDirectories: true)
+        #expect(try !LogStore.isFree(directory), "a folder isn't Finder's")
+        try FileManager.default.removeItem(at: file)
+        try Data("x".utf8).write(to: file)
+        #expect(try LogStore.isFree(directory))
+        _ = try LogStore.create(at: directory, options: scratch.options)
+        #expect(try !LogStore.isFree(directory))
+        #expect(try Data(contentsOf: file) == Data("x".utf8))
+    }
+
     /// `ge` has the same cases (SQLiteGraphSpec.hs).
     @Test func tellsAGraphWithoutItsDatabase() throws {
         let hash = String(repeating: "ab", count: 32)

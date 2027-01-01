@@ -386,6 +386,14 @@ ge = "-"
 
 [[rule]]
 section = "new-devices"
+text = "A file `.DS_Store`, which Finder adds, doesn't count."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#createsAGraphWhereOnlyFinderHasWritten",
+]
+ge = "-"
+
+[[rule]]
+section = "new-devices"
 text = "If the directory already holds a graph, the command needs `--merge`, since a merge can't be undone (`merge-needed`)."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#directories"]
 ge = "-"
