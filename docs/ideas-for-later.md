@@ -21,6 +21,8 @@ Features that might be built after version 1. Nothing here is a rule or a decisi
 - **Remembering downloads for a session,** in memory only and as long as the response's cache headers allow, so that a later command doesn't download the same URL again.
 - **Trying https first, then http,** when a stored URL is downloaded again, since the graph doesn't say which of the two it was.
 - **Uploading in parts,** so that an interrupted upload goes on instead of starting again. Readers would still see one object.
+- **Fetching large segments in resumable parts.** A segment over 4 MiB, such as that of an import, is fetched from the start again after an interruption; files go on where they stopped. The same could serve both with a named file in the engine's cache, its clean-up and a rule for freeing it.
+- **Undoing a deletion.** The log keeps every change, so `rmnf` and a deletion that another device made could be taken back. Today only a backup that stays out of the sync still shows the nodes.
 - **Repair data** (parity), with which a damaged file can be mended. It could be the data of another node.
 - **Importing files, and editing data, in the app.**
 - **Apple's names of types (UTIs)** as another tree that leads to the same type nodes.
