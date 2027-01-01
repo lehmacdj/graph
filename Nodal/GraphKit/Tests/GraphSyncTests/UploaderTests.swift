@@ -434,7 +434,7 @@ import Testing
         #expect(await bucket.object(remote.key(.blob(testKeys().blobTag(contents[1].hash!)))) != nil)
         let notice = try #require(try await notices(store, .uploadBlocked).first)
         for part in [try await store.changeID(1).hex, path, "errno 13", "tries it again by itself",
-            "may be the only copy of the file. If you delete it",
+            "Don't delete the file: it may be the only copy.", "changes that aren't sent yet sync without it",
         ] {
             #expect(notice.contains(part))
         }

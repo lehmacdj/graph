@@ -62,6 +62,9 @@ extension LogStore {
                 let bit = BlobWant.Reasons.pinnedByAll.rawValue
                 try db.run("DELETE FROM blob_want WHERE pinned = ?", [bit])
                 try db.run("UPDATE blob_want SET pinned = pinned & ~?1 WHERE pinned & ?1", [bit])
+                let wanted = try db.rows("SELECT hash FROM blob_want")
+                    .map { ContentHash(uncheckedBytes: $0.blob(0)).hex }
+                try tables.changeUnusableFiles { $0 = $0.filter { wanted.contains($0.key) } }
             }
             try tables.wantAgain(gone)
         }

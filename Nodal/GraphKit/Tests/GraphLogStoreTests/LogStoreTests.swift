@@ -1665,6 +1665,30 @@ import Testing
         #expect(try await store.notices() == (2...51).map { "file missing: \($0)" })
     }
 
+    /// After a restore with a wrong owner, for example, thousands can fail. What one more costs
+    /// doesn't grow with them.
+    @Test func manyUnusableFiles() async throws {
+        let store = try scratch.store("g", mode: .synced)
+        try await store.keepAllFiles(true)
+        let hashes = (0..<400).map { ContentHash(of: Data("\($0)".utf8)) }
+        for hash in hashes { try await store.want(hash) }
+        let error = String(repeating: "x", count: 500) + " (unreadable-blob)"
+        var costs: [Int] = []
+        for hash in hashes { costs.append(try await store.statementsOfFailure(of: hash, error)) }
+        #expect(costs.last! <= costs.first!, "\(costs)")
+        #expect(costs.max()! < 200, "\(costs)")
+        let kept = "SELECT octet_length(value) FROM sync_state WHERE key = 'unusable_files'"
+        #expect(try await store.column(kept).first?.int64 ?? 0 < 100_000)
+        let notices = try await store.notices()
+        #expect(notices.count == 1 && notices[0].contains("no usable copy of at least 100 files that"))
+        // No other one is news then.
+        _ = try await store.dismissNotices()
+        try await store.recordFailure(of: hashes[399], error, isUnusable: true)
+        #expect(try await store.notices() == [])
+        try await store.fulfil(hashes)
+        #expect(try await store.column(kept) == [])
+    }
+
     /// A difference of a few seconds isn't worth a write, unless the warning comes or goes
     /// with it.
     @Test func clockOffsets() async throws {

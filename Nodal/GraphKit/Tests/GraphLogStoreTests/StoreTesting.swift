@@ -114,6 +114,13 @@ extension LogStore {
         return db.statementsRun - before
     }
 
+    /// How many statements it takes to record that the file is of no use.
+    func statementsOfFailure(of hash: ContentHash, _ error: String) async throws -> Int {
+        let before = db.statementsRun
+        try await recordFailure(of: hash, error, isUnusable: true)
+        return db.statementsRun - before
+    }
+
     func run(_ sql: String) throws { try db.execute(sql) }
 
     func lacksNumbers() throws -> Bool { try tables.lacksNumbers() }

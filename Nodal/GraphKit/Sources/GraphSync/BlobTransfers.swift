@@ -271,7 +271,7 @@ public actor BlobTransfers {
                             from: remote, into: store.blobs, isWaitedFor: isWaitedFor)
                         return .answered(download, nil)
                     } catch {
-                        return .answered(download, error)
+                        return .answered(download, download.explained(error))
                     }
                 }
             }
@@ -287,7 +287,10 @@ public actor BlobTransfers {
             }
             func keep(_ downloads: [Download], isAlone: Bool) {
                 group.addTask { [store] in
-                    let failures = store.blobs.store(downloads.map { ($0.hash, $0.writer) })
+                    var failures = store.blobs.store(downloads.map { ($0.hash, $0.writer) })
+                    for download in downloads {
+                        failures[download.hash] = failures[download.hash].map(download.explained)
+                    }
                     let hashes = downloads.map(\.hash)
                     let stored = hashes.filter { failures[$0] == nil }
                     if !stored.isEmpty { try await store.fulfil(stored) }
@@ -508,9 +511,10 @@ public actor BlobTransfers {
         let pause = counts ? 0 : min(times.lowerBound << min(uncounted - 1, 7), times.upperBound)
         retries[hash] = now() + .seconds(max(backoff, pause))
         if counts || want?.error != describe(error) {
+            let isMissing = error as? BlobDownloadError == .notInRemote
             try await store.recordFailure(
-                of: hash, describe(error), isMissing: error as? BlobDownloadError == .notInRemote,
-                isAttempt: counts)
+                of: hash, describe(error), isMissing: isMissing,
+                isUnusable: error is BlobDownloadError && !isMissing, isAttempt: counts)
         }
     }
 }
@@ -527,6 +531,8 @@ private struct Download: Sendable {
     /// Nil also when it has arrived, if an intact file was here.
     private(set) var writer: ContentStore.Writer?
     private var parts: ObjectParts?
+    /// The file here, if it can't be read, and why. It stays until a whole one takes its place.
+    private var unreadable: (path: String, reason: String)?
     private var isSecondTry = false
     /// How often another envelope has taken the object's place.
     private var replacements = 0
@@ -564,14 +570,32 @@ private struct Download: Sendable {
         }
     }
 
+    /// If the file here can't be read, and no other can take its place, says both.
+    func explained(_ error: any Error) -> any Error {
+        guard let unreadable else { return error }
+        var problem = describe(error)
+        if case GraphStoreError.fileSystem(unreadable.path, _) = error {
+            problem = "No other copy can be stored here: \(problem). Check that its folder can be written"
+        } else if !(error is BlobDownloadError) {
+            return error
+        }
+        return BlobDownloadError.unreadable(
+            path: unreadable.path, reason: unreadable.reason, remote: problem)
+    }
+
     private mutating func begin(
         _ remote: RemoteGraph, _ blobs: ContentStore, isWaitedFor: Bool
     ) async throws {
-        if try blobs.isIntact(hash) {
-            hasArrived = true
-            return
+        do {
+            if try blobs.isIntact(hash) {
+                hasArrived = true
+                return
+            }
+        } catch GraphStoreError.fileSystem(let path, let code) {
+            unreadable = (path, systemReason(code))
         }
         // First, so that nothing is downloaded that can't be stored.
+        try blobs.checkFolder(of: hash)
         let file = try blobs.writer(isDownload: true)
         let name = ObjectName.blob(remote.keys.blobTag(hash))
         let key = remote.key(name)
@@ -644,6 +668,8 @@ struct LacksSpace: Error, CustomStringConvertible {
 public enum BlobDownloadError: Error, Equatable, CustomStringConvertible, LocalizedError {
     case notInRemote
     case damaged(object: String, reason: String)
+    /// - Parameter remote: why no other can take its place.
+    case unreadable(path: String, reason: String, remote: String)
 
     public var description: String {
         switch self {
@@ -655,8 +681,15 @@ public enum BlobDownloadError: Error, Equatable, CustomStringConvertible, Locali
             return "The stored copy, \(object), can't be used: \(reason). If the file still opens on "
                 + "another device, delete the object in the bucket, then run `ge sync repair` on that "
                 + "device. Otherwise delete nothing (blob-damaged)"
+        case .unreadable(let path, let reason, let remote):
+            return "\(remote). The file here, \(path), can't be read: \(reason). Correct that. "
+                + Self.deletingUnreadable
         }
     }
+
+    /// The end of each text about a file here that can't be read.
+    static let deletingUnreadable = "Don't delete the file: it may be the only copy. If you do, its "
+        + "content can be lost, and changes that aren't sent yet sync without it (unreadable-blob)"
 
     public var errorDescription: String? { description }
 }

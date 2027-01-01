@@ -325,6 +325,158 @@ import VectorBytes
         #expect(files?.allObjects.contains { "\($0)".contains(".tmp-") } == false)
     }
 
+    func unusable(_ store: LogStore) async throws -> [String] {
+        try await store.notices().filter { $0.hasPrefix("file unusable: ") }
+    }
+
+    /// One notice says it of all files. One that the user has dismissed comes back for another file,
+    /// and not because the same one fails again.
+    @Test func noticesFilesThatAreOfNoUse() async throws {
+        let store = try makeStore(), start = ContinuousClock.now, seconds = Shared(0)
+        let contents = (1...3).map { Data(repeating: $0, count: 2_000) }
+        let hashes = contents.map(ContentHash.init(of:))
+        for hash in hashes { try await bucket.put(key(hash), .data(Data("junk".utf8))) }
+        let transfers = transfers(store, bucket) { start + .seconds(seconds.value) }
+        /// A client wants them, and the notice names this many files and this one first.
+        func expect(
+            _ count: String?, _ first: ContentHash? = nil, after wanted: [ContentHash],
+            sourceLocation: SourceLocation = #_sourceLocation
+        ) async throws {
+            try await store.want(Set(wanted))
+            _ = try await transfers.serveWants()
+            let notices = try await unusable(store)
+            #expect(notices.count == (count == nil ? 0 : 1), "\(notices)", sourceLocation: sourceLocation)
+            guard let count, let first, let notice = notices.first else { return }
+            #expect(
+                notice.contains("copy of \(count) that") && notice.contains(key(first))
+                    && notice.hasSuffix("(blob-damaged)"), "\(notice)", sourceLocation: sourceLocation)
+        }
+        let sorted = hashes.prefix(2).sorted()
+        try await expect("2 files", sorted[0], after: sorted)
+        _ = try await upload(contents[0])
+        try await expect("a file", hashes[1], after: [hashes[0]])
+
+        _ = try await store.dismissNotices()
+        seconds.change { $0 = 600 }
+        try await expect(nil, after: [])
+        #expect(try await store.want(for: hashes[1])?.attempts == 2)
+        try await expect(nil, after: [hashes[1]])
+        try await expect(nil, after: [ContentHash(of: Data("nowhere".utf8))])
+
+        try await expect("2 files", hashes.suffix(2).min(), after: [hashes[2]])
+        _ = try await store.dismissNotices()
+        _ = try await upload(contents[1])
+        try await expect(nil, after: [hashes[1]])
+        try await bucket.put(key(hashes[1]), .data(Data("junk".utf8)))
+        try FileManager.default.removeItem(at: store.blobs.url(for: hashes[1]))
+        try await expect("2 files", hashes.suffix(2).min(), after: [hashes[1]])
+        // What the notice advises. Then it is missing, which another notice says.
+        try await bucket.delete(key(hashes[1]))
+        try await expect("a file", hashes[2], after: [hashes[1]])
+        try await bucket.delete(key(hashes[2]))
+        try await expect(nil, after: [hashes[2]])
+        #expect(try await store.syncText("unusable_files") == nil)
+    }
+
+    /// Only what somebody still wants is noticed.
+    @Test func noticesNoFileThatIsNoLongerKept() async throws {
+        let store = try makeStore(), front = HookedStore(bucket)
+        let hashes = try await pin(Self.small(3), in: store)
+        for hash in hashes { try await bucket.put(key(hash), .data(Data("junk".utf8))) }
+        _ = try await transfers(store, front).serveWants()
+        #expect(try await unusable(store).map { $0.contains("3 files") } == [true])
+        try await store.want(hashes[1])
+        try await store.keepAllFiles(false)
+        #expect(try await unusable(store).map { $0.contains("a file") && $0.contains(key(hashes[1])) } == [true])
+
+        // Also if a download is under way.
+        let other = try await pin([Data(repeating: 9, count: 2_000)], in: store)[0]
+        try await bucket.put(key(other), .data(Data("junk".utf8)))
+        try await store.run("DELETE FROM blob_want WHERE pinned = 4")
+        front.before { _, _ in try await store.keepAllFiles(false) }
+        _ = try await transfers(store, front).serveWants()
+        #expect(try await unusable(store) == [])
+    }
+
+    /// A whole copy takes its place.
+    @Test(arguments: [2_000, 9_000_000]) func replacesAFileThatCannotBeRead(size: Int) async throws {
+        let store = try makeStore()
+        let content = Self.large.prefix(size), hash = try await upload(content)
+        _ = try store.blobs.store(content)
+        #expect(chmod(store.blobs.url(for: hash).path, 0) == 0)
+        try await store.want(hash)
+        #expect(try await transfers(store, bucket).serveWants() == nil)
+        #expect(try store.blobs.read(hash) == content)
+        #expect(try await store.want(for: hash) == nil)
+        #expect(try await store.notices() == [])
+    }
+
+    /// It may be the only copy, so it stays until a whole one is here. The file that isn't in the
+    /// bucket can be one that wasn't uploaded yet.
+    @Test(arguments: [
+        "The remote doesn't have the data.", "can't be used", "Check that its folder can be written.",
+    ]) func keepsAFileThatCannotBeRead(problem: String) async throws {
+        let store = try makeStore(), start = ContinuousClock.now
+        let content = Data(repeating: 1, count: 2_000), hash = ContentHash(of: content)
+        _ = try store.blobs.store(content)
+        let url = store.blobs.url(for: hash), folder = url.deletingLastPathComponent().path
+        func number() throws -> UInt64? {
+            try FileManager.default.attributesOfItem(atPath: url.path)[.systemFileNumber] as? UInt64
+        }
+        let before = try number()
+        #expect(chmod(url.path, 0) == 0)
+        switch problem {
+        case "can't be used": try await bucket.put(key(hash), .data(Data("junk".utf8)))
+        case "The remote doesn't have the data.": break
+        default:
+            _ = try await upload(content)
+            #expect(chmod(folder, 0o500) == 0)
+        }
+        defer { chmod(folder, 0o755) }
+        try await store.want(hash)
+        let transfers = transfers(store, bucket) { start }
+        #expect(try await transfers.serveWants() == start + .seconds(30))
+        let notices = try await store.notices(), gets = await bucket.requestCounts[.get]
+        #expect(
+            notices.count == 1 && notices[0].hasPrefix("file unusable: ")
+                && notices[0].contains(problem) && notices[0].contains("\(url.path), can't be read: ")
+                && notices[0].contains("Don't delete the file: it may be the only copy.")
+                && notices[0].hasSuffix("changes that aren't sent yet sync without it (unreadable-blob)"),
+            "\(notices)")
+        // It isn't tried again at once.
+        #expect(try await transfers.serveWants() == start + .seconds(30))
+        #expect(await bucket.requestCounts[.get] == gets)
+        if problem.contains("folder") { #expect(gets == nil) }
+        #expect(temporaryFiles(of: store) == [])
+        #expect(try number() == before)
+        #expect(chmod(url.path, 0o644) == 0)
+        #expect(try store.blobs.read(hash) == content)
+        // Once it can be read, nothing is missing.
+        try await store.want(hash)
+        #expect(chmod(folder, 0o755) == 0)
+        #expect(try await transfers.serveWants() == nil)
+        #expect(try await store.notices() == [])
+    }
+
+    /// Otherwise each try would download it whole for nothing.
+    @Test func asksForNoFileThatCannotBeStored() async throws {
+        let store = try makeStore()
+        let hash = try await upload(Data(repeating: 1, count: 2_000))
+        let folder = store.blobs.url(for: hash).deletingLastPathComponent().path
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        #expect(chmod(folder, 0o500) == 0)
+        defer { chmod(folder, 0o755) }
+        for _ in 1...2 {
+            try await store.want(hash)
+            #expect(try await transfers(store, bucket).serveWants() != nil)
+        }
+        #expect(await bucket.requestCounts[.get] == nil)
+        #expect(try await store.want(for: hash)?.error?.contains("errno 13") == true)
+        #expect(chmod(folder, 0o755) == 0)
+        try await store.want(hash)
+        #expect(try await transfers(store, bucket).serveWants() == nil)
+    }
+
     /// Whole objects with the right key, in one request and in parts, but of other content.
     @Test(arguments: [2_000, 9_000_000]) func contentOfAnotherName(size: Int) async throws {
         let store = try makeStore()

@@ -202,7 +202,7 @@ public actor LastLook {
             }
             guard let more = try await readLog() else { return .ended(try await report(nil)) }
             for (hash, problem) in more {
-                // The engine couldn't replace a file that can't even be read.
+                // The user may be able to help with one that can't be read, and learns of it at once.
                 if problem == ContentStore.isMissing {
                     wanted.insert(hash)
                 } else {

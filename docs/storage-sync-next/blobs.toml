@@ -416,6 +416,66 @@ ge = "-"
 
 [[rule]]
 section = "uploading"
+text = "The engine fetches the file again, and puts the copy in its place only once it is checked against its hash."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#replacesAFileThatCannotBeRead",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAFileThatCannotBeRead",
+]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "Before the engine asks the bucket for any file, it looks whether the folder for it can be written"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#asksForNoFileThatCannotBeStored",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAFileThatCannotBeRead",
+]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "One notice covers up to 100 of them"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#manyUnusableFiles"]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "Until then the unreadable file stays untouched"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAFileThatCannotBeRead"]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "If the bucket has only junk for a wanted file, or if a file here can't be read and no copy can take its place, a `file unusable` notice says what is wrong on each side"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#noticesFilesThatAreOfNoUse",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAFileThatCannotBeRead",
+]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "Such a file isn't missing, so it gets no `file missing` notice."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAFileThatCannotBeRead"]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "It goes when they are here, when nobody wants them any more, or when the bucket turns out to lack them and nothing of them is here, which `file missing` then says."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#noticesFilesThatAreOfNoUse",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#noticesNoFileThatIsNoLongerKept",
+]
+ge = "-"
+
+[[rule]]
+section = "uploading"
+text = "Once the user has dismissed it, it comes back only for another file."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#noticesFilesThatAreOfNoUse"]
+ge = "-"
+
+[[rule]]
+section = "uploading"
 text = "Only a device that wants the blob notices it, after two downloads about a second apart"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects",

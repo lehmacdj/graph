@@ -85,6 +85,14 @@ public struct ContentStore: Sendable {
         return Data(hasher.finalize()) == hash.bytes
     }
 
+    /// Fails as `store` would if the blob's folder can't be written.
+    public func checkFolder(of hash: ContentHash) throws {
+        let url = url(for: hash)
+        guard access(url.deletingLastPathComponent().path, W_OK | X_OK) == 0 || errno == ENOENT else {
+            throw GraphStoreError.fileSystem(path: url.path, errno: errno)
+        }
+    }
+
     /// Gives files the names of their contents. Each step is done for all of them before the
     /// next one, so that two full flushes serve them all, however many they are: one before the
     /// first name, and one before the first transaction that may refer to a file.

@@ -611,6 +611,22 @@ app = [
 
 [[rule]]
 section = "sync-state"
+text = "A file goes when it is here, when nobody wants it any more, or when the bucket turns out to lack it and nothing of it is here"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#noticesFilesThatAreOfNoUse",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#noticesNoFileThatIsNoLongerKept",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAFileThatCannotBeRead",
+]
+
+[[rule]]
+section = "sync-state"
+text = "It outlives the notice, so that a dismissed one stays away"
+ge = "-"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#noticesFilesThatAreOfNoUse"]
+
+[[rule]]
+section = "sync-state"
 text = "the engine takes out those that are no longer missing, and deletes the key when none is left"
 ge = "-"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#losses"]

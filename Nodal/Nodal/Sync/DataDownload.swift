@@ -132,7 +132,8 @@ struct DataDownloads: Sendable {
     }
 
     private func problem(_ error: String) -> DataProblem {
-        if error.contains("(blob-not-in-remote)") {
+        // with a file here that can't be read, this device can be the one that has the data
+        if error.contains("(blob-not-in-remote)"), !error.contains("(unreadable-blob)") {
             return DataProblem(
                 "This data isn't in the bucket: no device has uploaded it yet, or it was lost there. "
                     + "It can be shown here once a device that has it has uploaded it (blob-not-in-remote)",

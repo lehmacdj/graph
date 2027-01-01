@@ -388,4 +388,28 @@ import Testing
             try await store.recordFailure(of: hash, "No connection (NSURLErrorDomain -1009)")
         }
     }
+
+    /// This device may have the only copy, so nobody is told to wait for others.
+    @Test(.timeLimit(.minutes(1))) func aFileThatCannotBeReadIsNotOnlyMissing() async throws {
+        let (_, file, graph) = service("only")
+        let store = try await LogGraphRepository.createGraph(at: graph, options: .app)
+        _ = try await SyncSetup(remote: remote.remote, keys: keys)
+            .add(store, to: try remote.objectStore { throw CancellationError() })
+        let hash = try #require(try store.content(Data(repeating: 1, count: 3_000)).hash)
+        var isRecorded = false
+        for await state in DataDownloads(store: store, configuration: file).follow(hash) {
+            guard case .failed(let problem) = state else { continue }
+            if !isRecorded {
+                let error = BlobDownloadError.unreadable(
+                    path: "/p", reason: "r", remote: "\(BlobDownloadError.notInRemote)")
+                try await store.recordFailure(of: hash, "\(error)", isUnusable: true)
+                isRecorded = true
+                continue
+            }
+            #expect(problem.description.contains("The file here, /p, can't be read: r."))
+            #expect(problem.description.contains("“Repair the bucket” in the sync settings"))
+            #expect(!problem.description.contains("once a device that has it has uploaded it"))
+            break
+        }
+    }
 }

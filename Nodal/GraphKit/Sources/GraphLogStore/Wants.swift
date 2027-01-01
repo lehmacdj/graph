@@ -96,6 +96,7 @@ extension LogStore {
                     WHERE hash = ?
                     """, [options.now(), hash])
             }
+            try tables.changeUnusableFiles { for hash in hashes { $0[hash.hex] = nil } }
         }
         announceChange()
     }
@@ -115,16 +116,56 @@ extension LogStore {
     }
 
     /// - Parameter isMissing: whether the bucket turned out to lack the blob.
+    /// - Parameter isUnusable: whether the bucket has the blob, or a file is here, and neither helps.
     /// - Parameter isAttempt: false if the bucket couldn't even be asked for it.
     public func recordFailure(
-        of hash: ContentHash, _ error: String, isMissing: Bool = false, isAttempt: Bool = true
+        of hash: ContentHash, _ error: String, isMissing: Bool = false, isUnusable: Bool = false,
+        isAttempt: Bool = true
     ) async throws {
         try await transaction(by: .engine) {
             if isMissing { try tables.setMissingFiles(try tables.missingFiles().union([hash])) }
             try db.run(
                 "UPDATE blob_want SET error = ?, attempts = attempts + ? WHERE hash = ?",
                 [error, isAttempt ? 1 : 0, hash])
+            let isWanted = db.changes > 0
+            try tables.changeUnusableFiles {
+                if isUnusable, isWanted, $0.count < Self.mostUnusableFiles || $0[hash.hex] != nil {
+                    $0[hash.hex] = error
+                }
+                if isMissing { $0[hash.hex] = nil }
+            }
         }
         announceChange()
+    }
+}
+
+extension LogStore {
+    /// More aren't kept, as each failure reads them all, and after a restore with a wrong owner, say,
+    /// all files can fail.
+    fileprivate static let mostUnusableFiles = 100
+}
+
+extension LogTables {
+    /// Also makes the notice, one for all files. One that the user has dismissed comes back only for
+    /// another file. Without any, it goes.
+    func changeUnusableFiles(_ change: (inout [String: String]) throws -> Void) throws {
+        let old: [String: String] = try json(SyncStateKey.unusableFiles) ?? [:]
+        var files = old
+        try change(&files)
+        if files == old { return }
+        guard let first = files.min(by: { $0.key < $1.key }) else {
+            try dropSyncState(SyncStateKey.unusableFiles)
+            return try dropNotices(.fileUnusable)
+        }
+        try setJSON(SyncStateKey.unusableFiles, files)
+        if try files.keys.allSatisfy({ old[$0] != nil }) && notices(.fileUnusable).isEmpty { return }
+        let place = try nodes(with: Set(files.keys.compactMap(ContentHash.init(hex:))))
+        let isOne = files.count == 1
+        let count = (files.count < LogStore.mostUnusableFiles ? "" : "at least ") + "\(files.count) files"
+        try setNotices(.fileUnusable, [
+            "this device has no usable copy of \(isOne ? "a file" : count) that changes "
+                + "name\(place), and can't get \(isOne ? "it" : "them") from the remote. "
+                + "\(isOne ? "" : "The first: ")\(first.value)"
+        ])
     }
 }

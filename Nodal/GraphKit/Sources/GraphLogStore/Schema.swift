@@ -149,6 +149,8 @@ enum SyncStateKey {
     static let missingDismissed = "missing_dismissed"
     /// Blobs, as hashes in JSON.
     static let missingFiles = "missing_files"
+    /// For each blob of `NoticeKind.fileUnusable`, by its hash, why, as JSON.
+    static let unusableFiles = "unusable_files"
     /// When a part of an upload or a page of a complete listing last got through, noted at most
     /// every 30 seconds.
     static let uploadProgress = "upload_progress_ms"
@@ -167,6 +169,8 @@ public enum NoticeKind: String, Sendable {
     case changesLost = "changes lost"
     /// Neither this device nor the bucket has files that changes name.
     case fileMissing = "file missing"
+    /// Neither the copy here of a wanted file nor the one in the bucket is of use.
+    case fileUnusable = "file unusable"
     case upgradeNeeded = "upgrade needed"
     case invalidChange = "invalid change"
     case invalidSegment = "invalid segment"
