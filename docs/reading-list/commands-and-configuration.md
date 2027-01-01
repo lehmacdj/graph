@@ -48,7 +48,7 @@ If two programs create a graph in one place at once, <b>the first one's graph is
 
 <b>It hashes every file of data each time</b>, not only with an option, since damage is otherwise noticed only when a …
 
-- ge: [a file that is missing or damaged, which a copy of it cures](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L848)
+- ge: [a file that is missing or damaged, which a copy of it cures](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L853)
 
 It can't notice <b>a mistake in `ge`'s own merge rules, a last change that vanished without a trace, or a wrong sync state</b>.
 
@@ -87,8 +87,8 @@ A graph that is being removed (`removing`) is the exception: <b>nothing opens it
 
 - ge: [doesn't open a graph that is being removed](../../cli/src/DAL/Log/StoreSpec.hs#L671)
 - ge: [refuses a graph that a newer program removes from this device, also to read it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1456)
-- ge: [copies a graph that the app removes, without the mark that says so](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L390)
-- ge: [a graph in maintenance: , in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L865)
+- ge: [copies a graph that the app removes, without the mark that says so](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L487)
+- ge: [a graph in maintenance: , in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L870)
 - app: [refuses a graph that is being removed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L421) – Nor can it be read.
 - app: [opens no graph that is being removed](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L1185) – The store was open already when the removal began. Other maintenance only keeps from writing.
 - app: [runs no engine on a graph that is removed](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2666) – The app marks it while it has the lock, for which the service waits.

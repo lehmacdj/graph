@@ -415,14 +415,13 @@
 
 </details>
 
-<details><summary>cli/src/Executable/GraphEditor/BackupSpec.hs: 6 of 18</summary>
+<details><summary>cli/src/Executable/GraphEditor/BackupSpec.hs: 5 of 21</summary>
 
-- [says that a backup is complete if a signal ends it then](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L142)
-- [takes a copy that can't go on for a failure](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L157)
-- [says once that the files can't be read if it may only list their directories](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L244)
-- [doesn't wait for a pipe that has the name of a file](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L256)
-- [reports changes of the log that can't be read, and keeps the copy](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L474)
-- [copies one graph if a link to it is changed meanwhile](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L496)
+- [says that a backup is complete if a signal ends it then](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L154)
+- [takes a copy that can't go on for a failure](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L169)
+- [says once that the files can't be read if it may only list their directories](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L257)
+- [doesn't wait for a pipe that has the name of a file](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L269)
+- [copies one graph if a link to it is changed meanwhile](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L595)
 
 </details>
 
@@ -481,7 +480,7 @@
 
 </details>
 
-<details><summary>cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs: 45 of 58</summary>
+<details><summary>cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs: 46 of 59</summary>
 
 - [after edits, and leaves the directory as it is](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L171)
 - [in a new graph, to which it adds no system nodes](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L180)
@@ -514,20 +513,21 @@
 - [a rebuild that meets what it applied already, and begins again](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L714)
 - [a rebuild that applies what waits needlessly](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L718)
 - [a rebuild of a synced graph, which keeps what wasn't sent](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L722)
-- [control characters, invalid UTF-8 and a maintenance that there isn't](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L729)
-- [values that are too long](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L735)
-- [a wrong hash in the tables, for which it asks for no file](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L741)
-- [in a line with others, of which it stops none](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L746)
-- [a writer that commits during the copy and the check](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L753)
-- [says nothing of another graph that took the place, and makes none there](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L782)
-- [a full disk](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L791)
-- [a temporary directory where the copy can't be](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L795)
-- [a signal, after which the copy is gone](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L801)
-- [a page of a table](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L822)
-- [an id in the index of the ids, and no loss of the changes that it hides](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L828)
-- [the beginning of the file](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L840)
-- [a file that is cut off](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L843)
-- [files behind a link: …](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L890)
+- [a rebuild of a graph that isn't synced and has lost a file](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L728)
+- [control characters, invalid UTF-8 and a maintenance that there isn't](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L734)
+- [values that are too long](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L740)
+- [a wrong hash in the tables, for which it asks for no file](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L746)
+- [in a line with others, of which it stops none](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L751)
+- [a writer that commits during the copy and the check](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L758)
+- [says nothing of another graph that took the place, and makes none there](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L787)
+- [a full disk](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L796)
+- [a temporary directory where the copy can't be](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L800)
+- [a signal, after which the copy is gone](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L806)
+- [a page of a table](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L827)
+- [an id in the index of the ids, and no loss of the changes that it hides](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L833)
+- [the beginning of the file](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L845)
+- [a file that is cut off](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L848)
+- [files behind a link: …](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L895)
 
 </details>
 
@@ -2760,14 +2760,14 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift: 6 of 26</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift: 6 of 27</summary>
 
 - [added during a repair](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L155)
 - [kept download begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L245)
-- [named again](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L422)
-- [new device ID](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L456)
-- [copy for another program](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L466)
-- [database from before a move](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L626)
+- [named again](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L460)
+- [new device ID](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L494)
+- [copy for another program](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L504)
+- [database from before a move](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L664)
 
 </details>
 

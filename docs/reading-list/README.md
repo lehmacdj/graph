@@ -14,7 +14,7 @@ What storage and sync and the language of paths promise, and what checks it. Eac
 | [Local database](local-database.md) | 105 | 2 |
 | [Writing and applying changes](writing-and-applying-changes.md) | 109 | 5 |
 | [Copies and device identity](copies-and-device-identity.md) | 16 | 2 |
-| [Rebuilding and recovery](rebuilding-and-recovery.md) | 366 | 16 |
+| [Rebuilding and recovery](rebuilding-and-recovery.md) | 382 | 16 |
 | [Blobs](blobs.md) | 173 | 5 |
 | [Processes on one device](processes-on-one-device.md) | 93 | 17 |
 | [Object storage](object-storage.md) | 152 | 10 |
@@ -30,7 +30,7 @@ What storage and sync and the language of paths promise, and what checks it. Eac
 | [Commands and configuration](commands-and-configuration.md) | 106 | 14 |
 | [Commands and paths](commands.md) | 368 | 5 |
 | [The path language](path-language.md) | 279 | 1 |
-| **All** | **3109** | **139** |
+| **All** | **3125** | **139** |
 
 [Tests that no rule names](tests-that-no-rule-names.md): 1995.
 

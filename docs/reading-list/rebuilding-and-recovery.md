@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/rebuilding-and-recovery.md) · [All documents](README.md)
 
-<details><summary>16 of 366 rules have no test</summary>
+<details><summary>16 of 382 rules have no test</summary>
 
 - Several can run at once: they may upload the same changes twice, which is harmless. [↓](#no-test-1)
 - If no engine runs, the program says that the repair starts when the sync service runs (`sync-service-not-running`). [↓](#no-test-2)
@@ -1041,107 +1041,169 @@ The command also says what may stay behind: <b>what other devices have sent to t
 
 <b>It is a database with its whole log, and holds every file that the device had.</b>
 
-- ge: [copies a graph while another program goes on writing it](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L96)
-- ge: [takes no lock, changes nothing, and leaves other files out](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L177)
+- ge: [copies a graph while another program goes on writing it](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L108)
+- ge: [takes no lock, changes nothing, and leaves other files out](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L189)
 - Not checked: The tests check the copied data and files, not exact log equality.
 
 <b>`ge backup <graph> <new directory>` copies a graph while other programs use it, syncing included, so nothing has to be paused or closed.</b>
 
-- ge: [copies a graph while another program goes on writing it](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L96)
-- ge: [takes no lock, changes nothing, and leaves other files out](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L177)
+- ge: [copies a graph while another program goes on writing it](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L108)
+- ge: [takes no lock, changes nothing, and leaves other files out](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L189)
 
 <b>It works on local and synced graphs, and doesn't need the sync service</b>.
 
-- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
+- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L281)
 
 <b>It copies the database with SQLite's online backup in one step, which gives the state at one moment.</b>
 
-- ge: [copies a graph while another program goes on writing it](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L96)
+- ge: [copies a graph while another program goes on writing it](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L108)
 - Not checked: The observable consistent copy is checked, not the number of SQLite steps.
 
 <b>After that, it copies every file in `blobs/` that has a hash as its name.</b>
 
-- ge: [takes no lock, changes nothing, and leaves other files out](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L177)
-- ge: [copies a graph while another program goes on writing it](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L96)
+- ge: [takes no lock, changes nothing, and leaves other files out](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L189)
+- ge: [copies a graph while another program goes on writing it](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L108)
 - Not checked: The tests check files and exclusions without observing the copy order.
 
 <b>If the graph's directory was moved or replaced while it was copied, or if its `blobs/` directory is gone, the command fails and leaves nothing at the target.</b>
 
-- ge: [makes no backup of a graph that was moved or replaced meanwhile](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L430)
+- ge: [makes no backup of a graph that was moved or replaced meanwhile](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L527)
+
+<b>A backup that lacks a file counts as failed, with exit status 1, whatever the reason: the file never came to this device, has disappeared or can't be read, or nobody knows yet whether the bucket has it.</b>
+
+- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L281)
+- ge: [leaves out damaged and unreadable files, and copies the rest](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L230)
+
+<b>The status is 0 only if the backup has every file that its log names.</b>
+
+- ge: [fails until it has every file that the log names, and names 20 that it lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L394)
+
+<b>An incomplete backup is kept all the same, and the command says that it was made.</b>
+
+- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L281)
+- ge: [leaves out damaged and unreadable files, and copies the rest](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L230)
+
+<b>Files that only replaced versions have count like the others.</b>
+
+- ge: [fails until it has every file that the log names, and names 20 that it lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L394)
+
+<b>A change that waits for an update of `ge` makes the backup count as failed too, since `ge` can't tell which files it names.</b>
+
+- ge: [fails if there may be files that it can't know of, also if all that it knows are here](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L416)
+
+<b>So does one that a newer program has applied, or kept as invalid, before the user went back to this `ge`.</b>
+
+- ge: [fails if there may be files that it can't know of, also if all that it knows are here](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L416)
+
+<b>It says how many such changes there are (`upgrade-needed`).</b>
+
+- ge: [fails if there may be files that it can't know of, also if all that it knows are here](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L416)
+
+<b>One that this `ge` can read doesn't count, even if the sync service still has to apply it.</b>
+
+- ge: [fails if there may be files that it can't know of, also if all that it knows are here](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L416)
+
+<b>Which files a change names depends only on its bytes, and not on its state in the database</b>, which another program may have got wrong.
+
+- ge: [takes the files of a change from its bytes, whatever its state](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L446)
+
+<b>The files of a valid change count even if it was kept as invalid by mistake, since the next rebuild applies it.</b>
+
+- ge: [takes the files of a change from its bytes, whatever its state](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L446)
+
+<b>An invalid change names no files, whatever it says before its fault.</b>
+
+- ge: [takes the files of a change from its bytes, whatever its state](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L446)
+
+<b>A change whose bytes don't give its id counts as one that can't be read, also if it was kept as invalid, since its state may be what is damaged.</b>
+
+- ge: [reports changes of the log that can't be read, and keeps the copy](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L571)
+
+<b>So does a join that isn't finished, even if every file that the log names is here</b>: changes are still to come, and nobody here knows their files.
+
+- ge: [fails if there may be files that it can't know of, also if all that it knows are here](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L416)
+
+<b>A rebuild doesn't, since the log is whole while it runs.</b>
+
+- ge: [fails if there may be files that it can't know of, also if all that it knows are here](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L416)
 
 Its target follows the import's rules (see Importing node files): <b>the graph is built in a hidden directory beside the target and moved there once it is complete and flushed</b>.
 
-- ge: [leaves nothing when it is interrupted, and names what a killed one left](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L559)
+- ge: [leaves nothing when it is interrupted, and names what a killed one left](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L658)
 - other check: [import and backup](../../formalization/flushes/check.py#L175)
 
 So <b>an interrupted backup leaves nothing at the target</b>, and an existing target is refused (`target-exists`).
 
-- ge: [leaves nothing when it is interrupted, and names what a killed one left](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L559)
+- ge: [leaves nothing when it is interrupted, and names what a killed one left](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L658)
 
 … <b>an existing target is refused</b> …
 
-- ge: [refuses what is no SQLite graph, and places that can't be used](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L524)
+- ge: [refuses what is no SQLite graph, and places that can't be used](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L623)
 
 <b>how many files the log names that this device doesn't have, so that they aren't in the backup either, and how many of them belong only to replaced versions</b>.
 
-- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
+- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L281)
+
+<b>It names 20 of them, those of current data first and with a node, and counts the others, so that the log of a script stays readable.</b>
+
+- ge: [fails until it has every file that the log names, and names 20 that it lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L394)
 
 <b>It names `ge sync all-files <dir> on`, which keeps all of them on this device.</b>
 
-- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
+- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L281)
 
 <b>If that is on already, it says instead how many were here and have disappeared (see Blobs: Wants and pins), which the same command has downloaded again, and of the others that they haven't arrived yet, and that `ge sync status` shows whether the bucket lacks them;</b>
 
-- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
+- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L281)
 
 <b>each file that couldn't be read.</b>
 
-- ge: [leaves out damaged and unreadable files, and copies the rest](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L218)
+- ge: [leaves out damaged and unreadable files, and copies the rest](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L230)
 
 <b>It is left out, the rest is copied, and the exit status is 1.</b> That includes each file that isn't here and can't come from anywhere else: in …
 
-- ge: [leaves out damaged and unreadable files, and copies the rest](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L218)
+- ge: [leaves out damaged and unreadable files, and copies the rest](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L230)
 
 <b>That includes each file that isn't here and can't come from anywhere else: in a local graph every one that the log names, those of replaced versions too, and in a synced graph those of the changes that this device hasn't sent;</b> but not while a repair still compares the changes with the bucket, since a …
 
-- ge: [leaves out damaged and unreadable files, and copies the rest](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L218)
-- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
+- ge: [leaves out damaged and unreadable files, and copies the rest](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L230)
+- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L281)
 - Not checked: A missing superseded local file is unchecked.
 
 <b>in the same way, with exit status 1, each file that isn't here and that `sync_state.missing_files` names, since the bucket lacked it too when this device last looked.</b>
 
-- ge: [takes a file that the bucket is known to lack for lost](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L370)
+- ge: [takes a file that the bucket is known to lack for lost](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L468)
 
 <b>The command checks the finished copy with `PRAGMA integrity_check`.</b>
 
-- ge: [keeps a copy of a damaged database, and says so](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L459)
+- ge: [keeps a copy of a damaged database, and says so](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L556)
 - Not checked: The check detects corruption but does not assert the pragma used.
 
 <b>On damage it keeps the copy, since a damaged one is better than none, names the damage, says that older backups must be kept, that the graph itself is probably damaged too, and exits with 1;</b>
 
-- ge: [keeps a copy of a damaged database, and says so](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L459)
+- ge: [keeps a copy of a damaged database, and says so](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L556)
 - Not checked: The advice about older backups and likely source damage is unchecked.
 
 <b>if the graph is being joined or rebuilt, that the copy is incomplete until it goes on syncing, or until `ge sync rebuild` has run on it;</b>
 
-- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
+- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L281)
 
 <b>that the graph's key isn't in the backup, if the graph is synced;</b>
 
-- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
+- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L281)
 
 <b>for a synced graph, that putting the backup back undoes nothing that was synced since, and how to open the backup where it is to take something out of it.</b>
 
-- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
+- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L281)
 
 <b>On a full or read-only disk, SQLite can't make the files that it needs beside the database, so the backup is refused unless another program has the graph open.</b>
 
-- ge: [says what it needs if SQLite can't make its files](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L514)
+- ge: [says what it needs if SQLite can't make its files](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L613)
 - Not checked: Only a read-only graph without a second connection is checked.
 
 <b>The error says that the graph's directory has to be writable and needs some free space.</b>
 
-- ge: [says what it needs if SQLite can't make its files](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L514)
+- ge: [says what it needs if SQLite can't make its files](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L613)
 
 The iPhone's own backup, in iCloud or on a computer, <b>has the database of a graph, and no file that the bucket has</b>: that would fill it with a second copy of them all.
 
@@ -1154,7 +1216,7 @@ The iPhone's own backup, in iCloud or on a computer, <b>has the database of a gr
 
 - app: [upload](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L114)
 - app: [upload is stopped](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L131)
-- app: [added again](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L411) – The user adds the same content again. Until the bucket is asked, nobody knows whether it still has the file.
+- app: [added again](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L449) – The user adds the same content again. Until the bucket is asked, nobody knows whether it still has the file.
 
 <b>It is left out once its upload was answered, a request or a listing has found it in the bucket, or it came from there, and never because a change says that it should be there.</b>
 
@@ -1162,27 +1224,27 @@ The iPhone's own backup, in iCloud or on a computer, <b>has the database of a gr
 - app: [file that is there already](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L140)
 - app: [download](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L178)
 - app: [kept download](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L213) – Also what has arrived of a large one and stays for the next download. One that an older version left has no mark, and gets it when it goes on.
-- app: [graph from before](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L499) – Files from before this version stay in the backup until the next repair, which lists the bucket's files anyway. Each start would cost too much.
+- app: [graph from before](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L537) – Files from before this version stay in the backup until the next repair, which lists the bucket's files anyway. Each start would cost too much.
 
 Before the graph relies on a place that may lack a file, the file is in the backup again: <b>all files before the commit that takes the graph to another bucket, and a single one when the bucket turns out to lack it, or when the user adds its content again</b>.
 
-- app: [leaves the bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L355) – Whatever stops the step to another bucket, no file is left out there before that has it.
-- app: [leaving fails](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L366) – The files are back in the backup when the step is done, and also if its transaction fails.
-- app: [repair finds a lost file](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L382) – The repair finds out which files the bucket has lost.
-- app: [download finds a lost file](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L442) – The file here is of no use for a program, but may be all that is left.
-- app: [added again](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L411)
+- app: [leaves the bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L393) – Whatever stops the step to another bucket, no file is left out there before that has it.
+- app: [leaving fails](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L404) – The files are back in the backup when the step is done, and also if its transaction fails.
+- app: [repair finds a lost file](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L420) – The repair finds out which files the bucket has lost.
+- app: [download finds a lost file](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L480) – The file here is of no use for a program, but may be all that is left.
+- app: [added again](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L449)
 
 <b>So a crash can leave a file in the backup that could be left out, but never the other way round.</b>
 
 - app: [upload is stopped](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L131)
 - app: [download is stopped](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L202)
-- app: [leaves the bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L355)
-- app: [leaving fails](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L366)
+- app: [leaves the bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L393)
+- app: [leaving fails](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L404)
 - Not checked: A loss of power that takes back only the change of a mark is unchecked.
 
 <b>The files of a local graph all stay in it.</b>
 
-- app: [local graph](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L479)
+- app: [local graph](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L517)
 
 <b>A retired device takes all files into the backup again before its database says that it is retired</b>, since it no longer looks at the bucket, which the user may then delete.
 
@@ -1191,37 +1253,45 @@ Before the graph relies on a place that may lack a file, the file is in the back
 <b>What is under way at that moment follows right after.</b>
 
 - app: [retired meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L295) – Another device retires this one while it sends a file or fetches one. The request ends after the database says so, and before the engine stops what is under way.
+- app: [retired during a look](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L341) – A person's look begins with a file although it isn't due, and with the next one if the bucket has that. Once the device is retired, none follows, whichever finds that first.
 
 <b>After a rejoin, a repair that the user starts leaves them out again.</b>
 
-- app: [rejoins](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L340) – After it has rejoined, the next repair leaves out what the bucket has.
+- app: [rejoins](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L378) – After it has rejoined, the next repair leaves out what the bucket has.
+
+Before they delete a bucket with which the iPhone still syncs a graph, <b>the user moves the graph to another bucket, or retires the iPhone and lets it sync once more, until the iPhone itself shows that it is retired.</b>
+
+- app: [leaves the bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L393)
+- app: [retires](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L261)
+- app: [retired meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L295)
+- app: [retired during a look](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L341)
 
 <b>A file that the bucket has can stay in the backup until a repair finds it in its listing.</b>
 
-- app: [graph from before](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L499)
+- app: [graph from before](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L537)
 
 <b>So for a graph that was added before the app knew of this, every file that it had then stays in the backup until the user starts a repair.</b>
 
-- app: [graph from before](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L499)
+- app: [graph from before](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L537)
 
 <b>A Mac leaves nothing out, in the Mac app neither</b>, since the same mark would take the files out of Time Machine, whose copies are to have every file.
 
-- app: [mac](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L487)
+- app: [mac](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L525)
 - Not checked: The Mac app is unchecked: the tests run as a plain program.
 
 <b>Each comes from the bucket when it is opened, or all of them if the device keeps every file.</b>
 
-- app: [restored copy](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L554) – Nothing calls the files lost or takes them for deleted, each comes when it is opened, and the one that the bucket lacked was in the backup and is sent.
-- app: [restored copy that keeps all files](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L582) – A device that keeps all files fetches them again by itself.
+- app: [restored copy](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L592) – Nothing calls the files lost or takes them for deleted, each comes when it is opened, and the one that the bucket lacked was in the backup and is sent.
+- app: [restored copy that keeps all files](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L620) – A device that keeps all files fetches them again by itself.
 - Not checked: The restored copies are made by the tests, not by the system.
 
 <b>If they are of different moments, the graph is whole, as of the moment of the WAL, unless a checkpoint ran between the two copies.</b>
 
-- app: [database and WAL of different moments](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L598) – Without a checkpoint between the two copies, the graph is as it was at the moment of the WAL. A file that was sent between them is left out, and the older one doesn't know that the bucket has it. It comes from there all the same.
+- app: [database and WAL of different moments](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L636) – Without a checkpoint between the two copies, the graph is as it was at the moment of the WAL. A file that was sent between them is left out, and the older one doesn't know that the bucket has it. It comes from there all the same.
 
 <b>A file that was sent between them comes from the bucket too, although the restored database doesn't know that it is there.</b>
 
-- app: [database and WAL of different moments](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L598)
+- app: [database and WAL of different moments](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L636)
 
 <b>A backup that is opened in another place syncs like the original, and both can go on at once</b> (see Copies and device identity).
 
@@ -1239,17 +1309,17 @@ Before the graph relies on a place that may lack a file, the file is in the back
 
 <b>The user closes the programs that use the graph, moves the old directory away as a whole, moves or copies the backup there, and runs `ge sync add`</b> if the graph syncs, also if the directory is configured already.
 
-- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L402)
-- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
+- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L499)
+- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L281)
 - Not checked: The tests check printed commands, not the instruction to close every program.
 
 <b>Nothing may be copied into the old directory: its WAL would stay, and SQLite would apply it to the other database and damage it.</b>
 
-- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L402)
+- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L499)
 
 <b>Nor may the old directory be moved to a path where something is already, such as the old directory of an earlier restore.</b>
 
-- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L402)
+- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L499)
 
 <b>They sync only after `ge sync add` has been run on the old directory too, in its new place, and it can go once `ge sync status` shows that nothing in it waits.</b>
 
@@ -1258,17 +1328,17 @@ Before the graph relies on a place that may lack a file, the file is in the back
 
 <b>`ge backup` says all of this at the end, with the commands as the user can run them.</b>
 
-- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L402)
-- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
+- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L499)
+- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L281)
 - Not checked: The tests check executable moves and add commands but not all the advice.
 
 <b>For the old directory it names a path that doesn't exist yet and isn't the backup's, and each command that moves a directory refuses if something is at its target by then</b>, since `mv` would put one graph inside the other.
 
-- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L402)
+- ge: [prints commands that put a backup back twice](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L499)
 
 <b>Its `ge sync add` commands name no bucket, so that the old directory goes on with its own, also if the graph has moved or was merged since the backup was made.</b>
 
-- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
+- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L281)
 
 <a name="no-test-14"></a><b>The backup doesn't sync until the user has followed the message</b> (see The place of a graph).
 
@@ -1278,7 +1348,7 @@ Before the graph relies on a place that may lack a file, the file is in the back
 
 <b>For a backup of a graph that wasn't synced then, it also says that if the graph has been synced since, `ge sync add` refuses the backup and names the merge that brings it in.</b>
 
-- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
+- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L281)
 
 <b>`ge sync join --merge` brings its edits to the graph that it was merged into.</b>
 

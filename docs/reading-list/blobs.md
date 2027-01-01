@@ -766,7 +766,7 @@ If the bucket can't be reached, <b>a client's want records that at once, and the
 
 <b>A damaged one is found when a program reads it, and by `ge backup`.</b>
 
-- ge: [leaves out damaged and unreadable files, and copies the rest](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L218)
+- ge: [leaves out damaged and unreadable files, and copies the rest](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L230)
 - app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L770)
 
 Files that have disappeared: <b>when an engine starts, and when a client turns the setting on, also if it is on already, `present_at` is cleared for each file that isn't there any more, so that the engine downloads it again.</b>
@@ -777,7 +777,7 @@ Files that have disappeared: <b>when an engine starts, and when a client turns t
 
 - ge: [a file that has disappeared from a device that keeps all files](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L461)
 - ge: [where a synced graph lacks files](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L213)
-- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L268)
+- ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L281)
 
 <a name="no-test-4"></a><b>A running engine doesn't look for such files, since that would mean asking for every file again and again.</b>
 
