@@ -2098,34 +2098,43 @@ spec_sqliteGraph = againIfGeIsKilled do
     file <- editKeptIn (scratch </> "data")
     said <- saidBy scratch
     said `shouldSatisfy` ((pack (takeDirectory file) <> "; what is saved there from now on") `isInfixOf`)
-  let -- the rest of an editor that saves by renaming: the old file is gone when it
-      -- ends, and a window that is still open runs these lines
-      savingLater scratch commands =
-        [ "mv \"$1\" \"$1~\"",
-          "( touch '" <> pack scratch <> "/ready'; " <> commands <> " ) > /dev/null 2>&1 &",
-          untilThere (scratch </> "ready") "sleep 0.01"
-        ]
-  it "stores what an editor saves by renaming, also if its file is missing when it has ended" $ inScratch \scratch -> do
-    let dir = scratch </> "g"
-    editor <- editorThat scratch (savingLater scratch "sleep 0.05; echo renamed > \"$1\"")
-    _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
-    geWith [("EDITOR", editor), ("VISUAL", "")] dir ["-e", "at a vi"] `shouldReturn` (0, "", "")
-    map snd <$> dataIn dir `shouldReturn` ["renamed\n"]
-  it "stores nothing that is saved after an editor failed without its file" $ inScratch \scratch -> do
-    let dir = scratch </> "g"
-    editor <- editorThat scratch (savingLater scratch "sleep 0.15; echo renamed > \"$1\"" <> ["exit 1"])
-    _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
-    (code, _, err) <- geWith [("EDITOR", editor), ("VISUAL", "")] dir ["-e", "at a vi"]
-    code `shouldBe` 1
-    decodeUtf8 err `shouldSatisfy` ("(vi-files-left)" `isInfixOf`)
-    map snd <$> dataIn dir `shouldReturn` ["hello"]
+  -- An editor can save by moving the old file away and writing a new one, and a window
+  -- can do the second after the command has ended. How long vi waits for that is a guess
+  -- ('spec_readingSettled' has the cases below the limit, without a clock).
+  for_ [("ended", "0", [], "was deleted, since the editor removed its file"), ("failed", "1", ["hello"], "was not deleted, although the editor's file is gone")] \(how, status, remaining, note) ->
+    it ("keeps both texts of an editor that " <> how <> " between moving its file away and writing it, and says what became of the data") $ inScratch \scratch -> do
+      let dir = scratch </> "g"
+          at name = "'" <> pack (scratch </> name) <> "'"
+      editor <-
+        editorThat
+          scratch
+          [ "printf hello > \"$1\"; mv \"$1\" \"$1~\"",
+            "( " <> untilThere (scratch </> "go") "sleep 0.05" <> "; echo renamed > \"$1\"; touch " <> at "saved" <> " ) > /dev/null 2>&1 &",
+            "exit " <> status
+          ]
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
+      (code, _, err) <- geWith [("EDITOR", editor), ("VISUAL", ""), ("XDG_DATA_HOME", scratch </> "data")] dir ["-e", "at a vi"]
+      writeFile (scratch </> "go") ("" :: ByteString)
+      eventuallyWithin 20 (doesFileExist (scratch </> "saved")) `shouldReturn` True
+      map snd <$> dataIn dir `shouldReturn` remaining
+      code `shouldBe` 1
+      let unsaved = scratch </> "data" </> "ge" </> "unsaved"
+      [folder] <- listDirectory unsaved
+      for_ [note, pack (unsaved </> folder) <> " (vi-files-left)"] \part ->
+        decodeUtf8 err `shouldSatisfy` (part `isInfixOf`)
+      (listDirectory (unsaved </> folder) >>= traverse (readFile . ((unsaved </> folder) </>)) . sort)
+        `shouldReturn` (["renamed\n", "hello"] :: [ByteString])
   it "stores nothing of a file that goes on changing, and says where it is" $ inScratch \scratch -> do
     let dir = scratch </> "g"
         stop = scratch </> "stop"
+    -- It starts no program between two writes, which could take longer than vi looks.
+    -- So no clock ends it after a test that failed, but the count does.
     editor <-
       editorThat
         scratch
-        ["( " <> untilThere stop "echo more >> \"$1\" || break" <> " ) > /dev/null 2>&1 &"]
+        [ "( i=0; while ! [ -e '" <> pack stop <> "' ] && [ $i -lt 1000000 ]; do",
+          "echo more >> \"$1\" || break; i=$((i + 1)); done ) > /dev/null 2>&1 &"
+        ]
     _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
     (code, _, err) <-
       geWith [("EDITOR", editor), ("VISUAL", ""), ("XDG_DATA_HOME", scratch </> "data")] dir ["-e", "at a vi"]
