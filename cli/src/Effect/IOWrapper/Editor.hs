@@ -10,6 +10,7 @@ import MyPrelude hiding (set)
 import System.Environment (lookupEnv)
 import System.IO (hGetLine)
 import System.Posix.IO qualified as Posix
+import System.Process (terminateProcess)
 import System.Process.Typed
 import Utils.Testing.External
 
@@ -119,6 +120,11 @@ editorFailed command source e =
 -- of being interrupted (in a program that threw an exception at a thread in
 -- 'runProcess_' of @true@ 0 to 3 ms after it started, 3 and 20 times in
 -- 3,000).
+--
+-- The process is ended before that action, since 'stopProcess' first stops
+-- its thread that waits for the process, and this can last until the process
+-- ends by itself: an interrupted @vi@ then went on until the user left the
+-- editor (8 times in 10,000 at 0 to 6 ms after the start of a process).
 runToEnd ::
   (Process stdin stdout stderr -> IO ()) ->
   ProcessConfig stdin stdout stderr ->
@@ -126,8 +132,12 @@ runToEnd ::
 runToEnd stop config = E.mask \restore -> do
   running <- startProcess config
   restore (checkExitCode running)
-    `E.onException` (stop running `E.catch` \(_ :: IOException) -> pure ())
+    `E.onException` do
+      ignoringFailure (terminateProcess (unsafeProcessHandle running))
+      ignoringFailure (stop running)
   stop running
+  where
+    ignoringFailure action = action `E.catch` \(_ :: IOException) -> pure ()
 
 spec_runToEnd :: Spec
 spec_runToEnd = do
@@ -137,23 +147,26 @@ spec_runToEnd = do
     runToEnd stopProcess (proc "false" [])
       `shouldThrow` \(_ :: ExitCodeException) -> True
   it "is stopped by an interrupt as by itself, also when stopping the process fails" do
-    -- The process says that it runs and then waits for a minute. The stop
-    -- ends it and then fails, as the stop of typed-process does when the
-    -- interrupt arrives as the process ends.
+    -- The process says that it runs and then waits, for longer than the test.
+    -- The stop only waits for its end, as that of typed-process can, and then
+    -- fails, as that one does when the interrupt arrives as the process ends.
     (readFd, writeFd) <- Posix.createPipe
     fromProcess <- Posix.fdToHandle readFd
     toThis <- Posix.fdToHandle writeFd
     let stopFailing running = do
-          stopProcess running
+          _ <- waitExitCode running
           throwIO (userError "waitForProcess: no child processes")
         config =
-          proc "sh" ["-c", "echo running; exec sleep 60"]
+          proc "sh" ["-c", "echo running; exec sleep 600"]
             & setStdin nullStream
             & setStdout (useHandleClose toThis)
     runner <- async (runToEnd stopFailing config)
-    said <- timeout 60000000 (hGetLine fromProcess) `finally` hClose fromProcess
+    said <- timeout limit (hGetLine fromProcess) `finally` hClose fromProcess
     said `shouldBe` Just "running"
     E.throwTo (asyncThreadId runner) E.UserInterrupt
-    outcome <- timeout 60000000 (waitCatch runner)
+    outcome <- timeout limit (waitCatch runner)
     fmap (either (Left . E.fromException @E.AsyncException) Right) outcome
       `shouldBe` Just (Left (Just E.UserInterrupt))
+  where
+    -- 5 minutes, which only end a test that hangs
+    limit = 300000000
