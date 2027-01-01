@@ -130,14 +130,16 @@ but it resolved to: [@3,@4]
 
 ### 2.3 `rmnf`
 
-`rmnf p` deletes every target node, with all its edges; with no target it does nothing and prints nothing. A system node (the origin, `tags`, …) is never deleted: if one is among the targets the command fails and deletes nothing, not the other targets either.
+`rmnf p` deletes every target node, with all its edges, and then says how many nodes and edges it deleted; with no target it does nothing and prints nothing. The edges are those that `rmnf --dry-run` lists, so an edge between two of the nodes counts once, and the edge from the date at which `mk` created a node in a graph of node files counts too, which `mk` leaves out of its own count. A system node (the origin, `tags`, …) is never deleted: if one is among the targets the command fails and deletes nothing, not the other targets either.
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2, 0 -c-> 3, 0 -c-> 4
 $ rmnf a
+deleted 1 node and 2 edges
 - 0 -a-> 1
 - 1 -b-> 2
 $ rmnf c
+deleted 2 nodes and 2 edges
 - 0 -c-> 3
 - 0 -c-> 4
 ```
@@ -262,10 +264,13 @@ The order of the conjuncts decides which edge that is, and so whether `rn` finds
 ```ge
 graph: 0 -a-> 1, 0 -b-> 1, 1 -c-> 2
 $ rm a & b
+deleted 1 edge
 - 0 -a-> 1
 $ rm b & a
+deleted 1 edge
 - 0 -b-> 1
 $ rm (a & b)/c
+deleted 1 edge
 - 1 -c-> 2
 ```
 
@@ -290,8 +295,10 @@ $ rm zz; ls a
 a @1
 the path of rm ("zz") matched nothing; nothing was changed.
 $ rm (a + zz)
+deleted 1 edge
 - 0 -a-> 1
 $ at * rm b
+deleted 1 edge
 the path of rm ("b") matched nothing at @3; nothing was changed.
 the path of rm ("b") matched nothing at @4; nothing was changed.
 - 1 -b-> 2
@@ -299,13 +306,15 @@ the path of rm ("b") matched nothing at @4; nothing was changed.
 
 ### 3.1 `rm`
 
-`rm p` deletes the selected edge of every match. (`rmnf` deletes the target nodes instead, 2.3.)
+`rm p` deletes the selected edge of every match, and then says how many edges it deleted, each counted once. (`rmnf` deletes the target nodes instead, 2.3.)
 
 ```ge
 graph: 0 -a-> 1, 1 -b-> 2, 0 -c-> 3, 0 -c-> 4
 $ rm a/b
+deleted 1 edge
 - 1 -b-> 2
 $ rm c
+deleted 2 edges
 - 0 -c-> 3
 - 0 -c-> 4
 ```
@@ -751,7 +760,7 @@ A command *fails* when it reports an error: a path that does not parse, a refuse
 - **`ge GRAPH -e 'line'`** runs the one line and exits: with 0 when every command ran, with 1 when one failed or the line does not parse.
 - **On a `;` line** the commands run from left to right, and the line stops at the first that fails: the commands after it are not run, and what the commands before it did stays, which a note after the error says. The same holds inside the braces of an `at` block, and across the targets of an `at`, which stops at the first target where `cmd` fails: what `cmd` did at the earlier targets stays, and `at` adds a note of its own that names those targets.
 - **`fsck` and `fix` are the exception.** They fail when they find or leave damage, which is for the exit code, and do not stop the line: `ge -e 'fsck; fix'` lists the damage, repairs it, and exits with 1 because `fsck` found some ([damaged-graphs.md](damaged-graphs.md#fix)). On a SQLite graph `fsck` also fails if it couldn't check all.
-- **`ge --dry-run`** (with `-e` or as a REPL) prints the changes instead of writing them, and leaves the node files as they were. For each change it prints a `would delete at path: …` line for each node file that it would delete, then a `would write: …` line for each that it would write, then a `delete data for …` line for the data of each node that would be deleted. `mk` says `would create …` instead of `created …`. `fix --dry-run` lists the repairs and nothing more; `fix` under `ge --dry-run` lists them and then `Would write node: …` lines, which name the node and not its file. (`vi` does write in a dry run, which is a bug: section 8.) Since the node files are not written, a later command of the line sees the graph as it was and not as the earlier ones would have left it, so a line in which one command builds on what another wrote can end differently in a dry run ([damaged-graphs.md](damaged-graphs.md#in-a-dry-run)).
+- **`ge --dry-run`** (with `-e` or as a REPL) prints the changes instead of writing them, and leaves the node files as they were. For each change it prints a `would delete at path: …` line for each node file that it would delete, then a `would write: …` line for each that it would write, then a `delete data for …` line for the data of each node that would be deleted. `mk` says `would create …` instead of `created …`, and `rm` and `rmnf` say `would delete …` instead of `deleted …`. `fix --dry-run` lists the repairs and nothing more; `fix` under `ge --dry-run` lists them and then `Would write node: …` lines, which name the node and not its file. (`vi` does write in a dry run, which is a bug: section 8.) Since the node files are not written, a later command of the line sees the graph as it was and not as the earlier ones would have left it, so a line in which one command builds on what another wrote can end differently in a dry run ([damaged-graphs.md](damaged-graphs.md#in-a-dry-run)).
 - **Output that cannot be written.** `ge` writes its standard output a line at a time, also into a pipe or a file. When a line cannot be written, `ge -e` fails (`output-failed`) with exit status 1, and runs nothing more of the line; with standard error closed as well it says nothing. The REPL reports it as that command's error and reads the next line. When the reader of its output has gone (`ge -e '…' | head`), `ge` ends by SIGPIPE (exit status 141 to a shell), as such a program does, and says nothing; the REPL does the same. A standard input that is closed is the end of the input: the REPL says `Goodbye!` and ends.
 
 ```ge
@@ -776,6 +785,7 @@ Note: at had already run the command at @1; what it did there stays.
 $ ge --dry-run -e 'rm a'
 would write: @0{out=[@3 via "c", @4 via "c"]} -> "GRAPH/0.json"
 would write: @1{out=[]} -> "GRAPH/1.json"
+would delete 1 edge
 ```
 
 In the second, `at` failed at its second target, `3`, after the block had run at `1`: the first note is the block's (its `nid` had run), and the second is `at`'s.

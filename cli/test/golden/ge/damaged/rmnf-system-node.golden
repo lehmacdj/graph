@@ -11,7 +11,8 @@ ls
 ==========stdout==========
 g> g> g> g> [0m[0;1ma[0m[0m [0;34m@000000000001[0m [0m[0m
 [0m[0;1mt[0m[0m [0;34m@pbYxBO6fzBQV[0m [0m[0m
-g> g> [0m[0;1mt[0m[0m [0;34m@pbYxBO6fzBQV[0m [0m[0m
+g> deleted 1 node and 1 edge
+g> [0m[0;1mt[0m[0m [0;34m@pbYxBO6fzBQV[0m [0m[0m
 g> Goodbye!
 ==========stderr==========
 rmnf cannot delete a system node (the origin and the special nodes such as tags must stay in the graph)

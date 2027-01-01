@@ -10,7 +10,8 @@ mv d c
 cp e c
 mv (a + c) e
 ==========stdout==========
-g> g> g> g> g> Goodbye!
+g> deleted 1 edge
+g> g> g> g> Goodbye!
 ==========stderr==========
 ==========graph-dump==========
 @000000000000{out=[@000000000005 via "e"], in=[@0daCJjMrQel8 via "origin"]}

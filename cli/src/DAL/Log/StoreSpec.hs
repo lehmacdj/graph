@@ -136,7 +136,7 @@ spec_logStore = do
       ensureNode c n2
       removeEdge c (Edge n3 n2 n1)
       setData c n1 Deleted
-      deleteNode c (smallNID 9)
+      void $ deleteNode c (smallNID 9)
     withChange g False (\c -> deleteNode c n1 >> void (fail "no"))
       `shouldThrow` \(_ :: IOException) -> True
     rows g "SELECT n FROM change" `shouldReturn` [[SQLInteger 1]]
@@ -185,19 +185,19 @@ spec_logStore = do
       traverse_
         (insertEdge c)
         [Edge n1 n2 n3, Edge n3 n1 (smallNID 4), Edge n3 n2 n1, kept]
-    withChange g False (`deleteNode` n1)
+    void $ withChange g False (`deleteNode` n1)
     reading g allEdges `shouldReturn` setFromList [kept]
     reading g (`nodeExists` n1) `shouldReturn` False
     reading g (`dataVersions` n1) `shouldReturn` []
 
   it "deletes a node's data with it, if it has any" $ inGraph \g -> do
     withChange g False \c -> setData c n1 (inlineContent "1")
-    withChange g False (`deleteNode` n1)
+    void $ withChange g False (`deleteNode` n1)
     map (.content) <$> reading g (`dataVersions` n1) `shouldReturn` [Deleted]
     reading g (`nodeData` n1) `shouldReturn` NoData
     -- a version that deletes it is enough
     withChange g False \c -> addNode c n1 Nothing
-    withChange g False (`deleteNode` n1)
+    void $ withChange g False (`deleteNode` n1)
     (_, op) <- operationOf g 4
     [() | SetData {} <- op.actions] `shouldBe` []
 

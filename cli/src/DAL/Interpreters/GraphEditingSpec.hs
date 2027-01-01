@@ -155,7 +155,7 @@ spec_runGraphEditingTransactionally = do
   it "removes a deleted node's edges from its neighbors" do
     withEmptyTempGraph \dir -> do
       runOnDisk dir $ insertEdge @Text (Edge n1 "x" n2)
-      runOnDisk dir $ deleteNode @Text n2
+      runOnDisk dir . void $ deleteNode @Text n2
       fmap (.outgoing)
         <$> runOnDisk dir (getNodeMetadata @Text n1)
           `shouldReturn` Just mempty
@@ -163,7 +163,7 @@ spec_runGraphEditingTransactionally = do
     withEmptyTempGraph \dir -> do
       runOnDisk dir $ insertEdge @Text (Edge n1 "x" n2)
       runOnDisk dir do
-        deleteNode @Text n1
+        void $ deleteNode @Text n1
         insertEdge @Text (Edge n2 "y" n1)
       node1 <- runOnDisk dir $ getNodeMetadata @Text n1
       fmap (.incoming) node1 `shouldBe` Just (singletonSet (Connect "y" n2))
@@ -387,7 +387,7 @@ spec_runGraphEditingTransactionally = do
               e -> expectationFailure ("refused with " <> show e)
         runOnDiskEither dir (insertEdge @Text (Edge n1 "b" n2))
           >>= refusedFor [(CreatingFile, n2)]
-        runOnDiskEither dir (deleteNode @Text n1) >>= refusedFor [(DeletingFile, n1)]
+        runOnDiskEither dir (void (deleteNode @Text n1)) >>= refusedFor [(DeletingFile, n1)]
         -- what replaces files only is written
         runOnDisk dir (insertEdge @Text (Edge n1 "b" nilNID))
         directoryContents dir `shouldNotReturn` before
@@ -537,7 +537,7 @@ spec_runGraphEditingTransactionally = do
                 (result, _) -> expectationFailure ("ended with " <> show result)
         failsAt n2 (swapRawData n2 n3)
         -- as mg does it
-        failsAt n1 (copyRawData n1 n3 >> deleteNode @Text n1)
+        failsAt n1 (copyRawData n1 n3 >> void (deleteNode @Text n1))
         dataOf dir `shouldReturn` [Just "one", Just "two", Nothing]
     it "is written for all of them before an interrupt ends the change" $
       withThree \dir -> do
@@ -557,7 +557,7 @@ spec_runGraphEditingTransactionally = do
           `shouldThrow` (== E.UserInterrupt)
         dataOf dir `shouldReturn` [Just "two", Just "one", Nothing]
     for_
-      [ ("mg", copyRawData n1 n3 >> deleteNode @Text n1, [Nothing, Just "two", Just "one"]),
+      [ ("mg", copyRawData n1 n3 >> void (deleteNode @Text n1), [Nothing, Just "two", Just "one"]),
         -- its data is nowhere else
         ( "text",
           insertEdge (Edge n1 ("note" :: Text) n3) >> writeRawData n3 "typed",
@@ -793,7 +793,7 @@ spec_transactionOnDamagedGraph = do
         runOnDiskEither
     it "is refused when it only deletes the data of a node without a file" do
       -- as rmnf does through an edge to such a node
-      let deleteMissing = reading [nilNID] >> deleteNode @Text n2
+      let deleteMissing = reading [nilNID] >> void (deleteNode @Text n2)
           withItsData test = withMissingFile \dir ->
             B.writeFile (legacyNodeDataFile dir n2) "kept" >> test dir
       refusedWithoutWriting withItsData [toMissing] deleteMissing runOnDiskEither
@@ -1162,7 +1162,7 @@ spec_transactionOnDamagedGraph = do
               reading [n1] >> insertEdge @Text (Edge n1 "b" n2),
               reading [nilNID],
               -- reads n1, and changes the origin and n2 without reading them
-              deleteNode @Text n1,
+              void (deleteNode @Text n1),
               reading [nilNID] >> touchNode @Text n3,
               reading [n2] >> insertEdge @Text (Edge n2 "c" n1),
               reading [n1, nilNID, n2, n3] >> touchNode @Text n4
@@ -1196,7 +1196,7 @@ spec_transactionOnDamagedGraph = do
           (result, warnings) <-
             runCommandLine True dir . asOneDecision . steps $
               [ reading [nilNID, n1],
-                deleteNode @Text n1,
+                void (deleteNode @Text n1),
                 -- the origin still has the edge, and n1 is still there
                 reading [nilNID] >> touchNode @Text n3,
                 insertEdge @Text (Edge n1 "b" n2),

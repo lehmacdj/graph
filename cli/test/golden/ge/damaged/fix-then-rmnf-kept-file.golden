@@ -14,7 +14,8 @@ nid
 g> repairs:
 - keep 000000000002.json, which cannot be read as a node, as 000000000002.json.unparsable
 - rebuild 000000000002.json from the 2 edges that other nodes record with @000000000002 (any other edge it had is only in the file that is kept)
-g> g> no damage found in 12 node files
+g> deleted 1 node and 2 edges
+g> no damage found in 12 node files
 g> nothing to repair
 g> @000000000000
 g> Goodbye!

@@ -10,7 +10,8 @@ mk b + @000000000000/c
 mk b/@000000000007
 mk b + @000000000000/c/@000000000007
 ==========stdout==========
-g> g> g> g> g> created 0 new nodes and 0 new edges
+g> g> deleted 1 node and 1 edge
+g> g> g> created 0 new nodes and 0 new edges
 g> g> g> Goodbye!
 ==========stderr==========
 This path needs the current node @000000000001, which no longer exists: cd to another node to mk from there. Nothing was changed. (MissingNodes)

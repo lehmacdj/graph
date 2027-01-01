@@ -2024,27 +2024,39 @@ notesOfDeletion deleted n = do
 wouldDeleteEdge :: Edge KnownLabel -> String
 wouldDeleteEdge e = "would delete edge " <> describeEdge (labelAsTyped <$> e)
 
--- | Say how many nodes and edges @mk@ created; in a dry run, how many it
--- would create.
+-- | Say what a command did; in a dry run, what it would do. The verb ends
+-- in an e.
+reportDone ::
+  (Members [Echo, GraphMetadataFilesystemOperations] effs) =>
+  Text ->
+  Text ->
+  Eff effs ()
+reportDone verb what = do
+  dry <- onlyDescribesWrites
+  echo . unpack $ (if dry then "would " ++ verb else verb ++ "d") ++ " " ++ what
+
+-- | Say how many nodes and edges @mk@ created
 reportConstructed ::
   (Members [Echo, GraphMetadataFilesystemOperations] effs) =>
   Paths.Constructed ->
   Eff effs ()
-reportConstructed made = do
-  dry <- onlyDescribesWrites
-  echo . unpack $
-    (if dry then "would create " else "created ")
-      ++ counted (length made.nodes) "new node"
-      ++ " and "
-      ++ counted made.edges "new edge"
+reportConstructed made =
+  reportDone "create" $
+    counted (length made.nodes) "new node" ++ " and " ++ counted made.edges "new edge"
+
+-- | Say how many nodes @rmnf@ deleted, and how many edges with them, if it
+-- deleted any. The argument has the number of edges of each node.
+reportDeleted ::
+  (Members [Echo, GraphMetadataFilesystemOperations] effs) => [Int] -> Eff effs ()
+reportDeleted edges =
+  unless (null edges) . reportDone "delete" $
+    counted (length edges) "node" ++ " and " ++ counted (sum edges) "edge"
 
 -- | Say how many plain labels a command created for its edges, if it did
 reportPlainLabels ::
   (Members [Echo, GraphMetadataFilesystemOperations] effs) => Int -> Eff effs ()
-reportPlainLabels labels = unless (labels == 0) do
-  dry <- onlyDescribesWrites
-  echo . unpack $
-    (if dry then "would create " else "created ") ++ counted labels "plain label"
+reportPlainLabels labels =
+  unless (labels == 0) $ reportDone "create" (counted labels "plain label")
 
 counted :: Int -> Text -> Text
 counted k what = tshow k ++ " " ++ what ++ (if k == 1 then "" else "s")
@@ -2890,20 +2902,23 @@ runCommand' open = \case
   Remove mode p0 -> do
     p <- expandDirectives p0
     nid <- currentLocation
-    editing do
+    selected <- editing do
       selected <- case mode of
         DeleteSelected -> Paths.removeSelectedEdges nid p
         ListDeletions -> do
           edges <- Paths.edgesToRemove nid p
           edges <$ traverse_ (echo . wouldDeleteEdge) edges
       when (null selected) $ noticeNoMatch "the path of rm" p0 nid
+      pure selected
+    unless (mode == ListDeletions || null selected) $
+      reportDone "delete" (counted (length selected) "edge")
   RemoveNode mode p0 -> do
     -- the id of a stub deletes the stub
     p <- case bareIds p0 of
       Just ns -> pure (foldr (Simple.Union Relational . Simple.Absolute) Simple.Zero ns)
       Nothing -> expandDirectives p0
     nid <- currentLocation
-    editing do
+    deleted <- editing do
       nids <- Paths.queryTargets nid p
       -- like mg, which never merges one away; nothing is deleted then
       unless (null (systemNodesAmong (toList nids))) . throwError $
@@ -2916,10 +2931,10 @@ runCommand' open = \case
               ++ intercalate ", " (map tshow (systemNodesAmong (toList nids)))
           )
       case mode of
-        DeleteSelected -> for_ nids \n -> do
-          notes <- notesOfDeletion nids n
-          deleteNode @LabelRef n
-          traverse_ (echo . unpack) notes
+        DeleteSelected ->
+          catMaybes <$> for (toList nids) \n -> do
+            notes <- notesOfDeletion nids n
+            deleteNode @LabelRef n <* traverse_ (echo . unpack) notes
         ListDeletions -> do
           -- a node's edges go with it; one between two deleted nodes, or
           -- from a node to itself, is listed once
@@ -2932,6 +2947,8 @@ runCommand' open = \case
           let uses = [Label e.transition.nid info <$ e | e <- labelled, Just info <- [lookup e.transition.nid infos]]
           traverse_ (echo . wouldDeleteEdge) . setToList @(Set (Edge KnownLabel)) $
             foldMap nodeEdges nodes <> setFromList uses
+          pure []
+    reportDeleted deleted
   Tag maxRepairs p0 q0 -> do
     (typed, p) <- expandTyped (Built "tag") p0
     q <- expandForOne q0

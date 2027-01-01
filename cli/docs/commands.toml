@@ -763,6 +763,27 @@ ge = ["cli/docs/commands.md#rmnf a", "cli/docs/commands.md#rmnf c"]
 
 [[rule]]
 section = "23-rmnf"
+text = "then says how many nodes and edges it deleted"
+ge = [
+  "cli/test/golden/ge/path/rmnf-says-how-many.golden",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says how many nodes and edges rm and rmnf deleted, each once",
+]
+
+[[rule]]
+section = "23-rmnf"
+text = "The edges are those that `rmnf --dry-run` lists, so an edge between two of the nodes counts once"
+ge = [
+  "cli/test/golden/ge/path/rmnf-says-how-many.golden",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says how many nodes and edges rm and rmnf deleted, each once",
+]
+
+[[rule]]
+section = "23-rmnf"
+text = "the edge from the date at which `mk` created a node in a graph of node files counts too, which `mk` leaves out of its own count"
+ge = ["cli/test/golden/ge/path/rmnf-new-node.golden"]
+
+[[rule]]
+section = "23-rmnf"
 text = "with no target it does nothing and prints nothing"
 ge = ["cli/test/golden/ge/no-match/neighbours.golden"]
 
@@ -1260,6 +1281,14 @@ ge = [
 section = "31-rm"
 text = "deletes the selected edge of every match"
 ge = ["cli/docs/commands.md#rm c", "cli/docs/commands.md#rm a/b"]
+
+[[rule]]
+section = "31-rm"
+text = "then says how many edges it deleted, each counted once"
+ge = [
+  "cli/test/golden/ge/path/rm-says-how-many.golden",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says how many nodes and edges rm and rmnf deleted, each once",
+]
 
 [[rule]]
 section = "31-rm"
@@ -2501,6 +2530,13 @@ section = "6-when-a-command-fails"
 text = "`mk` says `would create …` instead of `created …`"
 ge = [
   "cli/src/Executable/GraphEditor/GoldenSpec.hs#says what mk would create, and creates nothing",
+]
+
+[[rule]]
+section = "6-when-a-command-fails"
+text = "`rm` and `rmnf` say `would delete …` instead of `deleted …`"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says how many nodes and edges rm and rmnf deleted, each once",
 ]
 
 [[rule]]

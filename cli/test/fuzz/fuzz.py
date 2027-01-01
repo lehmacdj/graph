@@ -35,7 +35,8 @@ finding has:
              ran before the failure stays
   dry-run    ge --dry-run writes nothing, and names the files that the real
              run writes and deletes, with the edges it writes
-  listed     rm --dry-run and rmnf --dry-run list what rm and rmnf delete
+  listed     rm --dry-run and rmnf --dry-run list what rm and rmnf delete,
+             and these say how many
   repl       the REPL prints and does what ge -e does, also when the
              commands of a line are typed as lines
   mk         after mk p, p holds: mk p again creates nothing, and ls p finds
@@ -942,7 +943,7 @@ def check_dry_run(case, ge, source, before, run):
                 else:
                     case.known("a dry run deletes data that is not there")
             else:
-                other.append(line.replace("would create", "created"))
+                other.append(re.sub(r"^would (create|delete)(?= \d)", r"\1d", line))
         really = set(written(before, run))
         deleted = before.keys() - run.files.keys()
         if set(writes) != really - deleted:
@@ -1034,6 +1035,13 @@ def check_listed(case, ge, source, before, run):
     gone = {n[:-5] for n in before.keys() - run.files.keys() if n.endswith(".json")}
     if nodes != gone:
         problems.append(f"it lists {sorted(nodes)}, deleted were {sorted(gone)}")
+    counts = [(len(nodes), "node")] if kind == "rmnf" else []
+    counts.append((len(edges), "edge"))
+    wanted = "deleted " + " and ".join(
+        f"{n} {what}{'' if n == 1 else 's'}" for n, what in counts)
+    said = [l for l in run.out.split("\n") if l.startswith("deleted ")]
+    if said != [wanted] * any(n for n, _ in counts):
+        problems.append(f"it says {said}, not {wanted!r}")
     case.check("listed", problems + written(before, lists), run, lists)
 
 

@@ -12,7 +12,8 @@ nid
 ==========stdout==========
 g> g> repairs:
 - add the edge @000000000000 -"b"-> @000000000002 to the incoming edges in 000000000002.json
-g> g> no damage found in 13 node files
+g> deleted 1 edge
+g> no damage found in 13 node files
 g> @000000000000
 g> Goodbye!
 ==========stderr==========

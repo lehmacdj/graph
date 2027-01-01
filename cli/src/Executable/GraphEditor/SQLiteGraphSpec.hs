@@ -2927,7 +2927,7 @@ spec_labelsInCommands = do
     listed dir "ls new" `shouldReturn` ["new"]
     listed dir "ls old" `shouldReturn` ["old"]
     -- which are no twins any more
-    ge dir "rm old" `shouldReturn` (0, "", "")
+    ge dir "rm old" `shouldReturn` (0, "deleted 1 edge\n", "")
     listed dir "ls new" `shouldReturn` ["new"]
     listed dir "ls old" `shouldReturn` ["no"]
   it "counts the twins of a key as one, and takes an entry from all of them" $
@@ -3677,7 +3677,7 @@ spec_mergingInCommands = do
         `shouldReturn` (0, "", "")
     printed
       <$> ge dir "rmnf @2"
-        `shouldReturn` (0, "removed stub " <> tshow (n 2) <> " (merged into " <> tshow (n 1) <> "); " <> tshow (n 1) <> " is unchanged\n", "")
+        `shouldReturn` (0, "removed stub " <> tshow (n 2) <> " (merged into " <> tshow (n 1) <> "); " <> tshow (n 1) <> " is unchanged\ndeleted 1 node and 1 edge\n", "")
     printed <$> ge dir "nid; ls b" >>= (`shouldSatisfy` includes (tshow (n 1)))
   let -- the REPL, with what this script for bash prints as its input. The graph
       -- is $0, and what the REPL printed is in $1.
@@ -3762,7 +3762,7 @@ spec_mergingInCommands = do
     (code, _, err) <- printed <$> ge dir "mk @3/*@6/x"
     (code, err) `shouldSatisfy` \(c, e) -> c == 1 && "(label-is-merged)" `isInfixOf` e
     changing dir \tx -> Store.insertEdge tx (Edge (n 3) (n 6) (n 4))
-    printed <$> ge dir "rm @3/*@6" `shouldReturn` (0, "", "")
+    printed <$> ge dir "rm @3/*@6" `shouldReturn` (0, "deleted 1 edge\n", "")
     printed <$> ge dir "ls @3/*@6" `shouldReturn` (0, "no targets\n", "")
   it "refuses to move, copy or split what a merged label is on, and renames it" $ inGraph \dir -> do
     let labelled = changing dir \tx -> Store.edgesOf (connection tx) Store.AsLabel (n 6)
@@ -3778,13 +3778,27 @@ spec_mergingInCommands = do
     (code, _, _) <- ge dir "rn @3/*@6 @3/x"
     code `shouldBe` 0
     labelled `shouldReturn` []
+  it "says how many nodes and edges rm and rmnf deleted, each once" $ inGraph \dir -> do
+    changing dir \tx -> do
+      for_ [(1, "y", 2), (2, "y", 2)] \(s, l, o) -> link tx (n s) l (n o)
+      Store.insertEdge tx (Edge (n 3) (n 2) (n 4))
+    (_, listed, _) <- printed <$> ge dir "rmnf --dry-run (a | b)"
+    map (\what -> length (filter (("would delete " <> what) `isPrefixOf`) (lines listed))) ["node", "edge"]
+      `shouldBe` [2, 6]
+    printed <$> geWith [] dir ["--dry-run", "-e", "rmnf (a | b)"]
+      >>= (`shouldSatisfy` includes "would delete 2 nodes and 6 edges\n")
+    printed <$> geWith [] dir ["--dry-run", "-e", "rm (a | b/x)"]
+      >>= (`shouldSatisfy` includes "would delete 2 edges\n")
+    printed <$> ge dir "rm b/(x | x)" `shouldReturn` (0, "deleted 1 edge\n", "")
+    printed <$> ge dir "rmnf (a | b)" `shouldReturn` (0, "deleted 2 nodes and 5 edges\n", "")
+    printed <$> ge dir "rmnf (a | b)" `shouldReturn` (0, "", "")
   it "says which entries of the index went with a label" $ inGraph \dir -> do
     key <- changing dir \tx -> do
       (key, _) <- plainLabelFor tx (getStdRandom uniform) "author"
       Store.insertEdge tx (Edge labelsNID key (n 3)) $> key
     printed
       <$> ge dir ("rmnf " <> show key)
-        `shouldReturn` (0, "un-indexed " <> tshow (n 3) <> " from author\n", "")
+        `shouldReturn` (0, "un-indexed " <> tshow (n 3) <> " from author\ndeleted 1 node and 2 edges\n", "")
   it "asks before it merges a node with very many edges, unless told not to" $ inGraph \dir -> do
     changing dir \tx -> for_ [1 .. 10001] \i -> Store.insertEdge tx (Edge (n 2) (n 9) (n (100 + i)))
     (code, out, err) <- printed <$> ge dir "mg a b"
@@ -4439,7 +4453,7 @@ spec_unreachedNodes = do
     listed
       <$> ge dir ["-e", "gc"]
         `shouldReturn` (0, ["1 node that nothing leads to:", tshow (n 2)] <> indexed, "")
-    printed <$> ge dir ["-e", "rmnf @000000000002; rmnf @000000000008; gc"] `shouldReturn` (0, "no nodes to list\n", "")
+    printed <$> ge dir ["-e", "rmnf @000000000002; rmnf @000000000008; gc"] `shouldReturn` (0, "deleted 1 node and 3 edges\ndeleted 1 node and 1 edge\nno nodes to list\n", "")
   it "lists a stub that another device used" $ inGraph \dir -> do
     (code, _, _) <- printed <$> ge dir ["-e", "mg @000000000002 @000000000003"]
     code `shouldBe` 0
@@ -4484,6 +4498,7 @@ differingGoldens =
       ("mg-complex", "the first node by id survives, and the others are stubs"),
       ("mg-targets", "the first node by id survives, and the others are stubs"),
       ("import-twice", "an import reuses only the node that the same edge leads to"),
+      ("rmnf-new-node", "an edge of node files leads to a new node from its date, and counts"),
       ("set-data-version", "node files have no versions of data")
     ]
 

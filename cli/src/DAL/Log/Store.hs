@@ -578,15 +578,22 @@ ensureNode tx n = unlessM (nodeExists (connection tx) n) (addNode tx n Nothing)
 
 -- | Remove the node, if it is there, with every edge that it is part of, also
 -- as the label. Data that it has is deleted with a version of its own, so
--- that a concurrent edit of it becomes a conflict.
-deleteNode :: Transaction -> NID -> IO ()
-deleteNode tx n = whenM (nodeExists conn n) do
-  for_ [minBound .. maxBound] \place ->
-    edgesOf conn place n >>= traverse_ (removeEdge tx)
-  removeNodeTags tx n
-  versions <- dataVersions conn n
-  when (any ((/= Deleted) . (.content)) versions) $
-    act tx (SetData n Deleted (map (.tag) versions))
+-- that a concurrent edit of it becomes a conflict. Returns how many edges it
+-- removed, or 'Nothing' if the node wasn't there.
+deleteNode :: Transaction -> NID -> IO (Maybe Int)
+deleteNode tx n =
+  nodeExists conn n >>= \case
+    False -> pure Nothing
+    True -> do
+      -- a loop is gone by the time that its second place is looked up
+      removed <- for [minBound .. maxBound] \place -> do
+        edges <- edgesOf conn place n
+        length edges <$ traverse_ (removeEdge tx) edges
+      removeNodeTags tx n
+      versions <- dataVersions conn n
+      when (any ((/= Deleted) . (.content)) versions) $
+        act tx (SetData n Deleted (map (.tag) versions))
+      pure (Just (sum removed))
   where
     conn = connection tx
 

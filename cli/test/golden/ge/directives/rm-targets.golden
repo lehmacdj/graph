@@ -6,7 +6,8 @@
 rm */%targets(a)
 ls
 ==========stdout==========
-g> g> [0m[0;1mc[0m[0m [0;34m@000000000002[0m [0m[0m
+g> deleted 2 edges
+g> [0m[0;1mc[0m[0m [0;34m@000000000002[0m [0m[0m
 g> Goodbye!
 ==========stderr==========
 ==========graph-dump==========

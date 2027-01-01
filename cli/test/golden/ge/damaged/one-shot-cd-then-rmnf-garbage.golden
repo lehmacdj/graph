@@ -14,6 +14,7 @@ raw 2 "{not json"
 ==========expression==========
 cd (b/c + h) ; rmnf @
 ==========stdout==========
+deleted 1 node and 1 edge
 ==========stderr==========
 warning: the graph is damaged where this command read it (damaged-graph)
 - 000000000002.json cannot be read as a node: Unexpected "not json", expecting record key literal or }

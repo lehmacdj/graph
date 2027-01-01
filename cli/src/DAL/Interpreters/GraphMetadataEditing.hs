@@ -142,6 +142,7 @@ cachingGraphMetadataEditingStoringIn (NodeSlot slot) = interpret \_ -> \case
         -- edges of the node have already been deleted from the deleteEdge
         -- calls above
         %~ (#augmentation %~ updateA @(NodeEdits Text) (appendEdit Delete))
+    pure (length . nodeEdges <$> n)
   InsertEdge edge -> do
     modify' @(Set NID) $ deleteSet edge.source . deleteSet edge.sink
     modify' @GraphWithEdits $

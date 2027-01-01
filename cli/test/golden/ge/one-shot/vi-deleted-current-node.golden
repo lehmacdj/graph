@@ -4,6 +4,7 @@
 ==========expression==========
 cd a ; rmnf @000000000001 ; vi
 ==========stdout==========
+deleted 1 node and 1 edge
 ==========stderr==========
 node @000000000001 is missing
 Note: the 2 commands before this one in the line had already run; what they did stays.

@@ -56,7 +56,7 @@ spec_fsckSQLite = do
         opened dir \g -> do
           storeBlobsFor g [text]
           withTransaction g Writing id \tx -> Store.setBytes tx n2 text
-        change dir (`Store.deleteNode` n3)
+        void $ change dir (`Store.deleteNode` n3)
         change dir \tx -> Store.setBytes tx n1 "two"
         action dir
       -- on the database itself, which nothing has open

@@ -10,7 +10,8 @@ at (a + b) rm zz
 at (a + b) mv yy c
 at (a + b) cp xx c
 ==========stdout==========
-g> g> g> g> Goodbye!
+g> deleted 1 edge
+g> g> g> Goodbye!
 ==========stderr==========
 the path of rm ("zz") matched nothing at @000000000001; nothing was changed.
 the first argument of mv ("yy") matched nothing at @000000000001; nothing was changed.

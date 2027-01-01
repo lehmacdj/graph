@@ -56,7 +56,10 @@ data GraphMetadataEditing' t :: Effect where
   -- It only makes sure that the node is there: of a node that is there it
   -- changes nothing.
   TouchNode :: NID -> GraphMetadataEditing' t m ()
-  DeleteNode :: NID -> GraphMetadataEditing' t m ()
+  -- | Delete the node with its edges. Returns how many edges went with it,
+  -- or 'Nothing' if it wasn't there. Of two nodes deleted one after the
+  -- other, only the first returns the edges between them.
+  DeleteNode :: NID -> GraphMetadataEditing' t m (Maybe Int)
   -- | An add of the edge that is asked for: where adds are recorded (a
   -- SQLite graph), it is recorded also when
   -- the edge is there, so that it survives a concurrent removal that did
@@ -109,7 +112,10 @@ runInMemoryGraphMetadataEditing = interpret \_ -> \case
       -- it is important that we only write emptyNode if the node does not exist
       -- otherwise we will overwrite the node with an empty node
       at nid %~ Just . fromMaybe (emptyNode nid)
-  DeleteNode nid -> modify @(Graph t ()) $ at nid .~ Nothing
+  DeleteNode nid -> do
+    n <- gets @(Graph t ()) $ view (at nid)
+    modify @(Graph t ()) $ at nid .~ Nothing
+    pure (length . nodeEdges <$> n)
   InsertEdge edge -> modify @(Graph t ()) $ Models.Graph.insertEdge edge
   DeleteEdge edge -> modify @(Graph t ()) $ Models.Graph.deleteEdge edge
   ListNodes -> gets @(Graph t ()) $ keysSet . view #nodeMap

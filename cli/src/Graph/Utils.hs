@@ -111,7 +111,7 @@ mergeNode survivor other
           moved e = Edge (renamed e.source) e.transition (renamed e.sink)
           gained = mapSet moved (nodeEdges n2) `difference` nodeEdges n1
       traverse_ insertEdge gained
-      deleteNode @t other
+      void $ deleteNode @t other
 
 -- | Merge each of @others@ into @survivor@ (see 'mergeNode'): it keeps its
 -- NID and its data, and the data of the others is discarded.

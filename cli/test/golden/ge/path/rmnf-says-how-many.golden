@@ -1,0 +1,41 @@
+==========graph==========
+0 -a-> 1
+0 -a-> 2
+1 -x-> 2
+2 -y-> 2
+0 -b-> 3
+3 -x-> 4
+0 -c-> 4
+0 -d-> 5
+0 -e-> 5
+0 -f-> 6
+0 -f-> 7
+6 -y-> 7
+==========input==========
+rmnf a
+rmnf a
+rmnf b/x & c
+rmnf (d | e)
+at f rmnf @
+at b {rmnf @ ; rmnf @}
+==========stdout==========
+g> deleted 2 nodes and 4 edges
+g> g> deleted 1 node and 2 edges
+g> deleted 1 node and 2 edges
+g> deleted 1 node and 2 edges
+deleted 1 node and 1 edge
+g> deleted 1 node and 1 edge
+g> Goodbye!
+==========stderr==========
+==========graph-dump==========
+@000000000000{out=[], in=[@0daCJjMrQel8 via "origin"]}
+@0daCJjMrQel8{out=[@zsBuPkn5mh8F via "file-extensions", @AhQufiPzgyRf via "file-hashes", @3JJvxFUHGAA1 via "historical-special-nodes", @S00KkOYoVpFu via "import-dates", @a0fVkm0kR7KE via "import-urls", @927u9Xyky2pC via "mime-types", @000000000000 via "origin", @pbYxBO6fzBQV via "tags"], in=[]}
+@3JJvxFUHGAA1{out=[@VEfLhuTgZ88Z via "sequence-ids"], in=[@0daCJjMrQel8 via "historical-special-nodes"]}
+@927u9Xyky2pC{out=[], in=[@0daCJjMrQel8 via "mime-types"]}
+@AhQufiPzgyRf{out=[], in=[@0daCJjMrQel8 via "file-hashes"]}
+@S00KkOYoVpFu{out=[], in=[@0daCJjMrQel8 via "import-dates"]}
+@VEfLhuTgZ88Z{out=[], in=[@3JJvxFUHGAA1 via "sequence-ids"]}
+@a0fVkm0kR7KE{out=[], in=[@0daCJjMrQel8 via "import-urls"]}
+@pbYxBO6fzBQV{out=[], in=[@0daCJjMrQel8 via "tags"]}
+@zsBuPkn5mh8F{out=[], in=[@0daCJjMrQel8 via "file-extensions"]}
+==========data==========

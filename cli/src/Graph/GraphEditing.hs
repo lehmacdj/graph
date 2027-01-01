@@ -41,7 +41,7 @@ deletingDataWithNodes = interpose @(GraphMetadataEditing' Text) \_ -> \case
   GetNodeMetadata nid -> getNodeMetadata nid
   GetNodeEdges nid direction labels -> getNodeEdges nid direction labels
   TouchNode nid -> touchNode @Text nid
-  DeleteNode nid -> deleteNode @Text nid >> deleteRawData nid
+  DeleteNode nid -> deleteNode @Text nid <* deleteRawData nid
   InsertEdge e -> insertEdge e
   DeleteEdge e -> deleteEdge e
   ListNodes -> listNodes @Text

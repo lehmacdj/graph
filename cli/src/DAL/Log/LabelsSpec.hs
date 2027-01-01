@@ -28,7 +28,7 @@ spec_logLabels = do
     nodes <- reading g allNodes
     [n.name | n <- systemNodes, n.nid `notMember` nodes] `shouldBe` []
     -- a deleted one is repaired
-    writing g (`deleteNode` plainLabelsNID)
+    void $ writing g (`deleteNode` plainLabelsNID)
     reading g lacksSystemNodes `shouldReturn` True
     writing g ensureSystemNodes
     reading g lacksSystemNodes `shouldReturn` False
