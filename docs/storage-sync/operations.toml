@@ -331,6 +331,11 @@ formal = [
 ]
 
 [[rule]]
+section = "decoding"
+text = "An action that isn't a map has the wrong type, and nothing in it is unknown."
+formal = ["operations.json#action-not-map"]
+
+[[rule]]
 section = "the-operation-map"
 text = "format version: `1`"
 formal = [

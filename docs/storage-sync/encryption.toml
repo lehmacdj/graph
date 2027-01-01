@@ -502,8 +502,9 @@ app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#directoryOfAno
 
 [[rule]]
 section = "opening-an-envelope"
-text = "The chunk count and `P` follow from the length."
+text = "The chunk count and `P` follow from the length: of the `B` bytes after the header, `⌈B / 65552⌉` is the chunk count, and `P` is `B` less 16 bytes for each chunk."
 formal = [
+  "encryption.json#empty-last-chunk",
   "encryption.json#dropped-chunk",
   "encryption.json#extra-chunk",
 ]

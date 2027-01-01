@@ -32,7 +32,7 @@ A reader ignores the elements after those it knows, so a later version may appen
 - the envelope opens as kind 5;
 - the plaintext is in the encoding of Operations (Encoding and Decoding), with nothing after the array, and has at least the eight elements above, each of its type; [AGENT CHOICE: validity-details]
 - a retirement has exactly its two elements; [AGENT CHOICE: validity-details]
-- element 1 is the bucket's graph id, and element 2 is the device its name gives;
+- element 1 is the bucket's graph id, and element 2 is the device its name gives, which is step 6 of opening the envelope (see Encryption: Opening an envelope);
 - every other integer is below 2^63, and the wall time of a retirement, which is signed, is at least -2^63;
 - the last ids are sorted, have no duplicates and are 16 bytes each, however many there are;
 - the texts contain no U+0000.

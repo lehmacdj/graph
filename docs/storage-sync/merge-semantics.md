@@ -89,7 +89,13 @@ Data conflicts in use says how versions are named, shown, resolved and split.
 
 Every node has a creation time and a modification time. Both are functions of the valid operations applied, so they are the same on every device that has applied the same operations. They don't depend on which facts are still live. The local tables cache them. Edges have no times of their own. Their operation's timestamp is enough. The graph itself holds no date tree.
 
-They are defined by `IsCreated` and `IsModified` in Graph.lean, for changes that are valid:
+They are defined by `IsCreated` and `IsModified` in Graph.lean, for changes that are valid. In words:
+
+- **An add-node that states a creation time** (key 5) gives its node that time, or its change's timestamp if that is earlier.
+- **The creation time** is the earliest time that an add-node of the node gives. One that states no time gives its change's timestamp, except in an import.
+- **The modification time** is the latest time among those that add-nodes state for the node, and the timestamps of the changes that touch it and aren't imports. A change touches the nodes that its actions name, other than as a label.
+
+Times are compared by their wall time, then by their counter. What follows from this, and what doesn't count:
 
 - The date of an imported file (key 6) doesn't count.
 - An edge touches its source and sink, but not its label. A common label would otherwise always look changed.

@@ -313,6 +313,27 @@ formal = [
 
 [[rule]]
 section = "node-times"
+text = "gives its node that time, or its change's timestamp if that is earlier"
+formal = ["merge.json#import-clamped"]
+
+[[rule]]
+section = "node-times"
+text = "**The creation time** is the earliest time that an add-node of the node gives. One that states no time gives its change's timestamp, except in an import."
+formal = [
+  "merge.json#created-first",
+  "merge.json#import-without-times",
+]
+
+[[rule]]
+section = "node-times"
+text = "**The modification time** is the latest time among those that add-nodes state for the node, and the timestamps of the changes that touch it and aren't imports."
+formal = [
+  "merge.json#edit-after-an-import",
+  "merge.json#import-with-times",
+]
+
+[[rule]]
+section = "node-times"
 text = "The date of an imported file (key 6) doesn't count."
 formal = [
   "merge.json#folder-date",

@@ -29,7 +29,7 @@ A test applies the `changes` of each vector to an empty graph, in the given orde
 
 - `changes`: the bytes (`cbor`), the `id` and the `outcome` of each, as in `operations.json`. One that is `invalid` or `waits` applies as nothing.
 - `edges`, `nodeTags` and `versions`: the live facts, each with its `tag` as `[change id, index]`. The versions of all nodes are in the total order of [identifiers and clocks](../storage-sync/identifiers-and-clocks.md), oldest first. `hash` and `size` are `null` for a deletion. A test must also compare their order.
-- `values`: the distinct contents of each node that has data, as hashes, or `null` for a deletion. More than one is a conflict. They are sorted by hash, a deletion first, which isn't the order in which a program lists them.
+- `values`: the distinct contents of each node that has data, as hashes, or `null` for a deletion. A node whose only content is a deletion has no data, and isn't listed. More than one content is a conflict. They are sorted by hash, a deletion first, which isn't the order in which a program lists them.
 - `conflicts`, in every vector that has one: the contents of each node in conflict, as in `values` (`null` for a deletion), but in the order in which every program lists them, by the earliest current version of each (see [Data conflicts in use](../storage-sync/data-conflicts-in-use.md#naming-and-showing-a-version)).
 - `nodes`: the nodes that exist.
 - `tombstones`: the killed tags of changes that haven't been applied, one that waits for an update included.

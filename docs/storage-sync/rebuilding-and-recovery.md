@@ -122,6 +122,8 @@ If the entry was changed by hand or with `ge sync add`, the old bucket isn't loo
 
 **The old bucket is worth keeping** until every device has moved and has synced with the new one. Until then, it can hold the only copy of an edit. That includes a device that is to be retired: it can't know that the others have moved, so it sends its last edits to the old bucket. It should move first and retire then. If it was retired and erased in the old bucket, its edits can still be fetched: a new device joins the graph there with `ge sync join`, reads everything, and moves.
 
+**Names of retired devices stay behind.** In the new bucket, each device writes only its own status. A device that was retired before the move has none there, and neither has an id that a device gave up when it rejoined. Their changes come along, and each names the device that wrote it. But the device's name and the time of its retirement are only in the old bucket, and the devices show its short id.
+
 The order doesn't matter for safety. A device that isn't paused goes on syncing the old bucket until its entry changes, and its repair then brings along what it holds.
 
 **Forgetting the old bucket** is part of the transaction that takes a graph to a new place, in a move and in a merge, and of a switch to synced. [AGENT CHOICE: nothing-sent-before-the-mark] It
