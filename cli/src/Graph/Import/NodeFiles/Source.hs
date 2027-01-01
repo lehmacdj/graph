@@ -15,6 +15,7 @@ module Graph.Import.NodeFiles.Source
     isDataFile,
     isAway,
     besideMissingNodeFiles,
+    withConflictCopies,
     notDownloaded,
     notFiles,
     describeConflictCopies,
@@ -196,6 +197,11 @@ originalOf name = do
   number <- stripPrefix " " rest
   guard (not (null number) && all isDigit number)
   pure (first' <> extension)
+
+-- | The names of the files that have conflict copies here
+withConflictCopies :: SourceFiles -> Set FilePath
+withConflictCopies files =
+  setFromList [original | (name, f) <- mapToList files, isNothing (insteadOfFile f.kind), Just original <- [originalOf name]]
 
 -- | Whether the newest content that this device knows of isn't on it
 isAway :: Kind -> Bool

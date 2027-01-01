@@ -218,9 +218,10 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
         scan <- orLookAgain noted (readSource source noted)
         reached NodeFilesRead
         case scan of
-          Left problems -> do
+          Left (nodes, problems) -> do
             checkReadable noted
-            _ <- askOfDamage ask source problems (besideMissingNodeFiles source noted) Nothing
+            conflicts <- conflictsOf nodes noted
+            _ <- askOfDamage ask source problems conflicts (besideMissingNodeFiles source noted) Nothing
             lookAgain
           Right (files, nodeFiles) -> do
             let damage = scanDamage files
@@ -234,16 +235,24 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
               then proceed
               else do
                 checkUnchanged
+                conflicts <- conflictsOf (nodesOf damage) noted
                 doRepair <-
                   askOfDamage
                     ask
                     source
                     (map (pack . describeDamage) (toList damage))
+                    conflicts
                     (besideMissingNodeFiles source noted)
                     ((\r -> (r.inShort, r.all')) <$> mended)
                 if doRepair
                   then modifyIORef' session (\s -> s {toRepair = Just (damage, mended)}) *> proceed
                   else lookAgain
+      -- the node files of these nodes that several devices changed at once
+      conflictsOf nodes noted = do
+        let copied = withConflictCopies noted
+        filterM
+          (\name -> if name `member` copied then pure True else any (> 0) <$> system.conflictVersions (source </> name))
+          [name | name <- keys noted, Just (n, True) <- [classifyFileName name], n `member` nodes]
       settleAndBuild now noted checkUnchanged mended found = do
         shown <- shownTime now
         before <- (.answers) <$> readIORef session
@@ -329,11 +338,11 @@ failWith = throwIO . OtherError
 -- * Reading and writing
 
 -- | The files of the source with the bytes of its node files, or why node files
--- can't be read
-readSource :: FilePath -> SourceFiles -> IO (Either [Text] (GraphFiles, Map NID ByteString))
+-- can't be read, with the nodes that the problems are about
+readSource :: FilePath -> SourceFiles -> IO (Either (Set NID, [Text]) (GraphFiles, Map NID ByteString))
 readSource source noted
   -- reading one would wait for good, also in ge
-  | not (null waiting) = pure (Left [pack name <> " is a pipe, a socket or a device" | name <- waiting])
+  | not (null waiting) = pure (Left (mempty, [pack name <> " is a pipe, a socket or a device" | name <- waiting]))
   | otherwise = do
       scan <-
         runEff (runErrorNoCallStack @UserError (runRawGraphWithPath source (scanGraphReading withoutDownloading)))
@@ -341,9 +350,12 @@ readSource source noted
       pure
         if null scan.failures
           then Right (scan.files, scan.contents)
-          else Left (map (pack . describeDamage) (toList (scanDamage scan.files)))
+          else Left let damage = toList (scanDamage scan.files) in (nodesOf damage, map (pack . describeDamage) damage)
   where
     waiting = [name | (name, f) <- mapToList noted, isNodeFile name, f.kind == Waiting]
+
+nodesOf :: (MonoFoldable damage, Element damage ~ Damage) => damage -> Set NID
+nodesOf = setFromList . concatMap damagedNodes
 
 -- | How the import reads node files: otherwise it is iCloud's program that
 -- downloads one, which 'forbidDownloads' may not stop

@@ -473,7 +473,8 @@ class Expected:
                 if ".json" in f and f.lstrip(".")[:12] not in src.nodes], [
                 c for c in cases + beside
                 if c.code in ("unreadable-files", "")] + [
-                Case("", ((d[0],),)) for d in src.damage]
+                Case("", ((d[0],),)) for d in src.damage] + [
+                Case("conflict-versions", ()) for _ in src.copies]
         # Data is read last
         (beside if cases else cases).extend(
             Case("data-not-imported", (("@" + n, n + ".data"),))

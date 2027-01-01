@@ -629,6 +629,15 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
+text = "If a file with a problem was changed on several devices at once, the question says so"
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#says beside damage how many of its files have other versions or conflict copies",
+]
+app = "-"
+gap = "Only iCloud can make such a version, so the tests say that there are some."
+
+[[rule]]
+section = "importing-node-files"
 text = "So the import warns of a source that a cloud service syncs"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#warns that a graph in a synced folder may not have arrived whole",

@@ -28,7 +28,7 @@ import Data.Text.Encoding.Error (lenientDecode)
 import Error.UserError
 import Graph.Import.NodeFiles.Fixes
 import Graph.Import.NodeFiles.Plan
-import Graph.Import.NodeFiles.Source (Kind (Outdated), counted, downloadCommand, shownTime, upToThree)
+import Graph.Import.NodeFiles.Source (Kind (Outdated), counted, downloadCommand, shownName, shownTime, upToThree)
 import Graph.SystemNodes
 import Models.Edge
 import Models.NID
@@ -388,10 +388,11 @@ confirm ask contents repair nodes = do
   unless isYes stopped
 
 -- | Whether to repair the damage in what was read, or to look again. Given are
--- the problems, what to look at first, and what the repairs do and all of them,
--- if they are enough.
-askOfDamage :: Maybe Ask -> FilePath -> [Text] -> (Maybe Text, [Text]) -> Maybe (Text, [Text]) -> IO Bool
-askOfDamage ask' source problems (placeholders, copies) repair = case ask' of
+-- the problems, the files among theirs that were changed on several devices at
+-- once, what to look at first, and what the repairs do and all of them, if they
+-- are enough.
+askOfDamage :: Maybe Ask -> FilePath -> [Text] -> [FilePath] -> (Maybe Text, [Text]) -> Maybe (Text, [Text]) -> IO Bool
+askOfDamage ask' source problems conflicts (placeholders, copies) repair = case ask' of
   Nothing ->
     throwIO . OtherError . intercalate "\n" $
       [pack source <> " wasn't imported, since it is damaged: " <> title <> maybe "" ((", such as " <>) . short) (headMay problems)]
@@ -417,9 +418,15 @@ askOfDamage ask' source problems (placeholders, copies) repair = case ask' of
   where
     title = counted (length problems) "problem" <> " (damaged-graph)"
     -- the commands in these have to stay whole
-    first' = stillComing : toList placeholders <> upToThree copies
+    first' = stillComing : [likelyReason | not (null conflicts)] <> toList placeholders <> upToThree copies
     stillComing =
       "If iCloud or another program syncs this graph, what is missing may still be coming: let it finish on every device first."
+    likelyReason =
+      tshow (length conflicts)
+        <> " of the files with these problems "
+        <> (if length conflicts == 1 then "has" else "have")
+        <> " other versions or conflict copies, so changes on several devices at once are the likely reason. What is missing may be in those (conflict-versions): "
+        <> intercalate ", " (upToThree (map shownName conflicts))
     allCopies = if length copies > 3 then "Conflict copies of missing node files:" : copies else []
 
 -- | Ask to look again once files are downloaded, among them node files: without

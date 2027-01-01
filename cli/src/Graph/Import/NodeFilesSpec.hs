@@ -527,6 +527,33 @@ spec_importNodeFiles = do
     (_, asked) <- answering source target ["a", "q"]
     map named asked `shouldBe` [[1, 2, 3], [1 .. 5]]
     map ((("  " <> more) `elem`) . lines) asked `shouldBe` [True, False]
+  it "says beside damage how many of its files have other versions or conflict copies" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+        file i = digits (n i) <> ".json"
+        versions nodeFile
+          | takeFileName nodeFile `elem` [file 1, file 3] = Just 1
+          | takeFileName nodeFile == file 4 = Nothing
+          | otherwise = Just 0
+        refused = do
+          result <- try (importNodeFilesWith theSystem {conflictVersions = pure . versions} (\_ -> pure ()) Nothing "ge test" False source target)
+          either (\(e :: UserError) -> pure (lines (tshow e))) (const (fail "imported")) result
+        likely = "so changes on several devices at once are the likely reason. What is missing may be in those (conflict-versions): "
+    write source [Edge nilNID (tshow i) (n i) | i <- [1 .. 4]] []
+    -- a copy of a file without damage says nothing about the damage
+    writeFile (source </> digits (n 2) <> " 2.json") "{}"
+    writeFile (source </> file 4) "{\"id\":\"000000000004\",\"incoming\":[],\"outgoing\":[]}"
+    filter ("conflict-versions" `isInfixOf`) <$> refused `shouldReturn` []
+    for_ [1, 2] \i -> writeFile (source </> file i) (encodeUtf8 ("{\"id\":\"" <> pack (digits (n i)) <> "\",\"incoming\":[],\"outgoing\":[]}"))
+    filter ("conflict-versions" `isInfixOf`)
+      <$> refused
+        `shouldReturn` ["2 of the files with these problems have other versions or conflict copies, " <> likely <> tshow (file 1) <> ", " <> tshow (file 2)]
+    -- and of a file that can't be read
+    writeFile (source </> file 3) "not a node"
+    for_ [1, 2, 4] \i -> removeFile (source </> file i)
+    removeFile (source </> digits (n 2) <> " 2.json")
+    filter ("conflict-versions" `isInfixOf`)
+      <$> refused
+        `shouldReturn` ["1 of the files with these problems has other versions or conflict copies, " <> likely <> tshow (file 3)]
   it "takes a node file that is no file for damage" $ inDirectory \dir -> do
     let source = dir </> "source.g"
         nodeFile = metadataFile source (n 1)
