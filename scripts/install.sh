@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Installs the working copy: ge and Nodal with its sync service on this Mac, and
-# Nodal on the iPhones that this Mac can reach.
+# Installs the working copy: ge and Nodal with its sync service on this Mac, and with
+# --iphone also Nodal on the iPhones that this Mac can reach.
 #
-#     scripts/install.sh
+#     scripts/install.sh [--iphone]
 #
 # Everything is built first, so a failed build changes nothing, and Ctrl-C is safe at
 # any time: it is ignored while Nodal and its service are exchanged. All data stays,
@@ -64,12 +64,37 @@ check_app() { # before | after: the builds
 
 # ---- building
 
+# Writes its input to the log, and keeps the newest step of stack in one line of the
+# terminal.
+log_with_progress() { # <log>
+  perl -e '
+    use strict;
+    my ($path, $columns) = @ARGV;
+    open my $log, ">", $path or die "$path: $!\n";
+    $log->autoflush;
+    STDOUT->autoflush;
+    while (<STDIN>) {
+      print $log $_;
+      next unless /^(\S+ *> (\[|build|configure|download)|slot\.py: waiting)/;
+      chomp;
+      print "\r\e[K", substr("  $_", 0, $columns - 1);
+    }
+    print "\r\e[K";' "$1" "$(tput cols 2> /dev/null || echo 80)"
+}
+
 # build <name> <directory> <command>...
 build() {
-  local name=$1 directory=$repo/$2 log=$work/$1.log started=$SECONDS
+  local name=$1 directory=$repo/$2 log=$work/$1.log started=$SECONDS code=0
   shift 2
-  say "Building $name (tmp/install/$name.log says how far it is)"
-  if (cd "$directory" && exec "$here/slot.py" build "$@") > "$log" 2>&1 < /dev/null; then
+  say "Building $name (all of its output: tmp/install/$name.log)"
+  run() { (cd "$directory" && exec "$here/slot.py" build "$@") 2>&1 < /dev/null; }
+  # Not for xcodebuild, whose helpers can outlive it and would keep the pipe open
+  if [[ $name == ge && -t 1 ]]; then
+    run "$@" | log_with_progress "$log" || code=$?
+  else
+    run "$@" > "$log" || code=$?
+  fi
+  if (( code == 0 )); then
     say "  took $((SECONDS - started)) s"
     return
   fi
@@ -263,18 +288,18 @@ install_on_iphones() { # <app>
     || ! list=$(paired_iphones <<< "$list"); then
     failed=1
     done_with iPhone "not installed: Xcode can't say which iPhones there are"
-    todo "See $log, and run this again."
+    todo "See $log, and run this again with --iphone."
     return
   fi
   if [[ -z $list ]]; then
     done_with iPhone 'none is paired with this Mac'
-    todo "For the iPhone, connect it with a cable, tap \"Trust\" on it, and run this again."
+    todo "For the iPhone, connect it with a cable, tap \"Trust\" on it, and run this again with --iphone."
     return
   fi
   while read -r state id name; do
     if [[ $state == unavailable ]]; then
       done_with "$name" 'not installed: not reachable'
-      todo "For $name, unlock it, connect it or put it on the same Wi-Fi, and run this again."
+      todo "For $name, unlock it, connect it or put it on the same Wi-Fi, and run this again with --iphone."
       continue
     fi
     say "Installing on $name"
@@ -293,7 +318,8 @@ install_on_iphones() { # <app>
         continue
       fi
       todo "For $name, unlock it, and see that Developer Mode is on (Settings > Privacy & Security)." \
-        "If it was never used with Xcode, run Nodal on it from there once. Then run this again."
+        "If it was never used with Xcode, run Nodal on it from there once. Then run this again with" \
+        "--iphone."
     fi
   done <<< "$list"
   [[ -z $has_new ]] || say_validity 'Nodal on iPhones' "$1/embedded.mobileprovision"
@@ -320,7 +346,8 @@ finish() {
 }
 
 main() {
-  local snapshot changed ge_dir products=$work/dd/Build/Products
+  local snapshot changed ge_dir iphone='' products=$work/dd/Build/Products
+  [[ ${1:-} != --iphone ]] || { iphone=1; shift; }
   (( $# == 0 )) || { sed -n '2,/^set /{/^set /d;s/^# \{0,1\}//;p;}' "$0" >&2; exit 64; }
   [[ $(uname) == Darwin ]] || stop "this needs macOS"
   needs jj stack python3 xcrun
@@ -333,13 +360,13 @@ main() {
   trap finish EXIT
   trap 'stop interrupted' INT TERM HUP
   check_app before
-  say "Installing on an iPhone ends Nodal there. Don't leave it while it says \"Keep the app open\"."
+  [[ -z $iphone ]] || say "Installing on an iPhone ends Nodal there. Don't leave it while it says \"Keep the app open\"."
 
   version=$(version) || stop "jj can't say which version this is"
   snapshot=$(j log --no-graph -r @ -T commit_id)
   build ge cli stack build graph:exe:ge --copy-bins --local-bin-path "$work/bin"
   build_app nodal-mac 'generic/platform=macOS,variant=Mac Catalyst'
-  build_app nodal-iphone generic/platform=iOS
+  [[ -z $iphone ]] || build_app nodal-iphone generic/platform=iOS
   changed=$(cd "$repo" && j diff --from "$snapshot" --name-only "${sources[@]}")
   [[ -z $changed ]] || stop "these files changed during the build, so the programs may not fit" \
     "together. Run this again, which builds only what changed. Nothing was installed."$'\n'"$changed"
@@ -366,7 +393,11 @@ main() {
   renew_service
   drop_staged
   trap 'stop interrupted' INT TERM HUP
-  install_on_iphones "$products/Release-iphoneos/Nodal.app"
+  if [[ $iphone ]]; then
+    install_on_iphones "$products/Release-iphoneos/Nodal.app"
+  else
+    done_with iPhone 'left alone: scripts/install.sh --iphone installs there too'
+  fi
   [[ -z $failed ]]
 }
 

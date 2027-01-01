@@ -63,7 +63,7 @@ SQLite is [our copy](../../shared/sqlite/README.md), the C target `CSQLite`, so 
 
 ## Installing
 
-`scripts/install.sh` installs the working copy: `ge`, Nodal with the service on this Mac, and Nodal on the iPhones that it reaches. Builds that Xcode starts leave the installed service alone (see [The macOS service](../../docs/storage-sync/processes-on-one-device.md#the-macos-service)).
+`scripts/install.sh` installs the working copy: `ge` and Nodal with the service on this Mac, and with `--iphone` also Nodal on the iPhones that it reaches. Builds that Xcode starts leave the installed service alone (see [The macOS service](../../docs/storage-sync/processes-on-one-device.md#the-macos-service)).
 
 ## Trying the service
 

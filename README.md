@@ -9,6 +9,6 @@ A place for files and notes that is a graph instead of a tree of folders. A node
 - **[infra](infra/README.md)** makes the bucket that devices sync through, on Cloudflare R2, Amazon S3 or Azure Blob Storage.
 - **[browser-extension](browser-extension/)** copies the URLs of images on a web page, and aspires to be a web clipper.
 
-`cd cli && stack run ge -- --help` builds `ge` and shows its options. On a Mac, `scripts/install.sh` installs `ge`, Nodal and the sync service, and Nodal on the iPhones it can reach.
+`cd cli && stack run ge -- --help` builds `ge` and shows its options. On a Mac, `scripts/install.sh` installs `ge`, Nodal and the sync service, and with `--iphone` also Nodal on the iPhones it can reach.
 
 To read on: [how storage and sync work](docs/storage-sync.md), and [what is proved, modeled and tested about them](docs/storage-sync-formalization.md). The license is the [AGPL, version 3](LICENSE).
