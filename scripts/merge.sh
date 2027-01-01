@@ -543,7 +543,7 @@ report_unused() {
     # (Without the lines, which move.)
     found=$(sed -nE 's/:[0-9]+: error: /: /p' "$logs/unused-$half.log")
     new=$(grep -vxFf "$known" <<< "$found") || true
-    [[ -z $new ]] || results+="new unused code, to remove or to list in scripts/unused.txt:"$'\n'"$new"$'\n'
+    [[ -z $new ]] || results+="new unused code. Remove what your commits left unused, or list it in scripts/unused.txt with the reason:"$'\n'"$new"$'\n'
     printf '%s\n' "$found" > "$known"
   done
 }
