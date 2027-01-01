@@ -223,11 +223,6 @@ ge = [
 
 [[rule]]
 section = "the-label-index"
-text = "Listings of a label's uses leave it out."
-gap = "No program lists the uses of a label yet."
-
-[[rule]]
-section = "the-label-index"
 text = "If the sink is a stub, readers resolve it to its survivor with the rules for stub ids. They refuse at cycles and forks."
 ge = [
   "cli/src/DAL/Log/MergeSpec.hs#finds a merged label by the index entries of its stub",

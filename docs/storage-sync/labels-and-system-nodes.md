@@ -59,8 +59,7 @@ The system node `labels` holds **index entries**. An entry `labels -K-> L` says 
 
 - The index holds only semantic and system labels. Plain labels have no entries, since they are found by their own text. `ls @labels` is therefore a short list of the labels that can be typed by a text of their own.
 - A reader counts an entry only when its key is a plain label whose data it knows (the hash is enough) and its sink is not a plain label. Keys that are twins count as one key.
-- An index entry is not a use of its key. Listings of a label's uses leave it out.
-- If the sink is a stub, readers resolve it to its survivor with the rules for stub ids. They refuse at cycles and forks. The stub still counts as reappeared (see Commands that rearrange facts: Stubs).
+- An index entry is not a use of its key.- If the sink is a stub, readers resolve it to its survivor with the rules for stub ids. They refuse at cycles and forks. The stub still counts as reappeared (see Commands that rearrange facts: Stubs).
 - Any node may be indexed. It becomes a semantic label the first time it is used as a label.
 
 **Writing entries.** Indexing needs no new command. `mk @labels/author/@S` indexes `S` under `author`, and `rm @labels/author/@S` removes the entry, from every twin of the key. Adding an entry is an explicit add.
