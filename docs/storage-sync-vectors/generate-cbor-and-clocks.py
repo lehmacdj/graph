@@ -32,8 +32,8 @@ INVALID_CBOR = [
     ("non-shortest-float64", "fb3ff8000000000000",
      "1.5 as a double; the half-precision f93e00 is shortest."),
     # NaNs: a shorter form exists when the mantissa bits that the shorter
-    # width drops are all zero (docs/storage-sync.md, phase 1 of Decoding);
-    # converting a signalling NaN in hardware would quiet it
+    # width drops are all zero (docs/storage-sync.md at 809106c0, phase 1 of
+    # Decoding); converting a signalling NaN in hardware would quiet it
     ("non-shortest-nan-quiet-float32", "fa7fc00000",
      "The quiet NaN as a single-precision float; f97e00 is shortest."),
     ("non-shortest-nan-signalling-float32", "fa7f802000",
