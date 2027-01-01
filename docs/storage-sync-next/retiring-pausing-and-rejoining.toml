@@ -454,7 +454,7 @@ ge = "-"
 
 [[rule]]
 section = "a-retired-device"
-text = "It records `device-retired` in `sync_state.last_error`, and the notice `retired: this device was retired from the graph on <date> from <device label>; its <n> changes that weren't sent are kept here until it rejoins`."
+text = "It records `device-retired` in `sync_state.last_error`, and the notice `retired: this device was retired from the graph on <date> from <device label>; what wasn't sent is kept here until it rejoins`."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#ownRetirement",
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#retiredDevice",

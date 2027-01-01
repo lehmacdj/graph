@@ -222,16 +222,6 @@ extension LogStore {
         #expect(outcome == .retiredThis(unsent: damage.count, isForced: true))
     }
 
-    @Test(arguments: Damage.allCases) func retiredByAnother(damage: Damage) async throws {
-        let world = World()
-        let (a, b, _) = try await edited(world, damage)
-        try await b.perform(.retire(try await a.id()))
-        try await a.cycle()
-        let notices = try await a.store.notices()
-        let said = "its \(damage.count) changes that weren't sent"
-        #expect(notices.contains { $0.contains(said) }, "\(notices)")
-    }
-
     /// The app reads its state after each change of the database, so that doesn't read the table.
     @Test(arguments: Damage.allCases) func onlyTheStatusCountsExactly(damage: Damage) async throws {
         let (a, _, _) = try await edited(World(), damage)

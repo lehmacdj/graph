@@ -1126,7 +1126,7 @@ import Testing
         _ = try await discovery.run()
         #expect(try await store.syncState().isRetired)
         #expect(try await !store.syncState().maySync)
-        #expect(try await notices(.retired)[0].contains("its 1 changes that weren't sent"))
+        #expect(try await notices(.retired)[0].contains("; what wasn't sent is kept here"))
         status.retired = nil
         try await announce(status)
         _ = try await discovery.run()

@@ -220,7 +220,7 @@ struct Statuses: Sendable {
         #expect(cycle.error?.contains("device-retired") == true)
         #expect(try await b.store.unsentIDs().count == 1)
         let notice = try #require(try await b.store.notices().first { $0.hasPrefix("retired: ") })
-        #expect(notice.contains("its 1 changes that weren't sent are kept here"))
+        #expect(notice.hasSuffix("; what wasn't sent is kept here until it rejoins (device-retired)"))
         try await b.addNode()
         await expectFailure("(device-retired)") { try await b.perform(.retireThis(isForced: false)) }
         await expectFailure("(device-retired)") { try await b.perform(.retire(try await a.id())) }
@@ -558,7 +558,7 @@ struct Statuses: Sendable {
             "run \(commands[0]), and then \(commands[1]). "))
         let notices = try await a.store.notices()
         #expect(notices.contains {
-            $0.contains("its 0 changes that weren't sent are kept here until it rejoins. The bucket also "
+            $0.contains("; what wasn't sent is kept here until it rejoins. The bucket also "
                 + "lacks 1 change that this device holds: after \(commands[0]), run \(commands[1])")
         }, "\(notices)")
         #expect(notices.contains {
@@ -898,7 +898,6 @@ struct Statuses: Sendable {
         #expect(try await a.perform(.retireThis(isForced: false)) == .retiredThis(unsent: 1))
         world.old.before(nil)
         #expect(hasRun.value)
-        #expect(try await a.store.notices().contains { $0.contains("its 1 changes") })
         try await expectWhole([a, b])
     }
 

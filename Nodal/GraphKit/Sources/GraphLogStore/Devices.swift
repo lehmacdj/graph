@@ -115,7 +115,7 @@ extension LogStore {
                 status.retired.map { SQLValue.blob($0.by.bytes) } ?? .null,
             ])
         if status.device == own, !wasRetired, let retired = status.retired {
-            let unsent = try exactUnsentCount(), missing = try missingChangesHeld()
+            let missing = try missingChangesHeld()
             let word = shellQuoted(directory.path)
             let lacking = missing == 0 ? "" : ". The bucket also lacks "
                 + (missing == 1 ? "1 change" : "\(missing) changes") + " that this device holds: after "
@@ -125,8 +125,8 @@ extension LogStore {
             try tables.addNotice(
                 .retired,
                 "this device was retired from the graph on \(date) from "
-                    + "\(try tables.label(of: retired.by)); its \(unsent) changes that weren't "
-                    + "sent are kept here until it rejoins\(lacking) (device-retired)")
+                    + "\(try tables.label(of: retired.by)); what wasn't sent is kept here "
+                    + "until it rejoins\(lacking) (device-retired)")
             try setNotice(of: recordedMissingChanges())
         }
     }
