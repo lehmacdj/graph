@@ -26,7 +26,6 @@ section = "discovery"
 text = "For each status that changed, it records the fields and `LastModified` in the `device` table."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#recordsStatuses"]
 ge = "-"
-gap = "LastModified is unchecked."
 
 [[rule]]
 section = "discovery"
@@ -37,9 +36,11 @@ gap = "Not tested: another way would only change how much is downloaded."
 [[rule]]
 section = "discovery"
 text = "A status of a retired device whose log has been read to its count is read only in a complete listing."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#recordsStatuses"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#recordsStatuses",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#retirementThatIsLost",
+]
 ge = "-"
-gap = "The complete listing's return to a retired status is unchecked."
 
 [[rule]]
 section = "discovery"
@@ -104,7 +105,9 @@ ge = "-"
 section = "discovery"
 text = "The complete listing finds it again after an update."
 ge = "-"
-gap = "No test updates a program that has read past a newer version."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerSegmentIsFetchedAfterAnUpdate",
+]
 
 [[rule]]
 section = "discovery"
@@ -164,9 +167,12 @@ app = [
 [[rule]]
 section = "discovery"
 text = "the engine lists that log again, at once the first time and then with a second between tries"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsMergedDuringASlowListing"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsMergedDuringASlowListing",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#listsAtOnceWhatIsGone",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatStayGone",
+]
 ge = "-"
-gap = "Retry spacing is unchecked."
 
 [[rule]]
 section = "discovery"
@@ -211,10 +217,13 @@ ge = "-"
 [[rule]]
 section = "the-complete-listing"
 text = "Once a day while it runs, and at its start if the last one is more than a day old, the engine lists every name under `ops/v1/`, including logs that have no status and segments beyond the announced positions."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatNobodyAnnounced"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#segmentsThatNobodyAnnounced",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#invalidSegmentIsTriedAgain",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerSegmentIsFetchedAfterAnUpdate",
+]
 formal = ["test_change_sets.py#go"]
 ge = "-"
-gap = "Restart timing is unchecked."
 
 [[rule]]
 section = "the-complete-listing"
@@ -237,9 +246,11 @@ app = [
 [[rule]]
 section = "the-complete-listing"
 text = "A segment that it can't use, because it is invalid or of an unknown version, doesn't hold this up."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#lostSegment"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#lostSegment",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerSegmentIsFetchedAfterAnUpdate",
+]
 ge = "-"
-gap = "Only for a damaged segment, not for an unknown version."
 
 [[rule]]
 section = "the-complete-listing"
@@ -305,23 +316,23 @@ app = [
 [[rule]]
 section = "what-the-bucket-lacks"
 text = "a `changes missing` notice that says how many changes of which devices are missing"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#losses"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#losses",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#lateChanges",
+]
 ge = "-"
-gap = "Attribution to an unknown writer is unchecked."
 
 [[rule]]
 section = "what-the-bucket-lacks"
 text = "how many of them this device holds, and what to do"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#losses"]
 ge = "-"
-gap = "The remedy is unchecked."
 
 [[rule]]
 section = "what-the-bucket-lacks"
 text = "For changes that this device lacks, it says that they are \"missing or not sent yet\""
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#losses"]
 ge = "-"
-gap = "The pointer to the device holding back an upload is unchecked."
 
 [[rule]]
 section = "what-the-bucket-lacks"
@@ -402,7 +413,9 @@ ge = "-"
 [[rule]]
 section = "what-the-bucket-lacks"
 text = "`ge sync status` there says how many changes wait for a file"
-gap = "The test of this line has changes that wait for an update, not for a file."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#statusOfAChangeThatWaitsForItsFile",
+]
 
 [[rule]]
 section = "what-the-bucket-lacks"
@@ -412,7 +425,7 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerFormats",
 ]
 ge = "-"
-gap = "The explanation in the upgrade notice is unchecked."
+gap = "For a newer segment, the notice says only that changes wait for an update, and not that it can't tell whether something is missing."
 
 [[rule]]
 section = "what-the-bucket-lacks"
@@ -447,8 +460,8 @@ text = "On macOS the interval after a discovery is 30 seconds if the graph chang
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#discoveryIntervals",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#looksAgainSoonAfterAChangeOfAnotherDevice",
 ]
-gap = "A change from the bucket isn't tried."
 
 [[rule]]
 section = "when-discovery-runs"
@@ -495,7 +508,6 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerFormats",
 ]
-gap = "A newer `blobs/` isn't tried."
 
 [[rule]]
 section = "the-occasional-format-check"
@@ -512,9 +524,11 @@ ge = "-"
 [[rule]]
 section = "the-occasional-format-check"
 text = "An upgrade notice is dropped when a later format check finds no newer format, the engine has skipped no segment of an unknown format version, no status and no directory has an unknown version, and no change waits for an upgrade"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerFormats"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerFormats",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#upgradeNoticeGoesWithItsLastCause",
+]
 ge = "-"
-gap = "Simultaneous upgrade causes are unchecked."
 
 [[rule]]
 section = "upload"
@@ -616,9 +630,9 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#unreadableFiles",
   "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#changesThatCannotBeSent",
   "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#sendsOthersBesideAChangeThatIsAlwaysRefused",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#manyChangesThatCannotBeSent",
 ]
 ge = "-"
-gap = "The twenty-change limit and count are unchecked."
 
 [[rule]]
 section = "upload"
@@ -671,9 +685,12 @@ ge = "-"
 [[rule]]
 section = "upload"
 text = "For each segment: first upload every blob that its changes name, that this device holds and that the bucket lacks, checking the blob's name with `HEAD`."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#order"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#order",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#fileThatTurnsUpBeforeItsSegment",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#filesThatAreThereEndNoPause",
+]
 ge = "-"
-gap = "The write order alone does not establish the HEAD check."
 
 [[rule]]
 section = "upload"
@@ -806,7 +823,6 @@ section = "upload"
 text = "A name alone doesn't count, nor does a segment that is invalid or of an unknown format version, since anyone with a credential can put junk under any name."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#plantedPosition"]
 ge = "-"
-gap = "Unknown segment versions are unchecked here."
 
 [[rule]]
 section = "upload"
@@ -834,14 +850,16 @@ section = "upload"
 text = "A failed upload is tried again after 30 seconds, then after twice as long each time, up to an hour, as for blobs."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#backoff"]
 ge = "-"
-gap = "The one-hour ceiling is unchecked."
 
 [[rule]]
 section = "upload"
 text = "Each segment that fails has a backoff of its own, which its changes keep."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#segmentsThatAlwaysFail"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#segmentsThatAlwaysFail",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#waitsOfARefusedChange",
+]
 ge = "-"
-gap = "The test bounds retries without checking individual deadlines."
+gap = "The waits of one change are checked, not those of several side by side."
 
 [[rule]]
 section = "upload"

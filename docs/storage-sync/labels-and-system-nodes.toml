@@ -38,7 +38,7 @@ ge = [
 [[rule]]
 section = "plain-labels"
 text = "listings of a label's uses leave that edge out"
-gap = "No test lists the uses of a label that has only this edge."
+gap = "No program lists the uses of a label yet."
 
 [[rule]]
 section = "plain-labels"
@@ -118,7 +118,6 @@ ge = [
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#createsAPlainLabelOnce",
 ]
-gap = "That both are in one change is unchecked."
 
 [[rule]]
 section = "plain-labels"
@@ -129,7 +128,6 @@ ge = [
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#createsAPlainLabelOnce",
 ]
-gap = "That nothing is written for a node that is there is unchecked."
 
 [[rule]]
 section = "plain-labels"
@@ -189,11 +187,12 @@ section = "semantic-labels"
 text = "The one shown is the first known name in code point order."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes a label that a text doesn't find with its id, and takes it back",
+  "cli/src/DAL/Log/LabelsSpec.hs#shows a label by its first name, or a renamed system label by its first key",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#namesInConflict",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#showsTheFirstNameOrKey",
 ]
-gap = "No test has two names in an order that would tell."
 
 [[rule]]
 section = "semantic-labels"
@@ -211,7 +210,9 @@ text = "A reader counts an entry only when its key is a plain label whose data i
 ge = [
   "cli/src/DAL/Log/LabelsSpec.hs#finds a label by its keys, and not by its names",
 ]
-gap = "No test has an entry whose sink is a plain label."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#indexEntryForAPlainLabel",
+]
 
 [[rule]]
 section = "the-label-index"
@@ -223,7 +224,7 @@ ge = [
 [[rule]]
 section = "the-label-index"
 text = "Listings of a label's uses leave it out."
-gap = "No test lists the uses of a label with an entry."
+gap = "No program lists the uses of a label yet."
 
 [[rule]]
 section = "the-label-index"
@@ -263,6 +264,9 @@ app = "-"
 [[rule]]
 section = "the-label-index"
 text = "a construction with that text is refused as ambiguous until the user removes an entry or merges the labels"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#creates nothing for a text that several indexed labels have",
+]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#indexedLabels",
 ]
@@ -295,11 +299,14 @@ formal = ["system-nodes.json#nodes"]
 [[rule]]
 section = "system-nodes"
 text = "when it creates or opens a graph that it may write"
-ge = ["cli/src/DAL/Log/LabelsSpec.hs#adds the system nodes once"]
+ge = [
+  "cli/src/DAL/Log/LabelsSpec.hs#adds the system nodes once",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#adds the system nodes to a graph that lacks them, and says so once",
+]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#systemNodes",
 ]
-gap = "The tests add the system nodes themselves; creating and opening a graph are unchecked."
+gap = "In the app, creating and opening a graph are unchecked."
 
 [[rule]]
 section = "system-nodes"
@@ -364,7 +371,6 @@ ge = [
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#refusesChangesOfSystemNodes",
 ]
-gap = "The member label's description is not tried in ge. The app's test tries only the origin's data."
 
 [[rule]]
 section = "system-nodes"
@@ -413,11 +419,12 @@ section = "system-labels"
 text = "If the label has keys in the index and the canonical name is no longer one of them, the user has renamed it. It is then shown by its first key in code point order."
 ge = [
   "cli/src/DAL/Log/LabelsSpec.hs#goes by the text that the user gives a system label",
+  "cli/src/DAL/Log/LabelsSpec.hs#shows a label by its first name, or a renamed system label by its first key",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#textsOfTheHierarchy",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#showsTheFirstNameOrKey",
 ]
-gap = "The order is unchecked, since the tests have only one other key."
 
 [[rule]]
 section = "system-labels"
@@ -428,7 +435,12 @@ formal = ["system-nodes.json#edges", "system-nodes.json#nodes"]
 section = "system-labels"
 text = "an edge that a user writes with the text `merged-into` never redirects anything"
 formal = ["system-nodes.json#edges"]
-gap = "The vectors show only that the label has no index entry."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#takes an edge that is typed merged-into for no redirect",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#typedMergedIntoIsNoRedirect",
+]
 
 [[rule]]
 section = "system-labels"
@@ -552,7 +564,6 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#tags",
 ]
-gap = "NFC is untried in the app."
 
 [[rule]]
 section = "membership-tags-descriptions-and-lists"
@@ -729,16 +740,17 @@ gap = "The regex steps themselves are not tried."
 section = "typing-labels"
 text = "A query step `.` matches only the member label."
 app = "-"
-gap = "No test queries with a step `.`."
 ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#matches only the member label by a step ., and keeps the white space of a tag"]
 
 [[rule]]
 section = "typing-labels"
 text = "One label that is not plain is used, so `mk x/description` uses the system label. Several such labels are refused as ambiguous"
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#creates nothing for a text that several indexed labels have",
+]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#indexedLabels",
 ]
-gap = "No test of ge types a text with several indexed labels."
 
 [[rule]]
 section = "typing-labels"
@@ -1074,9 +1086,9 @@ section = "deleting-a-label-node"
 text = "`rmnf` lists them: `un-indexed @S from author`. They are not moved to a twin."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says which entries of the index went with a label",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#moves no entry of the index to the twin of a deleted label",
 ]
 app = "-"
-gap = "No test has a twin of the deleted label."
 
 [[rule]]
 section = "deleting-a-label-node"
