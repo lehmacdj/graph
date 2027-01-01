@@ -60,6 +60,9 @@ struct DataDownloads: Sendable {
             var asked: ContinuousClock.Instant?
             var engineMissing: ContinuousClock.Instant?
             var latest: DataDownload?
+            // an engine that stops writes nothing
+            var engine: Task<Void, Never>?
+            defer { engine?.cancel() }
             new.yield()
             for await _ in news {
                 var state = DataDownload.coming
@@ -73,11 +76,11 @@ struct DataDownloads: Sendable {
                     if let known {
                         state = known
                     } else if hasEngine {
-                        if engineMissing != nil || latest == nil {
-                            group.addTask { [directory = store.directory] in
-                                try? await EngineLock.waitUntilFree(graph: directory)
-                                new.yield()
-                            }
+                        // renewed at each look, since this can be another engine than before
+                        engine?.cancel()
+                        engine = Task { [directory = store.directory] in
+                            try? await EngineLock.waitUntilFree(graph: directory)
+                            if !Task.isCancelled { new.yield() }
                         }
                         engineMissing = nil
                         if let asked, .now - asked >= patience { state = .failed(Self.takesLong) }

@@ -283,9 +283,10 @@ import Testing
     }
 
     /// A graph that syncs, the hash of a file that it lacks, and how the download of that stands.
-    /// Each time is short.
+    /// Each time is short, unless the test asks for more patience.
     private func missingFile(
-        recoveries: [RecoveryMark] = []
+        recoveries: [RecoveryMark] = [], pausedSince: Date? = nil,
+        patience: Duration = .milliseconds(500)
     ) async throws -> (LogStore, ContentHash, AsyncStream<DataDownload>) {
         let (_, file, directory) = service("only")
         let store = try await LogGraphRepository.createGraph(at: directory, options: .app)
@@ -295,7 +296,8 @@ import Testing
         try file.change { [remote] in
             $0.set(GraphConfiguration(
                 directory: directory.path,
-                ConfiguredGraph(graph, remote: remote, recoveries: recoveries)))
+                ConfiguredGraph(
+                    graph, remote: remote, pausedSince: pausedSince, recoveries: recoveries)))
         }
         let content = try store.content(Data(repeating: 1, count: 3_000))
         try await store.edit { _ = try $0.setData(content, of: $0.createNode()) }
@@ -305,7 +307,7 @@ import Testing
         _ = try await store.pinArrivals(since: PinnedFiles())
         try FileManager.default.removeItem(at: store.blobs.url(for: hash))
         let downloads = DataDownloads(
-            store: store, configuration: file, patience: .milliseconds(500),
+            store: store, configuration: file, patience: patience,
             handOver: .milliseconds(100))
         return (store, hash, downloads.follow(hash))
     }
@@ -331,6 +333,36 @@ import Testing
             }
         }
         #expect(problems == ["(blob-download-timeout)", "(sync-service-not-running)", "arrived"])
+    }
+
+    /// An engine that stops writes nothing, and no time limit ends soon here, so only who watches
+    /// this engine learns of it.
+    @Test(.timeLimit(.minutes(1))) func noticesThatAnEngineStopsThatCameAfterAPause() async throws {
+        let (store, _, states) = try await missingFile(pausedSince: .now, patience: .seconds(3_600))
+        let (_, file, _) = service("only")
+        var engine: EngineLock?
+        var seen: [String] = []
+        for await state in states {
+            switch state {
+            case .arrived: seen.append("arrived")
+            case .coming:
+                seen.append("coming")
+                withExtendedLifetime(engine) {}
+                engine = nil
+            case .failed(let problem):
+                seen.append(String(problem.description.split(separator: " ").last ?? ""))
+                if seen.count == 1 {
+                    engine = try await .acquire(graph: store.directory)
+                    let graph = try await store.graphID()
+                    try file.change { [remote] in
+                        $0.set(GraphConfiguration(
+                            directory: store.directory.path, ConfiguredGraph(graph, remote: remote)))
+                    }
+                }
+            }
+            if seen.count == 3 { break }
+        }
+        #expect(seen == ["(graph-paused)", "coming", "(sync-service-not-running)"])
     }
 
     /// No engine may sync the graph then, so that one is missing isn't the reason.
