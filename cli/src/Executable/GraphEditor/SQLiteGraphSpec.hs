@@ -1655,6 +1655,35 @@ spec_sqliteGraph = againIfGeIsKilled do
     within [("EDITOR", "sh -c 'printf x >> $0'")] "at files/image vi"
     B.appendFile image "x"
     dataIs image "files/image"
+  -- The stand-in for kitten says when each of them is interrupted, so no run depends on
+  -- which is faster
+  it "stops si at a Ctrl-C also if that ended kitten, and says how kitten failed otherwise" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+        kitten = scratch </> "bin" </> "kitten"
+        kittenThat script = writeFile kitten (encodeUtf8 (unlines ("#!/bin/sh" : script))) >> setFileMode kitten 0o755
+        alone = ["kill -INT $$"] :: [Text]
+        -- ge has asked how kitten ended when there is no such process any more
+        beforeGe =
+          [ "kitten=$$; ge=$PPID",
+            "(while kill -0 $kitten; do sleep 0.01; done; kill -INT $ge) > /dev/null 2>&1 &",
+            "kill -INT $$"
+          ]
+    for_ ["files", "bin"] (createDirectory . (scratch </>))
+    writeFile (scratch </> "files" </> "image") ("\137PNG\r\n\SUB\n\0\0\0\rIHDR\0\0\0\1\0\0\0\1\8\2\0\0\0" :: ByteString)
+    (0, _, "") <- geNew ["--new", "--sqlite", dir, "-e", ":i " <> scratch </> "files"]
+    Just programs <- fmap takeDirectory <$> findExecutable "ge"
+    let path = [("PATH", (scratch </> "bin") <> ":" <> programs <> ":/usr/bin:/bin")]
+        si = geWith path dir ["-e", "at files/image si"]
+    for_ [alone, beforeGe] \script -> do
+      kittenThat script
+      si `shouldReturn` (negate (fromIntegral Signals.sigINT), "", "")
+    -- the REPL goes on with the next line
+    kittenThat alone
+    (code, out, err) <- runningGe path (proc "sh" ["-c", "printf 'at files/image si\nnid\n' | ge \"$0\"", dir])
+    (code, err) `shouldBe` (0, "")
+    decodeUtf8 out `shouldSatisfy` ((tshow nilNID <> "\n") `isInfixOf`)
+    kittenThat ["echo no terminal >&2; exit 3"]
+    si `shouldReturn` (1, "", "no terminal\na program that ge started failed (program-failed, exit status 3)\n")
   it "shows nothing of damaged data, and gives it to no other program" $ inScratch \scratch -> do
     let dir = scratch </> "g"
         ran = scratch </> "ran"

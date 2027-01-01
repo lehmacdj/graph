@@ -2,6 +2,8 @@
 
 module Effect.IOWrapper.DisplayImage where
 
+import Error.Catching (embedCatchingErrors)
+import Error.UserError
 import MyPrelude
 import System.IO.Term.Image
 
@@ -12,8 +14,8 @@ data DisplayImage :: Effect where
 makeEffect ''DisplayImage
 
 interpretDisplayImageIO ::
-  (IOE :> effs) =>
+  (Members [Error UserError, IOE] effs) =>
   Eff (DisplayImage : effs) a ->
   Eff effs a
 interpretDisplayImageIO = interpret \_ -> \case
-  DisplayImage i -> liftIO $ printImage i
+  DisplayImage i -> embedCatchingErrors $ printImage i
