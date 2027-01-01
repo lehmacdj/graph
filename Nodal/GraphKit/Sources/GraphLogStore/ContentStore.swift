@@ -202,15 +202,19 @@ public struct ContentStore: Sendable {
         guard bytes <= maximumSize else { throw LogStoreError.blobTooLarge(bytes: bytes) }
     }
 
+    /// Whether a file has the name of one that isn't whole yet. `ge` calls its own
+    /// `blob<number>.tmp`.
+    static func isTemporary(_ name: String) -> Bool {
+        name.hasPrefix(".tmp-") || name.hasPrefix("blob") && name.hasSuffix(".tmp")
+    }
+
     /// Deletes what is left of programs that were stopped and that nobody has written to since
-    /// `date`, as nothing tells whether a program still writes one. `ge` calls its own
-    /// `blob<number>.tmp`. Downloads are for `LogStore.freeDownloads`.
+    /// `date`, as nothing tells whether a program still writes one. Downloads are for
+    /// `LogStore.freeDownloads`.
     public func deleteTemporaryFiles(olderThan date: Date) {
         let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
         for name in names
-        where !name.hasPrefix(Self.downloadPrefix)
-            && (name.hasPrefix(".tmp-") || name.hasPrefix("blob") && name.hasSuffix(".tmp"))
-        {
+        where Self.isTemporary(name) && !name.hasPrefix(Self.downloadPrefix) {
             let path = root.appending(path: name).path
             var status = stat()
             guard lstat(path, &status) == 0, status.st_mode & S_IFMT == S_IFREG,

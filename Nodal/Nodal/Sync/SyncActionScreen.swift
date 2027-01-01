@@ -12,12 +12,16 @@ struct SyncActionScreen: View {
     let settings: SyncSettings
     let action: SyncAction
     @State private var showsKeyCode = false
+    @State private var typedName = ""
 
     var body: some View {
         NavigationStack {
             Form {
                 if action.phase == .explained {
-                    Section { Text(action.explanation ?? "") }
+                    Section {
+                        Text(action.explanation ?? "")
+                        if action.offersKeyCodeFirst { Button("Show the key code…") { showsKeyCode = true } }
+                    }
                     Section {
                         ForEach(action.choices) { choice in
                             Button(choice.label, role: choice.isDestructive ? .destructive : nil) {
@@ -54,7 +58,10 @@ struct SyncActionScreen: View {
             }
         }
         .interactiveDismissDisabled(action.phase != .explained && !action.phase.isEnd)
-        .onChange(of: action.phase) { if action.phase == .declined { close() } }
+        .onChange(of: action.phase) {
+            typedName = ""
+            if action.phase == .declined { close() }
+        }
         // with its window, for example: a request to retire a device lasts only as long as someone waits
         .onDisappear { action.stop() }
         .sheet(isPresented: $showsKeyCode) { KeyCodeScreen(settings: settings) }
@@ -77,6 +84,14 @@ struct SyncActionScreen: View {
             ForEach(Array(choices.enumerated()), id: \.offset) { i, choice in
                 Button(choice) { action.reply(i) }
             }
+            Button("Cancel", role: .cancel) { action.reply(nil) }
+        case .askingForName(let question, let name):
+            Text(question).textSelection(.enabled)
+            TextField("Type “\(name)” to delete it", text: $typedName)
+                .autocorrectionDisabled()
+                .textInputAutocapitalization(.never)
+            Button("Delete for good", role: .destructive) { action.reply(name: typedName) }
+                .disabled(!action.isAskedFor(name: typedName))
             Button("Cancel", role: .cancel) { action.reply(nil) }
         case .done:
             Label("Done", systemImage: "checkmark.circle.fill").foregroundStyle(.green)

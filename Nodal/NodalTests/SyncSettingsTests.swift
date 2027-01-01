@@ -420,6 +420,107 @@ struct SlowBucket: ObjectStore {
             + "(not-synced)")
     }
 
+    /// Every window leaves it then, and nothing of it is left for a new graph with its name.
+    @Test func removesAGraph() async throws {
+        let store = try await graph("g")
+        let directory = store.directory
+        let opened = try await GraphSessions.shared.repository(for: directory)
+        let settings = await settings(store)
+        settings.removeFromThisDevice()
+        let action = try #require(settings.action)
+        try await eventually("the question") { action.phase != .running }
+        #expect(action.phase == .askingForName(
+            "g isn't synced, so this may be the only copy of it. If you go on, it is deleted for good.", name: "g"))
+        action.reply(name: "G")
+        action.reply(name: "")
+        #expect(!action.phase.isEnd && action.phase != .running)
+        #expect(LogStore.isGraph(directory))
+        action.reply(name: " g ")
+        #expect(try await end(settings) == .done)
+        #expect(!FileManager.default.fileExists(atPath: directory.path))
+        #expect(GraphSessions.shared.removal?.directory == directory.standardizedFileURL)
+        #expect(GraphSessions.shared.removal?.text == "g is removed from this device")
+        GraphSessions.shared.forgetRemoval()
+
+        _ = try await graph("g")
+        #expect(try await GraphSessions.shared.repository(for: directory) !== opened)
+    }
+
+    /// What is said first depends on who else has the graph.
+    @Test func explainsARemoval() async throws {
+        let store = try await graph("g")
+        let settings = await settings(store)
+        settings.configure(remote)
+        #expect(try await end(settings) == .done)
+        try await whileSyncing {
+            try await eventually("the first sync") { try await !store.syncState().isFirstSyncPending }
+        }
+        await settings.load().value
+        settings.removeFromThisDevice()
+        let action = try #require(settings.action)
+        #expect(action.phase == .explained && action.offersKeyCodeFirst)
+        #expect(action.explanation?.hasPrefix("Everything that isn't sent yet goes to \(remote.remote) first. ") == true)
+        #expect(action.explanation?.hasSuffix("Save its code first.") == true)
+        #expect(action.explanation?.contains("your other devices") == false)
+        #expect(action.choices.map(\.label) == ["Remove from this device"])
+        #expect(LogStore.isGraph(store.directory))
+
+        settings.action = nil
+        // Nothing is sent any more.
+        try await whileSyncing { try await GraphActions(store, context).retireThis(isForced: false) }
+        await settings.load().value
+        settings.removeFromThisDevice()
+        let retired = try #require(settings.action?.explanation)
+        #expect(retired.hasPrefix("This device is retired, so nothing more is sent to \(remote.remote). "))
+        #expect(!retired.contains("first. Then"))
+    }
+
+    /// Without the key, or before the first sync has ended, it can't promise what it can't do.
+    @Test func explainsARemovalWithoutTheKey() async throws {
+        let (store, _) = try await graphWithoutKey()
+        let settings = await settings(store)
+        settings.removeFromThisDevice()
+        let asking = try #require(settings.action)
+        try await eventually("the question") { asking.phase != .running }
+        #expect(asking.phase == .askingForName(
+            "Nothing of g has been sent to the bucket, so this may be the only copy of it. If you go on, it is "
+                + "deleted for good.", name: "g"))
+        asking.reply(nil)
+        #expect(try await end(settings) == .declined)
+
+        try await store.endFirstSync()
+        await settings.load().value
+        settings.removeFromThisDevice()
+        let action = try #require(settings.action)
+        #expect(action.phase == .explained && !action.offersKeyCodeFirst)
+        #expect(action.explanation?.hasSuffix(
+            "This device doesn't have the key. Make sure first that you have its code.") == true)
+    }
+
+    /// The button's name is that of the app.
+    @Test func refusesToRemoveADamagedGraph() async throws {
+        let store = try await graph("g")
+        let settings = await settings(store)
+        settings.configure(remote)
+        #expect(try await end(settings) == .done)
+        var db: OpaquePointer?
+        try #require(sqlite3_open(store.directory.appending(path: "graph.sqlite3").path, &db) == SQLITE_OK)
+        try #require(sqlite3_exec(db, "ALTER TABLE change RENAME TO gone", nil, nil, nil) == SQLITE_OK)
+        sqlite3_close(db)
+        await settings.load().value
+        settings.removeFromThisDevice()
+        let action = try #require(settings.action)
+        if action.phase == .explained { action.start(action.choices[0]) }
+        guard case .failed(let text) = try await end(settings) else {
+            Issue.record("\(action.phase)")
+            return
+        }
+        #expect(text.hasPrefix("g wasn't removed. Its database can't be read, so nobody can tell what is only on "
+            + "this device: "), "\(text)")
+        #expect(text.contains("“Rebuild this graph”") && text.hasSuffix("After that it can be removed"), "\(text)")
+        #expect(LogStore.isGraph(store.directory))
+    }
+
     @Test func pausesAndResumes() async throws {
         let settings = await settings(try await graph("g"))
         settings.configure(remote)

@@ -48,11 +48,11 @@ import Testing
             == "the system could not do it: Directory not empty (errno 66)")
     }
 
-    /// In the words of `ge`. No screen of the app could finish it.
+    /// In the words of `ge`.
     @Test func saysWhoFinishesRemovingAGraph() {
         #expect(GraphStoreError.inMaintenance(.removing).description
-            == "The graph is being removed from this device by a newer version of the program, "
-            + "which has to finish that; this version can't (graph-in-maintenance: removing)")
+            == "The graph is being removed from this device. The app that does this finishes it, or "
+            + "takes it back, when it starts next (graph-in-maintenance: removing)")
     }
 
     @Test func describesErrorsOfFoundation() throws {

@@ -28,10 +28,10 @@ public struct GraphActions: Sendable {
 
     // MARK: What the actions share
 
-    private func say(_ text: String) { context.output(text) }
+    func say(_ text: String) { context.output(text) }
     private func warn(_ text: String) { context.errorOutput("warning: \(text)") }
     /// Says how far it is, which the next one replaces.
-    private func progress(_ text: String) { (context.showProgress ?? context.output)(text) }
+    func progress(_ text: String) { (context.showProgress ?? context.output)(text) }
 
     private var canAsk: Bool { context.isInteractive || context.confirm != nil }
 
@@ -101,7 +101,7 @@ public struct GraphActions: Sendable {
         for stop in stops { say("\(stop)") }
     }
 
-    private var recovery: GraphRecovery {
+    var recovery: GraphRecovery {
         var recovery = GraphRecovery(store, entry: context.configuration.entry(directory: path))
         recovery.patience = context.lockPatience
         recovery.onWait = progress
@@ -646,15 +646,21 @@ public struct GraphActions: Sendable {
         }
     }
 
-    /// Has the engine do this. Unlike the other work of the engine, it ends with the command.
     private func ask(_ kind: DeviceRequest.Kind) async throws {
+        say(try await request(kind, patience: context.patience).text(of: store.directory))
+    }
+
+    /// Has the engine do this. Unlike the other work of the engine, it ends with the command.
+    func request(
+        _ kind: DeviceRequest.Kind, patience: Duration, offersForce: Bool = true
+    ) async throws -> DeviceRequest.Outcome {
         let entry = context.configuration.entry(directory: path)
         let shown = Mutex<(waiting: DeviceRequest.Waiting, time: ContinuousClock.Instant)?>(nil)
         let end = try await context.interruptible("The request was taken back, and nothing was done") {
-            () -> (text: String, isInterrupted: Bool) in
+            () -> (outcome: DeviceRequest.Outcome?, tooLate: String?) in
             do {
                 let request = try await DeviceRequest.begin(kind, store, entry: entry)
-                let outcome = try await request.run(patience: context.patience) { now in
+                let outcome = try await request.run(patience: patience) { now in
                     var kind = now
                     // Numbers alone change often.
                     (kind.unsent, kind.files) = (min(now.unsent, 1), min(now.files, 1))
@@ -664,18 +670,18 @@ public struct GraphActions: Sendable {
                         $0 = (kind, .now)
                         return true
                     }
-                    if isNews { self.progress("\(now)") }
+                    if isNews { self.progress(now.text(offersForce: offersForce)) }
                 }
-                return (outcome.text(of: store.directory), Task.isCancelled)
+                return (outcome, Task.isCancelled ? outcome.text(of: store.directory) : nil)
             } catch where Task.isCancelled && !(error is CancellationError) {
                 // Such as that the engine may be writing just now.
-                return (describe(error), true)
+                return (nil, describe(error))
             }
         }
-        if end.isInterrupted {
-            throw ServiceError.interrupted("It was too late to take the request back. \(end.text)")
+        guard let outcome = end.outcome, end.tooLate == nil else {
+            throw ServiceError.interrupted("It was too late to take the request back. \(end.tooLate ?? "")")
         }
-        say(end.text)
+        return outcome
     }
 
     // MARK: Pausing

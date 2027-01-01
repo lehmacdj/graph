@@ -53,20 +53,25 @@ extension LogStoreError {
     public static func refusedRebuild(
         of directory: String, isSynced: Bool = false, isClosed: Bool = false, because error: any Error
     ) -> any Error {
-        let reason: String
-        switch error {
-        case GraphStoreError.sqlite(let code, _, _)
-            where [1 /* SQLITE_ERROR */, 11 /* SQLITE_CORRUPT */, 26 /* SQLITE_NOTADB */]
-            .contains(code & 0xff):
-            reason = (error as? GraphStoreError)?.withoutAdvice ?? "\(error)"
-        case GraphStoreError.missingMetadata(let key): reason = "\(missingSetting(key))"
-        default: return error
-        }
+        guard let reason = damage(shownBy: error) else { return error }
         return rebuildRefused(
             because: reason,
             RebuildRefusal(
                 directory: directory, isUnfinished: false, isDamage: true, hasLostChanges: false,
                 isSynced: isSynced, canSync: false, isClosed: isClosed))
+    }
+
+    /// What is wrong if pages of a database are damaged, or tables or settings are gone. Nil for other
+    /// errors.
+    public static func damage(shownBy error: any Error) -> String? {
+        switch error {
+        case GraphStoreError.sqlite(let code, _, _)
+            where [1 /* SQLITE_ERROR */, 11 /* SQLITE_CORRUPT */, 26 /* SQLITE_NOTADB */]
+            .contains(code & 0xff):
+            (error as? GraphStoreError)?.withoutAdvice
+        case GraphStoreError.missingMetadata(let key): "\(missingSetting(key))"
+        default: nil
+        }
     }
 
     static func missingSetting(_ key: String) -> LogStoreError {

@@ -27,20 +27,25 @@ struct FileSelectorScreen: View {
     @State private var restored = false
 
     var body: some View {
-        if let location {
-            RootScreen(location: location, doSelectFile: initiateFileSelection)
-        } else {
-            GraphPickerView(
-                openFolder: openFolder,
-                openAppGraph: open(appGraph:),
-                openJoined: open(joined:)
-            )
-            .onAppear(perform: restore)
-            .fileImporter(
-                isPresented: $presentingFileImporter,
-                allowedContentTypes: [.folder],
-                onCompletion: setFileURL
-            )
+        Group {
+            if let location {
+                RootScreen(location: location, doSelectFile: initiateFileSelection)
+            } else {
+                GraphPickerView(
+                    openFolder: openFolder,
+                    openAppGraph: open(appGraph:),
+                    openJoined: open(joined:)
+                )
+                .onAppear(perform: restore)
+                .fileImporter(
+                    isPresented: $presentingFileImporter,
+                    allowedContentTypes: [.folder],
+                    onCompletion: setFileURL
+                )
+            }
+        }
+        .onChange(of: GraphSessions.shared.removal) { _, removal in
+            if let removal, location?.url.standardizedFileURL == removal.directory { initiateFileSelection() }
         }
     }
 
@@ -167,6 +172,7 @@ private struct GraphPickerView: View {
     var body: some View {
         NavigationStack {
             List {
+                removals
                 if !unfinishedJoins.isEmpty { unfinished }
                 #if !targetEnvironment(macCatalyst)
                 Section {
@@ -220,6 +226,22 @@ private struct GraphPickerView: View {
                     describe(error), of: URL(filePath: entry.directory, directoryHint: .isDirectory))
             }
             look()
+        }
+    }
+
+    /// What came of removing graphs from this device.
+    @ViewBuilder private var removals: some View {
+        let sessions = GraphSessions.shared
+        if let removal = sessions.removal {
+            Section {
+                Text(removal.text).textSelection(.enabled)
+                Button("OK", action: sessions.forgetRemoval)
+            }
+        }
+        if !sessions.removalProblems.isEmpty {
+            Section("Graphs that aren't deleted yet") {
+                ForEach(sessions.removalProblems, id: \.self) { Text($0).textSelection(.enabled) }
+            }
         }
     }
 

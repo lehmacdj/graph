@@ -1484,12 +1484,12 @@ spec_sqliteGraph = againIfGeIsKilled do
         >>= ( `shouldSatisfy`
                 (warning "gets back what the bucket has of them, or says what helps" `isSuffixOf`)
             )
-  it "refuses a graph that a newer program removes from this device, also to read it" $
+  it "refuses a graph that the app removes from this device, also to read it" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
           removing =
-            "the graph is being removed from this device by a newer version of the program,"
-              <> " which has to finish that; this version can't (graph-in-maintenance: removing)\n"
+            "the graph is being removed from this device. The app that does this finishes it, or takes it"
+              <> " back, when it starts next (graph-in-maintenance: removing)\n"
       _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
       withLogGraph "ge test" (pure ()) dir \g ->
         execute g.database "INSERT INTO meta VALUES ('maintenance', 'removing')" []

@@ -37,6 +37,8 @@ public struct ServiceContext: Sendable {
     /// Asks a question before something is done, and returns the index of the choice that the user
     /// made, or nil for none of them. nil: `readLine` asks for a yes, which is the first.
     public var confirm: (@Sendable (_ text: String, _ choices: [String]) async -> Int?)?
+    /// Asks before something is lost for good. The user agrees by typing the name. nil: nobody can agree.
+    public var confirmByName: (@Sendable (_ text: String, _ name: String) async -> Bool)?
     /// Gets how far an action is, in place of what it got before. nil: it goes to the output.
     public var showProgress: (@Sendable (String) -> Void)?
     /// Whether SIGINT and the like cut short what an action waits for. Otherwise only a

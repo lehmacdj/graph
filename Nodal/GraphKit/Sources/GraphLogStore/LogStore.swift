@@ -273,7 +273,7 @@ public actor LogStore {
     }
 
     /// Whether the database is what an interrupted creation left.
-    private static func isEmpty(_ db: SQLiteConnection) throws -> Bool {
+    static func isEmpty(_ db: SQLiteConnection) throws -> Bool {
         try db.row("SELECT 1 FROM sqlite_schema LIMIT 1") == nil
             && db.row("PRAGMA user_version")?.int(0) == 0
     }

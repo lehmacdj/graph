@@ -29,6 +29,8 @@ final class SyncAction: Identifiable {
         case explained
         case running
         case asking(String, choices: [String])
+        /// The user has to type this name to go on.
+        case askingForName(String, name: String)
         case done
         /// The user ended the wait, and this says what goes on.
         case interrupted(String)
@@ -38,7 +40,7 @@ final class SyncAction: Identifiable {
 
         var isEnd: Bool {
             switch self {
-            case .explained, .running, .asking: false
+            case .explained, .running, .asking, .askingForName: false
             case .done, .interrupted, .failed, .declined: true
             }
         }
@@ -51,6 +53,8 @@ final class SyncAction: Identifiable {
     /// Whether it ends with the offer to show the key code, as when a graph is first synced
     /// (docs/storage-sync/encryption.md).
     let offersKeyCode: Bool
+    /// Whether it offers that before it begins, since the code can be all that is left.
+    let offersKeyCodeFirst: Bool
 
     private(set) var phase = Phase.explained
     /// How far it is.
@@ -70,12 +74,13 @@ final class SyncAction: Identifiable {
 
     init(
         _ title: String, in settings: SyncSettings, explanation: String? = nil,
-        offersKeyCode: Bool = false, choices: [Choice]
+        offersKeyCode: Bool = false, offersKeyCodeFirst: Bool = false, choices: [Choice]
     ) {
         self.title = title
         self.settings = settings
         self.explanation = explanation
         self.offersKeyCode = offersKeyCode
+        self.offersKeyCodeFirst = offersKeyCodeFirst
         self.choices = choices
     }
 
@@ -92,7 +97,10 @@ final class SyncAction: Identifiable {
         context.configuration.onWait = {
             event.yield(.progress("Waiting until another program has changed the configuration…"))
         }
-        context.confirm = { [weak self] in await self?.ask(adapted($0), $1) }
+        context.confirm = { [weak self] in await self?.ask(.asking(adapted($0), choices: $1)) }
+        context.confirmByName = { [weak self] in
+            await self?.ask(.askingForName(adapted($0), name: $1)) != nil
+        }
         context.handlesSignals = false
         context.advice = .app
         let actions = GraphActions(settings.store, context)
@@ -129,9 +137,9 @@ final class SyncAction: Identifiable {
         }
     }
 
-    private func ask(_ text: String, _ choices: [String]) async -> Int? {
+    private func ask(_ question: Phase) async -> Int? {
         if Task.isCancelled || isStopping { return nil }
-        phase = .asking(text, choices: choices)
+        phase = question
         return await withCheckedContinuation { answer = $0 }
     }
 
@@ -142,6 +150,15 @@ final class SyncAction: Identifiable {
         self.answer = nil
         phase = .running
         answer.resume(returning: choice)
+    }
+
+    /// Answers the question of the phase `askingForName`. Another name than the one asked for is no answer.
+    func reply(name: String) { if isAskedFor(name: name) { reply(0) } }
+
+    func isAskedFor(name typed: String) -> Bool {
+        guard case .askingForName(_, let name) = phase else { return false }
+        return typed.trimmingCharacters(in: .whitespacesAndNewlines)
+            == name.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     /// Ends the wait. The action says what goes on without it, or that it is too late.

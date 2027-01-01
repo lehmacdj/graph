@@ -39,6 +39,7 @@ Features that might be built after version 1. Nothing here is a rule or a decisi
 - **A new key for a graph** (rotation). Version 1 repairs what has another key id as damage, so it would need new paths in the bucket.
 - **A single sync from `ge`** without the service.
 - **Checking a graph on the iPhone.** The full check (`ge fsck`) exists only on the Mac, for the Mac's copy. The sync settings of the app could offer "Check this graph".
+- **Removing an unreadable graph that was never synced** from an iPhone or iPad. It can't be rebuilt from a bucket, and the cleaning after an interruption takes the graph's id and the mark only from its database.
 - **Log exports:** the changes of a graph in plain files, as a backup that is smaller than a copy and can be read without the database.
 - **Entering a key code in `ge`.**
 

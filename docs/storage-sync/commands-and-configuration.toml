@@ -83,7 +83,7 @@ section = "how-ge-behaves"
 text = "nothing opens it any more but `ge backup`, and `fsck` as the only command"
 ge = [
   "cli/src/DAL/Log/StoreSpec.hs#doesn't open a graph that is being removed",
-  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses a graph that a newer program removes from this device, also to read it",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses a graph that the app removes from this device, also to read it",
   "cli/src/Executable/GraphEditor/BackupSpec.hs#copies a graph that the app removes, without the mark that says so",
   "cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#a graph in maintenance: ",
 ]
@@ -704,66 +704,189 @@ ge = "-"
 [[rule]]
 section = "settings-in-the-app"
 text = "A graph of node files has no such action"
+app = [
+  "Nodal/NodalTests/Tests.swift#onlySQLiteGraphsHaveSyncSettings",
+]
 ge = "-"
-gap = "The app has no action yet that deletes a graph."
+
+[[rule]]
+section = "settings-in-the-app"
+text = "If no other device syncs the graph, it says that only the key can read what the bucket has, and offers the key code, or says that this device lacks the key."
+app = [
+  "Nodal/NodalTests/SyncSettingsTests.swift#explainsARemoval",
+  "Nodal/NodalTests/SyncSettingsTests.swift#explainsARemovalWithoutTheKey",
+]
+ge = "-"
 
 [[rule]]
 section = "settings-in-the-app"
 text = "so every change and file is sent first (see Retiring, pausing and rejoining: Retiring this device), and deletes the local copy"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#removesASyncedGraph",
+]
 ge = "-"
-gap = "The app has no action yet that deletes a graph."
 
 [[rule]]
 section = "settings-in-the-app"
 text = "it says how many changes and files are only on this device, and asks a second time"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#asksBeforeItLosesWhatIsntSent",
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#asksAgainIfMoreIsOnlyHere",
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#asksBeforeItLosesAFile",
+]
 ge = "-"
-gap = "The app has no action yet that deletes a graph."
 
 [[rule]]
 section = "settings-in-the-app"
 text = "Changes that a complete listing didn't find in the bucket (`missing_changes`) and that this device holds count too"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#countsWhatTheBucketHasLost",
+]
 ge = "-"
-gap = "The app has no action yet that deletes a graph."
+
+[[rule]]
+section = "settings-in-the-app"
+text = "It also asks if nothing confirms that the bucket has everything"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#doubtsAnEarlierRetirement",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "it says that they do, and that it can be retired from one of them"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#asksBeforeItLosesWhatIsntSent",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "If the graph stays although this device was retired, since the user declined or the deletion failed, the app says that it no longer syncs and how it rejoins."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#saysThatARetiredGraphStays",
+]
+ge = "-"
 
 [[rule]]
 section = "settings-in-the-app"
 text = "the user types the graph's name"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#asksForTheNameOfALocalGraph",
+  "Nodal/NodalTests/SyncSettingsTests.swift#removesAGraph",
+]
 ge = "-"
-gap = "The app has no action yet that deletes a graph."
 
 [[rule]]
 section = "settings-in-the-app"
 text = "it looks once more that nothing was added since the question, and sets `maintenance = 'removing'`"
-gap = "The app has no action yet that deletes a graph."
-
-[[rule]]
-section = "settings-in-the-app"
-text = "it finishes at its next start, but only what its note names, and only if that is still the same directory"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#asksAgainIfMoreIsOnlyHere",
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#anOpenGraphWritesNothingMore",
+]
 ge = "-"
-gap = "The app has no action yet that deletes a graph."
 
 [[rule]]
 section = "settings-in-the-app"
-text = "A graph marked `removing` without such a note, for example a restored copy, is never deleted"
-gap = "The app has no action yet that deletes a graph."
-
-[[rule]]
-section = "settings-in-the-app"
-text = "It deletes only the files of the graph."
+text = "so its `maintenance` stays `joining`"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#takesBackWhatHasOnlyBegun",
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#finishesWhatCantBeTakenBack",
+]
 ge = "-"
-gap = "The app has no action yet that deletes a graph."
+
+[[rule]]
+section = "settings-in-the-app"
+text = "It deletes only the files of the graph, by their names and kinds."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#keepsOtherFiles",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "the next start of the app takes it back"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#takesBackWhatHasOnlyBegun",
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#keepsWhatMayBeSomethingElse",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "the next start finishes it"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#finishesWhatCantBeTakenBack",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "It deletes a directory only if its name is such a hidden one, and if the database in it has the graph's id of that name and is marked `removing` or `joining`."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#keepsWhatMayBeSomethingElse",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "Without a database, it removes the directory only if that is empty."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#keepsWhatMayBeSomethingElse",
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#finishesWhatCantBeTakenBack",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "If the entry can't be removed then, the graph is deleted all the same."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#deletesTheGraphAlthoughItsEntryStays",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "it removes each entry with the mark of a removal whose directory is gone, whatever graph it names"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#removesAnEntryThatNamesAnotherGraph",
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#finishesWhatCantBeTakenBack",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "isn't removed, as nobody can tell what is only in it. If it has an entry, the app names \"Rebuild this graph\""
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#refusesWhatCantBeRead",
+  "Nodal/NodalTests/SyncSettingsTests.swift#refusesToRemoveADamagedGraph",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "If this device is retired already, it says that nothing more is sent."
+app = [
+  "Nodal/NodalTests/SyncSettingsTests.swift#explainsARemoval",
+]
+ge = "-"
 
 [[rule]]
 section = "settings-in-the-app"
 text = "the graph's key in the iCloud Keychain, which the other devices need, and the credentials of the bucket"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#removesASyncedGraph",
+]
 ge = "-"
-gap = "The app has no action yet that deletes a graph."
+gap = "The test looks only at the key."
 
 [[rule]]
 section = "settings-in-the-app"
 text = "while the graph is paused, a move or a merge waits or a recovery has a mark, and names what ends them"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#refusesWhileSomethingElseWaits",
+]
 ge = "-"
-gap = "The app has no action yet that deletes a graph."
 
 [[rule]]
 section = "settings-in-the-app"

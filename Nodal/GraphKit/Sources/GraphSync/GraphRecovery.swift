@@ -211,7 +211,7 @@ public struct GraphRecovery: Sendable {
         } catch {
             failure = error
         }
-        if hasEntry {
+        if hasEntry, kind != .removal || failure != nil {
             do {
                 // In a task of its own, since this one may be cancelled.
                 try await Task {
@@ -223,6 +223,15 @@ public struct GraphRecovery: Sendable {
             }
         }
         if let failure { throw failure }
+    }
+
+    /// Takes the graph from this device. `step` has to remove the entry too. Unless it throws, the
+    /// mark isn't taken back.
+    package func remove(_ step: () async throws -> Void) async throws {
+        try await withGraph(for: .removal) {
+            try await entry.read()?.checkNothingWaits(store.directory)
+            try await step()
+        }
     }
 
     /// - Parameter isPausing: whether the user's pause stays if it takes too long.

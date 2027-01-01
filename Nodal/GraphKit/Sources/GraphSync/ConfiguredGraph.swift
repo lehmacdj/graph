@@ -156,6 +156,8 @@ public struct RecoveryMark: Codable, Sendable, Equatable {
         public static let rebuild = Kind(rawValue: "rebuild")
         public static let merge = Kind(rawValue: "merge")
         public static let move = Kind(rawValue: "move")
+        /// The graph is being removed from this device.
+        public static let removal = Kind(rawValue: "removal")
     }
 
     public let id: String

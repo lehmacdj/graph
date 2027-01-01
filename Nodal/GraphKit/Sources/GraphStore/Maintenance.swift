@@ -6,7 +6,6 @@ public enum Maintenance: String, Sendable, Equatable {
     case rebuilding
     /// A program migrates the schema.
     case migrating
-    /// The graph is being deleted from this device. Nobody can open it any more. The format has
-    /// this state, but no program sets it yet.
+    /// The graph is being deleted from this device. Nobody can open it any more.
     case removing
 }

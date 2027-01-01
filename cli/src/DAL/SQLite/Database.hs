@@ -311,8 +311,8 @@ inMaintenance maintenance percent = case maintenance of
         <> " (graph-in-maintenance: rebuilding)"
   "removing" ->
     OtherError $
-      "the graph is being removed from this device by a newer version of the program,"
-        <> " which has to finish that; this version can't (graph-in-maintenance: removing)"
+      "the graph is being removed from this device. The app that does this finishes it, or takes it"
+        <> " back, when it starts next (graph-in-maintenance: removing)"
   what ->
     OtherError $
       "the graph is being changed by the sync service ("

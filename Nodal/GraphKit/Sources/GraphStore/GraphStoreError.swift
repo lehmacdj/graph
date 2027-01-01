@@ -100,8 +100,8 @@ public enum GraphStoreError: Error, Equatable, CustomStringConvertible, Localize
             return "This device is still reading the graph's history, and can change it "
                 + "when that is done (graph-in-maintenance: joining)"
         case .inMaintenance(.removing):
-            return "The graph is being removed from this device by a newer version of the program, "
-                + "which has to finish that; this version can't (graph-in-maintenance: removing)"
+            return "The graph is being removed from this device. The app that does this finishes it, or "
+                + "takes it back, when it starts next (graph-in-maintenance: removing)"
         case .inMaintenance(let what):
             return "The graph is being changed by the sync service (\(what.rawValue)); "
                 + "try again shortly (graph-in-maintenance: \(what.rawValue))"

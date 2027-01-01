@@ -129,7 +129,10 @@ public actor DeviceRequest {
         /// What went wrong. The engine goes on trying.
         public var problem: String?
 
-        public var description: String {
+        public var description: String { text(offersForce: true) }
+
+        /// - Parameter offersForce: whether to say what wouldn't wait.
+        package func text(offersForce: Bool) -> String {
             let text = if hasAsked {
                 "Waiting for the sync service"
             } else if isFirstSyncPending {
@@ -137,11 +140,13 @@ public actor DeviceRequest {
             } else if isRepairing {
                 isForced
                     ? "Waiting until the repair of the bucket knows what is missing there"
-                    : "Waiting for the repair of the bucket to end, which can take long. --force "
-                        + "doesn't wait for that, and what the repair hasn't sent stays only here"
+                    : "Waiting for the repair of the bucket to end, which can take long"
+                        + (offersForce
+                            ? ". --force doesn't wait for that, and what the repair hasn't sent stays only here"
+                            : "")
             } else if isListing {
                 "Waiting for a listing of the whole bucket, which shows whether it lacks anything "
-                    + "that this device holds. --force doesn't wait for that"
+                    + "that this device holds" + (offersForce ? ". --force doesn't wait for that" : "")
             } else {
                 "\(DeviceRequest.unsent(unsent, files) ?? "0 changes are") still to be sent"
             }
@@ -170,7 +175,7 @@ public actor DeviceRequest {
     }
 
     /// The beginning of a sentence, or nil without any.
-    static func unsent(_ changes: Int, _ files: Int) -> String? {
+    package static func unsent(_ changes: Int, _ files: Int) -> String? {
         let parts = [(changes, "change"), (files, "file")].filter { $0.0 > 0 }
         if parts.isEmpty { return nil }
         return parts.map { "\($0) \($1)\($0 == 1 ? "" : "s")" }.joined(separator: " and ")
@@ -288,11 +293,10 @@ public actor DeviceRequest {
             return .retired(label: try await store.label(of: device))
         case .retireThis(let isForced):
             guard state.isRetired else { return nil }
+            let here = try await store.onlyHere()
             return .retiredThis(Left(
-                unsent: try await store.exactUnsentCount(),
-                missing: try await store.missingChangesHeld(),
-                files: try await store.returnedFiles().count, isRepairing: state.repair != nil,
-                hasLost: try await store.hasLostChanges(),
+                unsent: here.unsent, missing: here.missing, files: here.files,
+                isRepairing: here.isRepairing, hasLost: here.hasLost,
                 check: state.maintenance == .joining ? .joining
                     : !hasAsked ? .byAnother : isForced ? .forced : .listed,
                 marksError: marksError, remote: state.remote))

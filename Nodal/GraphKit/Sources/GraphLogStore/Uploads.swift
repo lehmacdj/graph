@@ -263,15 +263,6 @@ extension LogStore {
 
     private static let logger = Logger(subsystem: "io.github.lehmacdj.graph", category: "log")
 
-    /// How many aren't sent, for whoever could give up the graph's directory by the answer. This
-    /// reads the whole table.
-    public func exactUnsentCount() throws -> Int {
-        try read {
-            Int(try db.row(
-                "SELECT count(*) FROM change NOT INDEXED WHERE \(isUnsentAnywhere())")!.int(0))
-        }
-    }
-
     /// Marks in the table and the index what either says isn't sent. Without this, the engine
     /// never sends what the index lacks.
     ///

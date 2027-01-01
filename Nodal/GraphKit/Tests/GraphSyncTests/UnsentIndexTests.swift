@@ -259,7 +259,7 @@ extension LogStore {
     @Test(arguments: [1, 2]) func markOfAChangeThatIsOnlyNamed(mark: Int) async throws {
         let (a, _, edits) = try await edited(World())
         try await a.store.name(1_000_000, mark: mark)
-        #expect(try await a.store.exactUnsentCount() == edits.count)
+        #expect(try await a.store.onlyHere().unsent == edits.count)
         try await a.store.mendUnsentMarks()
         #expect(try await a.store.unsentIDs() == edits)
         #expect(try await a.store.unsentInIndex() == a.store.unsentInTable())
@@ -322,7 +322,7 @@ extension LogStore {
         let (a, b, edits) = try await edited(world, damage)
         try await a.store.avoidUnsentIndex()
         #expect(try await a.store.syncStatus().unsent == damage.count)
-        #expect(try await a.store.exactUnsentCount() == damage.count)
+        #expect(try await a.store.onlyHere().unsent == damage.count)
         #expect(try await a.perform(.retireThis(isForced: false)) == .retiredThis(unsent: 0))
         try await expectSent(edits, from: a, to: b)
     }
@@ -334,7 +334,7 @@ extension LogStore {
         let (a, b, edits) = try await edited(world)
         try await a.store.replaceUnsentIndex(other)
         #expect(try await a.store.syncStatus().unsent == 3)
-        #expect(try await a.store.exactUnsentCount() == 3)
+        #expect(try await a.store.onlyHere().unsent == 3)
         try await a.store.requestRepair()
         for _ in 0..<5 where try await a.store.syncState().repair != nil {
             #expect(try await a.cycle()?.error == nil)

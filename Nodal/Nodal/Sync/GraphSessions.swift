@@ -46,6 +46,23 @@ final class GraphSessions {
         openings[key, default: 0] += 1
     }
 
+    /// What the user is to know of the last graph that was removed from this device.
+    struct Removal: Equatable {
+        let directory: URL
+        let text: String
+    }
+    private(set) var removal: Removal?
+    /// What the user is to know of the removals that the app's last end interrupted.
+    var removalProblems: [String] = []
+
+    /// Has every window close the graph that was in `directory`. A new one can take its name.
+    func remove(_ directory: URL, saying text: String) {
+        reopen(directory)
+        removal = Removal(directory: directory.standardizedFileURL, text: text)
+    }
+
+    func forgetRemoval() { removal = nil }
+
     /// Changes when the graph in `directory` has to be opened again.
     func opening(of directory: URL) -> Int { openings[directory.standardizedFileURL, default: 0] }
 }

@@ -142,10 +142,15 @@ final class EmbeddedSync {
         let context = ServiceContext.app
         service = EmbeddedService(
             configuration: context.configuration, keys: context.keys, credentials: context.credentials,
-            options: .app, deviceName: { [name = DeviceName.system] in DeviceName.chosen ?? name },
+            options: .app, graphs: AppGraphs.directory, deviceName: { [name = DeviceName.system] in DeviceName.chosen ?? name },
             program: "Nodal\(version.map { " \($0)" } ?? ""), \(device.systemName) \(device.systemVersion)",
             conditions: context.conditions)
-        service.finishInterrupted()
+        let finished = service.finishInterrupted()
+        Task { [service] in
+            await finished.value
+            service.removals.takenBack.forEach(GraphSessions.shared.reopen)
+            GraphSessions.shared.removalProblems = service.removals.problems
+        }
     }
 
     func start() { service.start() }

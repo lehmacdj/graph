@@ -54,11 +54,14 @@ struct SyncScreen: View {
                         }
                     }
                     RecoverySection(settings: settings, isSynced: details.isSynced, details: details)
+                    removeSection
                 case .failed(let error):
                     Text("Can't read the sync settings: \(settings.adapted(describe(error)))")
                         .foregroundStyle(.red)
                     RecoverySection(
                         settings: settings, isSynced: settings.status.state?.isSynced == true, details: nil)
+                    // It says what helps.
+                    removeSection
                 }
             }
             .navigationTitle("Sync settings")
@@ -376,6 +379,16 @@ private struct KeysSection: View {
                     """)
             }
         }
+    }
+}
+
+extension SyncScreen {
+    @ViewBuilder private var removeSection: some View {
+        #if !targetEnvironment(macCatalyst)
+        Section {
+            Button("Remove from this device", role: .destructive) { settings.removeFromThisDevice() }
+        }
+        #endif
     }
 }
 

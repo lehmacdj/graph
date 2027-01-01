@@ -7,7 +7,9 @@
 
 @testable import Nodal
 import Foundation
+import GraphLogStore
 import enum GraphStore.GraphStoreError
+import SwiftUI
 import Testing
 
 @Test(
@@ -135,6 +137,28 @@ private func firstValue<T: Sendable>(
     let vm = GraphRepositoryNodeVM(nid: parent, graphRepository: repository)
     await #expect(throws: FilesystemGraphRepository.ReadOnly.self) { try await vm.forceRemove() }
     #expect(FileManager.default.fileExists(atPath: directory.appending(metaPathFor: parent).path))
+}
+
+/// The button that deletes a graph is in the sync settings, and only their item leads there.
+@MainActor @Test(arguments: [false, true]) func onlySQLiteGraphsHaveSyncSettings(isSQLite: Bool) async throws {
+    var location = GraphLocation.folder(try await nodeFileGraphWithAMissingChild().directory)
+    if isSQLite {
+        let directory = FileManager.default.temporaryDirectory.appending(path: "RootScreenTests-\(UUID().uuidString)")
+        _ = try LogStore.create(at: directory, options: .app)
+        location = .appGraph(directory)
+    }
+    let host = UIHostingController(rootView: RootScreen(location: location) {})
+    let window = try await makeWindow()
+    window.rootViewController = host
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    func bar(_ controller: UIViewController) -> UINavigationItem? {
+        (controller as? UINavigationController)?.topViewController?.navigationItem
+            ?? controller.children.lazy.compactMap(bar).first
+    }
+    try await eventually("the items of the first node") { bar(host)?.trailingItemGroups.isEmpty == false }
+    // Beside the one that leads to the list of graphs.
+    #expect(bar(host)?.leadingItemGroups.count == (isSQLite ? 2 : 1))
 }
 
 /// Any label of an edge from a tag node counts as membership, and one with a text stays a backlink.

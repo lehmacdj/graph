@@ -9,6 +9,7 @@ import Foundation
 import GraphLogStore
 import GraphStore
 import GraphSync
+import Synchronization
 import SyncService
 
 /// The sync settings of an open graph (docs/storage-sync/commands-and-configuration.md, Settings
@@ -54,6 +55,8 @@ final class SyncSettings: Identifiable {
 
     /// Called when the graph has become another one, so that it has to be opened again.
     @ObservationIgnored private let onNewGraph: @MainActor (URL) -> Void
+    /// Called with what came of it when the graph was removed from this device.
+    @ObservationIgnored private let onRemoved: @MainActor (URL, String) -> Void
     @ObservationIgnored private let startService: @MainActor () async -> String?
     @ObservationIgnored private var loading: Task<Void, Never>?
     @ObservationIgnored private var mustLoadAgain = false
@@ -70,11 +73,13 @@ final class SyncSettings: Identifiable {
     init(
         store: LogStore, context: ServiceContext = .app,
         onNewGraph: @escaping @MainActor (URL) -> Void = { GraphSessions.shared.reopen($0) },
-        startService: @escaping @MainActor () async -> String? = SyncServiceStart.turnOn
+        startService: @escaping @MainActor () async -> String? = SyncServiceStart.turnOn,
+        onRemoved: @escaping @MainActor (URL, String) -> Void = { GraphSessions.shared.remove($0, saying: $1) }
     ) {
         self.store = store
         self.context = context
         self.onNewGraph = onNewGraph
+        self.onRemoved = onRemoved
         self.startService = startService
         status = Self.status(of: store, context, onNewGraph)
     }
@@ -242,11 +247,12 @@ final class SyncSettings: Identifiable {
     @discardableResult
     func begin(
         _ title: String, explanation: String? = nil, offersKeyCode: Bool = false,
-        _ choices: SyncAction.Choice...
+        offersKeyCodeFirst: Bool = false, _ choices: SyncAction.Choice...
     ) -> SyncAction {
         if let action, !action.phase.isEnd { return action }
         let action = SyncAction(
-            title, in: self, explanation: explanation, offersKeyCode: offersKeyCode, choices: choices)
+            title, in: self, explanation: explanation, offersKeyCode: offersKeyCode,
+            offersKeyCodeFirst: offersKeyCodeFirst, choices: choices)
         self.action = action
         if explanation == nil { action.start(choices[0]) }
         return action
@@ -358,6 +364,47 @@ final class SyncSettings: Identifiable {
                 Nothing is lost, and nothing is sent. The graph can't be changed until it is done.
                 """,
             .init(label: "Rebuild this graph") { try await $0.rebuild() })
+    }
+
+    /// Deletes the graph here once the bucket has all of it. Otherwise it asks by itself, as it does for
+    /// one that isn't synced.
+    func removeFromThisDevice() {
+        let details = details.loaded, text = Mutex("")
+        let remove = SyncAction.Choice(label: "Remove from this device", isDestructive: true) {
+            let said = try await $0.remove()
+            text.withLock { $0 = said }
+        } next: { [adapted, onRemoved, directory = store.directory] in
+            onRemoved(directory, adapted(text.withLock { $0 }))
+            return nil
+        }
+        guard let details, details.isSynced, !details.state.isFirstSyncPending else {
+            begin("Remove from this device", remove)
+            return
+        }
+        let bucket = details.remote.map { "\($0.remote)" } ?? "the bucket"
+        let isLast = !details.status.devices.contains { !$0.isOwn && $0.record.retired == nil }
+        let hasKey = details.state.key != nil && !details.isKeyNeeded
+        let keepers = isLast ? "The bucket keeps" : "The bucket and your other devices keep"
+        var explanation = details.state.isRetired
+            ? """
+                This device is retired, so nothing more is sent to \(bucket). \(name) is deleted from this \
+                device. \(keepers) what was sent, and you can join the graph again.
+                """
+            : """
+                Everything that isn't sent yet goes to \(bucket) first. Then \(name) is deleted from this \
+                device. \(keepers) it, and you can join it again. If the graph has moved to another bucket, \
+                move this device there first.
+                """
+        if isLast {
+            explanation += "\n\n" + """
+                No other device syncs this graph. After this only the bucket has it, and only its key can read \
+                it. 
+                """ + (hasKey
+                    ? "The key stays in the Keychain. Save its code first."
+                    : "This device doesn't have the key. Make sure first that you have its code.")
+        }
+        begin(
+            "Remove from this device", explanation: explanation, offersKeyCodeFirst: isLast && hasKey, remove)
     }
 
     /// Gets the graph's key from its code, for a device that lacks it.

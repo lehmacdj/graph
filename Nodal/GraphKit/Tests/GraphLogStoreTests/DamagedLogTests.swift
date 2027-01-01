@@ -441,7 +441,7 @@ import Testing
         for (name, read) in [
             ("unsentChanges", { _ = try await store.unsentChanges() }),
             ("syncStatus", { _ = try await store.syncStatus() }),
-            ("exactUnsentCount", { _ = try await store.exactUnsentCount() }),
+            ("onlyHere", { _ = try await store.onlyHere() }),
             ("mendUnsentMarks", { try await store.mendUnsentMarks() }),
         ] as [(String, () async throws -> Void)] {
             await #expect("\(name)") {

@@ -17,11 +17,17 @@ public final class EmbeddedService {
     /// Whether what those still do is to be cut short.
     private var isHurried = false
     private var running: (end: AsyncStream<Void>.Continuation, task: Task<Void, Never>)?
+    private let graphs: URL?
+    /// The graphs that can be used again since their removal was interrupted, and what the user has to
+    /// know of other ones. Once `finishInterrupted` has ended.
+    public private(set) var removals: (takenBack: [URL], problems: [String]) = ([], [])
 
+    /// - Parameter graphs: the folder of the app's graphs, which it can remove.
     /// - Parameter program: with the system, only to be shown, such as "Nodal 1.0, iOS 27.1".
     public convenience init(
         configuration: ConfigurationFile, keys: any GraphKeyStore, credentials: any CredentialStore,
-        options: LogStore.Options, deviceName: @escaping @Sendable () -> String, program: String,
+        options: LogStore.Options, graphs: URL? = nil,
+        deviceName: @escaping @Sendable () -> String, program: String,
         conditions: (@Sendable () -> AsyncStream<DeviceConditions>)? = nil
     ) {
         var context = ServiceContext(
@@ -31,11 +37,12 @@ public final class EmbeddedService {
         context.deviceName = deviceName
         context.program = program
         context.conditions = conditions
-        self.init(context: context)
+        self.init(context: context, graphs: graphs)
     }
 
-    init(context: ServiceContext) {
+    init(context: ServiceContext, graphs: URL? = nil) {
         self.context = context
+        self.graphs = graphs
         self.context.leavesOutGaps = false
     }
 
@@ -48,12 +55,13 @@ public final class EmbeddedService {
         return task
     }
 
-    /// Removes the marks of recoveries that were interrupted when the app ended. Only for the
-    /// app's start, since later a mark can be that of a recovery which still runs. The user's
-    /// pause stays.
+    /// Ends the removals and removes the marks of recoveries that were interrupted when the app ended.
+    /// Only for the app's start, since later one of them can still run. The user's pause stays.
     @discardableResult
     public func finishInterrupted() -> Task<Void, Never> {
         enqueue { [self] in
+            if let graphs { removals = await Self.endRemovals(in: graphs, context) }
+            for problem in removals.problems { logger.error("\(problem, privacy: .public)") }
             for entry in (try? context.configuration.load().graphs) ?? [] where !entry.recoveries.isEmpty {
                 let path = entry.directory
                 do {
@@ -67,6 +75,12 @@ public final class EmbeddedService {
                 }
             }
         }
+    }
+
+    @concurrent private nonisolated static func endRemovals(
+        in graphs: URL, _ context: ServiceContext
+    ) async -> (takenBack: [URL], problems: [String]) {
+        await context.endRemovals(in: graphs)
     }
 
     @concurrent private nonisolated static func finishInterrupted(

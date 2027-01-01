@@ -1,0 +1,544 @@
+import Foundation
+import GraphEncryption
+@testable import GraphLogStore
+import GraphStore
+import GraphSync
+@testable import SyncService
+import Synchronization
+import Testing
+
+@Suite struct RemoveGraphTests {
+    /// What a user is asked, and types the name to.
+    private final class Questions: Sendable {
+        private let asked = Mutex<[String]>([])
+        private let answer: @Sendable (Int) async -> Bool
+
+        /// - Parameter answer: gets how many were asked before.
+        init(_ answer: @escaping @Sendable (Int) async -> Bool = { _ in true }) { self.answer = answer }
+
+        var texts: [String] { asked.withLock { $0 } }
+        func ask(_ text: String) async -> Bool {
+            await answer(asked.withLock {
+                $0.append(text)
+                return $0.count - 1
+            })
+        }
+    }
+
+    private func remove(
+        from mac: Mac, _ questions: Questions = .init(), onProgress: @escaping @Sendable (String) -> Void = { _ in }
+    ) async throws -> String {
+        var context = mac.context
+        context.showProgress = onProgress
+        context.confirmByName = { text, name in
+            #expect(name == "g")
+            return await questions.ask(text)
+        }
+        return try await GraphActions(mac.store("g"), context).remove()
+    }
+
+    /// A graph that has sent everything.
+    private func synced(
+        patience: Duration = .seconds(100), lockPatience: Duration? = nil
+    ) async throws -> (Mac, LogStore) {
+        let mac = Mac {
+            $0.patience = patience
+            if let lockPatience { $0.lockPatience = lockPatience }
+        }
+        let store = try await mac.create("g")
+        #expect(try await mac.run(["add", "g"] + mac.remote).status == 0)
+        try await mac.whileServing {
+            try await eventually { try await store.syncStatus().isEverythingSent }
+        }
+        #expect(try await store.onlyHere().isNothing)
+        return (mac, store)
+    }
+
+    private func addFile(_ content: String, to store: LogStore) async throws {
+        let data = try store.content(Data(String(repeating: content, count: 1_000).utf8))
+        try await store.write { try $0.setData(data, of: $0.createNode()) }
+    }
+
+    /// The folders that a removal has left.
+    private func hidden(_ mac: Mac) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: mac.root.path).filter { $0.hasPrefix(".removed-") }
+    }
+
+    private func markEntry(_ mac: Mac) throws {
+        var graph = try mac.configuration.load().graphs[0].graph
+        graph.recoveries = [.init(.removal)]
+        let entry = GraphConfiguration(directory: mac.path("g"), graph)
+        try mac.configuration.change { $0.graphs = [entry] }
+    }
+
+    private func isThere(_ path: String) -> Bool { access(path, F_OK) == 0 }
+
+    /// What the app does first when it starts.
+    @MainActor private func startAgain(_ mac: Mac) async -> (takenBack: [URL], problems: [String]) {
+        let service = EmbeddedService(context: mac.context, graphs: mac.root)
+        await service.finishInterrupted().value
+        return service.removals
+    }
+
+    // MARK: Removing
+
+    /// Nothing is asked then. The other device learns of it, and a new join gets all of it again.
+    @Test func removesASyncedGraph() async throws {
+        let (mac, store) = try await synced()
+        let other = Mac(bucketOf: mac)
+        let (graph, device) = (try await store.graphID(), try await store.deviceID())
+        let questions = Questions()
+        let node = try await store.write { try $0.createNode() }
+        let entry = try #require(try mac.configuration.load().graphs.first)
+        let text = try await mac.whileServing { try await remove(from: mac, questions) }
+        #expect(questions.texts.isEmpty)
+        #expect(text == "g is removed from this device. The bucket keeps the graph, and its key and the bucket's "
+            + "credentials stay, so you can join it again")
+        #expect(!isThere(mac.path("g")))
+        #expect(try hidden(mac).isEmpty)
+        #expect(try mac.configuration.load().graphs.isEmpty)
+        #expect(!isThere(mac.context.cache(of: entry).path))
+        #expect(await mac.keys.items(of: graph).count == 1)
+        try await other.whileServing {
+            let join = try await other.run(["join", "h", graph.hex] + mac.remote)
+            #expect(join.status == 0, "\(join.text)")
+            let joined = try other.store("h")
+            try await eventually { try await joined.view(of: node).exists }
+            try await eventually { try await joined.retirement(of: device)?.isRetired == true }
+        }
+    }
+
+    @Test func asksForTheNameOfALocalGraph() async throws {
+        let mac = Mac()
+        _ = try await mac.create("g")
+        let declining = Questions { _ in false }
+        await #expect(throws: ServiceError.declined) { try await remove(from: mac, declining) }
+        #expect(declining.texts == [
+            "g isn't synced, so this may be the only copy of it. If you go on, it is deleted for good.",
+        ])
+        await #expect(throws: ServiceError.needsConfirmation) {
+            try await GraphActions(mac.store("g"), mac.context).remove()
+        }
+        try await mac.store("g").write { _ = try $0.createNode() }
+        #expect(try await remove(from: mac) == "g is removed from this device")
+        #expect(!isThere(mac.path("g")))
+        #expect(try hidden(mac).isEmpty)
+    }
+
+    /// The bucket is away, so this can't be told to others either.
+    @Test func asksBeforeItLosesWhatIsntSent() async throws {
+        let (mac, store) = try await synced(patience: .seconds(1))
+        try FileManager.default.moveItem(at: mac.bucketURL, to: mac.root.appending(path: "away"))
+        try await store.write { _ = try $0.createNode() }
+        #expect(try await !store.syncStatus().isEverythingSent)
+        #expect(try await !store.onlyHere().isNothing)
+        try await mac.whileServing {
+            try await eventually { try await store.syncState().lastError != nil }
+            let declining = Questions { _ in false }
+            await #expect(throws: ServiceError.declined) { try await remove(from: mac, declining) }
+            let question = try #require(declining.texts.first)
+            #expect(question.hasPrefix("1 change is only on this device. The reason: "), "\(question)")
+            #expect(question.contains("(bucket-folder-missing)"), "\(question)")
+            #expect(question.hasSuffix(". If you go on, what is only here is lost for good."), "\(question)")
+            #expect(try await store.unsentChanges().count == 1)
+            #expect(try await !store.syncState().isRetired)
+            #expect(try mac.configuration.load().graphs.first?.recoveries == [])
+
+            let text = try await remove(from: mac)
+            #expect(text.contains("1 change is lost that only it had. "), "\(text)")
+            #expect(text.contains("The other devices go on showing this one. Retire it from one of them"))
+        }
+        #expect(!isThere(mac.path("g")))
+        #expect(try hidden(mac).isEmpty)
+        #expect(try mac.configuration.load().graphs.isEmpty)
+    }
+
+    /// It was missing when its change was sent, so no change waits for it.
+    @Test func asksBeforeItLosesAFile() async throws {
+        let (mac, store) = try await synced(patience: .seconds(1))
+        let content = try store.content(Data(repeating: 1, count: 5_000))
+        try await store.write { try $0.setData(content, of: $0.createNode()) }
+        let (file, away) = (store.blobs.url(for: content.hash!), mac.root.appending(path: "away"))
+        try FileManager.default.moveItem(at: file, to: away)
+        try await mac.whileServing {
+            try await eventually { try await !store.missingFiles().isEmpty }
+            try await eventually { try await store.unsentChanges().count == 0 }
+        }
+        try FileManager.default.moveItem(at: away, to: file)
+        #expect(try await !store.syncStatus().isEverythingSent)
+
+        let declining = Questions { _ in false }
+        await #expect(throws: ServiceError.declined) { try await remove(from: mac, declining) }
+        let question = try #require(declining.texts.first)
+        #expect(question.hasPrefix("1 file is only on this device. The reason: "), "\(question)")
+        #expect(isThere(file.path))
+        #expect(try await remove(from: mac).contains("1 file is lost that only it had. "))
+        #expect(!isThere(mac.path("g")))
+    }
+
+    /// Nobody has given up what was added while the question waited.
+    @Test func asksAgainIfMoreIsOnlyHere() async throws {
+        let (mac, store) = try await synced(patience: .seconds(1))
+        try await store.write { _ = try $0.createNode() }
+        let questions = Questions { [store] asked in
+            if asked == 0 { _ = try? await store.write { try $0.createNode() } }
+            return true
+        }
+        _ = try await remove(from: mac, questions)
+        #expect(questions.texts.map { $0.prefix(12) } == ["1 change is ", "2 changes ar"])
+        #expect(!isThere(mac.path("g")))
+    }
+
+    /// An earlier retirement says nothing of what the bucket has now.
+    @Test func doubtsAnEarlierRetirement() async throws {
+        let (mac, store) = try await synced()
+        let retired = try await mac.whileServing { try await mac.run(["retire", "g"]) }
+        #expect(retired.status == 0)
+        let questions = Questions { _ in false }
+        await #expect(throws: ServiceError.declined) { try await remove(from: mac, questions) }
+        let question = try #require(questions.texts.first)
+        #expect(question.hasPrefix("As far as this device knows, everything was sent, but nothing has confirmed"))
+        #expect(question.contains("retired before") && question.contains("`ge sync rejoin \(mac.path("g"))`"))
+        #expect(try await store.maintenance() == nil)
+    }
+
+    enum Obstacle: CaseIterable { case declined, cancelled, otherProgram, noPermission }
+
+    /// An edit comes when the engine sends nothing more, so the user is asked once the device is retired.
+    /// They can't know that it is if the graph then stays.
+    @Test(arguments: Obstacle.allCases) func saysThatARetiredGraphStays(_ obstacle: Obstacle) async throws {
+        let (mac, store) = try await synced(lockPatience: obstacle == .otherProgram ? .milliseconds(10) : nil)
+        defer { chmod(mac.root.path, 0o755) }
+        let isEdited = Mutex(false), lock = Mutex<EngineLock?>(nil)
+        let questions = Questions { _ in
+            switch obstacle {
+            case .declined: return false
+            case .noPermission: chmod(mac.root.path, 0o555)
+            case .cancelled, .otherProgram:
+                do {
+                    try mac.configuration.change { $0.graphs = [] }
+                    let taken = try await EngineLock.acquire(graph: store.directory)
+                    lock.withLock { $0 = taken }
+                } catch {
+                    Issue.record(error)
+                }
+            }
+            return true
+        }
+        try await mac.whileServing {
+            try await eventually { try EngineLock.isHeld(graph: store.directory) }
+            let error = await #expect(throws: (any Error).self) {
+                _ = try await remove(from: mac, questions) { progress in
+                    if obstacle == .cancelled, progress.hasPrefix("Waiting until no other program") {
+                        withUnsafeCurrentTask { $0?.cancel() }
+                    }
+                    guard progress.hasPrefix("Waiting for the sync service"),
+                        !isEdited.withLock({ let old = $0; $0 = true; return old })
+                    else { return }
+                    let isWritten = DispatchSemaphore(value: 0)
+                    Task.detached {
+                        _ = try? await store.write { try $0.createNode() }
+                        isWritten.signal()
+                    }
+                    isWritten.wait()
+                }
+            }
+            let stays = "g stays on this device, which doesn't sync it any more, since it is retired. "
+                + "`ge sync rejoin \(mac.path("g"))` lets it sync again"
+            let expected = switch obstacle {
+            case .declined, .cancelled: "Interrupted. \(stays) (interrupted)"
+            case .otherProgram:
+                "\(stays). It wasn't deleted, since another program still syncs or changes it. Try again later "
+                    + "(sync-service-busy)"
+            case .noPermission:
+                "\(stays). It wasn't deleted: "
+                    + describe(GraphStoreError.fileSystem(path: mac.path("g"), errno: EACCES))
+            }
+            #expect(describe(try #require(error)) == expected)
+        }
+        #expect(questions.texts == ["1 change is only on this device. If you go on, what is only here is lost for good."])
+        #expect(try await store.syncState().isRetired)
+        #expect(try await store.maintenance() == nil)
+        #expect(try mac.configuration.load().graphs.allSatisfy { $0.recoveries.isEmpty })
+    }
+
+    /// Of as many changes as the user agreed to, one can be another.
+    @Test func comparesWhichChangesAreOnlyHere() async throws {
+        let store = try await Mac().create("g")
+        while try await store.onlyHere().unsent < 5 { try await store.write { _ = try $0.createNode() } }
+        func only(_ unsent: String) async throws -> OnlyHere {
+            try await store.markUnsent(unsent)
+            return try await store.onlyHere()
+        }
+        let (all, some, others) = (try await only("1"), try await only("n IN (1, 3, 4)"), try await only("n IN (2, 3, 4)"))
+        #expect((all.unsent, some.unsent, others.unsent) == (5, 3, 3))
+        #expect(some.isWithin(all) && others.isWithin(all) && some.isWithin(some))
+        #expect(!others.isWithin(some) && !some.isWithin(others) && !all.isWithin(some))
+    }
+
+    /// They were sent once, and a listing shows that they are gone.
+    @Test func countsWhatTheBucketHasLost() async throws {
+        let (mac, _) = try await synced()
+        let segments = FileManager.default.enumerator(at: mac.bucketURL, includingPropertiesForKeys: nil)!
+            .compactMap { $0 as? URL }.filter { $0.lastPathComponent.removingPercentEncoding!.contains("/ops/v1/") }
+        #expect(!segments.isEmpty)
+        for segment in segments { try FileManager.default.removeItem(at: segment) }
+        let questions = Questions { _ in false }
+        try await mac.whileServing {
+            _ = await #expect(throws: ServiceError.declined) { try await remove(from: mac, questions) }
+        }
+        let question = try #require(questions.texts.first)
+        #expect(question.hasPrefix("The bucket lacks 1 change that this device holds, maybe as the only one. "))
+        #expect(question.contains("The reason: A repair of the bucket sends what it lacks"), "\(question)")
+    }
+
+    // MARK: Refusing
+
+    @Test func refusesWhileSomethingElseWaits() async throws {
+        let (mac, store) = try await synced()
+        func refusal(_ change: (inout ConfiguredGraph) -> Void) async throws -> String {
+            let old = try mac.configuration.load().graphs
+            defer { try? mac.configuration.change { $0.graphs = old } }
+            var graph = old[0].graph
+            change(&graph)
+            let entry = GraphConfiguration(directory: mac.path("g"), graph)
+            try mac.configuration.change { $0.graphs = [entry] }
+            let questions = Questions()
+            do {
+                _ = try await remove(from: mac, questions)
+                return "removed"
+            } catch {
+                #expect(questions.texts.isEmpty)
+                return describe(error)
+            }
+        }
+        let state = try await store.syncState()
+        #expect(try await refusal { $0.pausedSince = .now }.contains("(graph-paused)"))
+        #expect(try await refusal { $0.recoveries = [.init(.rebuild)] }.contains("(recovery-unfinished)"))
+        #expect(try await refusal {
+            $0.origin = GraphOrigin(.move, from: state.place, to: state.place, device: state.device)
+        }.contains("(move-pending)"))
+        try await store.set(.rebuilding)
+        #expect(try await refusal { _ in }.contains("(graph-in-maintenance: rebuilding)"))
+        #expect(isThere(mac.path("g")))
+    }
+
+    /// The app names the button for it.
+    @Test(arguments: [false, true]) func refusesWhatCantBeRead(isSynced: Bool) async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        if isSynced { #expect(try await mac.run(["add", "g"] + mac.remote).status == 0) }
+        try await store.loseItsLog()
+        let questions = Questions()
+        let error = await #expect(throws: (any Error).self) { try await remove(from: mac, questions) }
+        let text = describe(try #require(error))
+        #expect(text.hasPrefix("g wasn't removed. Its database can't be read, so nobody can tell what is only on "
+            + "this device: "), "\(text)")
+        #expect(text.contains("(sqlite-error 1: "), "\(text)")
+        #expect(text.hasSuffix(". `ge sync rebuild \(mac.path("g"))` repairs it or says what helps. After that it "
+            + "can be removed") == isSynced, "\(text)")
+        #expect(questions.texts.isEmpty)
+        #expect(LogStore.isGraph(store.directory))
+    }
+
+    // MARK: Interruptions
+
+    /// The app ends before the folder is hidden.
+    @Test(arguments: [false, true]) func takesBackWhatHasOnlyBegun(isJoining: Bool) async throws {
+        let (mac, store) = try await synced()
+        if isJoining { try await store.set(.joining) }
+        try markEntry(mac)
+        let here = try await store.onlyHere()
+        #expect(try await store.beginRemoval(givingUp: here) == here)
+        if !isJoining {
+            #expect(throws: GraphStoreError.inMaintenance(.removing)) { try mac.store("g") }
+        }
+        let (takenBack, problems) = await startAgain(mac)
+        #expect(takenBack.map { realPath($0.path) } == (isJoining ? [] : [mac.path("g")]))
+        #expect(problems.isEmpty)
+        #expect(try mac.configuration.load().graphs[0].recoveries.isEmpty)
+        #expect(try await mac.store("g").maintenance() == (isJoining ? .joining : nil))
+    }
+
+    /// The app ends after each step once the folder is hidden.
+    @Test(arguments: 0...4, [false, true])
+    func finishesWhatCantBeTakenBack(steps: Int, isJoining: Bool) async throws {
+        let (mac, store) = try await synced()
+        try await addFile("a", to: store)
+        if isJoining { try await store.set(.joining) }
+        try markEntry(mac)
+        _ = try await store.beginRemoval(givingUp: store.onlyHere())
+        let hidden = try await store.hide().directory
+        if steps >= 1 { try FileManager.default.removeItem(at: hidden.appending(path: "blobs")) }
+        if steps >= 2 {
+            do {
+                let db = try LogStore.openDatabase(in: hidden, create: false)
+                #expect(try db.row("PRAGMA wal_checkpoint(TRUNCATE)")!.int(0) == 0)
+            }
+            for name in ["sync.lock", "long-write.lock", "waiting-edit.lock", "graph.sqlite3-wal", "graph.sqlite3-shm"] {
+                unlink(hidden.appending(path: name).path)
+            }
+        }
+        if steps >= 3 { unlink(hidden.appending(path: "graph.sqlite3").path) }
+        if steps >= 4 { #expect(rmdir(hidden.path) == 0) }
+        #expect(await startAgain(mac).problems.isEmpty)
+        #expect(!isThere(hidden.path) && !isThere(mac.path("g")))
+        #expect(try mac.configuration.load().graphs.isEmpty)
+    }
+
+    /// As on a full disk, where the space comes only from deleting the graph.
+    @Test func deletesTheGraphAlthoughItsEntryStays() async throws {
+        let (mac, store) = try await synced()
+        try markEntry(mac)
+        _ = try await store.beginRemoval(givingUp: store.onlyHere())
+        _ = try await store.hide()
+        let support = mac.configuration.url.deletingLastPathComponent().path
+        defer { chmod(support, 0o755) }
+        chmod(support, 0o555)
+        let problems = await startAgain(mac).problems
+        #expect(problems.count == 1)
+        #expect(problems.first?.hasPrefix("The sync settings of a graph that is removed from this device aren't "
+            + "deleted yet: ") == true, "\(problems)")
+        #expect(try hidden(mac).isEmpty)
+        #expect(try mac.configuration.load().graphs.count == 1)
+        chmod(support, 0o755)
+        #expect(await startAgain(mac).problems.isEmpty)
+        #expect(try mac.configuration.load().graphs.isEmpty)
+    }
+
+    /// Nothing else would end its mark.
+    @Test func removesAnEntryThatNamesAnotherGraph() async throws {
+        let mac = Mac()
+        _ = try await mac.create("g")
+        let entry = GraphConfiguration(
+            directory: mac.path("g"),
+            ConfiguredGraph(testGraph, remote: RemoteOptions(endpoint: mac.place.endpoint, bucket: "b", prefix: "p")))
+        try mac.configuration.change { $0.graphs = [entry] }
+        #expect(try await remove(from: mac) == "g is removed from this device")
+        #expect(try mac.configuration.load().graphs.isEmpty)
+    }
+
+    /// Whatever isn't surely a graph that is being deleted stays, and the user hears of it.
+    @Test func keepsWhatMayBeSomethingElse() async throws {
+        let mac = Mac(), manager = FileManager.default
+        let id = try await mac.create("g").graphID().hex
+        func name(_ graph: String, _ random: String = "0123456789abcdef") -> String { ".removed-\(graph)-\(random)" }
+        func copy(to name: String, _ maintenance: Maintenance? = .removing) async throws -> URL {
+            let copy = URL(filePath: mac.path(name), directoryHint: .isDirectory)
+            try manager.copyItem(atPath: mac.path("g"), toPath: copy.path)
+            if let maintenance { try await LogStore(at: copy, options: .test).set(maintenance) }
+            return copy
+        }
+
+        for (graph, maintenance) in [
+            (id, nil), (id, .rebuilding), (testGraph.hex, .removing), (testGraph.hex, .joining),
+        ] as [(String, Maintenance?)] {
+            let other = try await copy(to: name(graph), maintenance)
+            #expect(await startAgain(mac).problems.map { $0.contains("(graph-not-removed)") } == [true])
+            #expect(LogStore.isGraph(other))
+            try manager.removeItem(at: other)
+        }
+
+        // No database says what this was.
+        let lost = URL(filePath: mac.path(name(id)), directoryHint: .isDirectory)
+        try manager.createDirectory(at: lost.appending(path: "blobs"), withIntermediateDirectories: true)
+        #expect(await startAgain(mac).problems.map { $0.hasSuffix("/\(lost.lastPathComponent): blobs") } == [true])
+        #expect(isThere(lost.appending(path: "blobs").path))
+        try manager.removeItem(at: lost.appending(path: "blobs"))
+        #expect(await startAgain(mac).problems.isEmpty)
+        #expect(!isThere(lost.path))
+
+        // Names that only look alike, and a marked graph with an ordinary name, such as a restored one.
+        for name in [name(id, "0123"), name(id, "0123456789ABCDEF"), name("xyz"), ".removed-"] {
+            _ = try await copy(to: name)
+        }
+        _ = try await copy(to: "restored")
+        #expect(await startAgain(mac).takenBack.map(\.lastPathComponent) == ["restored"])
+        #expect(try hidden(mac).count == 4)
+        _ = try mac.store("restored")
+    }
+
+    // MARK: Files
+
+    /// Only the graph's own files are deleted, by their names and kinds.
+    @Test func keepsOtherFiles() async throws {
+        let mac = Mac(), manager = FileManager.default
+        let store = try await mac.create("g")
+        let outside = mac.root.appending(path: "outside")
+        try await addFile("a", to: store)
+        try Data("mine".utf8).write(to: outside)
+        func add(_ name: String) throws -> URL {
+            let file = store.directory.appending(path: name)
+            try manager.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            return file
+        }
+        try Data().write(to: try add("blobs/.tmp-1"))
+        let others = ["notes.txt", "blobs/notes.txt", "blobs/ab/notes.txt", "waiting-edit.lock/x"]
+        for name in others { try Data().write(to: try add(name)) }
+        let hash = ContentHash(of: Data("other".utf8)).hex
+        let link = "blobs/\(hash.prefix(2))/\(hash)"
+        try manager.createSymbolicLink(at: try add(link), withDestinationURL: outside)
+
+        let text = try await remove(from: mac)
+        let left = try #require(try hidden(mac).first)
+        #expect(text.hasSuffix(". Files that aren't the graph's stay in \(mac.path(left)): "
+            + "blobs, notes.txt, waiting-edit.lock"), "\(text)")
+        let rest = try manager.subpathsOfDirectory(atPath: mac.path(left)).filter {
+            var status = stat()
+            return lstat("\(mac.path(left))/\($0)", &status) == 0 && status.st_mode & S_IFMT != S_IFDIR
+        }
+        #expect(Set(rest) == Set(others + [link]))
+        #expect(try Data(contentsOf: outside) == Data("mine".utf8))
+        #expect(await startAgain(mac).problems.count == 1)
+        #expect(try hidden(mac) == [left])
+    }
+
+    /// A file that no change names isn't counted, here or by the sync service, and goes with the graph.
+    @Test func deletesFilesThatNothingNames() async throws {
+        let (mac, store) = try await synced()
+        _ = try store.content(Data(repeating: 1, count: 5_000))
+        #expect(FileManager.default.enumerator(atPath: store.blobs.root.path)!.contains { "\($0)".count > 64 })
+        #expect(try await store.onlyHere().isNothing)
+        #expect(try await store.syncStatus().isEverythingSent)
+        let questions = Questions()
+        _ = try await mac.whileServing { try await remove(from: mac, questions) }
+        #expect(questions.texts.isEmpty)
+        #expect(!isThere(mac.path("g")))
+        #expect(try hidden(mac).isEmpty)
+    }
+
+    /// Another window can have the graph open, and a new graph can take its name.
+    @Test func anOpenGraphWritesNothingMore() async throws {
+        let mac = Mac()
+        let window = try await mac.create("g")
+        _ = try await remove(from: mac)
+        func writes() async -> [Bool] {
+            [
+                (try? await window.write { try $0.createNode() }) != nil,
+                (try? window.content(Data(repeating: 1, count: 5_000))) != nil,
+            ]
+        }
+        #expect(await writes() == [false, false])
+        #expect(throws: (any Error).self) { try EngineLock.isHeld(graph: window.directory) }
+        #expect(!isThere(mac.path("g")))
+
+        let new = try await mac.create("g")
+        let newest = try await new.syncState().newestChange
+        #expect(await writes()[0] == false)
+        #expect(try await new.syncState().newestChange == newest)
+    }
+}
+
+extension LogStore {
+    fileprivate func set(_ maintenance: Maintenance) async throws {
+        try await transaction(by: .engine) { try tables.setMaintenance(maintenance) }
+    }
+
+    fileprivate func markUnsent(_ condition: String) async throws {
+        try await transaction(by: .engine) { try db.run("UPDATE change SET not_sent = \(condition)") }
+    }
+
+    fileprivate func loseItsLog() async throws {
+        try await transaction(by: .engine) { try db.execute("ALTER TABLE change RENAME TO gone") }
+    }
+}
