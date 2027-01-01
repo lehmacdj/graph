@@ -2312,9 +2312,11 @@ func eventually(
             let (status, text) = try await mac.run(["now", "g"])
             #expect(status == 0 && text == "Looked into the bucket of \(mac.path("g"))\n", "\(text)")
             #expect(try await store.syncState().lastLook ?? 0 >= before)
-            // The bucket can't be read any more.
-            try FileManager.default.moveItem(at: mac.bucketURL, to: mac.root.appending(path: "aside"))
-            try Data().write(to: URL(filePath: mac.bucketURL.path))
+            // The bucket can't be read any more. In one step, since the service makes a bucket's
+            // directory again when it is gone.
+            let aside = mac.root.appending(path: "aside").path
+            try Data().write(to: URL(filePath: aside))
+            try #require(renamex_np(aside, mac.bucketURL.path, UInt32(RENAME_SWAP)) == 0)
             let failed = try await mac.run(["now", "g"])
             #expect(failed.status == 1, "\(failed.text)")
             #expect(failed.text.contains("Couldn't look into the bucket of \(mac.path("g")): "), "\(failed.text)")
