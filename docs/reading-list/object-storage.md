@@ -121,14 +121,14 @@ The prefix is chosen in the sync configuration, <b>has no leading or trailing `/
 
 <b>The name of a content-named object never holds two different plaintexts</b>.
 
-- app: [does not seal under another name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L113)
+- app: [does not seal under another name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L139)
 - shared case: [blob under another name](../../docs/storage-sync-vectors/encryption.json#L1226) – Sealed for this name, which isn't that of the content.
 - shared case: [segment with another tag](../../docs/storage-sync-vectors/encryption.json#L1238)
 - Not checked: Wrong names are refused for sample plaintexts.
 
 A retried upload may put different bytes with the same plaintext there, because <b>each write draws a new salt</b>.
 
-- app: [every write draws a new salt](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L80)
+- app: [every write draws a new salt](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L106)
 - Not checked: Only repeated blob sealing is compared.
 
 <b>They are overwritten in place</b>, and their plaintext changes.
@@ -412,12 +412,12 @@ It <b>checks and performs each conditional write under a lock</b>.
 
 <b>Only a step of a person that begins a bucket makes it</b>: adding a graph, or moving one to another bucket.
 
-- app: [add and move make the buckets folder](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2367) – Only these make the folder of a `file:` bucket.
-- app: [commands without the buckets folder](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2329) – The drive of a `file:` bucket isn't connected. What the user asks for then waits.
+- app: [add and move make the buckets folder](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2376) – Only these make the folder of a `file:` bucket.
+- app: [commands without the buckets folder](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2332) – The drive of a `file:` bucket isn't connected. What the user asks for then waits.
 
 <b>Neither makes it if the configuration, or the graph, names that bucket already</b>, since its drive is away then.
 
-- app: [another graph makes no stand in](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2426) – Made for another graph, it would take the edits of the first.
+- app: [another graph makes no stand in](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2436) – Made for another graph, it would take the edits of the first.
 
 <b>If `.lock` isn't there, or disappears during a request, the request fails with `bucket-folder-missing` and makes no directory.</b>
 
@@ -431,7 +431,7 @@ It <b>checks and performs each conditional write under a lock</b>.
 
 So <b>the error says to move back a directory that was moved, and only in these two cases to make `.lock` and then repair the bucket</b>.
 
-- app: [buckets folder that never comes back](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2398) – The folder is a copy without hidden files, or there is none any more. The error says what helps.
+- app: [buckets folder that never comes back](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2407) – The folder is a copy without hidden files, or there is none any more. The error says what helps.
 
 ## [Conditional writes](../../docs/storage-sync-next/object-storage.md#conditional-writes)
 

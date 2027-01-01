@@ -363,7 +363,7 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 <b>A client writes `retire_requested_ms`, in the device's own row to retire this device, renews it while it waits, and clears it when it stops waiting</b> (see Retiring, pausing and rejoining: Requests end with their command).
 
 - app: [renewal](../../Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#L536) – Renewing keeps a request, tells nobody, and brings none back.
-- app: [interrupted request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2677)
+- app: [interrupted request](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2689)
 
 <b>Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later</b> (see Devices and the directory).
 
@@ -446,7 +446,7 @@ TEXT: <b>the changes that the last complete listing showed as missing, without t
 <b>The engine adds one when it sends a change whose file neither it nor the bucket has, or when a wanted file turns out to be missing in the bucket. It removes one once the bucket has it</b>, which it checks at each complete listing.
 
 - app: [missing files](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L515) – One notice for all, also for changes of other devices, until the bucket has the files. It is made again after a restart.
-- app: [retries later](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L306)
+- app: [retries later](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L308)
 
 At each discovery, and before this device retires, <b>it looks whether it holds one of them by now, and uploads it</b>.
 
@@ -493,13 +493,13 @@ TEXT: the names of the objects that the last complete listing found and that can
 
 <b>It outlives the notice, so that a dismissed one stays away</b>: the error of a want doesn't, since a client that asks again clears it.
 
-- app: [notices files that are of no use](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L356) – One notice says it of all files. One that the user has dismissed comes back for another file, and not because the same one fails again.
+- app: [notices files that are of no use](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L358) – One notice says it of all files. One that the user has dismissed comes back for another file, and not because the same one fails again.
 
 <b>A file goes when it is here, when nobody wants it any more, or when the bucket turns out to lack it and nothing of it is here</b>
 
-- app: [notices files that are of no use](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L356)
-- app: [notices no file that is no longer kept](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L404) – Only what somebody still wants is noticed.
-- app: [keeps a file that cannot be read](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L440)
+- app: [notices files that are of no use](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L358)
+- app: [notices no file that is no longer kept](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L406) – Only what somebody still wants is noticed.
+- app: [keeps a file that cannot be read](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L442)
 
 TEXT: <b>the 16-byte key id of the graph's key, in lowercase hex, used to look up the graph's Keychain item</b> (see Encryption)
 

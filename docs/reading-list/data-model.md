@@ -22,8 +22,8 @@
 Blob contents are partial: <b>a device downloads a blob when it is needed, or on request for offline use</b> (see Blobs).
 
 - app: [two devices sync](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L284) – The engine and the commands in processes of their own, with a bucket in a directory.
-- app: [downloads what is wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L46)
-- app: [keeps all files](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L105) – A device that keeps every file has those of replaced versions too, and of the changes that come later.
+- app: [downloads what is wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L48)
+- app: [keeps all files](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L107) – A device that keeps every file has those of replaced versions too, and of the changes that come later.
 
 <b>Everything in object storage is encrypted and authenticated</b> (see Encryption, also for what isn't).
 

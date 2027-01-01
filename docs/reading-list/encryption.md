@@ -96,7 +96,7 @@ These, with SHA-256 for the key code's check, are <b>the only cryptographic func
 
 … <b>random bytes come from `SecRandomCopyBytes`</b>.
 
-- app: [every write draws a new salt](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L80)
+- app: [every write draws a new salt](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L106)
 - Not checked: The test sees that they differ, not where they come from.
 
 <b>SHA-256 is also the content hash that names data and blobs</b>, so the entire protocol uses one hash function and needs no vendored C hash …
@@ -193,7 +193,7 @@ The blob tag of the blob whose SHA-256 content hash is `H` is <b>`hmac(N, 2 ‖ 
 
 <b>A reader looks for a blob under `blobs/v1/<blob tag hex>`.</b>
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L332)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L334)
 - shared case: [blob several chunks](../../docs/storage-sync-vectors/encryption.json#L371) – 300 KiB in five chunks, the last one partial.
 
 ## [Object kinds](../../docs/storage-sync-next/encryption.md#object-kinds)
@@ -229,7 +229,7 @@ The kind numbers 1 to 8 are: <b>1 segment, 2 blob</b>, 3 reserved (unused in ver
 
 … <b>taken from the random source and chosen anew for each write, whatever its kind</b>.
 
-- app: [every write draws a new salt](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L80)
+- app: [every write draws a new salt](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L106)
 - Not checked: Two blob writes check freshness without establishing the source for every kind.
 
 ## [Envelope](../../docs/storage-sync-next/encryption.md#envelope)
@@ -257,7 +257,7 @@ An envelope is <b>a 53-byte header followed by the sealed body</b>.
 
 <b>5 · 16 · key id of the graph key used</b>
 
-- app: [header names the key](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L269)
+- app: [header names the key](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L295)
 - shared case: [segment one operation](../../docs/storage-sync-vectors/encryption.json#L293)
 
 <b>21 · 32 · salt</b>
@@ -315,16 +315,16 @@ The framed plaintext is <b>cut into chunks of 65,536 bytes</b>.
 
 So <b>a swapped object fails at its first chunk</b>, and a reader that fetches it in parts needs only the first part to notice.
 
-- app: [moved object fails at its first chunk](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L138) – The first chunk is enough to notice it, so nothing after it is needed.
+- app: [moved object fails at its first chunk](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L164) – The first chunk is enough to notice it, so nothing after it is needed.
 - shared case: [moved large blob](../../docs/storage-sync-vectors/encryption.json#L1105) – The same in five chunks. The first one already doesn't open.
 
 … <b>a reader that fetches it in parts needs only the first part to notice</b>.
 
-- app: [moved object is not read to its end](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L519) – Of a large object that was sealed for another name, only the first part is fetched.
+- app: [moved object is not read to its end](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L521) – Of a large object that was sealed for another name, only the first part is fetched.
 
 The prefix and the graph id are left out: <b>the folder of a graph can then be copied to another prefix</b>, and the object key already depends on the graph id.
 
-- app: [copied to another prefix](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L537) – A graph's folder can be copied to another prefix as it is.
+- app: [copied to another prefix](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L539) – A graph's folder can be copied to another prefix as it is.
 
 The <b>sealed chunks in order, each its ciphertext followed by its tag</b>.
 
@@ -470,7 +470,7 @@ For the directory, <b>the plaintext names its graph id</b> (see Devices and the 
 
 <b>If it is a uint other than `1`, the ids aren't checked</b>, since a later version may have moved them.
 
-- app: [records of a later version are not junk](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L178) – Calling it junk would let an old program rebuild a newer directory.
+- app: [records of a later version are not junk](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L204) – Calling it junk would let an old program rebuild a newer directory.
 - shared case: [status newer version](../../docs/storage-sync-vectors/encryption.json#L500) – A status of format version 2 in another layout. It opens, and the reader reports that an upgrade is needed.
 - shared case: [directory newer version](../../docs/storage-sync-vectors/encryption.json#L513) – The same for the directory.
 
@@ -487,7 +487,7 @@ An object that is junk by any of steps 1 to 6 is <b>fetched once more in the sam
 It is <b>invalid only if the second fetch fails too</b>, and is then tried again only at the next complete listing (see Object …
 
 - app: [segments that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L318) – One bad object doesn't stop the others, nor hold up what was read.
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L332)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L334)
 
 … <b>tried again only at the next complete listing</b> …
 
@@ -496,7 +496,7 @@ It is <b>invalid only if the second fetch fails too</b>, and is then tried again
 
 A blob that is wanted is the exception: <b>its want is tried again with backoff</b>, since the user may have repaired the object meanwhile.
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L332)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L334)
 - Not checked: A retry is requested without checking the delay after junk.
 
 But <b>a reader never tries keys</b>.
@@ -534,7 +534,7 @@ A segment is large if its plaintext is <b>over 4 MiB when it is sealed</b>, or i
 
 The engine <b>checks the file's hash before it starts</b>, and takes `P` from the file's size and the name from `H`.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1487) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1912) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
 - Not checked: The failed upload does not locate the first hash check.
 
 … <b>takes `P` from the file's size and the name from `H`</b>.
@@ -545,20 +545,21 @@ The engine <b>checks the file's hash before it starts</b>, and takes `P` from th
 
 <b>It hashes the bytes again as it seals them.</b>
 
-- app: [abandons changed content](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L96)
+- app: [abandons changed content](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L122)
 
 If the result is not `H`, <b>it abandons the upload and treats the file as one whose content does not match its name</b>.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1487)
-- app: [abandons changed content](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L96)
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1912)
+- app: [abandons changed content](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L122)
 
-<b>Each opened chunk is written to the temporary file in `blobs/` and hashed.</b>
+<b>Content that comes in one piece is hashed as it is opened, and that of an object in parts at the end, from the file (see Blobs: Fetching).</b>
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L332)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L334)
+- app: [torn file](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L726) – The program was killed while it wrote, or the power failed: the end of the file is missing, or doesn't hold what came. Only what is wrong comes again, or everything, once.
 
 The file is <b>renamed into place only after the last chunk has opened, the padding has been checked and the hash has matched</b>.
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L332)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L334)
 - Not checked: No final file remains on authentication failure but intermediate visibility is not checked.
 
 The engine <b>writes the plaintext to a temporary file in its cache</b>, and reads that twice, as it reads a blob's file twice: once for the name, and once as it seals.
@@ -567,16 +568,16 @@ The engine <b>writes the plaintext to a temporary file in its cache</b>, and rea
 
 … <b>reads that twice, as it reads a blob's file twice</b> …
 
-- app: [does not seal under another name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L113)
+- app: [does not seal under another name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L139)
 
 It <b>computes the tag again as it seals, and abandons the upload if the two differ</b>.
 
-- app: [does not seal under another name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L113)
+- app: [does not seal under another name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L139)
 - Not checked: A wrong name is exercised outside the file upload path.
 
 For a blob and a large segment, <b>the last chunk is sent only after the check has passed</b>.
 
-- app: [abandons changed content](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L96)
+- app: [abandons changed content](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L122)
 - Not checked: Only the blob sealer's output length is asserted.
 
 <b>Each opened chunk is written to a temporary file in the engine's cache.</b>
@@ -595,19 +596,19 @@ When an engine starts, <b>holding the engine lock, it deletes its own temporary 
 - app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1436) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
 - Not checked: The test checks cleanup without observing lock ownership.
 
-In `blobs/`, <b>it deletes those of downloads, which only the engine makes, and other temporary files that are more than a day old</b>, since another program may be writing a newer one.
+In `blobs/`, <b>it deletes those of downloads, which only the engine makes, except those with which a download goes on (see Blobs: Fetching), and other temporary files that are more than a day old</b>, since another program may be writing a newer one.
 
 - app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1436)
 - Not checked: Fresh and 90000-second-old files leave the exact cutoff open.
 
-An object is fetched with one `GET`, or with <b>ranged `GET`s that all carry `If-Match` with the first response's ETag</b>, as a resumed download does.
+An object is fetched with one `GET`, or with <b>ranged `GET`s that all carry `If-Match` with the first response's ETag</b>.
 
-- app: [replaced during every download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L564) – An object that changes again and again ends the attempt.
+- app: [replaced during every download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L566) – An object that changes again and again ends the attempt.
 - app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L465)
 
 A download that delivers <b>fewer or more bytes than the object's length is a failed download, not junk</b>, and doesn't use up the second fetch.
 
-- app: [incomplete transfers are not junk](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L194)
+- app: [incomplete transfers are not junk](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L220)
 - app: [answers cut short](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L177)
 
 … <b>doesn't use up the second fetch</b>.
@@ -622,7 +623,7 @@ A download that delivers <b>fewer or more bytes than the object's length is a fa
 
 <b>After the second fetch, its want records the failure</b>, which says what to do (see Blobs: Uploading, Junk in the remote).
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L332)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L334)
 - Not checked: The failure is a damaged tag rather than mismatched content.
 
 <b>Nothing replaces junk by itself</b>, since the `HEAD` before an upload only finds that the name is taken.
@@ -662,11 +663,11 @@ While it lacks the key, it also reads its Keychain again <b>whenever the app com
 
 Whenever any program reads a Keychain item `<graph id hex>.<key id hex>`, <b>it checks that the item holds 32 bytes</b> and that `hkdf(K, G, "io.github.lehmacdj.graph v1 key id", 16)` equals `<key id hex>`.
 
-- app: [stored key must match its name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L248)
+- app: [stored key must match its name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L274)
 
 … <b>equals `<key id hex>`</b>.
 
-- app: [stored key must match its name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L248)
+- app: [stored key must match its name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L274)
 
 If the check fails, <b>it refuses to use that item and records `invalid-key-item`</b> rather than treating valid remote objects as junk.
 
@@ -690,7 +691,7 @@ If `sync_state.key_id` is not set, <b>the engine fetches `devices/v1/directory`<
 
 … <b>reads the 16 bytes at offset 5 of its header</b> …
 
-- app: [header names the key](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L269)
+- app: [header names the key](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L295)
 
 … <b>opens that object to authenticate it before recording `sync_state.key_id`</b>.
 
@@ -1080,7 +1081,7 @@ The apps may read a key to show it, but <b>only after the device owner authentic
 … <b>logs, `sync_state` or the bucket</b>.
 
 - app: [key stays secret](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L389)
-- app: [keys are not printed](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L313)
+- app: [keys are not printed](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L339)
 - Not checked: Debug output and first-sync files do not cover all logs.
 
 <b>A restored or copied database finds its key in the Keychain</b> if iCloud Keychain or an encrypted device backup brought it.
@@ -1140,7 +1141,7 @@ It <b>refuses a code with another character</b>, with another number of characte
 
 … <b>with another number of characters</b> …
 
-- app: [what is wrong with a key code](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L287) – What is wrong, without a word of the code: the message is the same for another one.
+- app: [what is wrong with a key code](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L313) – What is wrong, without a word of the code: the message is the same for another one.
 - shared case: [too short](../../docs/storage-sync-vectors/encryption.json#L540)
 - shared case: [too long](../../docs/storage-sync-vectors/encryption.json#L2393)
 
@@ -1395,7 +1396,7 @@ Without the graph's key, <b>nobody can learn a label, node id, edge, data conten
 
 <b>Nobody can forge, alter, truncate or splice an object</b>, or move it to another name or graph, without every reader rejecting it.
 
-- app: [every byte counts](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L124) – A changed byte anywhere is refused, and so is a cut anywhere.
+- app: [every byte counts](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L150) – A changed byte anywhere is refused, and so is a cut anywhere.
 - shared case: [flipped tag](../../docs/storage-sync-vectors/encryption.json#L741)
 - shared case: [cut at chunk boundary](../../docs/storage-sync-vectors/encryption.json#L894)
 - shared case: [swapped chunks](../../docs/storage-sync-vectors/encryption.json#L855)
@@ -1418,7 +1419,7 @@ Without the graph's key, <b>nobody can learn a label, node id, edge, data conten
 
 Names are keyed for each graph, so <b>the same file in two graphs has unrelated names</b>.
 
-- app: [names differ between graphs](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L262) – So that nobody sees that two graphs hold the same file. The others have another key or another id.
+- app: [names differ between graphs](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L288) – So that nobody sees that two graphs hold the same file. The others have another key or another id.
 
 <b>delete or corrupt `devices/v1/directory`, which blocks new joins</b> until an existing syncing engine repairs it;
 

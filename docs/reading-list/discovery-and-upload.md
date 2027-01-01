@@ -61,7 +61,7 @@ Discovery reads the directory and the statuses, and <b>lists a log only when its
 
 <b>The device's own log is read like any other, since a copy of its database may write there.</b>
 
-- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1749) – A disk that goes back to an earlier state gets back what it had sent, and what it does then is sent too.
+- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1753) – A disk that goes back to an earlier state gets back what it had sent, and what it does then is sent too.
 
 <b>Fetches and applies every listed segment that it hasn't read, also one that ends above the count</b> (see Writing and applying changes).
 
@@ -125,7 +125,7 @@ Discovery reads the directory and the statuses, and <b>lists a log only when its
 
 <b>If the system kills the program instead, the next discovery fetches again what wasn't stored yet.</b>
 
-- app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1702) – The engine is stopped after every single request and transaction, also between a request and its answer, and another one goes on.
+- app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1706) – The engine is stopped after every single request and transaction, also between a request and its answer, and another one goes on.
 
 A listed segment that answers 404 is gone, for example because the user deleted a damaged one: <b>the engine lists that log again, at once the first time and then with a second between tries</b>, and gives up on the log for this discovery after 30 seconds.
 
@@ -418,7 +418,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>the app goes to the background, or the service is asked to stop.</b>
 
-- app: [stopped twice](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1485) – A second stop doesn't cut the last upload short.
+- app: [stopped twice](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1489) – A second stop doesn't cut the last upload short.
 - app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L174)
 - Not checked: The actual iOS lifecycle callback is unchecked.
 
