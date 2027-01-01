@@ -851,19 +851,17 @@ struct Statuses: Sendable {
             try await Task.sleep(for: .milliseconds(10))
         }
         let request = try await DeviceRequest.begin(.retireThis(isForced: false), a.store, entry: a)
-        let release = Task {
-            try await Task.sleep(for: .seconds(2))
-            goesOn.change { $0 = true }
-        }
+        let alarms = Alarms { goesOn.change { $0 = true } }
         var end: Result<DeviceRequest.Outcome, any Error>
         do {
-            end = .success(try await request.run(patience: .milliseconds(500)))
+            end = .success(
+                try await request.run(patience: .milliseconds(500), sleep: alarms.sleep))
         } catch {
             end = .failure(error)
         }
-        release.cancel()
         goesOn.change { $0 = true }
         #expect(try end.get() == .retiredThis(unsent: 0))
+        #expect(alarms.haveGoneOff)
         let segments = await world.old.bucket.keys.filter { $0.contains("/ops/v1/") }.count
         #expect(segments > 3 && pages.value == (segments + 2) / 3)
         world.old.before(nil)

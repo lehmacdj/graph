@@ -32,8 +32,10 @@ extension LogStore {
     ///   then after a minute.
     /// - Parameter advance: also returns what is left to do, to be compared. How far a
     ///   repair is counts anyway.
+    /// - Parameter sleep: waits for as long as the patience lasts. For tests.
     public static func waitForEngine<Result: Sendable, Left: Equatable>(
         of store: LogStore, patience: Duration,
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) },
         isolation: isolated (any Actor)? = #isolation,
         _ advance: () async throws -> (EngineProgress<Result>, left: Left)
     ) async throws -> EngineWait<Result> {
@@ -85,7 +87,7 @@ extension LogStore {
             looks += 1
             alarm?.cancel()
             alarm = Task { [looks] in
-                try await Task.sleep(for: patience)
+                try await sleep(patience)
                 event.yield(.tooLong(look: looks))
             }
         }

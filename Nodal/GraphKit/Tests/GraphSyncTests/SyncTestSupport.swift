@@ -136,6 +136,26 @@ func testOptions(
     return options
 }
 
+/// The patience of a program that waits for an engine, without real time: it is over at once after
+/// each look.
+final class Alarms: Sendable {
+    private let count = Mutex(0)
+    private let enough: @Sendable () -> Void
+    /// More than one, since a look that came meanwhile makes an alarm void.
+    private static let most = 10
+
+    /// - Parameter enough: called once the program would have given up, if nothing got on.
+    init(_ enough: @escaping @Sendable () -> Void) { self.enough = enough }
+
+    var haveGoneOff: Bool { count.withLock { $0 } >= Self.most }
+
+    func sleep(_ patience: Duration) async throws {
+        await Task.yield()
+        try Task.checkCancellation()
+        if count.withLock({ $0 += 1; return $0 }) == Self.most { enough() }
+    }
+}
+
 /// Passes requests on to a bucket, and runs hooks around them.
 final class HookedStore: ObjectStore {
     typealias Request = InMemoryObjectStore.Request

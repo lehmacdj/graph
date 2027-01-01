@@ -384,9 +384,11 @@ public actor DeviceRequest {
     /// - Parameter renewal: how often it says that it still waits. The engine takes no
     ///   request that is older than a minute.
     /// - Parameter onWait: called when what it waits for changes.
+    /// - Parameter sleep: as for `LogStore.waitForEngine`.
     public func run(
         patience: Duration = .seconds(100), renewal: Duration = .seconds(10),
-        onWait: @Sendable (Waiting) -> Void = { _ in }
+        onWait: @Sendable (Waiting) -> Void = { _ in },
+        sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) async throws -> Outcome {
         let renewing = Task {
             while true {
@@ -399,7 +401,7 @@ public actor DeviceRequest {
         var last: Waiting?
         let wait: EngineWait<Outcome>
         do {
-            wait = try await LogStore.waitForEngine(of: store, patience: patience) {
+            wait = try await LogStore.waitForEngine(of: store, patience: patience, sleep: sleep) {
                 switch try await look() {
                 case .ended(let outcome): return (.ended(outcome), last)
                 case .waiting(let now):

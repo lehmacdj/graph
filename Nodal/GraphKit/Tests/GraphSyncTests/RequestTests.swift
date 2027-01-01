@@ -869,6 +869,7 @@ private actor SlowEntry: GraphEntry {
             }
         }
         world.clock.holdWall()
+        let before = try await a.store.uploadProgress()
         let device = try #require(try await a.device())
         let engine = Task { await device.engine.run() }
         try await a.addFile(9)
@@ -879,17 +880,19 @@ private actor SlowEntry: GraphEntry {
         let request = try await DeviceRequest.begin(
             .retireThis(isForced: false), a.store, entry: a)
         if isMoving {
-            let end = Task {
-                try await Task.sleep(for: .seconds(2))
+            while try await a.store.uploadProgress() == before {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            let alarms = Alarms {
                 world.old.before(nil)
                 hangs.change { $0 = false }
             }
-            let outcome = try await request.run(patience: .milliseconds(500))
+            let outcome = try await request.run(patience: .milliseconds(500), sleep: alarms.sleep)
             #expect(outcome == .retiredThis(unsent: 0))
-            try await end.value
+            #expect(alarms.haveGoneOff)
         } else {
             await base.expectFailure("(changes-not-sent)") {
-                _ = try await request.run(patience: .milliseconds(500))
+                _ = try await request.run(patience: .milliseconds(500), sleep: Alarms {}.sleep)
             }
             #expect(try await !a.store.isAsked())
             hangs.change { $0 = false }
