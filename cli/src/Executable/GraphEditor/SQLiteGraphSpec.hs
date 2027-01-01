@@ -1648,7 +1648,7 @@ spec_sqliteGraph = againIfGeIsKilled do
         decodeUtf8 err `shouldSatisfy` ((part :: Text) `isInfixOf`)
       file <- editKeptIn dataHome
       readFile file `shouldReturn` ("edited\n" :: ByteString)
-  it "stores one save, whatever happens to the file while vi looks whether that is text" $ inScratch \scratch -> do
+  it "stores one save, and keeps what happens to the file while vi looks whether that is text" $ inScratch \scratch -> do
     let dir = scratch </> "g"
         at name = "'" <> pack (scratch </> name) <> "'"
         script name commands = do
@@ -1674,9 +1674,18 @@ spec_sqliteGraph = againIfGeIsKilled do
         [ "cp " <> at "one" <> " \"$1\"; touch " <> at "ended",
           "( " <> waitFor "looking" <> "; " <> change <> "; touch " <> at "changed" <> " ) > /dev/null 2>&1 &"
         ]
-      geWith [("EDITOR", scratch </> "editor"), ("PATH", scratch </> "bin" <> ":" <> path)] dir ["-e", "at a vi"]
-        `shouldReturn` (0, "", "")
+      (code, _, err) <-
+        geWith [("EDITOR", scratch </> "editor"), ("PATH", scratch </> "bin" <> ":" <> path), ("XDG_DATA_HOME", scratch </> "data")] dir ["-e", "at a vi"]
       map snd <$> dataIn dir `shouldReturn` [saved]
+      -- and keeps what the editor did then
+      code `shouldBe` 1
+      left <- editKeptIn (scratch </> "data")
+      decodeUtf8 err `shouldSatisfy` ((pack (takeDirectory left) <> " (vi-files-left)") `isInfixOf`)
+      expected <- case change of
+        ": > \"$1\"" -> pure ""
+        _ -> readFile (scratch </> if "cp" `isPrefixOf` change then "longer" else "one")
+      readFile left `shouldReturn` expected
+      removePathForcibly (takeDirectory left)
   it "stores what vi's editor saved, but for the newline after a label's text" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
@@ -1850,6 +1859,26 @@ spec_sqliteGraph = againIfGeIsKilled do
       readFile (left </> "copy") `shouldReturn` (expected :: ByteString)
       readFile precious `shouldReturn` ("precious" :: ByteString)
       removePathForcibly left
+  it "keeps what vi's editor left if its file is gone" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+        dataHome = scratch </> "data"
+        unsaved = dataHome </> "ge" </> "unsaved"
+        viWith commands = do
+          editor <- editorThat scratch commands
+          geWith [("EDITOR", editor), ("XDG_DATA_HOME", dataHome)] dir ["-e", "at a vi"]
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
+    -- nothing is left
+    for_ ["rm \"$1\"", "rm -r \"$(dirname \"$1\")\""] \command -> do
+      viWith [command] `shouldReturn` (0, "", "")
+      listDirectory unsaved `shouldReturn` []
+    for_ ["", "; text a hello"] \before -> do
+      _ <- ge dir ["-e", "mk a" <> before]
+      (code, _, err) <- viWith ["mv \"$1\" \"$1~\""]
+      code `shouldBe` 1
+      left <- editKeptIn dataHome
+      decodeUtf8 err `shouldSatisfy` ((pack (takeDirectory left) <> " (vi-files-left)") `isInfixOf`)
+      readFile left `shouldReturn` ("edited\n" :: ByteString)
+      removePathForcibly (takeDirectory left)
   it "keeps the edit if there is no space for vi's copy of it" $ inScratch \scratch -> do
     let dir = scratch </> "g"
         dataHome = scratch </> "data"

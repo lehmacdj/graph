@@ -108,7 +108,7 @@ import Models.PathPattern.Match
 import Models.PathPattern.Suggest (renderSurfacePath)
 import MyPrelude hiding (at, indexed, to)
 import System.Console.Terminal.Size qualified as Terminal
-import System.Directory (copyFile, createDirectoryIfMissing, doesFileExist, getModificationTime, listDirectory, removeFile, removePathForcibly, setModificationTime)
+import System.Directory (copyFile, createDirectoryIfMissing, doesFileExist, listDirectory, removeDirectory, removeFile, removePathForcibly, setModificationTime)
 import System.Environment.XDG.BaseDir (getUserDataDir)
 import System.FilePath (takeFileName)
 import System.Posix.Temp (mkdtemp)
@@ -2301,27 +2301,29 @@ editingCopyOfData g n version = do
         file = dir </> unpack (nidRepresentation n <> "." <> extension)
         removeCopy = liftIO $ removePathForcibly dir `catch` \(_ :: IOException) -> pure ()
         -- as old as no file that an editor saves, to see whether it did
-        untouched = posixSecondsToUTCTime 1000000000
+        untouched = 1000000000
+        isOld state = state.modified == untouched
     endedInNewline <-
-      liftIO (maybe (pure False) (\content -> readingData content (L.writeFile file) >> setModificationTime file untouched >> endsInNewline file) original)
+      liftIO (maybe (pure False) (\content -> readingData content (L.writeFile file) >> setModificationTime file (posixSecondsToUTCTime untouched) >> endsInNewline file) original)
         `onException` removeCopy
     ownCopy <- liftIO (newIORef Nothing)
     let saveEdit hasSucceeded = do
           -- (that of an editor that failed can come back while this waits)
           isGone <- liftIO $ not <$> doesFileExist file
-          unless (isGone && not hasSucceeded) $
-            noting stillInFolder readSettled >>= saveSettled hasSucceeded
-          when (isGone && not hasSucceeded && isJust original) $ throwError filesLeft
+          settled <- if isGone && not hasSucceeded then pure Nothing else noting stillInFolder readSettled
+          when (isNothing settled && not hasSucceeded && isJust original) $ throwError filesLeft
+          unless (isGone && not hasSucceeded) $ saveSettled hasSucceeded settled
+          pure (fst <$> settled)
         -- the editor can still be saving, so all that follows is about one copy
         removeEditCopy = do
           readIORef ownCopy >>= traverse_ \path -> removeFile path `catch` \(_ :: IOException) -> pure ()
           writeIORef ownCopy Nothing
-        reading modified = do
+        reading state = do
           -- of a reading during which the file changed
           removeEditCopy
           copied <- copyOfFile file dir
           writeIORef ownCopy (either (const Nothing) (Just . (.path)) copied)
-          pure (modified == untouched, copied)
+          pure (state, copied)
         readSettled =
           fromExceptionVia exceptionAsUserError (readingSettled file reading) >>= \case
             Settled saved -> pure (Just saved)
@@ -2330,8 +2332,7 @@ editingCopyOfData g n version = do
               throwText "the editor's file didn't stop changing within 3 seconds after the editor had ended"
         saveSettled hasSucceeded settled = do
           let saved = snd <$> settled
-              isUntouched = maybe (isNothing original) fst settled
-          when (isNothing saved && isJust original && not hasSucceeded) $ throwError filesLeft
+              isUntouched = maybe (isNothing original) (isOld . fst) settled
           changed <- graphFilesChanged
           let isStored = (/= changed) <$> graphFilesChanged
           notingUnless isStored (if isJust saved then editKept else notDeleted) $
@@ -2345,7 +2346,7 @@ editingCopyOfData g n version = do
                 when (isNothing edited && isNothing g.dryRun) $
                   warn (OtherError ("Note: the data of " <> tshow n <> " was deleted, since the editor removed its file"))
                     `catch` \(_ :: IOException) -> pure ()
-              `onException` whenM ((hasSucceeded &&) <$> isStored) removeCopy
+              `onException` whenM ((hasSucceeded &&) <$> isStored) (removeFolder (fst <$> settled) >>= traverse_ warn)
         -- text of the type text/noeol without the newline that the editor put at its
         -- end, with which it would be another text. A file that isn't text can have
         -- a newline for its last byte that belongs to it.
@@ -2378,9 +2379,26 @@ editingCopyOfData g n version = do
                 names <- listDirectory dir
                 case original of
                   Nothing -> pure (null names)
-                  Just _ -> (names == [takeFileName file] &&) . (== untouched) <$> getModificationTime file
+                  Just _ -> (names == [takeFileName file] &&) . any isOld <$> stateOfFile file
             )
               `catch` \(_ :: IOException) -> pure False
+        -- Once the graph has the edit, given the file's state when that was read: a
+        -- window can have saved again since then, and an editor can have moved its
+        -- file away. What a program left beside the file counts only if that is gone.
+        removeFolder settled = do
+          isRemoved <- liftIO . handle (pure . isDoesNotExistError) $ do
+            removeEditCopy
+            stateOfFile file >>= \case
+              Nothing -> removeDirectory dir $> True
+              now
+                | now == settled -> removePathForcibly dir $> True
+                | otherwise -> pure False
+          pure $ if isRemoved then Nothing else Just editorLeft
+        editorLeft =
+          OtherError $
+            "Note: the editor left something that is not in the graph; it is in "
+              <> pack dir
+              <> " (vi-files-left)"
         folderStays =
           OtherError $
             "Note: the editor's file and what is beside it stay in "
@@ -2442,11 +2460,13 @@ editingCopyOfData g n version = do
           isThere <- liftIO (doesFileExist file)
           if isThere then editKept else pure folderStays
         notDeleted = do
-          removeCopy
-          pure . OtherError $
-            "Note: the data of "
-              <> tshow n
-              <> " was not deleted, although the editor removed its file"
+          remaining <- removeFolder Nothing
+          let note =
+                OtherError $
+                  "Note: the data of "
+                    <> tshow n
+                    <> " was not deleted, although the editor removed its file"
+          pure $ maybe note (note <>) remaining
         editKept =
           pure . OtherError $
             "Note: what the editor saved was not made the data of "
@@ -2460,17 +2480,17 @@ editingCopyOfData g n version = do
     ended <- withRunInIO \run -> E.try (run (restore (invokeEditor [file])))
     asGiven <- isAsGiven
     saved <-
-      either (Just . snd) (const Nothing)
+      first snd
         <$> tryError @UserError (saveEdit (either (const False) isNothing ended) `finally` liftIO removeEditCopy)
     case ended of
       Left (interrupt :: SomeException) -> do
-        warn (fromMaybe folderStays saved)
+        warn (either id (const folderStays) saved)
         liftIO (E.throwIO interrupt)
       Right (Just failure)
-        | Just e <- saved -> throwError (OtherError failure.message <> e)
+        | Left e <- saved -> throwError (OtherError failure.message <> e)
         | asGiven && not failure.bySignal -> removeCopy >> throwError (failedAfterSaving failure)
         | otherwise -> throwError (failedAfterSaving failure <> folderStays)
-      Right Nothing -> maybe removeCopy throwError saved
+      Right Nothing -> either throwError (removeFolder >=> traverse_ throwError) saved
 
 -- | Whether a file's last byte is a newline
 endsInNewline :: FilePath -> IO Bool

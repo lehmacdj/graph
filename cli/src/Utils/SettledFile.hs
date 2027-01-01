@@ -1,5 +1,12 @@
 -- | Reading a file that another program may still be saving
-module Utils.SettledFile (Settling (..), readingSettled, spec_readingSettled) where
+module Utils.SettledFile
+  ( Settling (..),
+    FileState (..),
+    stateOfFile,
+    readingSettled,
+    spec_readingSettled,
+  )
+where
 
 import Control.Concurrent (threadDelay)
 import Data.Time.Clock.POSIX (POSIXTime, getPOSIXTime, posixSecondsToUTCTime)
@@ -7,6 +14,7 @@ import GHC.Clock (getMonotonicTime)
 import MyPrelude hiding (getMonotonicTime)
 import System.Directory (renameFile, setModificationTime)
 import System.Posix.Files (deviceID, fileID, fileSize, getFileStatus, modificationTimeHiRes, statusChangeTimeHiRes)
+import System.Posix.Types (DeviceID, FileID, FileOffset)
 import Utils.Testing
 
 -- | What was read of a file that another program may still be writing
@@ -18,28 +26,54 @@ data Settling a
     Unsettled
   deriving stock (Eq, Show)
 
--- | Give the action the time of a file's last change, and take what it reads of the
--- file only if nobody seems to be writing it: two looks 100 ms apart, and one after the
--- reading, find the same file, of the same size and times. An editor can save after the
--- command that ge waited for has ended, and it can do that by moving the old file away
--- and writing a new one, so a file can also be missing for a moment. This gives up after
--- 3 seconds. A writer that rests for longer than 100 ms isn't noticed.
+-- | What tells whether a program has written to a file, or put another in its place
+data FileState = FileState
+  { device :: DeviceID,
+    inode :: FileID,
+    size :: FileOffset,
+    modified :: POSIXTime,
+    -- | when the system last saw the file change (ctime), which no program can set
+    changed :: POSIXTime
+  }
+  deriving stock (Eq, Show)
+
+-- | The state of the file, if it is there
+stateOfFile :: FilePath -> IO (Maybe FileState)
+stateOfFile file = ifThere do
+  status <- getFileStatus file
+  pure
+    FileState
+      { device = deviceID status,
+        inode = fileID status,
+        size = fileSize status,
+        modified = modificationTimeHiRes status,
+        changed = statusChangeTimeHiRes status
+      }
+
+ifThere :: IO a -> IO (Maybe a)
+ifThere action = either (const Nothing) Just <$> tryJust (guard . isDoesNotExistError) action
+
+-- | Give the action the state of a file, and take what it reads of the file only if
+-- nobody seems to be writing it: two looks 100 ms apart, and one after the reading, find
+-- the file in the same state. An editor can save after the command that ge waited for
+-- has ended, and it can do that by moving the old file away and writing a new one, so a
+-- file can also be missing for a moment. This gives up after 3 seconds. A writer that
+-- rests for longer than 100 ms isn't noticed.
 --
--- The time at which the system last saw the file change (ctime, which no program can
--- set) stands for the first look if it is that long ago. So an edit that was saved a
--- while before the editor ended isn't held up: what is left to do when a terminal
--- closes has to fit into a quarter of a second.
-readingSettled :: FilePath -> (UTCTime -> IO a) -> IO (Settling a)
+-- The time at which the file last changed stands for the first look if it is that long
+-- ago. So an edit that was saved a while before the editor ended isn't held up: what is
+-- left to do when a terminal closes has to fit into a quarter of a second.
+readingSettled :: FilePath -> (FileState -> IO a) -> IO (Settling a)
 readingSettled = readingSettledBy getPOSIXTime (threadDelay 100000)
 
 -- | 'readingSettled', given the clock and the pause
-readingSettledBy :: IO POSIXTime -> IO () -> FilePath -> (UTCTime -> IO a) -> IO (Settling a)
+readingSettledBy :: IO POSIXTime -> IO () -> FilePath -> (FileState -> IO a) -> IO (Settling a)
 readingSettledBy clock pause file reading = do
   start <- getMonotonicTime
   let settling = do
         before <- look
         now <- clock
-        let isQuiet = maybe False (\(_, _, _, _, changed) -> now - changed > 0.1) before
+        let isQuiet = maybe False (\state -> now - state.changed > 0.1) before
         settled <- if isQuiet then pure before else pause >> look
         found <- if settled == before then readingIf settled else pure Unsettled
         elapsed <- subtract start <$> getMonotonicTime
@@ -48,16 +82,13 @@ readingSettledBy clock pause file reading = do
           _ -> pure found
   settling
   where
-    look = ifThere $ do
-      status <- getFileStatus file
-      pure (deviceID status, fileID status, fileSize status, modificationTimeHiRes status, statusChangeTimeHiRes status)
+    look = stateOfFile file
     readingIf = \case
       Nothing -> pure Absent
-      state@(Just (_, _, _, modified, _)) -> do
-        found <- ifThere (reading (posixSecondsToUTCTime modified))
+      Just state -> do
+        found <- ifThere (reading state)
         after <- look
-        pure $ if after == state then maybe Unsettled Settled found else Unsettled
-    ifThere action = either (const Nothing) Just <$> tryJust (guard . isDoesNotExistError) action
+        pure $ if after == Just state then maybe Unsettled Settled found else Unsettled
 
 spec_readingSettled :: Spec
 spec_readingSettled = do
