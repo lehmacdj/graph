@@ -564,5 +564,5 @@ Files that alone get no answer, <b>while discovery works, stay grey</b>.
 
 <b>It covers replaced versions too</b>, so that a backup made on this device is complete.
 
-- app: [keeps all files](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L82) – A device that keeps every file has those of replaced versions too, and of the changes that come later.
+- app: [keeps all files](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L83) – A device that keeps every file has those of replaced versions too, and of the changes that come later.
 - app: [all files](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1967)

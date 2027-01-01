@@ -221,7 +221,7 @@ Then, in one transaction, <b>it marks as not sent every change that it holds and
 <b>A device that fetches such an object names it in a notice, or in the error of the file.</b>
 
 - app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L764)
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L310)
 
 <b>After a crash, the engine goes on by `sync_state.repair`: with 1 it starts again from step 1, and with 2 from step 3.</b> If a client sets it to 1 again during the later steps, the engine starts again from step 1 at once.
 
@@ -1347,7 +1347,7 @@ Then set `maintenance = 'rebuilding'`, and <b>set the state of every change in s
 
 - app: [removed stays removed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/JudgingAnewTests.swift#L39) – The removal left no tombstone, so it has to be applied after the change is judged, whichever of the two has the smaller number.
 - app: [rebuild applies an edit held back by mistake](../../Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#L150) – The device has lost the facts of its own edit too, until a rebuild brings them back. The others still have to get it.
-- app: [file of a change that waited](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L224) – A rebuild applies a change that waited for an update as an update of the program does. So its file is fetched as well.
+- app: [file of a change that waited](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L225) – A rebuild applies a change that waited for an update as an update of the program does. So its file is fetched as well.
 - model: [as if it had never been wrong](../../formalization/test_rebuild.py#L175)
 - model: [each rule is needed](../../formalization/test_rebuild.py#L180)
 

@@ -111,8 +111,8 @@
 
 <b>The engine changes the database whenever it changes something that a client may be waiting for, such as an applied change, a stored blob or a recorded error.</b>
 
-- app: [downloads what is wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L45)
-- app: [retries later](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L283)
+- app: [downloads what is wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L46)
+- app: [retries later](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L284)
 - app: [reads all of a log with news](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L159) – A log is listed only when its status shows something new. Then everything in it is read, also what isn't announced yet.
 - app: [announces a change that turns out invalid](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1140) – Its state and the notice about it are news too.
 
@@ -283,7 +283,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>Every wanted blob is in `blobs/`.</b>
 
-- app: [downloads what is wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L45)
+- app: [downloads what is wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L46)
 
 <b>Every change that can apply is applied.</b>
 

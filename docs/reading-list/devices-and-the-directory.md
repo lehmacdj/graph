@@ -43,12 +43,12 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 
 <b>Its plaintext is a deterministically encoded CBOR array.</b>
 
-- shared case: [live](../../docs/storage-sync-vectors/encryption.json#L1140) – The status of a live device.
-- shared case: [retired](../../docs/storage-sync-vectors/encryption.json#L1160) – The status of a retired device.
+- shared case: [live](../../docs/storage-sync-vectors/encryption.json#L1312) – The status of a live device.
+- shared case: [retired](../../docs/storage-sync-vectors/encryption.json#L1332) – The status of a retired device.
 
 <b>status format version, `1`</b>
 
-- shared case: [live](../../docs/storage-sync-vectors/encryption.json#L1140)
+- shared case: [live](../../docs/storage-sync-vectors/encryption.json#L1312)
 
 <b>count: the position up to which this device's log is announced</b>
 
@@ -57,17 +57,17 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 <b>program: the program and system that wrote it, for display only</b> (for example `graph-syncd 0.4, macOS 27.1`)
 
 - app: [records statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L76)
-- shared case: [empty texts](../../docs/storage-sync-vectors/encryption.json#L1199) – Texts can be empty.
+- shared case: [empty texts](../../docs/storage-sync-vectors/encryption.json#L1371) – Texts can be empty.
 - Not checked: That nothing depends on it is not tested.
 
 <b>retired: `null`, or `[wall ms (int), by (bytes16)]`</b>, when it was retired and by which device
 
-- shared case: [live](../../docs/storage-sync-vectors/encryption.json#L1140)
-- shared case: [retired](../../docs/storage-sync-vectors/encryption.json#L1160)
+- shared case: [live](../../docs/storage-sync-vectors/encryption.json#L1312)
+- shared case: [retired](../../docs/storage-sync-vectors/encryption.json#L1332)
 
 <b>A reader ignores the elements after those it knows</b>, so a later version may append information that a reader can ignore.
 
-- shared case: [later elements](../../docs/storage-sync-vectors/encryption.json#L1279) – Two elements that version 1 doesn't know. The checks of the known elements don't hold for them.
+- shared case: [later elements](../../docs/storage-sync-vectors/encryption.json#L1451) – Two elements that version 1 doesn't know. The checks of the known elements don't hold for them.
 
 <a name="no-test-1"></a><b>If the meaning of an existing element changes, that is a new status format version under a new directory (`devices/v2/`), which version-1 readers never read.</b>
 
@@ -78,17 +78,17 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 
 - app: [newer versions](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L122) – Even if nothing after the version can be read.
 - app: [own status that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L330) – The status is gone or junk: the count goes on after the log. One of a newer version is left alone.
-- shared case: [version 2 cut](../../docs/storage-sync-vectors/encryption.json#L1674) – Two of the three elements are missing.
+- shared case: [version 2 cut](../../docs/storage-sync-vectors/encryption.json#L1846) – Two of the three elements are missing.
 
 <b>If it isn't a uint, the status is junk.</b>
 
-- shared case: [version text](../../docs/storage-sync-vectors/encryption.json#L1578) – A version that is text.
-- shared case: [version negative](../../docs/storage-sync-vectors/encryption.json#L1754) – A version that is negative.
+- shared case: [version text](../../docs/storage-sync-vectors/encryption.json#L1750) – A version that is text.
+- shared case: [version negative](../../docs/storage-sync-vectors/encryption.json#L1926) – A version that is negative.
 
 <b>A program that retires another device changes only element 7, and keeps the trailing elements it doesn't know</b>.
 
 - app: [retires another](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L196) – Only element 7 changes, also in a status with elements that nobody knows yet.
-- shared case: [later elements retired](../../docs/storage-sync-vectors/encryption.json#L1302) – The status later-elements after device B retired it. Only element 7 differs.
+- shared case: [later elements retired](../../docs/storage-sync-vectors/encryption.json#L1474) – The status later-elements after device B retired it. Only element 7 differs.
 
 <b>A device writes its own status whole, with only the elements its program knows.</b>
 
@@ -136,8 +136,8 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 
 <b>The list is sorted all the same.</b>
 
-- shared case: [live](../../docs/storage-sync-vectors/encryption.json#L1140)
-- shared case: [last ids unsorted](../../docs/storage-sync-vectors/encryption.json#L1458) – The last ids are ascending.
+- shared case: [live](../../docs/storage-sync-vectors/encryption.json#L1312)
+- shared case: [last ids unsorted](../../docs/storage-sync-vectors/encryption.json#L1630) – The last ids are ascending.
 
 So <b>readers take the list only as a hint about losses, never as proof that a device holds a change or that nothing is missing</b>.
 
@@ -154,54 +154,54 @@ So <b>readers take the list only as a hint about losses, never as proof that a d
 
 <b>Later elements have to pass only the checks that every CBOR object must pass, such as the depth limit of 16, and a later version must stay within those.</b>
 
-- shared case: [later element depth 16](../../docs/storage-sync-vectors/encryption.json#L1328) – The deepest later element, 15 arrays.
-- shared case: [later element depth 17](../../docs/storage-sync-vectors/encryption.json#L1594) – Later elements keep the depth limit.
+- shared case: [later element depth 16](../../docs/storage-sync-vectors/encryption.json#L1500) – The deepest later element, 15 arrays.
+- shared case: [later element depth 17](../../docs/storage-sync-vectors/encryption.json#L1766) – Later elements keep the depth limit.
 
 <b>the envelope opens as kind 5</b>;
 
-- shared case: [wrong kind for a status](../../docs/storage-sync-vectors/encryption.json#L655) – The directory's envelope under a status's name.
+- shared case: [wrong kind for a status](../../docs/storage-sync-vectors/encryption.json#L657) – The directory's envelope under a status's name.
 
 <b>the plaintext is in the encoding of Operations (Encoding and Decoding), with nothing after the array</b>, and has at least the eight elements above, each of its type;
 
-- shared case: [trailing byte](../../docs/storage-sync-vectors/encryption.json#L1610) – A byte after the array.
-- shared case: [long form version](../../docs/storage-sync-vectors/encryption.json#L1602) – The version in two bytes.
+- shared case: [trailing byte](../../docs/storage-sync-vectors/encryption.json#L1782) – A byte after the array.
+- shared case: [long form version](../../docs/storage-sync-vectors/encryption.json#L1774) – The version in two bytes.
 
 … <b>has at least the eight elements above, each of its type</b>;
 
-- shared case: [seven elements](../../docs/storage-sync-vectors/encryption.json#L1570) – Element 7 is missing.
-- shared case: [statuses](../../docs/storage-sync-vectors/encryption.json#L1138)
+- shared case: [seven elements](../../docs/storage-sync-vectors/encryption.json#L1742) – Element 7 is missing.
+- shared case: [statuses](../../docs/storage-sync-vectors/encryption.json#L1310)
 
 <b>a retirement has exactly its two elements</b>;
 
-- shared case: [retired without device](../../docs/storage-sync-vectors/encryption.json#L1530) – A retirement has two elements.
-- shared case: [retired three elements](../../docs/storage-sync-vectors/encryption.json#L1538) – As above.
+- shared case: [retired without device](../../docs/storage-sync-vectors/encryption.json#L1702) – A retirement has two elements.
+- shared case: [retired three elements](../../docs/storage-sync-vectors/encryption.json#L1710) – As above.
 
 <b>element 1 is the bucket's graph id</b>, and element 2 is the device its name gives;
 
-- shared case: [another graph](../../docs/storage-sync-vectors/encryption.json#L679) – Sealed for another graph id with the same key, which gives another key id.
+- shared case: [another graph](../../docs/storage-sync-vectors/encryption.json#L681) – Sealed for another graph id with the same key, which gives another key id.
 
 … <b>element 2 is the device its name gives</b>;
 
-- shared case: [another device](../../docs/storage-sync-vectors/encryption.json#L1386) – Element 2 isn't the device of the name.
+- shared case: [another device](../../docs/storage-sync-vectors/encryption.json#L1558) – Element 2 isn't the device of the name.
 
 <b>every other integer is below 2^63, and the wall time of a retirement, which is signed, is at least -2^63;</b>
 
-- shared case: [count 2^63](../../docs/storage-sync-vectors/encryption.json#L1394) – Every integer is below 2^63.
-- shared case: [retired time 2^63](../../docs/storage-sync-vectors/encryption.json#L1554) – A wall time is below 2^63.
-- shared case: [retired time below smallest](../../docs/storage-sync-vectors/encryption.json#L1562) – A wall time is at least -2^63.
-- shared case: [retired at smallest time](../../docs/storage-sync-vectors/encryption.json#L1259) – A retirement at -2^63.
+- shared case: [count 2^63](../../docs/storage-sync-vectors/encryption.json#L1566) – Every integer is below 2^63.
+- shared case: [retired time 2^63](../../docs/storage-sync-vectors/encryption.json#L1726) – A wall time is below 2^63.
+- shared case: [retired time below smallest](../../docs/storage-sync-vectors/encryption.json#L1734) – A wall time is at least -2^63.
+- shared case: [retired at smallest time](../../docs/storage-sync-vectors/encryption.json#L1431) – A retirement at -2^63.
 
 <b>the last ids are sorted, have no duplicates and are 16 bytes each, however many there are;</b>
 
-- shared case: [last ids unsorted](../../docs/storage-sync-vectors/encryption.json#L1458)
-- shared case: [last ids duplicate](../../docs/storage-sync-vectors/encryption.json#L1466) – An id is listed once.
-- shared case: [last id short](../../docs/storage-sync-vectors/encryption.json#L1474) – An id of 15 bytes.
-- shared case: [50001 ids](../../docs/storage-sync-vectors/encryption.json#L1347) – A writer names at most 50,000 last ids, but a reader takes however many there are.
+- shared case: [last ids unsorted](../../docs/storage-sync-vectors/encryption.json#L1630)
+- shared case: [last ids duplicate](../../docs/storage-sync-vectors/encryption.json#L1638) – An id is listed once.
+- shared case: [last id short](../../docs/storage-sync-vectors/encryption.json#L1646) – An id of 15 bytes.
+- shared case: [50001 ids](../../docs/storage-sync-vectors/encryption.json#L1519) – A writer names at most 50,000 last ids, but a reader takes however many there are.
 
 <b>the texts contain no U+0000.</b>
 
-- shared case: [name with nul](../../docs/storage-sync-vectors/encryption.json#L1490) – A name with U+0000.
-- shared case: [program with nul](../../docs/storage-sync-vectors/encryption.json#L1506) – A program with U+0000.
+- shared case: [name with nul](../../docs/storage-sync-vectors/encryption.json#L1662) – A name with U+0000.
+- shared case: [program with nul](../../docs/storage-sync-vectors/encryption.json#L1678) – A program with U+0000.
 
 <b>A status that fails is read once more, since the download may have been damaged.</b>
 
@@ -273,12 +273,12 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>Its plaintext is a deterministically encoded CBOR array</b>:
 
-- shared case: [two devices](../../docs/storage-sync-vectors/encryption.json#L1809) – Ordered by their bytes.
-- shared case: [long form version](../../docs/storage-sync-vectors/encryption.json#L1602)
+- shared case: [two devices](../../docs/storage-sync-vectors/encryption.json#L1981) – Ordered by their bytes.
+- shared case: [long form version](../../docs/storage-sync-vectors/encryption.json#L1774)
 
 <b>An empty list is valid</b>, though no program writes one.
 
-- shared case: [no devices](../../docs/storage-sync-vectors/encryption.json#L1968) – An empty list is valid. No program writes one.
+- shared case: [no devices](../../docs/storage-sync-vectors/encryption.json#L2140) – An empty list is valid. No program writes one.
 
 <b>An empty list is valid, though no program writes one.</b>
 
@@ -286,12 +286,12 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>A reader ignores the elements after those it knows</b>, and every program that rewrites the directory keeps them.
 
-- shared case: [later element](../../docs/storage-sync-vectors/encryption.json#L1823) – Two devices and an element that version 1 doesn't know.
+- shared case: [later element](../../docs/storage-sync-vectors/encryption.json#L1995) – Two devices and an element that version 1 doesn't know.
 
 … <b>every program that rewrites the directory keeps them</b>.
 
 - app: [directory keeps later elements](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L436)
-- shared case: [later element joined](../../docs/storage-sync-vectors/encryption.json#L1839) – The directory later-element after another device joined. It keeps the later element.
+- shared case: [later element joined](../../docs/storage-sync-vectors/encryption.json#L2011) – The directory later-element after another device joined. It keeps the later element.
 
 <b>A rebuilt directory loses them.</b>
 
@@ -306,7 +306,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 - app: [newer versions](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L122)
 - app: [directory of a newer version is left alone](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L462)
-- shared case: [version 0](../../docs/storage-sync-vectors/encryption.json#L1634) – Any uint other than 1 is an unknown version.
+- shared case: [version 0](../../docs/storage-sync-vectors/encryption.json#L1806) – Any uint other than 1 is an unknown version.
 
 … <b>goes on with the devices it already knows</b>.
 
@@ -323,29 +323,29 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>Checks. The envelope opens as kind 6.</b> The plaintext is in the encoding of Operations (Encoding and Decoding), with …
 
-- shared case: [status of another key as the directory](../../docs/storage-sync-vectors/encryption.json#L703) – The same under the directory's name, which is junk too, since the kind comes before the key.
+- shared case: [status of another key as the directory](../../docs/storage-sync-vectors/encryption.json#L705) – The same under the directory's name, which is junk too, since the kind comes before the key.
 - shared case: [directory one device](../../docs/storage-sync-vectors/encryption.json#L448)
 
 <b>The plaintext is in the encoding of Operations (Encoding and Decoding), with nothing after the array, and has at least the three elements above, each of its type.</b>
 
-- shared case: [two elements](../../docs/storage-sync-vectors/encryption.json#L1912) – The devices are missing.
-- shared case: [trailing byte](../../docs/storage-sync-vectors/encryption.json#L1610)
-- shared case: [directories](../../docs/storage-sync-vectors/encryption.json#L1794)
+- shared case: [two elements](../../docs/storage-sync-vectors/encryption.json#L2084) – The devices are missing.
+- shared case: [trailing byte](../../docs/storage-sync-vectors/encryption.json#L1782)
+- shared case: [directories](../../docs/storage-sync-vectors/encryption.json#L1966)
 
 <b>It names the bucket's graph id.</b>
 
-- shared case: [another graph](../../docs/storage-sync-vectors/encryption.json#L679)
+- shared case: [another graph](../../docs/storage-sync-vectors/encryption.json#L681)
 
 <b>The device ids are 16 bytes each, sorted and without duplicates.</b>
 
 - shared case: [device short](../../docs/storage-sync-vectors/encryption.json#L224) – A device of 15 bytes.
-- shared case: [unsorted](../../docs/storage-sync-vectors/encryption.json#L1863) – The devices are ascending.
-- shared case: [duplicate](../../docs/storage-sync-vectors/encryption.json#L1870) – A device is listed once.
+- shared case: [unsorted](../../docs/storage-sync-vectors/encryption.json#L2035) – The devices are ascending.
+- shared case: [duplicate](../../docs/storage-sync-vectors/encryption.json#L2042) – A device is listed once.
 
 <b>Later elements have to pass only the checks that every CBOR object must pass.</b>
 
-- shared case: [later element depth 16](../../docs/storage-sync-vectors/encryption.json#L1328)
-- shared case: [later element depth 17](../../docs/storage-sync-vectors/encryption.json#L1594)
+- shared case: [later element depth 16](../../docs/storage-sync-vectors/encryption.json#L1500)
+- shared case: [later element depth 17](../../docs/storage-sync-vectors/encryption.json#L1766)
 
 <b>A directory that fails one of these checks is read once more, as a status is, and is junk if it fails again</b>.
 
@@ -355,7 +355,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 <b>Another key. If the header names another key than the graph's, the engine doesn't replace the directory.</b>
 
 - app: [directory of another key is left alone](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L474) – It shows that something went wrong, so it stays. A status with another key is only junk.
-- shared case: [directory of another key](../../docs/storage-sync-vectors/encryption.json#L715) – A directory that was sealed with another key. It isn't junk: the engine stops and leaves it alone.
+- shared case: [directory of another key](../../docs/storage-sync-vectors/encryption.json#L717) – A directory that was sealed with another key. It isn't junk: the engine stops and leaves it alone.
 
 <b>It stops with `wrong-graph-key`, and names both key ids.</b>
 
@@ -368,7 +368,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>Retirements are not recorded in it</b>.
 
-- shared case: [two devices](../../docs/storage-sync-vectors/encryption.json#L1809)
+- shared case: [two devices](../../docs/storage-sync-vectors/encryption.json#L1981)
 
 <b>It must list every device id that has a status, retired or not, and no program removes one</b>: other devices would add it back.
 
@@ -416,7 +416,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>A device's name is element 5 of its status.</b>
 
-- shared case: [live](../../docs/storage-sync-vectors/encryption.json#L1140)
+- shared case: [live](../../docs/storage-sync-vectors/encryption.json#L1312)
 
 <b>It is not stored in changes, so a renamed device shows its new name on every version it ever wrote.</b>
 

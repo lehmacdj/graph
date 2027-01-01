@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/encryption.md) · [All documents](README.md)
 
-<details><summary>21 of 267 rules have no test</summary>
+<details><summary>21 of 272 rules have no test</summary>
 
 - … tests use a fixed test key. [↓](#no-test-1)
 - The local database with its log, the blob files and backups of them are not encrypted by the protocol. [↓](#no-test-2)
@@ -96,7 +96,7 @@ These, with SHA-256 for the key code's check, are <b>the only cryptographic func
 
 … <b>random bytes come from `SecRandomCopyBytes`</b>.
 
-- app: [every write draws a new salt](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L81)
+- app: [every write draws a new salt](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L80)
 - Not checked: The test sees that they differ, not where they come from.
 
 <b>SHA-256 is also the content hash that names data and blobs</b>, so the entire protocol uses one hash function and needs no vendored C hash …
@@ -193,7 +193,7 @@ The blob tag of the blob whose SHA-256 content hash is `H` is <b>`hmac(N, 2 ‖ 
 
 <b>A reader looks for a blob under `blobs/v1/<blob tag hex>`.</b>
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L310)
 - shared case: [blob several chunks](../../docs/storage-sync-vectors/encryption.json#L371) – 300 KiB in five chunks, the last one partial.
 
 ## [Object kinds](../../docs/storage-sync-next/encryption.md#object-kinds)
@@ -229,14 +229,14 @@ The kind numbers 1 to 8 are: <b>1 segment, 2 blob</b>, 3 reserved (unused in ver
 
 … <b>taken from the random source and chosen anew for each write, whatever its kind</b>.
 
-- app: [every write draws a new salt](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L81)
+- app: [every write draws a new salt](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L80)
 - Not checked: Two blob writes check freshness without establishing the source for every kind.
 
 ## [Envelope](../../docs/storage-sync-next/encryption.md#envelope)
 
 An envelope is <b>a 53-byte header followed by the sealed body</b>.
 
-- ge: [envelopes of the segments, in cli/src/DAL/Log/EncryptionSpec.hs](../../cli/src/DAL/Log/EncryptionSpec.hs#L363)
+- ge: [envelopes of the segments, in cli/src/DAL/Log/EncryptionSpec.hs](../../cli/src/DAL/Log/EncryptionSpec.hs#L365)
 - app: [segment](../../Nodal/GraphKit/Tests/GraphLogTests/OperationVectorTests.swift#L65)
 - shared case: [blob empty](../../docs/storage-sync-vectors/encryption.json#L319)
 
@@ -248,16 +248,16 @@ An envelope is <b>a 53-byte header followed by the sealed body</b>.
 <b>envelope version, `1`</b>
 
 - shared case: [segment two operations](../../docs/storage-sync-vectors/encryption.json#L306)
-- shared case: [envelope version 2](../../docs/storage-sync-vectors/encryption.json#L631) – Sealed correctly under version 2. It is junk, not a sign that an upgrade is needed.
+- shared case: [envelope version 2](../../docs/storage-sync-vectors/encryption.json#L633) – Sealed correctly under version 2. It is junk, not a sign that an upgrade is needed.
 
 <b>4 · 1 · kind</b>
 
 - shared case: [directory one device](../../docs/storage-sync-vectors/encryption.json#L448)
-- shared case: [wrong kind](../../docs/storage-sync-vectors/encryption.json#L643) – A segment's envelope under a blob's name.
+- shared case: [wrong kind](../../docs/storage-sync-vectors/encryption.json#L645) – A segment's envelope under a blob's name.
 
 <b>5 · 16 · key id of the graph key used</b>
 
-- app: [header names the key](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L266)
+- app: [header names the key](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L269)
 - shared case: [segment one operation](../../docs/storage-sync-vectors/encryption.json#L293)
 
 <b>21 · 32 · salt</b>
@@ -284,7 +284,7 @@ The framed plaintext is <b>cut into chunks of 65,536 bytes</b>.
 
 <b>The last chunk holds the remaining 1 to 65,536 bytes.</b>
 
-- app: [round trips](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L41) – Contents around every boundary, in uneven pieces on both sides.
+- app: [round trips](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L40) – Contents around every boundary, in uneven pieces on both sides.
 - shared case: [blob one chunk](../../docs/storage-sync-vectors/encryption.json#L345) – The framed plaintext is exactly one chunk.
 - shared case: [blob one chunk and a byte](../../docs/storage-sync-vectors/encryption.json#L358)
 
@@ -301,14 +301,35 @@ The framed plaintext is <b>cut into chunks of 65,536 bytes</b>.
 - shared case: [early last flag](../../docs/storage-sync-vectors/encryption.json#L950) – Chunk 0 is sealed as the last chunk.
 - shared case: [blob one chunk](../../docs/storage-sync-vectors/encryption.json#L345)
 
-<b>The associated data is the 53 header bytes.</b>
+<b>The associated data is the 53 header bytes, then the object's name in ASCII.</b>
 
 - shared case: [envelopes](../../docs/storage-sync-vectors/encryption.json#L291)
+- shared case: [sealed without a name](../../docs/storage-sync-vectors/encryption.json#L1057) – Only the header is authenticated.
+- shared case: [chunk of another name](../../docs/storage-sync-vectors/encryption.json#L1144) – The last chunk is from an envelope with the same salt and content, sealed for another name. The first one opens.
+
+<b>The name is the part of the key after `<prefix>/<graph id hex>/`, without a slash before it</b>, such as `blobs/v1/<tag>`, `ops/v1/<device>/<last>-<first>-<tag>.seg`, …
+
+- shared case: [sealed with the whole key](../../docs/storage-sync-vectors/encryption.json#L1069) – The name begins after the graph id, not before it.
+- shared case: [sealed with a leading slash](../../docs/storage-sync-vectors/encryption.json#L1081) – Nor with the slash.
+- shared case: [envelopes](../../docs/storage-sync-vectors/encryption.json#L291)
+
+So <b>a swapped object fails at its first chunk</b>, and a reader that fetches it in parts needs only the first part to notice.
+
+- app: [moved object fails at its first chunk](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L138) – The first chunk is enough to notice it, so nothing after it is needed.
+- shared case: [moved large blob](../../docs/storage-sync-vectors/encryption.json#L1105) – The same in five chunks. The first one already doesn't open.
+
+… <b>a reader that fetches it in parts needs only the first part to notice</b>.
+
+- app: [moved object is not read to its end](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L345) – Of a large object that was sealed for another name, only the first part is fetched.
+
+The prefix and the graph id are left out: <b>the folder of a graph can then be copied to another prefix</b>, and the object key already depends on the graph id.
+
+- app: [copied to another prefix](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L363) – A graph's folder can be copied to another prefix as it is.
 
 The <b>sealed chunks in order, each its ciphertext followed by its tag</b>.
 
 - shared case: [blob several chunks](../../docs/storage-sync-vectors/encryption.json#L371)
-- shared case: [swapped chunks](../../docs/storage-sync-vectors/encryption.json#L853) – Chunks 1 and 2 are swapped.
+- shared case: [swapped chunks](../../docs/storage-sync-vectors/encryption.json#L855) – Chunks 1 and 2 are swapped.
 
 An envelope is <b>`53 + P + 16·⌈P / 65536⌉` bytes</b>.
 
@@ -325,8 +346,8 @@ For `n ≥ 2`, <b>`padmé(n)` rounds `n` up to a multiple of `2^(e − s)`</b>, 
 
 A reader opens an envelope against the kind that its name implies, and <b>checks in this order</b>:
 
-- shared case: [directory of another key version 2](../../docs/storage-sync-vectors/encryption.json#L727) – The same with envelope version 2, which is junk, since the version comes before the key.
-- shared case: [status of another key as the directory](../../docs/storage-sync-vectors/encryption.json#L703) – The same under the directory's name, which is junk too, since the kind comes before the key.
+- shared case: [directory of another key version 2](../../docs/storage-sync-vectors/encryption.json#L729) – The same with envelope version 2, which is junk, since the version comes before the key.
+- shared case: [status of another key as the directory](../../docs/storage-sync-vectors/encryption.json#L705) – The same under the directory's name, which is junk too, since the kind comes before the key.
 - shared case: [refused](../../docs/storage-sync-vectors/encryption.json#L526)
 - Not checked: Step numbers do not test every pair of simultaneous failures.
 
@@ -347,7 +368,7 @@ A reader opens an envelope against the kind that its name implies, and <b>checks
 - shared case: [largest status](../../docs/storage-sync-vectors/encryption.json#L423) – A status whose envelope is the longest that is no longer than 1 MiB. One byte more is status-over-1-MiB.
 - shared case: [largest directory](../../docs/storage-sync-vectors/encryption.json#L474) – As many devices as fit into 1 MiB, 60,715. One more is directory-over-1-MiB.
 - shared case: [status over 1 MiB](../../docs/storage-sync-vectors/encryption.json#L564) – A valid status whose envelope is longer than 1 MiB, which isn't fetched.
-- shared case: [directory over 1 MiB](../../docs/storage-sync-vectors/encryption.json#L597) – The same for the directory, with 60,716 devices.
+- shared case: [directory over 1 MiB](../../docs/storage-sync-vectors/encryption.json#L598) – The same for the directory, with 60,716 devices.
 
 … <b>a longer one is junk too, and isn't fetched</b>.
 
@@ -368,76 +389,88 @@ If it is over the limit, it <b>uploads nothing, leaves the object in the bucket 
 
 <b>The envelope version is `1`. Otherwise it is junk</b>, not a sign that an upgrade is needed.
 
-- shared case: [envelope version 2](../../docs/storage-sync-vectors/encryption.json#L631)
-- shared case: [directory of another key version 2](../../docs/storage-sync-vectors/encryption.json#L727)
+- shared case: [envelope version 2](../../docs/storage-sync-vectors/encryption.json#L633)
+- shared case: [directory of another key version 2](../../docs/storage-sync-vectors/encryption.json#L729)
 
 <b>The kind is the one the name implies.</b>
 
-- shared case: [wrong kind](../../docs/storage-sync-vectors/encryption.json#L643)
-- shared case: [wrong kind for a status](../../docs/storage-sync-vectors/encryption.json#L655) – The directory's envelope under a status's name.
+- shared case: [wrong kind](../../docs/storage-sync-vectors/encryption.json#L645)
+- shared case: [wrong kind for a status](../../docs/storage-sync-vectors/encryption.json#L657) – The directory's envelope under a status's name.
 
 <b>The header's key id equals the graph's key id.</b>
 
-- shared case: [unknown key id](../../docs/storage-sync-vectors/encryption.json#L667) – Sealed with another key for the same graph id.
-- shared case: [status of another key](../../docs/storage-sync-vectors/encryption.json#L691) – A status that was sealed with another key is junk. Only for the directory does the engine stop.
+- shared case: [unknown key id](../../docs/storage-sync-vectors/encryption.json#L669) – Sealed with another key for the same graph id.
+- shared case: [status of another key](../../docs/storage-sync-vectors/encryption.json#L693) – A status that was sealed with another key is junk. Only for the directory does the engine stop.
 
 Otherwise the object is junk, <b>except for the directory, where the engine stops</b> (see Devices and the directory: The directory).
 
 - app: [directory of another key](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L177) – While the directory is sealed with another key, nothing is sent or replaced, whatever makes the engine run. Afterwards it goes on by itself.
-- shared case: [directory of another key](../../docs/storage-sync-vectors/encryption.json#L715) – A directory that was sealed with another key. It isn't junk: the engine stops and leaves it alone.
+- shared case: [directory of another key](../../docs/storage-sync-vectors/encryption.json#L717) – A directory that was sealed with another key. It isn't junk: the engine stops and leaves it alone.
 
 <b>The chunk count and `P` follow from the length.</b>
 
-- shared case: [dropped chunk](../../docs/storage-sync-vectors/encryption.json#L775) – Chunk 1 is missing.
-- shared case: [extra chunk](../../docs/storage-sync-vectors/encryption.json#L926) – Another chunk follows the last one.
+- shared case: [dropped chunk](../../docs/storage-sync-vectors/encryption.json#L777) – Chunk 1 is missing.
+- shared case: [extra chunk](../../docs/storage-sync-vectors/encryption.json#L928) – Another chunk follows the last one. It is sealed as chunk 1 and as the last.
 
 <b>Every chunk opens.</b>
 
-- shared case: [flipped tag](../../docs/storage-sync-vectors/encryption.json#L739) – The last bit of the tag is changed.
-- shared case: [flipped ciphertext](../../docs/storage-sync-vectors/encryption.json#L751) – A bit of the first ciphertext byte is changed.
-- shared case: [flipped salt](../../docs/storage-sync-vectors/encryption.json#L763) – The salt gives another object key.
-- shared case: [repeated chunk](../../docs/storage-sync-vectors/encryption.json#L809) – Chunk 1 comes twice.
+- shared case: [flipped tag](../../docs/storage-sync-vectors/encryption.json#L741) – The last bit of the tag is changed.
+- shared case: [flipped ciphertext](../../docs/storage-sync-vectors/encryption.json#L753) – A bit of the first ciphertext byte is changed.
+- shared case: [flipped salt](../../docs/storage-sync-vectors/encryption.json#L765) – The salt gives another object key.
+- shared case: [repeated chunk](../../docs/storage-sync-vectors/encryption.json#L811) – Chunk 1 comes twice.
+
+<b>An object that was sealed for another name fails here</b>, and can't be told from a damaged one.
+
+- app: [segments](../../Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#L84) – In one log, and in those of two devices.
+- app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#L115)
+- app: [blobs](../../Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#L167) – Downloaded in one request, and in parts.
+- shared case: [moved blob](../../docs/storage-sync-vectors/encryption.json#L1093) – A valid blob under another blob's name.
+- shared case: [moved segment to another tag](../../docs/storage-sync-vectors/encryption.json#L1166) – A valid segment under the tag of another.
+- shared case: [moved segment to another device](../../docs/storage-sync-vectors/encryption.json#L1178) – A valid segment under another device's log. Its tag is right.
+- shared case: [moved segment to another range](../../docs/storage-sync-vectors/encryption.json#L1190) – A valid segment under another last position. Its tag is right.
+- shared case: [moved status](../../docs/storage-sync-vectors/encryption.json#L1202) – A valid status under another device's name.
+- shared case: [moved status of a newer version](../../docs/storage-sync-vectors/encryption.json#L1214) – A status of format version 2 under another device's name. No upgrade is asked for.
 
 <b>The chunk whose nonce ends in `1` is the last, and the object ends right after it.</b>
 
 - shared case: [early last flag](../../docs/storage-sync-vectors/encryption.json#L950)
-- shared case: [cut at chunk boundary](../../docs/storage-sync-vectors/encryption.json#L892) – The last chunk is missing.
-- shared case: [empty last chunk](../../docs/storage-sync-vectors/encryption.json#L989) – A full chunk that isn't the last, then a last chunk that holds no bytes.
+- shared case: [cut at chunk boundary](../../docs/storage-sync-vectors/encryption.json#L894) – The last chunk is missing.
+- shared case: [empty last chunk](../../docs/storage-sync-vectors/encryption.json#L992) – A full chunk that isn't the last, then a last chunk that holds no bytes.
 
 <b>`L + 8 ≤ P`</b>, `P = padmé(L + 8)`, and the padding is zero.
 
-- shared case: [content length too large](../../docs/storage-sync-vectors/encryption.json#L1030) – L is 1000 in a framed plaintext of 10 bytes.
-- shared case: [content length overflows](../../docs/storage-sync-vectors/encryption.json#L1042) – L is 2^64 - 1, so L + 8 overflows 64 bits.
+- shared case: [content length too large](../../docs/storage-sync-vectors/encryption.json#L1033) – L is 1000 in a framed plaintext of 10 bytes.
+- shared case: [content length overflows](../../docs/storage-sync-vectors/encryption.json#L1045) – L is 2^64 - 1, so L + 8 overflows 64 bits.
 
 … <b>`P = padmé(L + 8)`</b> …
 
-- shared case: [wrong padded length](../../docs/storage-sync-vectors/encryption.json#L1018) – Padded to 16 bytes instead of 10.
+- shared case: [wrong padded length](../../docs/storage-sync-vectors/encryption.json#L1021) – Padded to 16 bytes instead of 10.
 
 … <b>the padding is zero</b>.
 
-- shared case: [nonzero padding](../../docs/storage-sync-vectors/encryption.json#L1006) – The padding byte is 1.
+- shared case: [nonzero padding](../../docs/storage-sync-vectors/encryption.json#L1009) – The padding byte is 1.
 
 For a segment, <b>the name's tag prefix is the first 16 bytes of the content tag</b>.
 
-- shared case: [segment with another tag](../../docs/storage-sync-vectors/encryption.json#L1066) – A valid segment under the tag of another.
+- shared case: [segment with another tag](../../docs/storage-sync-vectors/encryption.json#L1238) – The same for a segment.
 
 For a blob, <b>the SHA-256 hash of the content is the wanted `H`, and the name is the blob tag</b>.
 
-- shared case: [blob under another name](../../docs/storage-sync-vectors/encryption.json#L1054) – A valid blob under another blob's name.
+- shared case: [blob under another name](../../docs/storage-sync-vectors/encryption.json#L1226) – Sealed for this name, which isn't that of the content.
 - Not checked: The vector checks the name without independently supplying a requested hash.
 
 For a status, <b>the plaintext names its device and graph id</b> (see Devices and the directory).
 
-- shared case: [status of another device](../../docs/storage-sync-vectors/encryption.json#L1078) – A valid status under another device's name.
-- shared case: [status of another graph](../../docs/storage-sync-vectors/encryption.json#L1090) – Sealed with this graph's keys, but the plaintext names another graph id.
+- shared case: [status of another device](../../docs/storage-sync-vectors/encryption.json#L1250) – Sealed for this name, but the plaintext names another device.
+- shared case: [status of another graph](../../docs/storage-sync-vectors/encryption.json#L1262) – Sealed with this graph's keys, but the plaintext names another graph id.
 
 For the directory, <b>the plaintext names its graph id</b> (see Devices and the directory).
 
-- shared case: [directory of another graph](../../docs/storage-sync-vectors/encryption.json#L1102) – Sealed with this graph's keys, but the plaintext names another graph id.
+- shared case: [directory of another graph](../../docs/storage-sync-vectors/encryption.json#L1274) – Sealed with this graph's keys, but the plaintext names another graph id.
 
 <b>If it is a uint other than `1`, the ids aren't checked</b>, since a later version may have moved them.
 
-- app: [records of a later version are not junk](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L175) – Calling it junk would let an old program rebuild a newer directory.
+- app: [records of a later version are not junk](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L178) – Calling it junk would let an old program rebuild a newer directory.
 - shared case: [status newer version](../../docs/storage-sync-vectors/encryption.json#L500) – A status of format version 2 in another layout. It opens, and the reader reports that an upgrade is needed.
 - shared case: [directory newer version](../../docs/storage-sync-vectors/encryption.json#L513) – The same for the directory.
 
@@ -454,7 +487,7 @@ An object that is junk by any of steps 1 to 6 is <b>fetched once more in the sam
 It is <b>invalid only if the second fetch fails too</b>, and is then tried again only at the next complete listing (see Object …
 
 - app: [segments that cannot be used](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L318) – One bad object doesn't stop the others, nor hold up what was read.
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L310)
 
 … <b>tried again only at the next complete listing</b> …
 
@@ -463,7 +496,7 @@ It is <b>invalid only if the second fetch fails too</b>, and is then tried again
 
 A blob that is wanted is the exception: <b>its want is tried again with backoff</b>, since the user may have repaired the object meanwhile.
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L310)
 - Not checked: A retry is requested without checking the delay after junk.
 
 But <b>a reader never tries keys</b>.
@@ -475,13 +508,13 @@ But <b>a reader never tries keys</b>.
 
 <b>Every envelope can be sealed and opened one chunk at a time.</b>
 
-- app: [large objects are piecewise](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L56) – Neither side holds more than about a chunk, also where the padding alone fills chunks.
+- app: [large objects are piecewise](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L55) – Neither side holds more than about a chunk, also where the padding alone fills chunks.
 - shared case: [envelopes](../../docs/storage-sync-vectors/encryption.json#L291)
 - Not checked: Opening in pieces covers all kinds and bounded reads cover a blob.
 
 <b>Blobs and large segments are always streamed and never held whole in memory.</b>
 
-- app: [large objects are piecewise](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L56)
+- app: [large objects are piecewise](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L55)
 - Not checked: The codec bounds blob reads without bounding engine memory or segment buffering.
 
 A segment is large if its plaintext is <b>over 4 MiB when it is sealed</b>, or if the object is longer than 4 MiB when it is opened.
@@ -501,7 +534,7 @@ A segment is large if its plaintext is <b>over 4 MiB when it is sealed</b>, or i
 
 The engine <b>checks the file's hash before it starts</b>, and takes `P` from the file's size and the name from `H`.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1278) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1313) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
 - Not checked: The failed upload does not locate the first hash check.
 
 … <b>takes `P` from the file's size and the name from `H`</b>.
@@ -512,20 +545,20 @@ The engine <b>checks the file's hash before it starts</b>, and takes `P` from th
 
 <b>It hashes the bytes again as it seals them.</b>
 
-- app: [abandons changed content](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L97)
+- app: [abandons changed content](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L96)
 
 If the result is not `H`, <b>it abandons the upload and treats the file as one whose content does not match its name</b>.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1278)
-- app: [abandons changed content](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L97)
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1313)
+- app: [abandons changed content](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L96)
 
 <b>Each opened chunk is written to the temporary file in `blobs/` and hashed.</b>
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L310)
 
 The file is <b>renamed into place only after the last chunk has opened, the padding has been checked and the hash has matched</b>.
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L310)
 - Not checked: No final file remains on authentication failure but intermediate visibility is not checked.
 
 The engine <b>writes the plaintext to a temporary file in its cache</b>, and reads that twice, as it reads a blob's file twice: once for the name, and once as it seals.
@@ -534,16 +567,16 @@ The engine <b>writes the plaintext to a temporary file in its cache</b>, and rea
 
 … <b>reads that twice, as it reads a blob's file twice</b> …
 
-- app: [does not seal under another name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L114)
+- app: [does not seal under another name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L113)
 
 It <b>computes the tag again as it seals, and abandons the upload if the two differ</b>.
 
-- app: [does not seal under another name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L114)
+- app: [does not seal under another name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L113)
 - Not checked: A wrong name is exercised outside the file upload path.
 
 For a blob and a large segment, <b>the last chunk is sent only after the check has passed</b>.
 
-- app: [abandons changed content](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L97)
+- app: [abandons changed content](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L96)
 - Not checked: Only the blob sealer's output length is asserted.
 
 <b>Each opened chunk is written to a temporary file in the engine's cache.</b>
@@ -553,8 +586,8 @@ For a blob and a large segment, <b>the last chunk is sent only after the check h
 The segment counts as received <b>only after the last chunk has opened, the padding has been checked and the name has matched</b> (see Object storage: Segments).
 
 - app: [fetching](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteSegmentsTests.swift#L81)
-- shared case: [nonzero padding](../../docs/storage-sync-vectors/encryption.json#L1006)
-- shared case: [segment with another tag](../../docs/storage-sync-vectors/encryption.json#L1066)
+- shared case: [nonzero padding](../../docs/storage-sync-vectors/encryption.json#L1009)
+- shared case: [segment with another tag](../../docs/storage-sync-vectors/encryption.json#L1238)
 - Not checked: The database is not inspected during a large fetch.
 
 When an engine starts, <b>holding the engine lock, it deletes its own temporary files in its cache</b>.
@@ -569,12 +602,12 @@ In `blobs/`, <b>it deletes those of downloads, which only the engine makes, and 
 
 An object is fetched with one `GET`, or with <b>ranged `GET`s that all carry `If-Match` with the first response's ETag</b>, as a resumed download does.
 
-- app: [replaced during every download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L355) – An object that changes again and again ends the attempt.
+- app: [replaced during every download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L390) – An object that changes again and again ends the attempt.
 - app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L463)
 
 A download that delivers <b>fewer or more bytes than the object's length is a failed download, not junk</b>, and doesn't use up the second fetch.
 
-- app: [incomplete transfers are not junk](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L191)
+- app: [incomplete transfers are not junk](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L194)
 - app: [answers cut short](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L177)
 
 … <b>doesn't use up the second fetch</b>.
@@ -584,12 +617,12 @@ A download that delivers <b>fewer or more bytes than the object's length is a fa
 
 <b>A blob object that opens, but whose content does not hash to `H`, is junk.</b>
 
-- shared case: [blob under another name](../../docs/storage-sync-vectors/encryption.json#L1054)
+- shared case: [blob under another name](../../docs/storage-sync-vectors/encryption.json#L1226)
 - Not checked: No independent requested hash is supplied to the opener.
 
 <b>After the second fetch, its want records the failure</b>, which says what to do (see Blobs: Uploading, Junk in the remote).
 
-- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L309)
+- app: [damaged objects](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L310)
 - Not checked: The failure is a damaged tag rather than mismatched content.
 
 <b>Nothing replaces junk by itself</b>, since the `HEAD` before an upload only finds that the name is taken.
@@ -629,11 +662,11 @@ While it lacks the key, it also reads its Keychain again <b>whenever the app com
 
 Whenever any program reads a Keychain item `<graph id hex>.<key id hex>`, <b>it checks that the item holds 32 bytes</b> and that `hkdf(K, G, "io.github.lehmacdj.graph v1 key id", 16)` equals `<key id hex>`.
 
-- app: [stored key must match its name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L245)
+- app: [stored key must match its name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L248)
 
 … <b>equals `<key id hex>`</b>.
 
-- app: [stored key must match its name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L245)
+- app: [stored key must match its name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L248)
 
 If the check fails, <b>it refuses to use that item and records `invalid-key-item`</b> rather than treating valid remote objects as junk.
 
@@ -657,7 +690,7 @@ If `sync_state.key_id` is not set, <b>the engine fetches `devices/v1/directory`<
 
 … <b>reads the 16 bytes at offset 5 of its header</b> …
 
-- app: [header names the key](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L266)
+- app: [header names the key](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L269)
 
 … <b>opens that object to authenticate it before recording `sync_state.key_id`</b>.
 
@@ -667,7 +700,7 @@ If `sync_state.key_id` is not set, <b>the engine fetches `devices/v1/directory`<
 
 For the directory, <b>opening includes checking its graph id</b>.
 
-- shared case: [directory of another graph](../../docs/storage-sync-vectors/encryption.json#L1102)
+- shared case: [directory of another graph](../../docs/storage-sync-vectors/encryption.json#L1274)
 
 <b>If the directory is damaged, the engine tries other objects</b> in the same way, and stops with `no-usable-object` if none opens.
 
@@ -908,7 +941,7 @@ If no such item exists, <b>the command refuses with `key-not-here`</b>: "this de
 
 <b>It also checks that the directory names `<graph id>`.</b>
 
-- shared case: [directory of another graph](../../docs/storage-sync-vectors/encryption.json#L1102)
+- shared case: [directory of another graph](../../docs/storage-sync-vectors/encryption.json#L1274)
 - Not checked: The envelope check is isolated from the join command.
 
 If a key code is given, it is checked before anything changes, <b>also when an unfinished join goes on</b>.
@@ -1047,7 +1080,7 @@ The apps may read a key to show it, but <b>only after the device owner authentic
 … <b>logs, `sync_state` or the bucket</b>.
 
 - app: [key stays secret](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L389)
-- app: [keys are not printed](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L310)
+- app: [keys are not printed](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L313)
 - Not checked: Debug output and first-sync files do not cover all logs.
 
 <b>A restored or copied database finds its key in the Keychain</b> if iCloud Keychain or an encrypted device backup brought it.
@@ -1061,72 +1094,72 @@ The apps may read a key to show it, but <b>only after the device owner authentic
 
 A graph key is shown as <b>`gk1-` followed by 55 characters in groups of 5 separated by hyphens</b>.
 
-- shared case: [key codes](../../docs/storage-sync-vectors/encryption.json#L2134)
+- shared case: [key codes](../../docs/storage-sync-vectors/encryption.json#L2306)
 
 They are the <b>Crockford base32 encoding</b> (alphabet `0123456789abcdefghjkmnpqrstvwxyz`) of the 32 key bytes followed by …
 
-- shared case: [key codes](../../docs/storage-sync-vectors/encryption.json#L2134)
+- shared case: [key codes](../../docs/storage-sync-vectors/encryption.json#L2306)
 
 … <b>the first 2 bytes of their SHA-256 hash</b>.
 
-- shared case: [key codes](../../docs/storage-sync-vectors/encryption.json#L2134)
-- shared case: [wrong check character](../../docs/storage-sync-vectors/encryption.json#L2209)
+- shared case: [key codes](../../docs/storage-sync-vectors/encryption.json#L2306)
+- shared case: [wrong check character](../../docs/storage-sync-vectors/encryption.json#L2381)
 
 The bytes are read as one bit string, <b>most significant bit first</b>, and each character takes the next 5 bits.
 
-- shared case: [key codes](../../docs/storage-sync-vectors/encryption.json#L2134)
+- shared case: [key codes](../../docs/storage-sync-vectors/encryption.json#L2306)
 
 The 34 bytes are 272 bits and 55 characters hold 275, so <b>the last character's three low bits are zero</b>.
 
-- shared case: [spare bits not zero](../../docs/storage-sync-vectors/encryption.json#L2213)
+- shared case: [spare bits not zero](../../docs/storage-sync-vectors/encryption.json#L2385)
 
 A reader first <b>drops every hyphen (`-`) and every character with the Unicode property White\_Space</b>, wherever they are, the prefix included.
 
-- shared case: [hyphens in the prefix](../../docs/storage-sync-vectors/encryption.json#L2199)
-- shared case: [no break spaces](../../docs/storage-sync-vectors/encryption.json#L2187)
-- shared case: [next lines](../../docs/storage-sync-vectors/encryption.json#L2195)
-- shared case: [line separators](../../docs/storage-sync-vectors/encryption.json#L2191)
+- shared case: [hyphens in the prefix](../../docs/storage-sync-vectors/encryption.json#L2371)
+- shared case: [no break spaces](../../docs/storage-sync-vectors/encryption.json#L2359)
+- shared case: [next lines](../../docs/storage-sync-vectors/encryption.json#L2367)
+- shared case: [line separators](../../docs/storage-sync-vectors/encryption.json#L2363)
 - Not checked: Not every Unicode whitespace or non-ASCII dash is exercised.
 
 It <b>accepts the ASCII letters in either case, and no other character that a case conversion would turn into one of them</b>, such as the Kelvin sign.
 
-- shared case: [upper case](../../docs/storage-sync-vectors/encryption.json#L2139)
-- shared case: [kelvin sign](../../docs/storage-sync-vectors/encryption.json#L2237)
+- shared case: [upper case](../../docs/storage-sync-vectors/encryption.json#L2311)
+- shared case: [kelvin sign](../../docs/storage-sync-vectors/encryption.json#L2409)
 
 It then <b>maps `i` and `l` to `1` and `o` to `0`</b>.
 
-- shared case: [o and i](../../docs/storage-sync-vectors/encryption.json#L2151)
-- shared case: [o and l](../../docs/storage-sync-vectors/encryption.json#L2155)
+- shared case: [o and i](../../docs/storage-sync-vectors/encryption.json#L2323)
+- shared case: [o and l](../../docs/storage-sync-vectors/encryption.json#L2327)
 
 It <b>refuses a code with another character</b>, with another number of characters, with a wrong check or with spare bits that …
 
-- shared case: [letter outside alphabet](../../docs/storage-sync-vectors/encryption.json#L2225)
-- shared case: [underscores](../../docs/storage-sync-vectors/encryption.json#L2229)
-- shared case: [file separators](../../docs/storage-sync-vectors/encryption.json#L2241)
-- shared case: [digit not ascii](../../docs/storage-sync-vectors/encryption.json#L2233)
+- shared case: [letter outside alphabet](../../docs/storage-sync-vectors/encryption.json#L2397)
+- shared case: [underscores](../../docs/storage-sync-vectors/encryption.json#L2401)
+- shared case: [file separators](../../docs/storage-sync-vectors/encryption.json#L2413)
+- shared case: [digit not ascii](../../docs/storage-sync-vectors/encryption.json#L2405)
 
 … <b>with another number of characters</b> …
 
-- app: [what is wrong with a key code](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L284) – What is wrong, without a word of the code: the message is the same for another one.
+- app: [what is wrong with a key code](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L287) – What is wrong, without a word of the code: the message is the same for another one.
 - shared case: [too short](../../docs/storage-sync-vectors/encryption.json#L540)
-- shared case: [too long](../../docs/storage-sync-vectors/encryption.json#L2221)
+- shared case: [too long](../../docs/storage-sync-vectors/encryption.json#L2393)
 
 … <b>with a wrong check</b> …
 
-- shared case: [wrong key character](../../docs/storage-sync-vectors/encryption.json#L2205)
-- shared case: [wrong check character](../../docs/storage-sync-vectors/encryption.json#L2209)
+- shared case: [wrong key character](../../docs/storage-sync-vectors/encryption.json#L2377)
+- shared case: [wrong check character](../../docs/storage-sync-vectors/encryption.json#L2381)
 
 … <b>with spare bits that are not zero (`invalid-key-code`)</b>.
 
-- shared case: [spare bits not zero](../../docs/storage-sync-vectors/encryption.json#L2213)
+- shared case: [spare bits not zero](../../docs/storage-sync-vectors/encryption.json#L2385)
 - Not checked: The specific message for spare bits is not asserted.
 
 <b>The prefix `gk1` is required, and is read with the same mapping.</b>
 
-- shared case: [prefix missing](../../docs/storage-sync-vectors/encryption.json#L2245)
-- shared case: [prefix gk2](../../docs/storage-sync-vectors/encryption.json#L2249)
-- shared case: [prefix gki](../../docs/storage-sync-vectors/encryption.json#L2159)
-- shared case: [prefix gkl upper case](../../docs/storage-sync-vectors/encryption.json#L2167)
+- shared case: [prefix missing](../../docs/storage-sync-vectors/encryption.json#L2417)
+- shared case: [prefix gk2](../../docs/storage-sync-vectors/encryption.json#L2421)
+- shared case: [prefix gki](../../docs/storage-sync-vectors/encryption.json#L2331)
+- shared case: [prefix gkl upper case](../../docs/storage-sync-vectors/encryption.json#L2339)
 
 In version 1 <b>the app shows the code</b>, so that the owner can keep a copy outside iCloud, and takes one when it joins …
 
@@ -1158,7 +1191,7 @@ A device given a code and a graph id computes the key id from `(K, G)` and <b>ch
 
 <b>It also checks that the directory names that graph id.</b>
 
-- shared case: [directory of another graph](../../docs/storage-sync-vectors/encryption.json#L1102)
+- shared case: [directory of another graph](../../docs/storage-sync-vectors/encryption.json#L1274)
 
 For a graph that is here already, <b>the key id must equal the recorded `sync_state.key_id`, and the bucket isn't asked</b>.
 
@@ -1360,24 +1393,32 @@ Without the graph's key, <b>nobody can learn a label, node id, edge, data conten
 - app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L892)
 - Not checked: Not for change ids and retirements.
 
-<b>Nobody can forge, alter, truncate or splice an object</b>, or move it to another content-derived name, device or graph, without every reader rejecting it.
+<b>Nobody can forge, alter, truncate or splice an object</b>, or move it to another name or graph, without every reader rejecting it.
 
-- app: [every byte counts](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L125) – A changed byte anywhere is refused, and so is a cut anywhere.
-- shared case: [flipped tag](../../docs/storage-sync-vectors/encryption.json#L739)
-- shared case: [cut at chunk boundary](../../docs/storage-sync-vectors/encryption.json#L892)
-- shared case: [swapped chunks](../../docs/storage-sync-vectors/encryption.json#L853)
+- app: [every byte counts](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L124) – A changed byte anywhere is refused, and so is a cut anywhere.
+- shared case: [flipped tag](../../docs/storage-sync-vectors/encryption.json#L741)
+- shared case: [cut at chunk boundary](../../docs/storage-sync-vectors/encryption.json#L894)
+- shared case: [swapped chunks](../../docs/storage-sync-vectors/encryption.json#L855)
 - Not checked: The checks cover specific corruptions without proving authenticity.
 
-… <b>move it to another content-derived name, device or graph</b> …
+… <b>move it to another name or graph</b> …
 
-- shared case: [blob under another name](../../docs/storage-sync-vectors/encryption.json#L1054)
-- shared case: [segment with another tag](../../docs/storage-sync-vectors/encryption.json#L1066)
-- shared case: [status of another device](../../docs/storage-sync-vectors/encryption.json#L1078)
-- shared case: [directory of another graph](../../docs/storage-sync-vectors/encryption.json#L1102)
+- app: [segments](../../Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#L84)
+- app: [segment of another graph](../../Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#L93) – In the place of the same segment of this graph, and under its own name.
+- app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#L115)
+- app: [status of another graph](../../Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#L124)
+- app: [directory of another graph](../../Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#L136) – A graph has only one directory, so it can only be another graph's. That isn't junk: the engine stops, and leaves it there.
+- app: [blobs](../../Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#L167)
+- app: [blob of another graph](../../Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#L174)
+- shared case: [moved blob](../../docs/storage-sync-vectors/encryption.json#L1093)
+- shared case: [moved segment to another device](../../docs/storage-sync-vectors/encryption.json#L1178)
+- shared case: [moved status](../../docs/storage-sync-vectors/encryption.json#L1202)
+- shared case: [another graph](../../docs/storage-sync-vectors/encryption.json#L681) – Sealed for another graph id with the same key, which gives another key id.
+- shared case: [directory of another graph](../../docs/storage-sync-vectors/encryption.json#L1274)
 
 Names are keyed for each graph, so <b>the same file in two graphs has unrelated names</b>.
 
-- app: [names differ between graphs](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L259) – So that nobody sees that two graphs hold the same file. The others have another key or another id.
+- app: [names differ between graphs](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L262) – So that nobody sees that two graphs hold the same file. The others have another key or another id.
 
 <b>delete or corrupt `devices/v1/directory`, which blocks new joins</b> until an existing syncing engine repairs it;
 

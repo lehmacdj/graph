@@ -612,5 +612,5 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 <b>The status object has no field for pausing, so other devices see a paused device only as one that has not synced for a while.</b>
 
-- shared case: [live](../../docs/storage-sync-vectors/encryption.json#L1140) – The status of a live device.
+- shared case: [live](../../docs/storage-sync-vectors/encryption.json#L1312) – The status of a live device.
 - Not checked: The vector checks the fields, not how another device displays inactivity.

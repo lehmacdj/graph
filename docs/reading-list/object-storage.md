@@ -101,7 +101,7 @@ The prefix is chosen in the sync configuration, <b>has no leading or trailing `/
 `<tag prefix>` is <b>the first 16 bytes (32 hex digits) of the object's content tag</b>, a keyed hash of its plaintext (see Encryption: Names).
 
 - shared case: [segment two operations](../../docs/storage-sync-vectors/encryption.json#L306) – A segment of two operations at the positions 7 and 8.
-- shared case: [segment with another tag](../../docs/storage-sync-vectors/encryption.json#L1066) – A valid segment under the tag of another.
+- shared case: [segment with another tag](../../docs/storage-sync-vectors/encryption.json#L1238) – The same for a segment.
 
 `<blob tag hex>` is <b>the blob's full tag, 64 hex digits</b>.
 
@@ -121,14 +121,14 @@ The prefix is chosen in the sync configuration, <b>has no leading or trailing `/
 
 <b>The name of a content-named object never holds two different plaintexts</b>.
 
-- app: [does not seal under another name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L114)
-- shared case: [blob under another name](../../docs/storage-sync-vectors/encryption.json#L1054) – A valid blob under another blob's name.
-- shared case: [segment with another tag](../../docs/storage-sync-vectors/encryption.json#L1066)
+- app: [does not seal under another name](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L113)
+- shared case: [blob under another name](../../docs/storage-sync-vectors/encryption.json#L1226) – Sealed for this name, which isn't that of the content.
+- shared case: [segment with another tag](../../docs/storage-sync-vectors/encryption.json#L1238)
 - Not checked: Wrong names are refused for sample plaintexts.
 
 A retried upload may put different bytes with the same plaintext there, because <b>each write draws a new salt</b>.
 
-- app: [every write draws a new salt](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L81)
+- app: [every write draws a new salt](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L80)
 - Not checked: Only repeated blob sealing is compared.
 
 <b>They are overwritten in place</b>, and their plaintext changes.
@@ -564,7 +564,7 @@ Writers keep the whole plaintext of every segment with more than one change <b>w
 
 A segment larger than 4 MiB is <b>sealed chunk by chunk</b> (see Encryption: Sealing and opening in pieces) and uploaded in one request.
 
-- app: [large objects are piecewise](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L56) – Neither side holds more than about a chunk, also where the padding alone fills chunks.
+- app: [large objects are piecewise](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L55) – Neither side holds more than about a chunk, also where the padding alone fills chunks.
 - Not checked: Chunked sealing is checked outside the upload path.
 
 … <b>uploaded in one request</b>.
@@ -620,7 +620,7 @@ It reports <b>at most five such names for each listing</b>, so that a bucket ful
 
 Before taking anything from a segment, a reader <b>opens the envelope (see Encryption: Opening an envelope), which includes checking the name's tag prefix</b>.
 
-- shared case: [segment with another tag](../../docs/storage-sync-vectors/encryption.json#L1066)
+- shared case: [segment with another tag](../../docs/storage-sync-vectors/encryption.json#L1238)
 
 <b>its graph id is the bucket's</b>, and its device and positions match the name;
 
@@ -629,8 +629,8 @@ Before taking anything from a segment, a reader <b>opens the envelope (see Encry
 
 … <b>its device and positions match the name</b>;
 
-- shared case: [segment of another device](../../docs/storage-sync-vectors/encryption.json#L1114) – The tag is right, so the envelope opens. The segment's own checks refuse it.
-- shared case: [segment of another range](../../docs/storage-sync-vectors/encryption.json#L1126) – As above, with another last position.
+- shared case: [segment of another device](../../docs/storage-sync-vectors/encryption.json#L1286) – It was sealed for this name and the tag is right, so the envelope opens. The segment's own checks refuse it. The salt and the content are those of segment-one-operation, and the bytes differ.
+- shared case: [segment of another range](../../docs/storage-sync-vectors/encryption.json#L1298) – As above, with another last position.
 
 it has <b>exactly six elements of the types above</b>.
 
@@ -660,8 +660,8 @@ the plaintext is within the size limit above, and all of it is in the encoding o
 - shared case: [version 0](../../docs/storage-sync-vectors/operations.json#L1560) – Format version 0, which nothing defines.
 - shared case: [version 2^63](../../docs/storage-sync-vectors/operations.json#L2919) – Format versions are below 2^63.
 - shared case: [version largest](../../docs/storage-sync-vectors/operations.json#L1568) – Format version 2^63 - 1.
-- shared case: [version 0](../../docs/storage-sync-vectors/encryption.json#L1634) – Any uint other than 1 is an unknown version.
-- shared case: [version 2^63](../../docs/storage-sync-vectors/encryption.json#L1642) – As above.
+- shared case: [version 0](../../docs/storage-sync-vectors/encryption.json#L1806) – Any uint other than 1 is an unknown version.
+- shared case: [version 2^63](../../docs/storage-sync-vectors/encryption.json#L1814) – As above.
 
 The reader then <b>reports that an upgrade is needed</b>, checks nothing else, trailing bytes included, and never overwrites the object.
 
@@ -672,7 +672,7 @@ The reader then <b>reports that an upgrade is needed</b>, checks nothing else, t
 
 - shared case: [version 2 trailing byte](../../docs/storage-sync-vectors/operations.json#L4044) – Nothing after an unknown version is checked, so a byte after the array doesn't matter.
 - shared case: [version 2 cut](../../docs/storage-sync-vectors/operations.json#L4054) – Two of the three elements are missing.
-- shared case: [version 2 depth 17](../../docs/storage-sync-vectors/encryption.json#L1714) – Element 1 is nested too deep.
+- shared case: [version 2 depth 17](../../docs/storage-sync-vectors/encryption.json#L1886) – Element 1 is nested too deep.
 
 … <b>never overwrites the object</b>.
 
@@ -684,14 +684,14 @@ Only the header of the array and the version itself must be in the encoding of O
 
 - shared case: [version 2 in two bytes](../../docs/storage-sync-vectors/operations.json#L3904) – The version itself must be in shortest form.
 - shared case: [version 2 indefinite array](../../docs/storage-sync-vectors/operations.json#L3924) – The array must have a definite length.
-- shared case: [version 2 long form header](../../docs/storage-sync-vectors/encryption.json#L1730) – So must the header of the array.
+- shared case: [version 2 long form header](../../docs/storage-sync-vectors/encryption.json#L1902) – So must the header of the array.
 
 If the plaintext isn't such an array, or <b>element 0 isn't a uint, a segment is invalid, and a status or the directory is junk</b>.
 
 - shared case: [version negative](../../docs/storage-sync-vectors/operations.json#L2907) – A format version that is negative.
 - shared case: [version float](../../docs/storage-sync-vectors/operations.json#L2913) – A format version that is a float.
-- shared case: [version text](../../docs/storage-sync-vectors/encryption.json#L1578) – A version that is text.
-- shared case: [no elements](../../docs/storage-sync-vectors/encryption.json#L1778) – An empty array.
+- shared case: [version text](../../docs/storage-sync-vectors/encryption.json#L1750) – A version that is text.
+- shared case: [no elements](../../docs/storage-sync-vectors/encryption.json#L1950) – An empty array.
 
 <b>A reader takes nothing from a segment that fails a check</b>, and the engine adds an `invalid segment` notice.
 
@@ -741,7 +741,7 @@ From a segment that opens, but <b>whose format version is unknown, a reader take
 
 <b>An unknown envelope version is junk instead.</b>
 
-- shared case: [envelope version 2](../../docs/storage-sync-vectors/encryption.json#L631) – Sealed correctly under version 2. It is junk, not a sign that an upgrade is needed.
+- shared case: [envelope version 2](../../docs/storage-sync-vectors/encryption.json#L633) – Sealed correctly under version 2. It is junk, not a sign that an upgrade is needed.
 
 A segment's name holds one plaintext, so while it runs an engine fetches an invalid segment, or one of an unknown format version, <b>only once and not at every discovery</b>.
 

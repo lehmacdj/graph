@@ -124,8 +124,8 @@ Graph id: <b>16 random bytes, generated when the graph is created</b>.
 Together with the graph's encryption key (see Encryption), <b>it guards against syncing a database with another graph's bucket</b>.
 
 - shared case: [another graph](../../docs/storage-sync-vectors/operations.json#L3684) – It names another graph.
-- shared case: [status of another graph](../../docs/storage-sync-vectors/encryption.json#L1090) – Sealed with this graph's keys, but the plaintext names another graph id.
-- shared case: [directory of another graph](../../docs/storage-sync-vectors/encryption.json#L1102) – Sealed with this graph's keys, but the plaintext names another graph id.
+- shared case: [status of another graph](../../docs/storage-sync-vectors/encryption.json#L1262) – Sealed with this graph's keys, but the plaintext names another graph id.
+- shared case: [directory of another graph](../../docs/storage-sync-vectors/encryption.json#L1274) – Sealed with this graph's keys, but the plaintext names another graph id.
 - Not checked: These are object checks, not the entire setup flow.
 
 <b>No field of a change or an action holds a graph id</b>, so the logs of two graphs can be united.
@@ -137,7 +137,7 @@ Together with the graph's encryption key (see Encryption), <b>it guards against 
 <b>Segments and statuses do name their graph</b>, and an upload writes them for the bucket it uploads to.
 
 - shared case: [another graph](../../docs/storage-sync-vectors/operations.json#L3684)
-- shared case: [status of another graph](../../docs/storage-sync-vectors/encryption.json#L1090)
+- shared case: [status of another graph](../../docs/storage-sync-vectors/encryption.json#L1262)
 
 … <b>an upload writes them for the bucket it uploads to</b>.
 
@@ -180,8 +180,8 @@ A database takes another graph id in only one case: <b>when it merges into anoth
 The format version of a segment, a status or the directory is the exception: <b>any value but 1 is an unknown version</b> (see Object storage: How readers check a segment).
 
 - shared case: [version 2^63](../../docs/storage-sync-vectors/operations.json#L2919)
-- shared case: [version largest](../../docs/storage-sync-vectors/encryption.json#L1658) – The largest uint, 2^64 - 1.
-- shared case: [version 0](../../docs/storage-sync-vectors/encryption.json#L1634) – Any uint other than 1 is an unknown version.
+- shared case: [version largest](../../docs/storage-sync-vectors/encryption.json#L1830) – The largest uint, 2^64 - 1.
+- shared case: [version 0](../../docs/storage-sync-vectors/encryption.json#L1806) – Any uint other than 1 is an unknown version.
 
 <b>A value under a key that the reader doesn't know may be any CBOR</b>, so the change waits for an upgrade instead (see Unknown and invalid operations).
 
@@ -191,7 +191,7 @@ The format version of a segment, a status or the directory is the exception: <b>
 
 - shared case: [wall smallest](../../docs/storage-sync-vectors/operations.json#L187) – The smallest wall time, -2^63.
 - shared case: [add node time smallest](../../docs/storage-sync-vectors/operations.json#L237) – The smallest wall time of a node, -2^63.
-- shared case: [retired at smallest time](../../docs/storage-sync-vectors/encryption.json#L1259) – A retirement at -2^63.
+- shared case: [retired at smallest time](../../docs/storage-sync-vectors/encryption.json#L1431) – A retirement at -2^63.
 - shared case: [order before 1970](../../docs/storage-sync-vectors/merge.json#L2885) – Times are signed.
 
 A wall time is <b>milliseconds since the Unix epoch</b>, at least −2^63 and below 2^63, and compares as a signed number.

@@ -183,18 +183,18 @@
 
 <details><summary>cli/src/DAL/Log/EncryptionSpec.hs: 12 of 14</summary>
 
-- [derived keys](../../cli/src/DAL/Log/EncryptionSpec.hs#L399)
-- [padded lengths](../../cli/src/DAL/Log/EncryptionSpec.hs#L400)
-- [names](../../cli/src/DAL/Log/EncryptionSpec.hs#L403)
-- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L404)
-- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L462)
-- [of another shape](../../cli/src/DAL/Log/EncryptionSpec.hs#L501)
-- [only the version of a newer one is read](../../cli/src/DAL/Log/EncryptionSpec.hs#L523)
-- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L534)
-- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L561)
-- [of the key](../../cli/src/DAL/Log/EncryptionSpec.hs#L605)
-- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L606)
-- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L607)
+- [derived keys](../../cli/src/DAL/Log/EncryptionSpec.hs#L401)
+- [padded lengths](../../cli/src/DAL/Log/EncryptionSpec.hs#L402)
+- [names](../../cli/src/DAL/Log/EncryptionSpec.hs#L405)
+- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L406)
+- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L464)
+- [of another shape](../../cli/src/DAL/Log/EncryptionSpec.hs#L504)
+- [only the version of a newer one is read](../../cli/src/DAL/Log/EncryptionSpec.hs#L526)
+- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L537)
+- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L564)
+- [of the key](../../cli/src/DAL/Log/EncryptionSpec.hs#L608)
+- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L609)
+- [named only while it runs](../../cli/src/DAL/Log/EncryptionSpec.hs#L610)
 
 </details>
 
@@ -2305,14 +2305,14 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift: 6 of 19</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift: 6 of 20</summary>
 
-- [records name their graph and device](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L153)
-- [later elements are ignored](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L182)
-- [junk stays junk](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L203)
-- [refuses other spellings of names](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L217)
-- [key code spellings](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L272)
-- [random keys have codes](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L303)
+- [records name their graph and device](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L156)
+- [later elements are ignored](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L185)
+- [junk stays junk](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L206)
+- [refuses other spellings of names](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L220)
+- [key code spellings](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L275)
+- [random keys have codes](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L306)
 
 </details>
 
@@ -2593,29 +2593,29 @@
 
 </details>
 
-<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift: 21 of 53</summary>
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift: 21 of 55</summary>
 
-- [stopped download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L342)
-- [replaced during a download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L376)
-- [small ones pass large ones](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L465)
-- [lost and then refused](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L620)
-- [lost and then missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L641)
-- [only clients were tried](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L659)
-- [one of two is no longer wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L699)
-- [due while another is under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L721)
-- [client file that is pinned](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L754)
-- [lost while many are under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L772)
-- [counts a file once that a client wants too](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L897)
-- [takes out a file without looking at the others](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L918)
-- [counts anew what is sent again](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L943)
-- [reads all wants only if a client may have asked](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L959)
-- [when pinned ones are tried again](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1006)
-- [few wait for a slow disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1020)
-- [full disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1055)
-- [keeps space free](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1088)
-- [file that does not fit](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1113)
-- [space that goes during a download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1134)
-- [many missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1151)
+- [stopped download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L377)
+- [replaced during a download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L411)
+- [small ones pass large ones](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L500)
+- [lost and then refused](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L655)
+- [lost and then missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L676)
+- [only clients were tried](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L694)
+- [one of two is no longer wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L734)
+- [due while another is under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L756)
+- [client file that is pinned](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L789)
+- [lost while many are under way](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L807)
+- [counts a file once that a client wants too](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L932)
+- [takes out a file without looking at the others](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L953)
+- [counts anew what is sent again](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L978)
+- [reads all wants only if a client may have asked](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L994)
+- [when pinned ones are tried again](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1041)
+- [few wait for a slow disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1055)
+- [full disk](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1090)
+- [keeps space free](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1123)
+- [file that does not fit](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1148)
+- [space that goes during a download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1169)
+- [many missing](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1186)
 
 </details>
 
