@@ -108,7 +108,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 <b>It looks at the entry in the transaction in which the write begins.</b>
 
-- app: [paused before the service hears](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2945) – The service hasn't heard of the pause yet, so its engine still runs. It carries out no request then.
+- app: [paused before the service hears](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2947) – The service hasn't heard of the pause yet, so its engine still runs. It carries out no request then.
 - Not checked: The entry is checked again but the transaction boundary is unchecked.
 
 <b>An engine of the service that can't read the configuration carries out no request either.</b>
@@ -223,7 +223,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 - ge: **no test**
 - app: [bucket lacks a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L511) – It is marked as sent, so only what the last complete listing showed says that it is missing.
 - app: [bucket turns out to lack a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L536) – The engine finds out while the command waits.
-- app: [refuses while the bucket lacks changes](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2664) – The last complete listing didn't find a change in the bucket that this device holds.
+- app: [refuses while the bucket lacks changes](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2666) – The last complete listing didn't find a change in the bucket that this device holds.
 - app: [does not retire while the bucket lacks changes](../../Nodal/NodalTests/SyncSettingsTests.swift#L389)
 - other check: [ask, in formalization/engine/swift/main.swift](../../formalization/engine/swift/main.swift#L831)
 
@@ -237,7 +237,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 - ge: **no test**
 - app: [bucket lacks a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L511)
-- app: [refuses while the bucket lacks changes](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2664)
+- app: [refuses while the bucket lacks changes](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2666)
 
 <b>If a newer program has written to the bucket, no listing can tell what is missing, so retiring is refused without `--force` (`upgrade-needed`).</b>
 
@@ -293,7 +293,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 <b>`ge sync retire <dir> --force` skips the upload.</b>
 
 - ge: **no test**
-- app: [retires with a change](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2468) – The change is written before the engine can send it.
+- app: [retires with a change](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2470) – The change is written before the engine can send it.
 
 <b>It doesn't refuse because of changes that the bucket is known to lack.</b>
 
@@ -307,7 +307,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 <b>A later rejoin uploads the changes.</b>
 
-- app: [retires with a change](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2468)
+- app: [retires with a change](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2470)
 - model: [controls](../../formalization/test_retiring.py#L448)
 
 <b>While `sync_state.repair` is 1, no status may be written, so `--force` waits until the repair has marked what the bucket lacks.</b>
@@ -571,7 +571,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 <b>An engine that gets the lock later sees the flag and lets go.</b>
 
-- app: [paused while the service waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2831) – The service hears of nothing here, and reads the entry itself once it has the lock.
+- app: [paused while the service waits](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2833) – The service hears of nothing here, and reads the entry itself once it has the lock.
 - model: [each rule is needed](../../formalization/test_recovery_marks.py#L436)
 
 <b>If the command doesn't get the lock in time, it fails with `sync-service-busy`, says that something may still be syncing, and the flag stays set.</b>
