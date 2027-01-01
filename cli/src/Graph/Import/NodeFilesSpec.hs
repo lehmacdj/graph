@@ -742,6 +742,23 @@ spec_importNodeFiles = do
     writeFile (source </> "zzzzzzzzzzzz.data") "x"
     fst <$> answering source target ["", ""] `shouldReturn` Right ()
     written `shouldReturn` (["please look at:", "- 1 data file of no node, not imported (data-without-node)"] <> changed)
+  it "says which files with details are from earlier imports" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+        ends = do
+          removePathForcibly target
+          (out, said) <- saying
+          void (importNodeFilesWith theSystem {say = out} (\_ -> pure ()) Nothing "ge test" False source target)
+          filter (".txt" `isInfixOf`) <$> said
+        details number = "details: " <> pack target <> ".import" <> number <> ".txt"
+    write source [Edge nilNID "e\x301" (n 1), Edge nilNID "\xe9" (n 1)] []
+    ends `shouldReturn` [details ""]
+    ends `shouldReturn` [details "-2", "new.g.import.txt beside the new graph is from an earlier import"]
+    ends `shouldReturn` [details "-3", "new.g.import.txt and new.g.import-2.txt beside the new graph are from earlier imports"]
+    -- also if this one has no details, since the file would seem to be its own
+    removePathForcibly source
+    simple source
+    removeFile (target <> ".import-2.txt")
+    ends `shouldReturn` ["new.g.import.txt beside the new graph is from an earlier import"]
   it "refuses an edge from system-nodes that has the name of another system node" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         names = [s.name | s <- systemNodes, s.parent == Just "system-nodes"]

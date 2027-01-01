@@ -622,16 +622,19 @@ details plan typesGiven attributes strays copies' =
 report :: (Text -> IO ()) -> FilePath -> FilePath -> Text -> [Line] -> IO ()
 report out source target imported ls = do
   out (intercalate "\n" (reportOf inShort))
+  (earlier, path) <- firstFree [target <> ".import" <> number <> ".txt" | number <- "" : ["-" <> show i | i <- [2 :: Int ..]]]
   when (any hasMore ls) do
     written <- tryIO do
-      let names = [target <> ".import" <> number <> ".txt" | number <- "" : ["-" <> show i | i <- [2 :: Int ..]]]
-      path <- firstFree names
       writeFile path . encodeUtf8 . unlines $
         ("The import of " <> pack source <> " to " <> pack target) : reportOf (\(Line _ what cases) -> saying what cases)
-      pure path
     out case written of
-      Right path -> "details: " <> pack path
+      Right () -> "details: " <> pack path
       Left e -> "the details couldn't be written: " <> tshow (exceptionAsUserError (toException e))
+  -- also if this one has no details, since such a file would seem to have them
+  unless (null earlier) . out $
+    intercalate " and " (map (pack . takeFileName) earlier)
+      <> " beside the new graph "
+      <> (if length earlier == 1 then "is from an earlier import" else "are from earlier imports")
   where
     reportOf shown =
       [imported]
@@ -654,6 +657,7 @@ report out source target imported ls = do
       CountOnly -> True
       ToSee -> length cases > 20 || any isLong cases
       _ -> length cases > 3 || any isLong cases
+    -- with those before it, which are taken
     firstFree = \case
       [] -> fail "no name is free"
-      path : rest -> isNameTaken path >>= bool (pure path) (firstFree rest)
+      path : rest -> isNameTaken path >>= bool (pure ([], path)) (first (path :) <$> firstFree rest)

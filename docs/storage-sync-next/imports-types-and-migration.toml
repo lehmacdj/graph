@@ -866,6 +866,15 @@ ge = [
 app = "-"
 
 [[rule]]
+section = "importing-node-files"
+text = "A file that is there is never replaced"
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#writes a long list to a file beside the new graph",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#says which files with details are from earlier imports",
+]
+app = "-"
+
+[[rule]]
 section = "node-file-graphs-until-the-migration"
 text = "| `name`, and any other label that is not plain | refused |"
 ge = [
