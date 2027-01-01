@@ -216,7 +216,7 @@ a change that something names and that this device lacks: <b>as the previous one
 
 <b>It lists once more before it reports, so that an upload in progress doesn't count.</b>
 
-- app: [upload in progress](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1073) – The change is uploaded between the listing and the comparison.
+- app: [upload in progress](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1080) – The change is uploaded between the listing and the comparison.
 - app: [newer segment in the second listing](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L902) – A newer program's segment comes between the two listings. Then it can't be told what is missing.
 - proof: [no false report](../../formalization/lean/Sync.lean#L196) – No false report. If no bucket has lost anything, a listing that begins now has every change that the database now takes for sent. So what is reported is what one listing lacked, and one that began after it lacks, too.
 - proof: [one listing fails](../../formalization/lean/Sync.lean#L207) – One listing isn't enough: a change can be written, sent and accepted after the listing passed its log.
@@ -242,12 +242,12 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>A missing change that arrives in a segment from the bucket isn't missing any more: the transaction that stores it takes it out of `missing_changes`, and drops the notice when none is left.</b>
 
-- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1044) – Changes that were reported as missing were only late.
+- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1051) – Changes that were reported as missing were only late.
 - Not checked: The transaction boundary is unchecked.
 
 <b>Every transaction that changes `missing_changes` also writes the notice anew from it, so that the two never contradict each other.</b>
 
-- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1044)
+- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1051)
 - Not checked: Only arrivals with and without dismissal are checked.
 
 <b>A device never deletes anything of its own because the bucket lacks it</b>, and never repairs the bucket unasked.
@@ -266,7 +266,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 <b>The user can dismiss the notice.</b>
 
 - ge: **no test**
-- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1044)
+- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1051)
 
 <b>It then comes back only when a change is missing that isn't in `missing_dismissed`</b>, and `ge sync status` goes on showing the number (see Local database: Sync state).
 
@@ -275,7 +275,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 … <b>`ge sync status` goes on showing the number</b> …
 
 - ge: **no test**
-- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1044)
+- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1051)
 - Not checked: The test reads the number itself, not the line of the command.
 
 <b>The notice then stays on the other devices, also after repairs, until that change is sent.</b>
@@ -303,7 +303,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>During a repair, nothing is reported until the repair has marked what the bucket lacks</b> (see Rebuilding and recovery: The repair).
 
-- app: [nothing is reported during a repair](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1087)
+- app: [nothing is reported during a repair](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1094)
 
 ### [When discovery runs](../../docs/storage-sync-next/discovery-and-upload.md#when-discovery-runs)
 

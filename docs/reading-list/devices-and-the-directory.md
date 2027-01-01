@@ -245,11 +245,11 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>Readers believe the bucket about other devices. They keep no record that overrides a status they can read.</b>
 
-- app: [retirement that is lost](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1096) – An old copy of the bucket was copied back, and a device that was stolen can sync again.
+- app: [retirement that is lost](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1103) – An old copy of the bucket was copied back, and a device that was stolen can sync again.
 
 <b>It then adds a `retirement lost` notice, which says that the user can retire it again.</b>
 
-- app: [retirement that is lost](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1096)
+- app: [retirement that is lost](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1103)
 
 <b>If a device's own retired status disappears before it has read it, the device goes on as a live one.</b>
 
@@ -505,16 +505,16 @@ The short id of a device is <b>the first six hex digits of its device id</b>.
 <b>A row stays when the status is gone, so the name stays known there.</b>
 
 - ge: **no test**
-- app: [name of a lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1110)
+- app: [name of a lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1117)
 
 <b>`ge` labels its own device with its name followed by `(this device)`.</b>
 
-- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3822)
+- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3963)
 - app: **no test**
 
 <b>A data version is labelled with its device's label and the time it was written</b> (see Data conflicts in use).
 
-- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3822)
+- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3963)
 - app: **no test**
 
 <b>The `device` table. The engine keeps what the bucket says about each device, its own included, in the local `device` table, and updates it at every discovery from the statuses it reads.</b>

@@ -1388,10 +1388,10 @@ From then on, <b>merge a backup or a copy of the old graph into `G_new`</b>.
 
 ## [What encryption protects against](../../docs/storage-sync-next/encryption.md#what-encryption-protects-against)
 
-Without the graph's key, <b>nobody can learn a label, node id, edge, data content, blob content hash, change id, device name or retirement from the bucket</b>.
+Without the graph's key, <b>nobody can learn a label, node id, edge, data content, blob content hash, change id or device name from the bucket</b>.
 
 - app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L892)
-- Not checked: Not for change ids and retirements.
+- Not checked: Not for change ids.
 
 <b>Nobody can forge, alter, truncate or splice an object</b>, or move it to another name or graph, without every reader rejecting it.
 

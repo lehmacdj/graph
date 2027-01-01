@@ -71,7 +71,7 @@
 
 <b>One command is one change</b>, and so is one user action in the app.
 
-- ge: [runs tag, mg and a command with a URL in two paths, each as one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2473)
+- ge: [runs tag, mg and a command with a URL in two paths, each as one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2614)
 - Not checked: Only selected commands are counted.
 
 … <b>one user action in the app</b>.
@@ -80,19 +80,19 @@
 
 <b>Each command of a `;` sequence is its own change.</b>
 
-- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2407)
+- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2548)
 
 `at p cmd` runs `cmd` at each target of `p`, <b>as a change of its own for each target</b>.
 
-- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2407)
+- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2548)
 
 <b>A URL import belongs to the change of the command that names the URL.</b>
 
-- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2278)
+- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2419)
 
 <b>Inside `at`, each target's import belongs to that target's change.</b>
 
-- ge: [imports the URL of sd and swd in their one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2488)
+- ge: [imports the URL of sd and swd in their one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2629)
 - Not checked: Only one target at a time is checked.
 
 <b>A URL in the path of `at` itself is imported in a change of its own, before the targets are run.</b>
@@ -102,7 +102,7 @@
 
 So <b>a failed command leaves nothing in the log</b>.
 
-- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2278)
+- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2419)
 
 ## [Encoding](../../docs/storage-sync-next/operations.md#encoding)
 
@@ -524,7 +524,7 @@ The import flag says that <b>the change's clock counts for no node's times</b>.
 
 <b>`mg` does not.</b>
 
-- ge: [flags no change of a command as an import of node files, such as one of mg or :import](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2360)
+- ge: [flags no change of a command as an import of node files, such as one of mg or :import](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2501)
 
 <b>The import of an ordinary folder doesn't either.</b>
 

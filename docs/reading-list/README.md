@@ -23,14 +23,14 @@ What storage and sync and the language of paths promise, and what checks it. Eac
 | [Discovery and upload](discovery-and-upload.md) | 138 | 3 |
 | [Retiring, pausing and rejoining](retiring-pausing-and-rejoining.md) | 117 | 2 |
 | [Compaction and snapshots](compaction-and-snapshots.md) | 7 | 1 |
-| [Labels and system nodes](labels-and-system-nodes.md) | 124 | 5 |
+| [Labels and system nodes](labels-and-system-nodes.md) | 129 | 5 |
 | [Commands that rearrange facts](commands-that-rearrange-facts.md) | 101 | 6 |
 | [Data conflicts in use](data-conflicts-in-use.md) | 59 | 3 |
 | [Imports, types and migration](imports-types-and-migration.md) | 93 | 3 |
 | [Commands and configuration](commands-and-configuration.md) | 105 | 14 |
 | [Commands and paths](commands.md) | 368 | 5 |
 | [The path language](path-language.md) | 279 | 1 |
-| **All** | **3070** | **139** |
+| **All** | **3075** | **139** |
 
 [Tests that no rule names](tests-that-no-rule-names.md): 1976.
 
