@@ -980,7 +980,7 @@ text = "One that can't be read isn't, since it is there."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#has the sync service bring a missing or damaged label text, not one it can't read",
 ]
-gap = "The app asks for the file, and shows the cloud symbol."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#unreadableLabelTexts"]
 
 [[rule]]
 section = "label-texts-on-a-device"

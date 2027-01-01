@@ -347,7 +347,8 @@ import Testing
         #expect(try await plainLabels(text) == [label])
     }
 
-    /// It counts as missing, whether the file holds something else or can't be opened.
+    /// Nothing stops for it, whether the file holds something else or can't be opened. Only a damaged
+    /// one is fetched again: the other is there.
     @Test(arguments: [true, false]) func unreadableLabelTexts(isDamaged: Bool) async throws {
         let text = String(repeating: "x", count: 2_000)
         try await store.edit { try $0.insertEdge(from: node(1), .text(text), to: node(2)) }
@@ -356,11 +357,10 @@ import Testing
         let file = store.blobs.url(for: hash)
         if isDamaged {
             try Data("other".utf8).write(to: file)
-            // so that it is fetched again
-            #expect(try await store.label(label).missingText == hash)
         } else {
             try #require(chmod(file.path, 0) == 0)
         }
+        #expect(try await store.label(label).missingText == (isDamaged ? hash : nil))
         #expect(try await outgoing(node(1)) == ["*@\(label) \(node(2))"])
         #expect(try await plainLabels(text) == [label])
         try await store.edit {

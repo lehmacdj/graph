@@ -12,10 +12,10 @@ public struct GraphLabel: Hashable, Sendable {
         case known(String)
         /// The data isn't UTF-8 in NFC, so it counts as no text.
         case invalid
-        /// The data is a blob that isn't on this device.
+        /// The data is a blob that isn't on this device, or that is damaged here.
         case notOnDevice(ContentHash)
-        /// The data is so long that it isn't read to show it, or the database has bytes that don't
-        /// give its hash. No download helps.
+        /// The data is so long that it isn't read to show it, its file is here and can't be read, or
+        /// the database has bytes that don't give its hash. No download helps.
         case notShown(ContentHash)
     }
 
@@ -256,8 +256,12 @@ struct LabelReader {
                 result.insert(.notShown(hash))
                 continue
             }
-            guard let bytes = try? inline ?? blobs.read(hash) else {
-                result.insert(.notOnDevice(hash))
+            let bytes: Data
+            do {
+                bytes = try inline ?? blobs.read(hash)
+            } catch {
+                // Any other error is the system's.
+                result.insert(error is LogStoreError ? .notOnDevice(hash) : .notShown(hash))
                 continue
             }
             if let text = String(validating: bytes, as: UTF8.self),
