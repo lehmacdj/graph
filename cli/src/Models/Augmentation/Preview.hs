@@ -61,16 +61,19 @@ docNid :: NID -> Doc Style
 docNid nid = annotate NIDStyle $ "@" <> pretty (nidRepresentation nid)
 
 docNodeListing ::
+  (Monad m) =>
   TimesListed ->
-  TimeZone ->
+  -- | what the local time was at a moment
+  (UTCTime -> m LocalTime) ->
   UTCTime ->
   -- | transitions leading up to this node (route 0, see 'selectedRoutes')
   [TypedLabel] ->
   -- | Node metadata + augmentations to doc
   Node l PreviewAugmentation ->
-  Doc Style
-docNodeListing listed timeZone currentTime transitions node =
-  group $
+  m (Doc Style)
+docNodeListing listed localTimeAt currentTime transitions node = do
+  times <- docTimes listed localTimeAt currentTime (lookupA @Timestamps node.augmentation)
+  pure . group $
     sepNonEmpty
       ( [ transitionsToNid,
           sepNonEmpty [tags, times]
@@ -79,27 +82,32 @@ docNodeListing listed timeZone currentTime transitions node =
       )
   where
     transitionsToNid = docTransitionsToNid transitions node.nid
-    times = docTimes listed timeZone currentTime (lookupA @Timestamps node.augmentation)
     tags = docTags node.augmentation.tags
 
-docTimes :: TimesListed -> TimeZone -> UTCTime -> Timestamps -> Doc Style
-docTimes listed timeZone currentTime times = case listed of
-  ModificationTime -> foldMap modified times.modified
-  CreationTime -> foldMap time times.created
+docTimes ::
+  (Monad m) =>
+  TimesListed ->
+  (UTCTime -> m LocalTime) ->
+  UTCTime ->
+  Timestamps ->
+  m (Doc Style)
+docTimes listed localTimeAt currentTime times = case listed of
+  ModificationTime -> maybe (pure mempty) modified times.modified
+  CreationTime -> maybe (pure mempty) time times.created
   BothTimes
-    | isNothing times.created && isNothing times.modified -> mempty
-    | otherwise ->
+    | isNothing times.created && isNothing times.modified -> pure mempty
+    | otherwise -> do
+        whenCreated <- maybe (pure unknown) time times.created
+        whenModified <- maybe (pure unknown) modified times.modified
         -- as wide as a date and time, the longest that a time gets, so that the
         -- second time is always as far from the first
-        fill 16 (maybe unknown time times.created)
-          <> "  "
-          <> maybe unknown modified times.modified
+        pure $ fill 16 whenCreated <> "  " <> whenModified
   where
-    time = annotate Time . text
-    text = pretty . formatMaybeRelativeTimestamp timeZone currentTime
+    time = fmap (annotate Time) . text
+    text = fmap pretty . formatMaybeRelativeTimestamp localTimeAt currentTime
     -- so that the other time isn't taken for this one
     unknown = annotate Time "-"
-    modified t = annotate Time (text t <> badge t)
+    modified t = annotate Time . (<> badge t) <$> text t
     -- Show edit count badge only for recent entries; older entries
     -- are already implicitly assumed to have been modified before.
     badge t
@@ -134,7 +142,8 @@ spec_docTimes = do
     same = Timestamps (ago 0) (ago 0) 0
     unknown = Timestamps Nothing Nothing 0
     ago seconds = Just (addUTCTime (negate seconds) referenceDate)
-    shown listed = tshow . docTimes listed utc referenceDate
+    shown listed =
+      tshow . runIdentity . docTimes listed (pure . utcToLocalTime utc) referenceDate
 
 docTag :: Text -> Doc Style
 docTag t = annotate TagEmphasized ("#" <> docTransition (ByText t))

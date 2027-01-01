@@ -1112,6 +1112,26 @@ spec_sqliteGraph = againIfGeIsKilled do
       listed "--created" `shouldReturn` (0, [old, "000000000002 now"], "")
       listed "--created --modified"
         `shouldReturn` (0, [old <> "  now", "000000000002 now" <> replicate 15 ' ' <> "now"], "")
+  it "lists each time by the offset from UTC of that time" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+          -- in UTC, and in New York, before and after both changes of the clocks
+          times =
+            [ ("2025-03-09 06:59", "2025-03-09 01:59"),
+              ("2025-03-09 07:00", "2025-03-09 03:00"),
+              ("2025-07-02 04:30", "2025-07-02 00:30"),
+              ("2025-11-02 05:59", "2025-11-02 01:59"),
+              ("2025-11-02 06:00", "2025-11-02 01:00")
+            ]
+          parsed = parseTimeOrError True defaultTimeLocale "%Y-%m-%d %H:%M" :: String -> UTCTime
+      _ <- geNew ["--new", "--sqlite", dir, "-e", "nid"]
+      changing dir \tx -> for_ (zip [1 ..] times) \(i, (time, _)) -> do
+        let wall = floor (utcTimeToPOSIXSeconds (parsed time) * 1000)
+        Store.addNode tx (smallNID i) (Just (Hlc wall 0))
+        link tx nilNID (tshow i) (smallNID i)
+      (code, out, err) <- geWith [("TZ", "America/New_York")] dir ["-e", "ls --created"]
+      (code, map (T.takeEnd 16) . lines $ withoutColors (decodeUtf8 out), err)
+        `shouldBe` (0, map snd times, "")
   it "imports what it can read of a directory and names the rest, and fails without the directory" $
     inScratch \scratch -> do
       let dir = scratch </> "g"

@@ -49,23 +49,25 @@ timeToDateStrings time =
   where
     formatTime' = formatTime defaultTimeLocale
 
-formatMaybeRelativeTimestamp :: TimeZone -> UTCTime -> UTCTime -> String
-formatMaybeRelativeTimestamp tz currentTime t = case diff of
-  _ | diff < 60 && diff > -60 -> "now"
+-- | Given what the local time was at a moment, which is only asked for a time
+-- that is shown as a date, and the current time
+formatMaybeRelativeTimestamp ::
+  (Applicative m) => (UTCTime -> m LocalTime) -> UTCTime -> UTCTime -> m String
+formatMaybeRelativeTimestamp localTimeAt currentTime t = case diff of
+  _ | diff < 60 && diff > -60 -> pure "now"
   (getDiffTimeMinutes -> (minutes :: Int))
-    | minutes == 1 -> "1 min ago"
-    | minutes == -1 -> "in 1 min"
-    | minutes < 60 && minutes > 0 -> show minutes ++ " mins ago"
-    | minutes > -60 && minutes < 0 -> "in " ++ show (negate minutes) ++ " mins"
+    | minutes == 1 -> pure "1 min ago"
+    | minutes == -1 -> pure "in 1 min"
+    | minutes < 60 && minutes > 0 -> pure $ show minutes ++ " mins ago"
+    | minutes > -60 && minutes < 0 -> pure $ "in " ++ show (negate minutes) ++ " mins"
   (getDiffTimeHours -> (hours :: Int))
-    | hours == 1 -> "1 hour ago"
-    | hours == -1 -> "in 1 hour"
-    | hours < 24 && hours > 0 -> show hours ++ " hours ago"
-    | hours > -24 && hours < 0 -> "in " ++ show (negate hours) ++ " hours"
-  _ | otherwise -> formatTime defaultTimeLocale "%Y-%m-%d %H:%M" localTime
+    | hours == 1 -> pure "1 hour ago"
+    | hours == -1 -> pure "in 1 hour"
+    | hours < 24 && hours > 0 -> pure $ show hours ++ " hours ago"
+    | hours > -24 && hours < 0 -> pure $ "in " ++ show (negate hours) ++ " hours"
+  _ | otherwise -> formatTime defaultTimeLocale "%Y-%m-%d %H:%M" <$> localTimeAt t
   where
     diff = currentTime `diffUTCTime` t
-    localTime = utcToLocalTime tz t
 
 referenceDate :: UTCTime
 referenceDate =
@@ -95,8 +97,10 @@ test_formatMaybeRelativeTimestamp =
     formatsTo :: NominalDiffTime -> String -> TestTree
     formatsTo offset expected =
       testCase (show offset ++ " seconds -> " ++ show expected) $
-        formatMaybeRelativeTimestamp
-          utc
-          referenceDate
-          (addUTCTime offset referenceDate)
+        runIdentity
+          ( formatMaybeRelativeTimestamp
+              (pure . utcToLocalTime utc)
+              referenceDate
+              (addUTCTime offset referenceDate)
+          )
           @?= expected

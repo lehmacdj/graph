@@ -9,7 +9,9 @@ import MyPrelude
 
 data GetTime :: Effect where
   CurrentTime :: GetTime m UTCTime
-  CurrentTimeZone :: GetTime m TimeZone
+  -- | That time where the user is. There is no operation for the time zone: its
+  -- offset from UTC holds only for a part of the year.
+  LocalTimeOf :: UTCTime -> GetTime m LocalTime
 
 -- IDEA: Collapse the time to an instant, all calls to CurrentTime within the
 -- block will return the same value
@@ -24,14 +26,14 @@ makeEffect ''GetTime
 
 -- | The current time where the user is
 currentLocalTime :: (GetTime :> effs) => Eff effs LocalTime
-currentLocalTime = utcToLocalTime <$> currentTimeZone <*> currentTime
+currentLocalTime = currentTime >>= localTimeOf
 
 interpretTimeAsIO ::
   (IOE :> effs) =>
   Eff (GetTime : effs) ~> Eff effs
 interpretTimeAsIO = interpret \_ -> \case
   CurrentTime -> liftIO getCurrentTime
-  CurrentTimeZone -> liftIO getCurrentTimeZone
+  LocalTimeOf t -> liftIO $ zonedTimeToLocalTime <$> utcToLocalZonedTime t
 
 interpretTimeAsMonotonicIncreasingUnixTime ::
   Eff (GetTime : effs) a -> Eff effs a
@@ -39,4 +41,4 @@ interpretTimeAsMonotonicIncreasingUnixTime =
   reinterpret (evalStateLocal (0 :: Int)) \_ -> \case
     CurrentTime ->
       posixSecondsToUTCTime . fromIntegral <$> get @Int <* modify' @Int (+ 1)
-    CurrentTimeZone -> pure utc
+    LocalTimeOf t -> pure (utcToLocalTime utc t)

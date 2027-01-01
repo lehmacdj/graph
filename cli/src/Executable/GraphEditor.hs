@@ -33,7 +33,7 @@ import DAL.SQLite.Database
   )
 import DAL.Serialization (doesNodeExist, initializeGraph, serializeNodeEx)
 import Data.ByteString (hGet)
-import Data.Time (getCurrentTime, getCurrentTimeZone)
+import Data.Time (getCurrentTime, utcToLocalZonedTime)
 import Effect.IOWrapper.DisplayImage
 import Effect.IOWrapper.Echo
 import Effect.IOWrapper.Editor
@@ -1382,7 +1382,7 @@ spec_interruptedCommand = do
                   OnceMade labels -> whenM (made labels) (E.throwIO H.Interrupt)
                   _ -> pure ()
                 getCurrentTime
-              CurrentTimeZone -> liftIO getCurrentTimeZone
+              LocalTimeOf t -> liftIO $ zonedTimeToLocalTime <$> utcToLocalZonedTime t
             -- Writes like the real thing, but for an interrupt that is
             -- thrown at the thread before the chosen write starts and
             -- cannot arrive until that write has returned.

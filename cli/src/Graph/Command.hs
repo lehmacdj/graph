@@ -935,7 +935,7 @@ sameInEveryRun = do
       & interpose @FreshNID (\_ FreshNID -> next nids nidsUsed freshNID)
       & interpose @GetTime \_ -> \case
         CurrentTime -> next times timesUsed currentTime
-        CurrentTimeZone -> currentTimeZone
+        LocalTimeOf t -> localTimeOf t
 
 -- | Where the path as expanded has a union written @+@, and where it has
 -- what a @%targets(…)@ became, a @+@ of nodes; each with the
@@ -2227,16 +2227,10 @@ wantingTexts hashes =
     NodeFiles -> pure Nothing
     SQLiteStore g -> catchingDatabaseErrors (wantIfFree g hashes)
 
--- | How to write a line of a listing for the terminal, given the time zone and
--- the time
-listingLine ::
-  (Members [GetTime, IOE] effs) =>
-  Eff effs ((TimeZone -> UTCTime -> PP.Doc Style) -> Text)
-listingLine = do
-  tz <- currentTimeZone
-  now <- currentTime
-  width <- maybe 80 Terminal.width <$> liftIO Terminal.size
-  pure \line -> renderNodeListing width (line tz now)
+-- | How to write a line of a listing for the terminal
+listingLine :: (IOE :> effs) => Eff effs (PP.Doc Style -> Text)
+listingLine =
+  renderNodeListing . maybe 80 Terminal.width <$> liftIO Terminal.size
 
 -- | Run the first action on a graph of node files, and the second on a SQLite
 -- graph
@@ -3124,10 +3118,13 @@ runCommand' open = \case
       nodes <- getNodesWith fetchPreview (setFromList (concatMap snd headed))
       pure [(heading, mapMaybe (`lookup` nodes) chosen) | (heading, chosen) <- headed]
     listing <- listingLine
+    now <- currentTime
     when (null listed) $ say "no nodes to list"
     for_ listed \(heading, chosen) -> do
       say $ tshow (length chosen) <> (if length chosen == 1 then " node" else " nodes") <> " that " <> heading <> ":"
-      for_ chosen \n -> say . listing $ \tz now -> "  " <> docNodeListing ModificationTime tz now [] n
+      for_ chosen \n -> do
+        line <- docNodeListing ModificationTime localTimeOf now [] n
+        say $ listing ("  " <> line)
   CheckTypes -> do
     (tree, files) <- readingGraph . withoutDualizing $ do
       unlessM labelsAreNodes
@@ -3365,17 +3362,18 @@ runCommand' open = \case
     when (null targets) do
       say "no targets"
     listing <- listingLine
+    now <- currentTime
     for_ targets $ \case
       ([], lnid, Nothing) ->
         say ("current node " ++ tshow lnid ++ " did not exist")
       (ts, lnid, Nothing) ->
-        say $
-          listing \_ _ ->
-            docTransitions ts
-              <> PP.softline
-              <> "led to nonexistent node "
-              <> PP.pretty (tshow lnid)
-      (ts, _, Just n) -> say . listing $ \tz now -> docNodeListing listed tz now ts n
+        say
+          $ listing
+          $ docTransitions ts
+            <> PP.softline
+            <> "led to nonexistent node "
+            <> PP.pretty (tshow lnid)
+      (ts, _, Just n) -> docNodeListing listed localTimeOf now ts n >>= say . listing
     let textOfLabels n = "the text of " <> tshow n <> if n == 1 then " label" else " labels"
         toFetch = filter (not . null) (map textsToFetch (toList withoutText))
     unless (null toFetch) do
@@ -3389,6 +3387,6 @@ runCommand' open = \case
             Nothing -> ""
     traverse_ warnText $ faultNote ((<> " can't be read") . textOfLabels) withoutText
     unless (null nameConflicts) do
-      now <- currentLocalTime
+      localNow <- localTimeOf now
       for_ nameConflicts \(label, n, contents) ->
-        warnText (nameConflictNote now label n contents)
+        warnText (nameConflictNote localNow label n contents)
