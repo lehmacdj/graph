@@ -93,14 +93,14 @@ public struct Invocation: Sendable, Equatable {
                   brings them to your other devices; the secret access key is asked for on a
                   terminal, or read from standard input; on Azure, it is a shared
                   access signature (SAS), which has its id in it
-          add <dir> [<remote options>] [--yes]
-                  sync the graph in <dir>, switching a local graph to synced; the remote
+          add <dir> [<bucket options>] [--yes]
+                  sync the graph in <dir>, switching a local graph to synced; the bucket
                   options can be left out if the graph is synced already; --yes also if
                   another graph is configured there
-          join <dir> [<graph id>] [<remote options>]
+          join <dir> [<graph id>] [<bucket options>]
                   make <dir>, which is missing or empty, a new device of that graph; what
                   is left out is looked for in the buckets whose credentials are here
-          join --merge <dir> <graph id> [<remote options>] [--yes]
+          join --merge <dir> <graph id> [<bucket options>] [--yes]
                   merge the graph in <dir> into that graph, which can't be undone
           status [<dir>]
                   show the sync service, the credentials and each graph's sync state
@@ -110,9 +110,9 @@ public struct Invocation: Sendable, Equatable {
                   dismiss the notices that status shows for the graph in <dir>
           pause <dir>, resume <dir>
                   stop syncing the graph in <dir> on this device, and start it again
-          repair <dir> [<remote options>] [--yes]
+          repair <dir> [<bucket options>] [--yes]
                   put back into the bucket what this device holds and the bucket lacks;
-                  the remote options of another bucket move the graph there
+                  the options of another bucket move the graph there
           rebuild <dir>
                   compute the graph in <dir> again from its log, without the network
           rebuild <dir> --into <new dir>
@@ -134,7 +134,7 @@ public struct Invocation: Sendable, Equatable {
                   stop doing so
           help    show this
 
-        remote options:
+        bucket options:
           --endpoint <url> --bucket <name> --prefix <prefix> [--region <region>]
 
         Buckets on Cloudflare R2, Amazon S3 and Azure Blob Storage, and the credential that
@@ -324,14 +324,14 @@ public struct Invocation: Sendable, Equatable {
             credentialsPath: options["--credentials-file"], keysPath: options["--keys-file"])
     }
 
-    /// The remote options: none, or at least the endpoint, bucket and
+    /// The bucket options: none, or at least the endpoint, bucket and
     /// prefix.
     private static func remoteOptions(
         _ options: [String: String], _ command: String
     ) throws(ServiceError) -> RemoteOptions? {
         guard !remote.isDisjoint(with: options.keys) else { return nil }
         for option in ["--endpoint", "--bucket", "--prefix"] where options[option] == nil {
-            throw .usage("\(command) needs \(option) with the other remote options")
+            throw .usage("\(command) needs \(option) with the other bucket options")
         }
         // The names of objects put one after the prefix.
         let prefix = options["--prefix"]!.trimmingCharacters(in: CharacterSet(charactersIn: "/"))

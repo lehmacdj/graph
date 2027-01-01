@@ -44,11 +44,11 @@ public enum GraphStatus {
         var lines: [String] = []
         func say(_ line: String) { lines.append(line) }
         let isWhole = advice == .ge
-        let remote = isWhole ? entry.map { "remote: \($0.remote.remote)" } : nil
+        let place = isWhole ? entry.map { "bucket: \($0.remote.remote)" } : nil
         if entry?.graph.isStopped == true || unreadable != nil,
             !FileManager.default.fileExists(atPath: path)
         {
-            return [remote].compactMap(\.self) + GraphSyncState(entry?.graph, unreadableEntry: unreadable?.reason)
+            return [place].compactMap(\.self) + GraphSyncState(entry?.graph, unreadableEntry: unreadable?.reason)
                 .problems(of: directory, advice: advice).map { "problem: \($0.text)" }
                 + ["the directory is gone, so there is nothing to sync"
                     + (isWhole ? " (\(ServiceError.forget(path)) removes its configuration)" : "")]
@@ -66,7 +66,7 @@ public enum GraphStatus {
         if isWhole {
             if state.mode == .synced { say(short.line(problems)) }
             if let awaited = short.whatIsAwaited(advice: advice) { say(awaited) }
-            if let remote { say(remote) }
+            if let place { say(place) }
             for problem in problems {
                 // The line about the engine says that, and this is what says more.
                 if problem.code == "sync-service-not-running" { continue }

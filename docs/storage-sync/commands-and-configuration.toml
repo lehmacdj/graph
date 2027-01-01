@@ -280,7 +280,7 @@ gap = "The test has another entry's region, not `auto`."
 
 [[rule]]
 section = "ge-sync"
-text = "`add` leaves the entry as it is, unless remote options name a bucket"
+text = "`add` leaves the entry as it is, unless bucket options name a bucket"
 ge = "-"
 app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addsWithTheRecordedBucket"]
 

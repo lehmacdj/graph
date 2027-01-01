@@ -113,8 +113,16 @@ import Testing
             .unsigned(1), .bytes(testGraph.bytes), .bytes(testDevice(1).bytes),
         ])
         try await put(short.encoded(), as: .status(testDevice(1)))
+        // As another version worded it, and about another device.
+        let other = "the status of device \(testDevice(2).hex) is bad (invalid-device-status)"
+        for text in [
+            "the status of device \(testDevice(1).hex) in the remote can't be used (invalid-device-status)", other,
+        ] { try await store.addNotice(.invalidDeviceStatus, text) }
         for _ in 0..<2 { #expect(try await discovery.run() == .init()) }
-        #expect(try await notices(.invalidDeviceStatus).count == 1)
+        let notices = try await notices(.invalidDeviceStatus)
+        #expect(notices.count == 2)
+        #expect(notices.contains { $0.hasSuffix(other) })
+        #expect(notices.contains { $0.contains("\(testDevice(1).hex) in the bucket can't be used, so") })
         #expect(try await record(1)?.count == 2)
     }
 
@@ -917,6 +925,10 @@ import Testing
             else { return }
             try await bucket.put(remote.key(name), .data(object))
         }
+        try await store.addNotice(
+            .upgradeNeeded,
+            "changes in the remote were written by a newer version, and wait for an update of this "
+                + "program (upgrade-needed)")
         _ = try await discovery.run()
         #expect(listings.value >= 2)
         #expect(try await store.hasListed(.newer))
@@ -954,6 +966,10 @@ import Testing
         try await announce(testStatus(1, count: 1))
         try await bucket.put(remote.root + name, .data(Data()))
         let isNewer = !name.hasPrefix("snapshots") && !name.hasPrefix("merged")
+        if isNewer {
+            try await store.addNotice(
+                .upgradeNeeded, "the remote holds data of a newer version of the program (upgrade-needed)")
+        }
         #expect(try await discovery.run() == .init())
         #expect(try await notices(.upgradeNeeded).count == (isNewer ? 1 : 0))
         // Any change may be in a newer log, also the one that the status names.

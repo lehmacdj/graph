@@ -296,9 +296,19 @@ extension LogStore {
         announceChange()
     }
 
-    public func addNotice(_ kind: NoticeKind, _ text: String) async throws {
-        guard try !read({ try tables.notices(kind) }).contains(kind.line(text)) else { return }
-        try await transaction(by: .engine) { _ = try tables.addNotice(kind, text) }
+    /// - Parameter part: a part of the text that notices about the same have, also if another version
+    ///   has worded the rest differently. This one takes their place.
+    public func addNotice(
+        _ kind: NoticeKind, _ text: String, replacing part: String? = nil
+    ) async throws {
+        let line = kind.line(text)
+        let same = try read { try tables.notices(kind) }
+            .filter { $0 == line || part.map($0.contains) == true }
+        if same == [line] { return }
+        try await transaction(by: .engine) {
+            if let part { try tables.dropNotices(kind, about: part) }
+            _ = try tables.addNotice(kind, text)
+        }
         announceChange()
     }
 }

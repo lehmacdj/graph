@@ -1212,7 +1212,7 @@ func eventually(
                 let status = try await mac.run(["status", "g"])
                 #expect(status.status == 0)
                 for line in [
-                    "remote: \(mac.place)", "graph id: \(graph)", "engine: running", "log: 2 changes, ",
+                    "bucket: \(mac.place)", "graph id: \(graph)", "engine: running", "log: 2 changes, ",
                     "the bucket lacked no change on ", " (this device): synced ", "everything is sent",
                 ] { #expect(status.text.contains(line), "\(status.text)") }
 
@@ -1489,7 +1489,7 @@ func eventually(
         let add = try await mac.run(["add", "g"] + new)
         #expect(add.status == 0)
         #expect(add.text.contains("(remote-changed)"))
-        #expect(add.text.contains("ge sync repair with the new remote options"))
+        #expect(add.text.contains("ge sync repair with the new bucket options"))
         // The bucket that the graph hasn't left.
         let corrected = try await mac.run(["repair", "g", "--yes"] + mac.remote)
         #expect(corrected.status == 1)

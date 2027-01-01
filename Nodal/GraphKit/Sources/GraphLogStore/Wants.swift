@@ -177,7 +177,7 @@ extension LogTables {
         let count = (files.count < LogStore.mostUnusableFiles ? "" : "at least ") + "\(files.count) files"
         try setNotices(.fileUnusable, [
             "this device has no usable copy of \(isOne ? "a file" : count) that changes "
-                + "name\(place), and can't get \(isOne ? "it" : "them") from the remote. "
+                + "name\(place), and can't get \(isOne ? "it" : "them") from the bucket. "
                 + "\(isOne ? "" : "The first: ")\(first.value)"
         ])
     }

@@ -43,7 +43,7 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     case nothingToForget(String)
     /// The directory holds a graph that its entry doesn't name.
     case entryOfAnotherGraph(GraphConfiguration, holds: GraphID)
-    /// A graph that is not configured, without remote options.
+    /// A graph that is not configured, without bucket options.
     /// - Parameter unreadable: why the graph's entry can't be read, if it has one.
     case needsRemote(String, unreadable: String? = nil)
     /// A join that doesn't say which graph, or where it is, when nothing shows that exactly one fits.

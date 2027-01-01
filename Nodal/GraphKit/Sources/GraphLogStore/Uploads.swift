@@ -439,7 +439,7 @@ extension LogTables {
         let place = try nodes(with: blobs)
         let files = blobs.count == 1 ? "a file" : "\(blobs.count) files"
         try setNotices(.fileMissing, [
-            "this device has no intact copy of \(files) that changes name\(place), and the remote lacks "
+            "this device has no intact copy of \(files) that changes name\(place), and the bucket lacks "
                 + "\(blobs.count == 1 ? "it" : "them"). Running ge sync repair on the other "
                 + "devices brings back what one of them has (file-missing)"
         ])

@@ -220,8 +220,9 @@ actor Discovery {
                 statuses[device] = (version.etag, false)
                 try await store.addNotice(
                     .invalidDeviceStatus,
-                    Self.unusable(device) + ", so its new changes aren't seen at once: \(reason) "
-                        + "(invalid-device-status)")
+                    Self.status(of: device) + " in the bucket can't be used, so its new changes "
+                        + "aren't seen at once: \(reason) (invalid-device-status)",
+                    replacing: Self.status(of: device))
                 return false
             }
         }
@@ -229,13 +230,11 @@ actor Discovery {
     }
 
     /// How the notice about a status begins.
-    private static func unusable(_ device: DeviceID) -> String {
-        "the status of device \(device.hex) in the remote can't be used"
-    }
+    private static func status(of device: DeviceID) -> String { "the status of device \(device.hex)" }
 
     /// It opens again.
     private func dropNotice(ofStatus device: DeviceID) async throws {
-        try await store.dropNotices(.invalidDeviceStatus, about: Self.unusable(device))
+        try await store.dropNotices(.invalidDeviceStatus, about: Self.status(of: device))
     }
 
     // MARK: Logs
@@ -518,8 +517,9 @@ actor Discovery {
                 try await store.addUnusable(segment, isNewer: true)
                 try await store.addNotice(
                     .upgradeNeeded,
-                    "changes in the remote were written by a newer version, and wait for an update "
-                        + "of this program (upgrade-needed)")
+                    "changes in the bucket were written by a newer version, and wait for an update "
+                        + "of this program (upgrade-needed)",
+                    replacing: "were written by a newer version, and wait for an update")
             case .invalid(let reason):
                 try await store.setListed(segment, .invalid)
                 try await reportInvalid(segment, reason)
@@ -578,11 +578,12 @@ actor Discovery {
         if newerFormat.any {
             try await store.addNotice(
                 .upgradeNeeded,
-                "the remote holds data of a newer version of the program. "
+                "the bucket holds data of a newer version of the program. "
                     + (newerFormat.changes
                         ? "Until this one is updated, it can't tell whether something is missing"
                         : "Update this one to use it")
-                    + " (upgrade-needed)")
+                    + " (upgrade-needed)",
+                replacing: "holds data of a newer version of the program")
         }
         let (devices, otherNames) = try await remote.devicesWithStatus()
         try await report(otherNames, .invalidDeviceStatus)

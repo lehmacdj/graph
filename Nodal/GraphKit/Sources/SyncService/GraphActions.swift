@@ -189,7 +189,7 @@ public struct GraphActions: Sendable {
             if given != nil, !state.isRetired, let old = state.remote {
                 say((context.advice == .app ? ""
                     : "To move a graph, it is better to leave its configuration as it is, and to run "
-                        + "ge sync repair with the new remote options, since that looks at the old "
+                        + "ge sync repair with the new bucket options, since that looks at the old "
                         + "bucket first. ") + lookingFirst(in: old, before: remote))
             }
         } else {

@@ -438,7 +438,7 @@ import VectorBytes
     /// It may be the only copy, so it stays until a whole one is here. The file that isn't in the
     /// bucket can be one that wasn't uploaded yet.
     @Test(arguments: [
-        "The remote doesn't have the data.", "can't be used", "Check that its folder can be written.",
+        "The bucket doesn't have the data.", "can't be used", "Check that its folder can be written.",
     ]) func keepsAFileThatCannotBeRead(problem: String) async throws {
         let store = try makeStore(), start = ContinuousClock.now
         let content = Data(repeating: 1, count: 2_000), hash = ContentHash(of: content)
@@ -451,7 +451,7 @@ import VectorBytes
         #expect(chmod(url.path, 0) == 0)
         switch problem {
         case "can't be used": try await bucket.put(key(hash), .data(Data("junk".utf8)))
-        case "The remote doesn't have the data.": break
+        case "The bucket doesn't have the data.": break
         default:
             _ = try await upload(content)
             #expect(chmod(folder, 0o500) == 0)

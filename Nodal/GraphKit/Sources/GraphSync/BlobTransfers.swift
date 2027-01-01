@@ -796,7 +796,7 @@ public enum BlobDownloadError: Error, Equatable, CustomStringConvertible, Locali
     public var description: String {
         switch self {
         case .notInRemote:
-            return "The remote doesn't have the data. A device that has it can upload it with "
+            return "The bucket doesn't have the data. A device that has it can upload it with "
                 + "ge sync repair (blob-not-in-remote)"
         case .damaged(let object, let reason):
             // The object may be all that is left of the file, or only the downloads here are damaged.

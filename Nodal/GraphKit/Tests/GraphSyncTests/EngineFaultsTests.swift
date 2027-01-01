@@ -356,6 +356,9 @@ import Testing
         _ = await second.engine.cycle(.now)
         #expect(try await count("invalid-device-status") == 1)
         #expect(try await count("(invalid-segment)") == 2)
+        // As another version says it.
+        try await second.store.addNotice(
+            .invalidDeviceStatus, "the status of device \(id.hex) is bad (invalid-device-status)")
 
         try await bucket.put(remote.key(.status(id)), .data(good))
         for key in bad { try await bucket.delete(key) }

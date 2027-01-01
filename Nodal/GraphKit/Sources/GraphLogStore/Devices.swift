@@ -86,8 +86,8 @@ extension LogStore {
         if wasRetired, status.retired == nil, status.device != own {
             try tables.addNotice(
                 .retirementLost,
-                "the remote shows device \(status.device.hex) as live again, although it was "
-                    + "retired; perhaps an old copy of the remote was copied back. Retire the "
+                "the bucket shows device \(status.device.hex) as live again, although it was "
+                    + "retired; perhaps an old copy of the bucket was copied back. Retire the "
                     + "device again if it is gone (retirement-lost)")
         }
         if try tables.syncState(SyncStateKey.retiring)?.text == status.device.hex {

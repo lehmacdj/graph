@@ -1253,7 +1253,7 @@ ge = "-"
 
 [[rule]]
 section = "moving-a-graph"
-text = "On one device, the owner runs `ge sync repair <dir>` with the remote options of the new bucket, or changes the object storage settings in the app."
+text = "On one device, the owner runs `ge sync repair <dir>` with the bucket options of the new bucket, or changes the object storage settings in the app."
 app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#movesAndGoesBack"]
 ge = "-"
 gap = "The app settings action is unchecked."
@@ -1320,7 +1320,7 @@ gap = "The refusal is checked, not the warning about unread and unsent changes."
 
 [[rule]]
 section = "moving-a-graph"
-text = "The text also says how to look there after all: configure the old bucket again with `ge sync add`, and then move with `ge sync repair` and the new remote options."
+text = "The text also says how to look there after all: configure the old bucket again with `ge sync add`, and then move with `ge sync repair` and the new bucket options."
 app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#repairAsksAboutAnotherBucket"]
 ge = "-"
 
