@@ -11,7 +11,7 @@ import GraphSync
 import SyncService
 
 /// Joining a synced graph, from its storage to the new graph on this device
-/// (docs/storage-sync-next/commands-and-configuration.md, Settings in the app). Nothing is created
+/// (docs/storage-sync/commands-and-configuration.md, Settings in the app). Nothing is created
 /// before the last step. After it, whatever engine syncs the graph reads the history, also if the app was
 /// closed meanwhile.
 @MainActor

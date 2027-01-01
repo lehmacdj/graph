@@ -1,5 +1,5 @@
 -- | Paths that begin with a name of a type, its MIME type or an extension
--- (docs/storage-sync-next/imports-types-and-migration.md, "Media types and file
+-- (docs/storage-sync/imports-types-and-migration.md, "Media types and file
 -- extensions")
 module Graph.TypeNames
   ( TypeName (..),

@@ -4,7 +4,7 @@
     python3 formalization/check_rules.py            checks the files, and counts
     python3 formalization/check_rules.py --gaps     lists what nothing covers
 
-docs/storage-sync-next/<chapter>.toml belongs to <chapter>.md beside it:
+docs/storage-sync/<chapter>.toml belongs to <chapter>.md beside it:
 
     [[rule]]
     section = "node-data"         # the anchor of the rule's section
@@ -45,7 +45,7 @@ from collections import Counter
 
 HERE = pathlib.Path(__file__).resolve().parent
 ROOT = HERE.parent
-CHAPTERS = ROOT / "docs/storage-sync-next"
+CHAPTERS = ROOT / "docs/storage-sync"
 VECTORS = ROOT / "docs/storage-sync-vectors"
 # The vectors that the tests of each program load
 LOADED = {

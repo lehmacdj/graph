@@ -1,7 +1,7 @@
 /-!
 What a complete listing finds, and so what a device holds that has joined.
 
-The rules are in docs/storage-sync-next: Discovery and The complete listing in
+The rules are in docs/storage-sync: Discovery and The complete listing in
 Discovery and upload, and New devices in Rebuilding and recovery. A listing
 isn't one moment: it comes in pages, several logs at once, while other devices
 upload. A joining device reads each listed segment, and goes on where it

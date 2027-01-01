@@ -1,5 +1,5 @@
 -- | What the changes of @ge@ say of the program that wrote them
--- (docs/storage-sync-next/operations.md, "The operation map")
+-- (docs/storage-sync/operations.md, "The operation map")
 module Utils.ProgramAtBuild
   ( programAtBuild,
 

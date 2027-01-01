@@ -1,7 +1,7 @@
 import Foundation
 
 /// A type of files that the programs know. It counts as long as the type has no
-/// node in the graph (docs/storage-sync-next/imports-types-and-migration.md,
+/// node in the graph (docs/storage-sync/imports-types-and-migration.md,
 /// Where the types come from).
 struct FileType: Decodable, Sendable {
     let mime: MediaType

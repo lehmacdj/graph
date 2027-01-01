@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Does a rebuild correct what an older program judged wrongly?
 
-The rules are in docs/storage-sync-next: Rebuilding in
+The rules are in docs/storage-sync: Rebuilding in
 rebuilding-and-recovery.md, Applying received changes and Tombstones in
 writing-and-applying-changes.md, and the table change in local-database.md.
 

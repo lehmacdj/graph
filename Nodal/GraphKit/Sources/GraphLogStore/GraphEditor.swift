@@ -81,7 +81,7 @@ public enum GraphEditError: Error, Equatable, CustomStringConvertible, Localized
 }
 
 /// The edits that a user makes, with the rules of labels and system nodes
-/// (docs/storage-sync-next/labels-and-system-nodes.md). `LogTransaction` below
+/// (docs/storage-sync/labels-and-system-nodes.md). `LogTransaction` below
 /// it writes any fact.
 public struct GraphEditor {
     let change: LogTransaction
@@ -264,7 +264,7 @@ public struct GraphEditor {
     /// oldest, a node of its own, with copies of the node's edges. The node
     /// keeps the oldest. A deletion gets no node, and a version that isn't
     /// among those that the user saw stays
-    /// (docs/storage-sync-next/commands-that-rearrange-facts.md, `split`).
+    /// (docs/storage-sync/commands-that-rearrange-facts.md, `split`).
     public func split(_ node: NodeID, replacing seen: SeenVersions) throws {
         if try reader.isPlain(node) { throw GraphEditError.splitPlainLabel(node) }
         let contents = DataVersion.contents(

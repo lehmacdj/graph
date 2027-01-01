@@ -1,6 +1,6 @@
 """The specification's changes, merge and receiving, as one small model.
 
-It was written from docs/storage-sync-next/ (operations.md,
+It was written from docs/storage-sync/ (operations.md,
 merge-semantics.md, unknown-and-invalid-operations.md,
 writing-and-applying-changes.md, identifiers-and-clocks.md and
 local-database.md), and not from either program. stores/compare.py holds

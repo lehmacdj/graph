@@ -1,5 +1,5 @@
 -- | The configuration of the sync service, which @ge@ only reads
--- (docs/storage-sync-next/commands-and-configuration.md, Sync configuration)
+-- (docs/storage-sync/commands-and-configuration.md, Sync configuration)
 module DAL.Log.ServiceConfiguration
   ( Configured (..),
     configured,
@@ -36,7 +36,7 @@ data Entry = Entry
   }
   deriving stock (Show, Eq)
 
--- | A graph and where it syncs (docs/storage-sync-next/rebuilding-and-recovery.md,
+-- | A graph and where it syncs (docs/storage-sync/rebuilding-and-recovery.md,
 -- The place of a graph)
 data Place = Place
   { graph :: Text,

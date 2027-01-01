@@ -6,7 +6,7 @@ import Testing
 @testable import GraphLogStore
 
 /// What a rebuild makes of a log that has lost changes
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, Rebuilding).
+/// (docs/storage-sync/rebuilding-and-recovery.md, Rebuilding).
 @Suite struct LostChangesTests {
     let scratch: Scratch
     let add: Data, remove: Data

@@ -4,7 +4,7 @@ import Synchronization
 /// The bucket of an engine. When it refuses a request, and before each one after that until it
 /// accepts one, this looks whether other credentials are stored now, and if so, goes on with those.
 /// Nothing announces what iCloud Keychain delivers
-/// (docs/storage-sync-next/commands-and-configuration.md, Credentials).
+/// (docs/storage-sync/commands-and-configuration.md, Credentials).
 final class EngineBucket: ObjectStore {
     private struct Access {
         var credentials: S3Credentials

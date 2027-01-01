@@ -1,6 +1,6 @@
 -- | Merging nodes in a graph of the design to build: every node but one, the
 -- survivor, becomes a stub that redirects to it
--- (docs/storage-sync-next/commands-that-rearrange-facts.md, "`mg`").
+-- (docs/storage-sync/commands-that-rearrange-facts.md, "`mg`").
 module DAL.Log.Merge
   ( redirectsOf,
     isReappeared,

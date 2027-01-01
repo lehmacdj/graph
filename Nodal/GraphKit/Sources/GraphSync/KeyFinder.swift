@@ -32,7 +32,7 @@ public actor InMemoryGraphKeyStore: GraphKeyStore {
     }
 }
 
-/// Finds the key of a graph (docs/storage-sync-next/encryption.md, Finding the
+/// Finds the key of a graph (docs/storage-sync/encryption.md, Finding the
 /// key). Nothing may be read from the graph's place in the bucket with another
 /// key: everything there would look like junk.
 actor KeyFinder {

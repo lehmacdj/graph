@@ -874,7 +874,7 @@ construct construction maxRepairs prompt cur asTyped p = do
 
 -- | A note for each node from which a step creates an edge by its text, although
 -- the node has labels there that may turn out to have that text
--- (docs/storage-sync-next/labels-and-system-nodes.md, "Label texts on a device")
+-- (docs/storage-sync/labels-and-system-nodes.md, "Label texts on a device")
 unknownTextNotes ::
   (GraphMetadataReading :> r, Labels :> r) => Construction -> Residual -> Eff r [Text]
 unknownTextNotes construction r = do
@@ -1000,7 +1000,7 @@ relabelPath removeOriginal cur source destination = do
   -- a destination that is the original stays as it is: adding it again would
   -- undo a concurrent removal. The others are added also when they are there
   -- already, so that a concurrent removal of them can't lose the connection
-  -- (docs/storage-sync-next/commands-that-rearrange-facts.md).
+  -- (docs/storage-sync/commands-that-rearrange-facts.md).
   let originals = ordNub (original : mapMaybe (fmap fst . lastEdgeOf) twins)
       isOriginal d o = case d.edge.transition of
         OfGraph l

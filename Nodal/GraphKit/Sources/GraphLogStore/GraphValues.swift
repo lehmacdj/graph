@@ -71,7 +71,7 @@ public struct SeenVersions: Hashable, Sendable {
 }
 
 /// What the current versions of a node's data amount to
-/// (docs/storage-sync-next/merge-semantics.md, Node data).
+/// (docs/storage-sync/merge-semantics.md, Node data).
 public enum NodeData: Hashable, Sendable {
     case none
     /// Every current version has this content.

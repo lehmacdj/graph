@@ -124,7 +124,7 @@ struct BackgroundRefreshNote: View {
 }
 
 /// Syncs the app's graphs on iOS, while any scene is in the foreground
-/// (docs/storage-sync-next/processes-on-one-device.md, The iOS app). A Mac has the sync service for it.
+/// (docs/storage-sync/processes-on-one-device.md, The iOS app). A Mac has the sync service for it.
 @MainActor
 final class EmbeddedSync {
     /// Nil as the host of unit tests.

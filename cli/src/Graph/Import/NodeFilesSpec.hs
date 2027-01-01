@@ -1359,7 +1359,7 @@ casesIn (edges, datas) =
 
 -- | Import a graph of node files with these edges and nodes with data. Every node
 -- has the tags and lists that it had, but for the exceptions of
--- docs/storage-sync-next/imports-types-and-migration.md, "Tags through a named
+-- docs/storage-sync/imports-types-and-migration.md, "Tags through a named
 -- edge", and those of the type that the import gives to a file that has none.
 -- The import names exactly the edges that gave what is lost.
 keepsShown :: [Edge Text] -> [NID] -> IO Property

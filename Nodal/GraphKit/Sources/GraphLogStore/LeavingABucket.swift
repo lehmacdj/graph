@@ -110,7 +110,7 @@ public struct LeavingReport: Sendable, Equatable, CustomStringConvertible {
 }
 
 /// The look at the old bucket before a graph leaves it
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, Moving a graph): the repair
+/// (docs/storage-sync/rebuilding-and-recovery.md, Moving a graph): the repair
 /// there, and the download of every file that a change names and this device lacks.
 /// The graph's engine does the work, in whatever process it runs. This asks it
 /// through the database, and can be begun again at any time.

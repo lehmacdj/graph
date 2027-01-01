@@ -8,7 +8,7 @@
 import SwiftUI
 
 /// The versions of data in conflict, in place of the data
-/// (docs/storage-sync-next/data-conflicts-in-use.md, The app).
+/// (docs/storage-sync/data-conflicts-in-use.md, The app).
 struct ConflictSection: View {
     let title: String
     let vm: AnyNodeVM

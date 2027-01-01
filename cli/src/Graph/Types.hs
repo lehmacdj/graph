@@ -1,5 +1,5 @@
 -- | Reading and writing the types of nodes, which are edges like any others
--- ("Graph.TypeTree", docs/storage-sync-next/imports-types-and-migration.md,
+-- ("Graph.TypeTree", docs/storage-sync/imports-types-and-migration.md,
 -- "Media types and file extensions")
 module Graph.Types
   ( typeTree,

@@ -1,5 +1,5 @@
 -- | Copying a graph that other programs may be using
--- (docs/storage-sync-next/rebuilding-and-recovery.md, "Backups")
+-- (docs/storage-sync/rebuilding-and-recovery.md, "Backups")
 module DAL.Log.Backup
   ( backUpGraph,
     counted,

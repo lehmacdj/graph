@@ -8,7 +8,7 @@ import Testing
 @testable import GraphSync
 
 /// Files that only the setting "keep all files" wants wait for a connection that isn't metered
-/// (docs/storage-sync-next/blobs.md, Wants and pins).
+/// (docs/storage-sync/blobs.md, Wants and pins).
 @Suite struct MeteredConnectionTests {
     let bucket = InMemoryObjectStore(), clock = TimeBox()
     let front: HookedStore

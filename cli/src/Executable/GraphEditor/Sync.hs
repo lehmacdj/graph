@@ -1,5 +1,5 @@
 -- | @ge sync@, which the sync service's program carries out
--- (docs/storage-sync-next/commands-and-configuration.md)
+-- (docs/storage-sync/commands-and-configuration.md)
 module Executable.GraphEditor.Sync (runSync) where
 
 import DAL.Log.ServiceConfiguration (serviceFile)

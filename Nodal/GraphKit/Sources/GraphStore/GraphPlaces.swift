@@ -1,7 +1,7 @@
 import Foundation
 
 /// The places that aren't for SQLite graphs, or not good ones
-/// (docs/storage-sync-next/local-database.md and processes-on-one-device.md). `ge` has the same
+/// (docs/storage-sync/local-database.md and processes-on-one-device.md). `ge` has the same
 /// rules and texts (DAL/Log/Places.hs).
 public struct GraphPlaces: Sendable {
     private let home: String

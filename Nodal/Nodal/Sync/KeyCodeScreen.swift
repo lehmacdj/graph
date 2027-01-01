@@ -61,7 +61,7 @@ final class KeyCode {
 }
 
 /// Shows the code from which another device can get the graph's key
-/// (docs/storage-sync-next/encryption.md).
+/// (docs/storage-sync/encryption.md).
 struct KeyCodeScreen: View {
     static let advice = """
         Save the key code somewhere outside of iCloud, such as in a password manager or on paper. If every \

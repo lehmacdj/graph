@@ -19,7 +19,7 @@ package struct RepairProgress: Equatable, Sendable {
 }
 
 /// Asking for a repair of the bucket, and what the engine records of it
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, The repair).
+/// (docs/storage-sync/rebuilding-and-recovery.md, The repair).
 extension LogStore {
     /// Asks the engine to put back into the bucket what this device holds and
     /// the bucket lacks. This doesn't need the engine lock. The repair is done when
@@ -365,7 +365,7 @@ extension LogTables {
 
     /// Forgets the bucket that the database synced with, if any, and records the
     /// one that it syncs with from now on, which a repair then fills
-    /// (docs/storage-sync-next/rebuilding-and-recovery.md, Moving a graph). For a
+    /// (docs/storage-sync/rebuilding-and-recovery.md, Moving a graph). For a
     /// merge and a switch to synced it is part of their own transaction, after
     /// the one that gives the database a new id. The transaction must be
     /// flushed.

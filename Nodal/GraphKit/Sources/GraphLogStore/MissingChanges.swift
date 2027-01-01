@@ -24,7 +24,7 @@ public struct MissingChanges: Sendable, Equatable {
 }
 
 /// Noticing what the bucket lacks
-/// (docs/storage-sync-next/discovery-and-upload.md, What the bucket lacks).
+/// (docs/storage-sync/discovery-and-upload.md, What the bucket lacks).
 extension LogStore {
     /// Compares the bucket with what this device holds and what the statuses
     /// name. Only for the moment after a listing of all logs whose segments

@@ -1,7 +1,7 @@
 {-# LANGUAGE MultiWayIf #-}
 
 -- | What @ge@ warns of when it opens a synced graph
--- (docs/storage-sync-next/commands-and-configuration.md)
+-- (docs/storage-sync/commands-and-configuration.md)
 module DAL.Log.SyncWarnings
   ( syncWarnings,
     SyncState (..),

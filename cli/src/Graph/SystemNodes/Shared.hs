@@ -1,7 +1,7 @@
 {-# LANGUAGE TemplateHaskell #-}
 
 -- | The system nodes of SQLite graphs, from @shared/system-nodes.json@, which
--- every implementation uses (docs/storage-sync-next/labels-and-system-nodes.md,
+-- every implementation uses (docs/storage-sync/labels-and-system-nodes.md,
 -- "System nodes"). Those of node-file graphs are in "Graph.SystemNodes".
 module Graph.SystemNodes.Shared
   ( SystemNode (..),

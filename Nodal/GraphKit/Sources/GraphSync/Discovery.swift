@@ -5,7 +5,7 @@ import GraphLogStore
 import GraphStore
 
 /// Finds what is new in the bucket, and brings it into the database
-/// (docs/storage-sync-next/discovery-and-upload.md, Discovery). One of these
+/// (docs/storage-sync/discovery-and-upload.md, Discovery). One of these
 /// lives as long as its engine runs. What it remembers, such as the versions of
 /// the objects that it read, isn't stored.
 ///

@@ -6,7 +6,7 @@ import Testing
 @testable import GraphLogStore
 
 /// A rebuild finishes, or refuses before it empties the tables
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, Rebuilding).
+/// (docs/storage-sync/rebuilding-and-recovery.md, Rebuilding).
 @Suite struct RebuildRefusalTests {
     let scratch: Scratch
 

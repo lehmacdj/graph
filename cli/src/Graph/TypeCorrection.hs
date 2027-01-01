@@ -1,6 +1,6 @@
 -- | Types that a node's data no longer fits: correcting them when a command sets
 -- the data, and listing those that nothing corrected
--- (docs/storage-sync-next/imports-types-and-migration.md, "When a file changes")
+-- (docs/storage-sync/imports-types-and-migration.md, "When a file changes")
 module Graph.TypeCorrection
   ( Examined,
     examined,

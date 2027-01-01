@@ -3,7 +3,7 @@ import GraphLog
 import GraphStore
 
 /// Making the tables again from the log
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, Rebuilding).
+/// (docs/storage-sync/rebuilding-and-recovery.md, Rebuilding).
 extension LogStore {
     /// Empties the tables and applies the log again, after a bug has damaged
     /// them. If this was interrupted, calling it again finishes it, and until

@@ -6,7 +6,7 @@ import GraphStore
 /// The media types of nodes, which are edges like any others:
 /// `@mime-types -image-> K -jpeg-> T -.-> file`, `@file-extensions -jpg-> T` and
 /// `T -kind-of-> a more general type`
-/// (docs/storage-sync-next/imports-types-and-migration.md, Media types and
+/// (docs/storage-sync/imports-types-and-migration.md, Media types and
 /// file extensions).
 extension LogStore {
     /// The MIME types of each of these nodes that has one, in code point order. A

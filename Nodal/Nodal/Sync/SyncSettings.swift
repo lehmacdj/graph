@@ -11,7 +11,7 @@ import GraphStore
 import GraphSync
 import SyncService
 
-/// The sync settings of an open graph (docs/storage-sync-next/commands-and-configuration.md, Settings
+/// The sync settings of an open graph (docs/storage-sync/commands-and-configuration.md, Settings
 /// in the app). They hold what is stored, and every change is a ``SyncAction``.
 @MainActor
 @Observable

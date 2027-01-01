@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Pairs of commands that rearrange facts, run on two devices at once.
 
-Rules: storage-sync-next/commands-that-rearrange-facts.md and
+Rules: storage-sync/commands-that-rearrange-facts.md and
 merge-semantics.md. Every small graph is tried with every pair of commands.
 Each device runs one command on the same state, and then both apply both.
 Edges are add-wins and data is a multi-value register, as in Tags.lean.

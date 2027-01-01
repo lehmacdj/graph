@@ -3,7 +3,7 @@ import GraphEncryption
 import GraphStore
 
 /// Hashes the actions of a change, one after another, for its id
-/// (docs/storage-sync-next/operations.md, The id of a change). **Permanent**
+/// (docs/storage-sync/operations.md, The id of a change). **Permanent**
 /// for every format version.
 package struct ActionsHasher: Sendable {
     private var hasher = ContentHasher()

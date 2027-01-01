@@ -141,7 +141,7 @@ data Did
   | DataSet NID (Maybe (ByteString, Int64))
   deriving stock (Eq, Show)
 
--- | What only a SQLite graph does (docs/storage-sync-next.md), run through @ge@
+-- | What only a SQLite graph does (docs/storage-sync.md), run through @ge@
 spec_sqliteGraph :: Spec
 spec_sqliteGraph = againIfGeIsKilled do
   let inScratch :: (FilePath -> IO a) -> IO a
@@ -2753,7 +2753,7 @@ bringing dir content = withLogGraph "ge test" (pure ()) dir go
           postChange
 
 -- | How commands treat labels, which are nodes in a SQLite graph
--- (docs/storage-sync-next/labels-and-system-nodes.md)
+-- (docs/storage-sync/labels-and-system-nodes.md)
 spec_labelsInCommands :: Spec
 spec_labelsInCommands = do
   let ge dir line = geWith [] dir ["-e", line]
@@ -3642,7 +3642,7 @@ spec_labelsInCommands = do
     listed dir "ls folder/*" `shouldReturn` ["folder/."]
 
 -- | Merged nodes in a SQLite graph
--- (docs/storage-sync-next/commands-that-rearrange-facts.md, "`mg`" and "Stubs")
+-- (docs/storage-sync/commands-that-rearrange-facts.md, "`mg`" and "Stubs")
 spec_mergingInCommands :: Spec
 spec_mergingInCommands = do
   let n = smallNID
@@ -3805,7 +3805,7 @@ spec_mergingInCommands = do
     printed <$> ge dir "mg --yes a b" `shouldReturn` (0, "", "")
 
 -- | Data that is in conflict, in a SQLite graph
--- (docs/storage-sync-next/data-conflicts-in-use.md)
+-- (docs/storage-sync/data-conflicts-in-use.md)
 spec_versionsInCommands :: Spec
 spec_versionsInCommands = do
   let n1 = smallNID 1
@@ -4259,7 +4259,7 @@ spec_memoryOfMatches =
         `shouldReturn` (0, encodeUtf8 (tshow nilNID) <> "\n", "")
 
 -- | Facts that other devices write
--- (docs/storage-sync-next/data-model.md, "The graph and its log")
+-- (docs/storage-sync/data-model.md, "The graph and its log")
 spec_factsOfOtherDevices :: Spec
 spec_factsOfOtherDevices = do
   let inGraph action = withSystemTempDirectory "ge-others" \scratch -> do
@@ -4379,7 +4379,7 @@ spec_factsOfOtherDevices = do
     length <$> ls dir "ls a/b" `shouldReturn` 1
     length <$> ls dir "ls #t/." `shouldReturn` 1
 
--- | @gc@ (docs/storage-sync-next/data-conflicts-in-use.md, "Garbage
+-- | @gc@ (docs/storage-sync/data-conflicts-in-use.md, "Garbage
 -- collection")
 spec_unreachedNodes :: Spec
 spec_unreachedNodes = do

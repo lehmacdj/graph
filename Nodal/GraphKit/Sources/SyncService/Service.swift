@@ -2,7 +2,7 @@ import Foundation
 import GraphStore
 
 /// The `graph-syncd` program, which `ge sync` runs
-/// (docs/storage-sync-next/commands-and-configuration.md, `ge sync`).
+/// (docs/storage-sync/commands-and-configuration.md, `ge sync`).
 public enum GraphSyncd {
     /// Runs a command line (`argv`, the program name first) and returns the
     /// exit status.

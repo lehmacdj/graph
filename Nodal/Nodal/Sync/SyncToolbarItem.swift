@@ -11,7 +11,7 @@ import SwiftUI
 import SyncService
 
 /// How the open graph syncs, as one symbol in the toolbar of every screen of it, which shows the
-/// details (docs/storage-sync-next/commands-and-configuration.md, Settings in the app).
+/// details (docs/storage-sync/commands-and-configuration.md, Settings in the app).
 struct SyncToolbarItem: ToolbarContent {
     let settings: SyncSettings
     let showSettings: () -> Void

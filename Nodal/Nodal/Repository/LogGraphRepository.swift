@@ -14,7 +14,7 @@ import GraphSync
 import SyncService
 
 /// A ``GraphRepository`` on a SQLite graph: a `LogStore` over a directory
-/// containing `graph.sqlite3` and `blobs/` (docs/storage-sync-next/local-database.md).
+/// containing `graph.sqlite3` and `blobs/` (docs/storage-sync/local-database.md).
 ///
 /// Every watched node is read again when the graph has changed, through this store or another program
 /// (the CLI). What a node shows depends on other nodes too, those of its labels, so it isn't worth
@@ -28,7 +28,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
     nonisolated let store: LogStore
     private let downloads: DataDownloads
     /// The most that opening a node downloads by itself, in bytes
-    /// (docs/storage-sync-next/imports-types-and-migration.md, Reading types).
+    /// (docs/storage-sync/imports-types-and-migration.md, Reading types).
     private let automaticDownloadLimit: UInt64
 
     private var changesTask: Task<Void, Never>?
@@ -353,7 +353,7 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
     }
 
     /// Has the texts downloaded that these labels lack. Nothing waits for them: the label shows its
-    /// id until its text comes (docs/storage-sync-next/labels-and-system-nodes.md).
+    /// id until its text comes (docs/storage-sync/labels-and-system-nodes.md).
     private func askForTexts(of labels: some Sequence<GraphLabel>) {
         let missing = Set(labels.compactMap(\.missingText)).subtracting(askedTexts)
         if missing.isEmpty { return }

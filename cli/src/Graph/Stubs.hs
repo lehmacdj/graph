@@ -1,5 +1,5 @@
 -- | What merged nodes leave behind
--- (docs/storage-sync-next/commands-that-rearrange-facts.md, "Stubs"): a stub
+-- (docs/storage-sync/commands-that-rearrange-facts.md, "Stubs"): a stub
 -- is a node with an edge to the node that it was merged into, its survivor.
 -- An id that names a stub means the survivor.
 module Graph.Stubs

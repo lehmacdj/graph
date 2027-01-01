@@ -4,7 +4,7 @@ Data that every implementation of the graph uses. Read it from here instead of c
 
 ## `system-nodes.json`
 
-The system nodes, as [Labels and system nodes](../docs/storage-sync-next/labels-and-system-nodes.md#system-nodes) describes them.
+The system nodes, as [Labels and system nodes](../docs/storage-sync/labels-and-system-nodes.md#system-nodes) describes them.
 
 - `nodes`: each system node's `id` and canonical `name`. `parent` names the node that links to it in the hierarchy, with an edge labelled by its name. The root has none.
   - `systemLabel`: it is a label that programs write. `system-edges` holds these labels.
@@ -17,7 +17,7 @@ An id never changes its meaning or its text. A new name gets a new id.
 
 ## `sync-problems.json`
 
-Cases of what is wrong with syncing a graph, and how the programs say it ([Commands and configuration](../docs/storage-sync-next/commands-and-configuration.md)). `ge`'s warnings when it opens a graph, `ge sync status` and the app's status have the same words, and the tests of both implementations check them against these cases. The programs don't read this file.
+Cases of what is wrong with syncing a graph, and how the programs say it ([Commands and configuration](../docs/storage-sync/commands-and-configuration.md)). `ge`'s warnings when it opens a graph, `ge sync status` and the app's status have the same words, and the tests of both implementations check them against these cases. The programs don't read this file.
 
 - `directory`: that of the graph in every case. Times are in UTC.
 - `now`: when the programs look, in every case.
@@ -28,13 +28,13 @@ Cases of what is wrong with syncing a graph, and how the programs say it ([Comma
 
 ## `service-configuration.json`
 
-Entries of the sync service's configuration file, and why each can't be read ([Commands and configuration](../docs/storage-sync-next/commands-and-configuration.md#sync-configuration)). `graph-syncd`, the app and `ge` read the file, and the tests of both implementations check them against these cases. The programs don't read this file.
+Entries of the sync service's configuration file, and why each can't be read ([Commands and configuration](../docs/storage-sync/commands-and-configuration.md#sync-configuration)). `graph-syncd`, the app and `ge` read the file, and the tests of both implementations check them against these cases. The programs don't read this file.
 
 - `cases`: each with an `entry` and the `reason` that the programs give, or null if the entry can be read. A reason never shows a value, which can be a secret. The cases are of a Mac. On iOS, where only the app reads the file, a directory may be relative.
 
 ## `graph-places.json`
 
-What the programs say of a place where a graph can't be ([Local database](../docs/storage-sync-next/local-database.md)). The tests of both implementations check their texts against it. The programs don't read this file.
+What the programs say of a place where a graph can't be ([Local database](../docs/storage-sync/local-database.md)). The tests of both implementations check their texts against it. The programs don't read this file.
 
 - `directory`: where the graph would be.
 - `target-in-icloud`: the refusal if that is in iCloud Drive.
@@ -48,7 +48,7 @@ To add a case, add its `line` and run `formalization/language/tree.py --write`.
 
 ## `file-types.json`
 
-The types of files that the programs know, as [Media types and file extensions](../docs/storage-sync-next/imports-types-and-migration.md#media-types-and-file-extensions) describes them. A program that first uses a type in a graph makes a node for it, with these names and relationships. After that the graph counts, so a type that has a node never gets what is added here later.
+The types of files that the programs know, as [Media types and file extensions](../docs/storage-sync/imports-types-and-migration.md#media-types-and-file-extensions) describes them. A program that first uses a type in a graph makes a node for it, with these names and relationships. After that the graph counts, so a type that has a node never gets what is added here later.
 
 - `types`: the types. If several have an extension, the first that fits a file's content is used.
   - `mime`: its MIME type, in lowercase and without parameters. Where `file` prints a name, it is that name, also if the registry has another one (such as `application/javascript`), since imports find types by it.

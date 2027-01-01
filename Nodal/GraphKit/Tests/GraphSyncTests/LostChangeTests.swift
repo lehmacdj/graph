@@ -6,7 +6,7 @@ import Testing
 @testable import GraphSync
 
 /// Damage takes a change out of the log of a device, and a rebuild gets it from the bucket again
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, Rebuilding).
+/// (docs/storage-sync/rebuilding-and-recovery.md, Rebuilding).
 @Suite struct LostChangeTests {
     let base = RetiringTests()
 

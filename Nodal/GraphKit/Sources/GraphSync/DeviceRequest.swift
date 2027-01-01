@@ -3,7 +3,7 @@ import GraphLogStore
 import GraphStore
 
 /// Retires a device, or lets this one rejoin, for a program that waits for it
-/// (docs/storage-sync-next/retiring-pausing-and-rejoining.md). The graph's engine
+/// (docs/storage-sync/retiring-pausing-and-rejoining.md). The graph's engine
 /// does the work, in whatever process it runs, and is asked through the database.
 ///
 /// `run` waits for the engine. A test or harness calls `advance` between the

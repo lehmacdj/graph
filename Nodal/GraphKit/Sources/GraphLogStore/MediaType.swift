@@ -21,7 +21,7 @@ public struct MediaType: Hashable, Sendable, CustomStringConvertible {
 
     /// The type of a text that is written in the app, or nil if it has the
     /// character U+0000, with which it is no text
-    /// (docs/storage-sync-next/imports-types-and-migration.md, How a type is
+    /// (docs/storage-sync/imports-types-and-migration.md, How a type is
     /// found). `ge` finds the same (`Models.ContentType`), unless file(1)
     /// knows more.
     init?(ofText text: String) {

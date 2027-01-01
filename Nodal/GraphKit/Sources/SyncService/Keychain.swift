@@ -93,7 +93,7 @@ private struct SharedPasswords {
 }
 
 /// The credentials of each bucket as one item, for all of the user's devices
-/// (docs/storage-sync-next/commands-and-configuration.md, Credentials).
+/// (docs/storage-sync/commands-and-configuration.md, Credentials).
 public struct KeychainCredentialStore: CredentialStore {
     private let passwords: SharedPasswords
 
@@ -150,7 +150,7 @@ public struct KeychainCredentialStore: CredentialStore {
 }
 
 /// The key of each graph as one item, for all of the user's devices
-/// (docs/storage-sync-next/encryption.md, Keys on devices). Nothing here changes one.
+/// (docs/storage-sync/encryption.md, Keys on devices). Nothing here changes one.
 public struct KeychainGraphKeyStore: GraphKeyStore {
     private let passwords: SharedPasswords
 

@@ -103,7 +103,7 @@ struct WaitingFiles<Hash: Hashable> {
     }
 }
 
-/// Downloads the blobs that this device should have (docs/storage-sync-next/blobs.md, Wants and
+/// Downloads the blobs that this device should have (docs/storage-sync/blobs.md, Wants and
 /// pins, and Fetching). It runs beside discovery and the uploads of changes, which never wait
 /// for it.
 public actor BlobTransfers {

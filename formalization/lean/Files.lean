@@ -1,7 +1,7 @@
 /-!
 No change reaches a bucket without its file, unless a device says so.
 
-The rules are in docs/storage-sync-next: Uploading in Blobs, and The repair and
+The rules are in docs/storage-sync: Uploading in Blobs, and The repair and
 Before a graph leaves a bucket in Rebuilding and recovery. Any number of
 devices and buckets, and one change that names one file. That covers any
 number, since each step does to every change and file what it does to this one

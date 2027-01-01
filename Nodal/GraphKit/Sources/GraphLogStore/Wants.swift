@@ -23,7 +23,7 @@ public struct BlobWant: Sendable, Equatable {
     }
 }
 
-/// Wants (docs/storage-sync-next/blobs.md, Wants and pins).
+/// Wants (docs/storage-sync/blobs.md, Wants and pins).
 extension LogStore {
     /// Asks the engine to download a blob, also again after an error. On a local
     /// graph, which has no engine, a missing blob is damage. A caller

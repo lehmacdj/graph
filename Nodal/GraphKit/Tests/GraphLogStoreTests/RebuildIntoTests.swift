@@ -7,7 +7,7 @@ import Testing
 @testable import GraphLogStore
 
 /// Making a new graph beside a damaged one: its place, its files, and what stops it
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, Rebuilding). DamagedLogTests are about
+/// (docs/storage-sync/rebuilding-and-recovery.md, Rebuilding). DamagedLogTests are about
 /// what is read of the log.
 @Suite struct RebuildIntoTests {
     let scratch: Scratch

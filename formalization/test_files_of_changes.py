@@ -3,7 +3,7 @@
 
 One change names one file (a blob). Its author A and a second device B hold
 the change, share the bucket "old", and can move to "new", as in a merge. The
-rules are those of docs/storage-sync-next/blobs.md (Uploading) and
+rules are those of docs/storage-sync/blobs.md (Uploading) and
 rebuilding-and-recovery.md (The repair, Before a graph leaves a bucket). Every state is visited. Each request is a step, so that devices and
 faults come between a question to the bucket and what follows from it.
 

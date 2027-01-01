@@ -2,7 +2,7 @@
 
 This is the specification of the storage backend that keeps a graph's metadata in SQLite, its file contents in a content-addressed store, and several devices in step through S3-compatible object storage. It is the one place that states the rules. Where a chapter names a definition in `formalization/lean/`, that definition is the exact rule.
 
-`ge` and Nodal create and edit SQLite graphs, and graphs of node files stay the default. The sync engine is in `Nodal/GraphKit/`, and the service `graph-syncd` runs it, so far only with test data. [Implementation plan](storage-sync-next/implementation-plan.md) says what is left.
+`ge` and Nodal create and edit SQLite graphs, and graphs of node files stay the default. The sync engine is in `Nodal/GraphKit/`, and the service `graph-syncd` runs it, so far only with test data. [Implementation plan](storage-sync/implementation-plan.md) says what is left.
 
 **The format is frozen as version 1** (owner, 2026-12-26). The rules marked (permanent) and the bytes in the shared vectors, except `writer-tags.json`, no longer change without a new format version. The tables of the local database can still change with a migration.
 
@@ -21,26 +21,26 @@ A marker covers the sentence or bullet it ends. A reference such as "see Encrypt
 
 ## Chapters
 
-- [Data model](storage-sync-next/data-model.md)
-- [Identifiers and clocks](storage-sync-next/identifiers-and-clocks.md)
-- [Operations](storage-sync-next/operations.md)
-- [Unknown and invalid operations](storage-sync-next/unknown-and-invalid-operations.md)
-- [Merge semantics](storage-sync-next/merge-semantics.md)
-- [Local database](storage-sync-next/local-database.md)
-- [Writing and applying changes](storage-sync-next/writing-and-applying-changes.md)
-- [Copies and device identity](storage-sync-next/copies-and-device-identity.md)
-- [Rebuilding and recovery](storage-sync-next/rebuilding-and-recovery.md)
-- [Blobs](storage-sync-next/blobs.md)
-- [Processes on one device](storage-sync-next/processes-on-one-device.md)
-- [Object storage](storage-sync-next/object-storage.md)
-- [Encryption](storage-sync-next/encryption.md)
-- [Devices and the directory](storage-sync-next/devices-and-the-directory.md)
-- [Discovery and upload](storage-sync-next/discovery-and-upload.md)
-- [Retiring, pausing and rejoining](storage-sync-next/retiring-pausing-and-rejoining.md)
-- [Compaction and snapshots](storage-sync-next/compaction-and-snapshots.md)
-- [Labels and system nodes](storage-sync-next/labels-and-system-nodes.md)
-- [Commands that rearrange facts](storage-sync-next/commands-that-rearrange-facts.md)
-- [Data conflicts in use](storage-sync-next/data-conflicts-in-use.md)
-- [Imports, types and migration](storage-sync-next/imports-types-and-migration.md)
-- [Commands and configuration](storage-sync-next/commands-and-configuration.md)
-- [Implementation plan](storage-sync-next/implementation-plan.md)
+- [Data model](storage-sync/data-model.md)
+- [Identifiers and clocks](storage-sync/identifiers-and-clocks.md)
+- [Operations](storage-sync/operations.md)
+- [Unknown and invalid operations](storage-sync/unknown-and-invalid-operations.md)
+- [Merge semantics](storage-sync/merge-semantics.md)
+- [Local database](storage-sync/local-database.md)
+- [Writing and applying changes](storage-sync/writing-and-applying-changes.md)
+- [Copies and device identity](storage-sync/copies-and-device-identity.md)
+- [Rebuilding and recovery](storage-sync/rebuilding-and-recovery.md)
+- [Blobs](storage-sync/blobs.md)
+- [Processes on one device](storage-sync/processes-on-one-device.md)
+- [Object storage](storage-sync/object-storage.md)
+- [Encryption](storage-sync/encryption.md)
+- [Devices and the directory](storage-sync/devices-and-the-directory.md)
+- [Discovery and upload](storage-sync/discovery-and-upload.md)
+- [Retiring, pausing and rejoining](storage-sync/retiring-pausing-and-rejoining.md)
+- [Compaction and snapshots](storage-sync/compaction-and-snapshots.md)
+- [Labels and system nodes](storage-sync/labels-and-system-nodes.md)
+- [Commands that rearrange facts](storage-sync/commands-that-rearrange-facts.md)
+- [Data conflicts in use](storage-sync/data-conflicts-in-use.md)
+- [Imports, types and migration](storage-sync/imports-types-and-migration.md)
+- [Commands and configuration](storage-sync/commands-and-configuration.md)
+- [Implementation plan](storage-sync/implementation-plan.md)

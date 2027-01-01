@@ -6,7 +6,7 @@ import Testing
 @testable import GraphSync
 
 /// Which files the iPhone's own backup leaves out
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, Backups). What the system does with the mark
+/// (docs/storage-sync/rebuilding-and-recovery.md, Backups). What the system does with the mark
 /// can't be tested here, only that the files have it.
 @Suite struct IPhoneBackupTests {
     let world: World

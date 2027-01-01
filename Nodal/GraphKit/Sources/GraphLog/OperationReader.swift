@@ -3,7 +3,7 @@ import GraphEncryption
 import GraphStore
 
 /// What a reader makes of the bytes of an operation
-/// (docs/storage-sync-next/unknown-and-invalid-operations.md).
+/// (docs/storage-sync/unknown-and-invalid-operations.md).
 public enum OperationVerdict: Equatable, Sendable {
     case valid(ChangeID, OperationHeader)
     /// A newer program wrote it. It waits whole for an upgrade.

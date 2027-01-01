@@ -6,7 +6,7 @@ import Testing
 @testable import GraphSync
 
 /// A status or the directory of more than 1 MiB is junk
-/// (docs/storage-sync-next/encryption.md, Opening an envelope).
+/// (docs/storage-sync/encryption.md, Opening an envelope).
 @Suite struct RecordSizeTests {
     static let limit = 1_048_576
     let graph = GraphID(uncheckedBytes: Data(repeating: 7, count: 16))

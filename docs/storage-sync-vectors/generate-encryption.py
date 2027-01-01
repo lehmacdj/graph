@@ -4,7 +4,7 @@
 # dependencies = ["cbor2==6.1.5", "cryptography==50.0.2"]
 # ///
 """Generate encryption.json, the test vectors of
-docs/storage-sync-next/encryption.md and of the statuses and the directory in
+docs/storage-sync/encryption.md and of the statuses and the directory in
 devices-and-the-directory.md.
 
 Independent of the Swift and Haskell implementations, which must reproduce

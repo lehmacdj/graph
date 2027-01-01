@@ -1,6 +1,6 @@
 -- | The data of nodes in a graph of the design to build, as commands read it:
 -- data that is in conflict is refused with a list of its contents
--- (docs/storage-sync-next/data-conflicts-in-use.md)
+-- (docs/storage-sync/data-conflicts-in-use.md)
 module DAL.Log.Versions
   ( nodeContent,
     nodeBytes,

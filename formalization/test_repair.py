@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """The first step of a repair.
 
-The rules are those of docs/storage-sync-next/rebuilding-and-recovery.md (The
+The rules are those of docs/storage-sync/rebuilding-and-recovery.md (The
 repair). This visits every state of small worlds.
 
 Devices share a bucket, and a segment holds one change. A listing goes from

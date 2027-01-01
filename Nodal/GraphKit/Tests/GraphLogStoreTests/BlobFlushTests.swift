@@ -5,7 +5,7 @@ import GraphStore
 import Testing
 @testable import GraphLogStore
 
-/// When a file gets its name (docs/storage-sync-next/blobs.md, The local store).
+/// When a file gets its name (docs/storage-sync/blobs.md, The local store).
 @Suite struct BlobFlushTests {
     /// The descriptor of the temporary file becomes one that can't be flushed, as on a
     /// disk that fails. All of the content is written, and yet no file has its name.

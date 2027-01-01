@@ -8,7 +8,7 @@ import Testing
 @testable import SyncService
 
 /// Each way that a refused rebuild names is followed as it is printed, for each kind of damage and
-/// each state of the graph (docs/storage-sync-next/rebuilding-and-recovery.md, Rebuilding).
+/// each state of the graph (docs/storage-sync/rebuilding-and-recovery.md, Rebuilding).
 @Suite struct DamagedGraphWaysTests {
     enum State: CaseIterable {
         case local, synced, unfinished, paused, retired, notConfigured

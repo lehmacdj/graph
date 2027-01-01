@@ -2,7 +2,7 @@ import Foundation
 import GraphStore
 
 /// What a device's status in the bucket says
-/// (docs/storage-sync-next/devices-and-the-directory.md, The status object).
+/// (docs/storage-sync/devices-and-the-directory.md, The status object).
 public struct DeviceStatus: Sendable, Equatable {
     public static let formatVersion: UInt64 = 1
 
@@ -104,7 +104,7 @@ public struct DeviceStatus: Sendable, Equatable {
 }
 
 /// The list of the device ids that ever wrote to the bucket
-/// (docs/storage-sync-next/devices-and-the-directory.md, The directory).
+/// (docs/storage-sync/devices-and-the-directory.md, The directory).
 public struct DeviceDirectory: Sendable, Equatable {
     public static let formatVersion: UInt64 = 1
 

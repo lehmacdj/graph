@@ -58,7 +58,7 @@ You can give a device a credential of its own, under another name, if it isn't i
 
 ## A lost or stolen device
 
-The order matters, and [the specification](../docs/storage-sync-next/encryption.md#a-lost-or-stolen-device) says why:
+The order matters, and [the specification](../docs/storage-sync/encryption.md#a-lost-or-stolen-device) says why:
 
 1. `./buckets r2 revoke shared`. On Azure, then also `./buckets azure unlock`.
 2. Take the device out of your Apple Account, in Find My or in the account's list of devices. Until then, iCloud Keychain gives it every new credential too. So don't use `replace`, which makes one at once.
@@ -143,7 +143,7 @@ The state is `<provider>/terraform.tfstate`. OpenTofu writes it only encrypted (
 
 ## Costs
 
-Prices for US East (R2 has one price everywhere), without tax, looked up on 2026-12-27. "A busy month" is the [worst case of the specification](../docs/storage-sync-next/discovery-and-upload.md#when-discovery-runs) for three Macs that are always on and a phone, after a year: about 94,000 writes and listings, and 1.1 million reads.
+Prices for US East (R2 has one price everywhere), without tax, looked up on 2026-12-27. "A busy month" is the [worst case of the specification](../docs/storage-sync/discovery-and-upload.md#when-discovery-runs) for three Macs that are always on and a phone, after a year: about 94,000 writes and listings, and 1.1 million reads.
 
 | | R2 | S3 Standard | Azure, Hot, ZRS |
 |---|---|---|---|

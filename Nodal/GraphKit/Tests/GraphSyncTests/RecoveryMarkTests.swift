@@ -38,7 +38,7 @@ private struct EntryThatCantChange: GraphEntry {
 }
 
 /// Several recoveries, pauses and `ge sync resume` at once
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, Running a recovery).
+/// (docs/storage-sync/rebuilding-and-recovery.md, Running a recovery).
 /// `formalization/test_recovery_marks.py` has a model of these rules.
 @Suite struct RecoveryMarkTests {
     private let world = World()

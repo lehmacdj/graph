@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 
 /// A `flock` on a file in the graph's directory, by which a program tells the others what it
-/// does (docs/storage-sync-next/writing-and-applying-changes.md, Waiting writers). Nobody
+/// does (docs/storage-sync/writing-and-applying-changes.md, Waiting writers). Nobody
 /// waits for the lock itself, since a program that was stopped can hold it for good: whoever
 /// waits for the database looks again between its tries. The kernel lets the lock go when its
 /// holder ends, also in a crash. Dropping this lets it go.

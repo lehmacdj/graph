@@ -26,7 +26,7 @@ import check_rules
 from check_rules import (CHAPTERS, GE_DOCS, HASKELL_STRING, HERE, LOADED, ROOT,
                          VECTORS, anchor, plain)
 
-SPEC = ROOT / "docs/storage-sync-next.md"
+SPEC = ROOT / "docs/storage-sync.md"
 # It says what is left to do, and states no rules.
 WITHOUT_RULES = {"implementation-plan"}
 UNNAMED = "tests-that-no-rule-names"
@@ -485,7 +485,7 @@ def pages(files):
     """Each page of the list, by the name of its file"""
     text = SPEC.read_text()
     begin = text.index("\n## Chapters\n") + 1
-    chapters = re.findall(r"\]\(storage-sync-next/([\w-]+)\.md\)", text[begin:])
+    chapters = re.findall(r"\]\(storage-sync/([\w-]+)\.md\)", text[begin:])
     at = line_at(text, begin)
     for file in sorted(CHAPTERS.glob("*.md")):
         if file.stem not in chapters:

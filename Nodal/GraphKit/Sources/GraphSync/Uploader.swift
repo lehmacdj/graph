@@ -5,7 +5,7 @@ import GraphLogStore
 import GraphStore
 
 /// Uploads segments of changes, each once the files that they name are uploaded
-/// (docs/storage-sync-next/discovery-and-upload.md, Upload). One of these lives
+/// (docs/storage-sync/discovery-and-upload.md, Upload). One of these lives
 /// as long as its engine runs.
 ///
 /// Only for a key that is known to be the graph's (see `KeyFinder`).

@@ -3,7 +3,7 @@ import Lean.Data.Json
 The state of a graph, and how a device computes it.
 
 The first part belongs to the specification: it says what a set of changes
-amounts to, without any order, and docs/storage-sync-next/merge-semantics.md
+amounts to, without any order, and docs/storage-sync/merge-semantics.md
 doesn't repeat it. What the chapter marks as (permanent) is permanent here too.
 The second part is the procedure that a device follows,
 change by change, with its tables and tombstones (The steps and Tombstones in

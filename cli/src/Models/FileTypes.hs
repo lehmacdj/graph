@@ -2,7 +2,7 @@
 
 -- | The types of files that the programs know, from @shared/file-types.json@,
 -- which every implementation uses
--- (docs/storage-sync-next/imports-types-and-migration.md, "Where the types come
+-- (docs/storage-sync/imports-types-and-migration.md, "Where the types come
 -- from"). They count for a type that has no node in the graph yet.
 module Models.FileTypes
   ( KnownType (..),

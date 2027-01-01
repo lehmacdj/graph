@@ -17,7 +17,7 @@ extension SyncProblem {
     var sentence: String { text.prefix(1).uppercased() + text.dropFirst() }
 }
 
-/// The sync settings of a graph (docs/storage-sync-next/commands-and-configuration.md, Settings in the
+/// The sync settings of a graph (docs/storage-sync/commands-and-configuration.md, Settings in the
 /// app). Each section reads ``SyncSettings/details``, and its buttons begin a ``SyncAction``.
 struct SyncScreen: View {
     @Bindable var settings: SyncSettings

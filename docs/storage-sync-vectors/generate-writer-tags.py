@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generate writer-tags.json: which tags a writer may list, by step 4 of
-"Writing a change" in docs/storage-sync-next/writing-and-applying-changes.md.
+"Writing a change" in docs/storage-sync/writing-and-applying-changes.md.
 The expected outcomes are written by hand, from the text. The changes are
 encoded by the model that generate-merge.py uses. Run:
 ./generate-writer-tags.py > writer-tags.json

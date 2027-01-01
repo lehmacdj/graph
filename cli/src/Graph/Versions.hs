@@ -1,6 +1,6 @@
 -- | The contents of a node's data as the user sees them: one, or several that
 -- different devices wrote at the same time, which are in conflict
--- (docs/storage-sync-next/data-conflicts-in-use.md)
+-- (docs/storage-sync/data-conflicts-in-use.md)
 module Graph.Versions
   ( DataContent (..),
     SeenVersions (..),

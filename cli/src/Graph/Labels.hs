@@ -1,7 +1,7 @@
 {-# LANGUAGE TemplateHaskell #-}
 
 -- | The effect of finding out about the labels of a graph, which are nodes
--- (docs/storage-sync-next/labels-and-system-nodes.md), and about what only a
+-- (docs/storage-sync/labels-and-system-nodes.md), and about what only a
 -- graph whose labels are nodes keeps: the times of its nodes, and which nodes
 -- have some content. What stores the graph interprets it, with the effects of
 -- editing the graph.
@@ -179,7 +179,7 @@ data OnePlace = OneNode | OneEdge
 -- | Resolve a path that has to lead to one node or edge, for a command that
 -- changes the graph: refused if a regex skips a label whose text can't be had,
 -- since that one could match too, unless the path says to skip it
--- (docs/storage-sync-next/labels-and-system-nodes.md, "Label texts on a
+-- (docs/storage-sync/labels-and-system-nodes.md, "Label texts on a
 -- device")
 needingOne :: (Labels :> r, Error UserError :> r) => OnePlace -> Eff r a -> Eff r a
 needingOne place = interpose \env -> \case

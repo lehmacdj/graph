@@ -1,5 +1,5 @@
 """What the answers to the questions of an import do to what it read, worked out
-from docs/storage-sync-next/imports-types-and-migration.md ("Settling what has
+from docs/storage-sync/imports-types-and-migration.md ("Settling what has
 no place") and not from the importer."""
 import collections
 import copy

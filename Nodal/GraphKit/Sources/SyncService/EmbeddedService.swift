@@ -5,7 +5,7 @@ import GraphSync
 import os
 
 /// The service inside of an app that is the only program to use its graphs, as on iOS
-/// (docs/storage-sync-next/processes-on-one-device.md, The iOS app). What it is called for
+/// (docs/storage-sync/processes-on-one-device.md, The iOS app). What it is called for
 /// happens in the order of the calls, each once the one before has ended.
 @MainActor
 public final class EmbeddedService {

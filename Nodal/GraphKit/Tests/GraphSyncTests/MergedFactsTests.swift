@@ -13,7 +13,7 @@ extension LogStore {
 }
 
 /// What becomes of the facts of both graphs in a merge
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, Merging graphs).
+/// (docs/storage-sync/rebuilding-and-recovery.md, Merging graphs).
 @Suite struct MergedFactsTests {
     /// A graph was copied while it was local. The original was synced, both went on, and now
     /// the copy is merged into the original.

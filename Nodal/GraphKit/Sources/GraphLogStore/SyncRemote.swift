@@ -28,7 +28,7 @@ public struct SyncRemote: Codable, Sendable, Equatable, CustomStringConvertible 
     }
 }
 
-/// A graph and where it syncs (docs/storage-sync-next/rebuilding-and-recovery.md, The place of a
+/// A graph and where it syncs (docs/storage-sync/rebuilding-and-recovery.md, The place of a
 /// graph). Two are the same only if all parts are, byte by byte.
 public struct GraphPlace: Sendable, Equatable, CustomStringConvertible {
     public var graph: GraphID

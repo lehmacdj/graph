@@ -40,7 +40,7 @@ public struct KeyID: FixedBytesIdentifier {
 }
 
 /// A graph's key with what is derived from it
-/// (docs/storage-sync-next/encryption.md, Graph keys).
+/// (docs/storage-sync/encryption.md, Graph keys).
 public struct GraphKeys: Sendable {
     public let graph: GraphID
     public let key: GraphKey

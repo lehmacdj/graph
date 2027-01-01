@@ -3,7 +3,7 @@ import GraphEncryption
 import GraphStore
 
 /// How a database begins to sync with a place in object storage
-/// (docs/storage-sync-next/local-database.md, Modes).
+/// (docs/storage-sync/local-database.md, Modes).
 extension LogStore {
     /// Makes a local graph synced. Then the engine makes the first-sync check, and
     /// its repair sends everything. `SyncSetup.add` does what comes before.
@@ -21,7 +21,7 @@ extension LogStore {
         return isSwitched
     }
 
-    /// The step of a move or a merge (docs/storage-sync-next/rebuilding-and-recovery.md, The place
+    /// The step of a move or a merge (docs/storage-sync/rebuilding-and-recovery.md, The place
     /// of a graph). It takes the database to its new place, which a repair then fills. Nothing
     /// happens if the database isn't at the origin any more, as after an earlier call that was
     /// interrupted, or if it is another device's. Nor if it is still joining, as a backup from

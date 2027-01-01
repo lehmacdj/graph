@@ -4,7 +4,7 @@
 # dependencies = ["cbor2==6.1.5", "cryptography==50.0.2"]
 # ///
 """Generate operations.json, the test vectors of
-docs/storage-sync-next/operations.md and of the segments in object-storage.md.
+docs/storage-sync/operations.md and of the segments in object-storage.md.
 
 Independent of the Swift and Haskell implementations, which must reproduce
 the bytes. The classifier below decides each vector's outcome and id from its

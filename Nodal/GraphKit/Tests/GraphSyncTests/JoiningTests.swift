@@ -7,7 +7,7 @@ import Testing
 @testable import GraphSync
 
 /// A new device of a graph that is in the bucket
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, New devices).
+/// (docs/storage-sync/rebuilding-and-recovery.md, New devices).
 @Suite struct JoiningTests {
     let test = FirstSyncTests()
     var bucket: InMemoryObjectStore { test.bucket }

@@ -3,7 +3,7 @@ import GraphLog
 import GraphStore
 
 /// Changes that damage has taken out of the log, which no program does
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, Rebuilding).
+/// (docs/storage-sync/rebuilding-and-recovery.md, Rebuilding).
 extension LogTables {
     /// Older graphs don't say `AUTOINCREMENT`, so SQLite gives the number of a lost newest change
     /// again there, and nothing can be compared. Once no such graph is left, this can go, and with

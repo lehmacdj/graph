@@ -1,5 +1,5 @@
 -- | The tables of a graph are a function of its log
--- (docs/storage-sync-next/local-database.md, "The log"), which the tests of
+-- (docs/storage-sync/local-database.md, "The log"), which the tests of
 -- what writes to a graph check at their end. Rebuilding a graph from its log
 -- is GraphLogStore's part (in Nodal/GraphKit).
 module DAL.Log.ReplaySpec

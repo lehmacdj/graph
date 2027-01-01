@@ -7,7 +7,7 @@ import GraphSync
 import os
 
 /// `graph-syncd run`: an engine for each graph of the configuration that isn't stopped,
-/// until SIGTERM or SIGINT (docs/storage-sync-next/processes-on-one-device.md, The macOS service).
+/// until SIGTERM or SIGINT (docs/storage-sync/processes-on-one-device.md, The macOS service).
 struct ServiceRunner {
     let context: ServiceContext
     private let logger = Logger(subsystem: LaunchAgent.label, category: "service")

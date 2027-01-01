@@ -2,7 +2,7 @@ import Foundation
 import GraphStore
 
 /// The service's launchd agent, which the Mac Catalyst build of Nodal embeds
-/// and registers (docs/storage-sync-next/processes-on-one-device.md, The macOS service).
+/// and registers (docs/storage-sync/processes-on-one-device.md, The macOS service).
 public enum LaunchAgent {
     public static let label = "io.github.lehmacdj.graph-syncd"
     public static let plistName = "\(label).plist"

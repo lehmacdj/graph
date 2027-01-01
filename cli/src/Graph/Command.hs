@@ -577,7 +577,7 @@ givingType n evidence =
 -- again to store them ('inOneTransaction'): not in a dry run, which
 -- stores nothing, and not in a transaction, which stores what it lacks
 -- itself, between two runs. If the transaction then fails, the blobs stay,
--- unreferenced: they only take space (docs/storage-sync-next/blobs.md). The
+-- unreferenced: they only take space (docs/storage-sync/blobs.md). The
 -- first argument says what the data is, for an error.
 storingBlobsFirst ::
   (Members [RawGraph, IOE, Error UserError] effs) =>
@@ -612,7 +612,7 @@ checkingWritable =
     NodeFiles -> pure ()
 
 -- | Run a command on a SQLite graph as one transaction, which is one
--- operation of a synced graph (docs/storage-sync-next/commands-and-configuration.md,
+-- operation of a synced graph (docs/storage-sync/commands-and-configuration.md,
 -- "How `ge` behaves"), so that it writes to what its paths reach then. URLs in
 -- its paths are fetched (and the user asked) before it ('prefetchUrl'), and
 -- imported in it, where the path is expanded. (@at@ is not one: what it runs
@@ -1818,7 +1818,7 @@ mergeTargets targets = do
 -- | Merge the nodes of @mg@'s arguments in a graph whose labels are nodes, and
 -- return the survivor: a system node, or else the first by id. The others
 -- become stubs, and the location is then the survivor
--- (docs/storage-sync-next/commands-that-rearrange-facts.md, "`mg`").
+-- (docs/storage-sync/commands-that-rearrange-facts.md, "`mg`").
 mergeIntoStubs ::
   (CommandEffects effs, Members [State ImportedUrls, State EmptyTargets, State ShownWarnings] effs) =>
   LargeMerge ->
@@ -2714,7 +2714,7 @@ tellingReplaced n action = do
 
 -- | For @#t@: the first by id of the nodes that are the tag @t@, if there are
 -- several. In a graph whose labels are nodes they are read as one tag, so none
--- has to be chosen (docs/storage-sync-next/labels-and-system-nodes.md, Tags).
+-- has to be chosen (docs/storage-sync/labels-and-system-nodes.md, Tags).
 firstTagNode :: (Paths.PathReading effs) => Path -> Eff effs Path
 firstTagNode p = case p of
   Simple.Absolute root Simple.:/ Simple.Literal _ | root == tagsNID -> do

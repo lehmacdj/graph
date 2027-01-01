@@ -724,7 +724,7 @@ spec_walkExamples = describe "what mk creates" do
       `shouldThrow` anyErrorCall
 
 -- | Labels that are nodes: a text can find several labels, or none yet
--- (docs/storage-sync-next/labels-and-system-nodes.md).
+-- (docs/storage-sync/labels-and-system-nodes.md).
 spec_labelsThatAreNodes :: Spec
 spec_labelsThatAreNodes = describe "what mk does with labels that are nodes" do
   it "uses the plain label that there is" $

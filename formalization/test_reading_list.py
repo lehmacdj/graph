@@ -91,13 +91,13 @@ class List(unittest.TestCase):
         self.addCleanup(shutil.rmtree, self.root)
         for name in ("check_rules.py", "reading_list.py"):
             self.write("formalization/" + name, (HERE / name).read_text())
-        self.write("docs/storage-sync-next.md",
-                   "# Spec\n\n## Chapters\n\n- [B](storage-sync-next/b.md)\n"
-                   "- [A](storage-sync-next/a.md)\n")
+        self.write("docs/storage-sync.md",
+                   "# Spec\n\n## Chapters\n\n- [B](storage-sync/b.md)\n"
+                   "- [A](storage-sync/a.md)\n")
         for name in "ab":
-            self.write("docs/storage-sync-next/%s.md" % name,
+            self.write("docs/storage-sync/%s.md" % name,
                        "# Chapter %s\n\nFirst rule. Second rule.\n" % name)
-            self.write("docs/storage-sync-next/%s.toml" % name, """
+            self.write("docs/storage-sync/%s.toml" % name, """
                 [[rule]]
                 section = "chapter-%s"
                 text = "Second rule."
@@ -158,10 +158,10 @@ class List(unittest.TestCase):
         self.assertNotIn("<li>named", unnamed)
 
     def test_a_missing_chapter_is_an_error(self):
-        self.write("docs/storage-sync-next/c.md", "# Chapter c\n")
+        self.write("docs/storage-sync/c.md", "# Chapter c\n")
         made = self.make()
         self.assertEqual(made.returncode, 1)
-        self.assertEqual(made.stderr, "docs/storage-sync-next.md:3: error: "
+        self.assertEqual(made.stderr, "docs/storage-sync.md:3: error: "
                          "the list of chapters lacks c.md\n")
         self.assertFalse((self.root / "local").exists())
 

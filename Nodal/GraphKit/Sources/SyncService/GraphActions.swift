@@ -6,7 +6,7 @@ import GraphSync
 import Synchronization
 
 /// What a user can do with the syncing of a graph
-/// (docs/storage-sync-next/commands-and-configuration.md). `ge sync` and the app's sync
+/// (docs/storage-sync/commands-and-configuration.md). `ge sync` and the app's sync
 /// settings run the same code. Each action writes what it did to the context's output, and
 /// throws if it couldn't.
 public struct GraphActions: Sendable {

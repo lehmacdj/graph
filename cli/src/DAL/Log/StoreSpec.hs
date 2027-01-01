@@ -53,7 +53,7 @@ import Utils.Testing hiding (edge)
 spec_logStore :: Spec
 spec_logStore = do
   it "has the schema of the specification" do
-    chapter <- decodeUtf8 <$> readFile "../docs/storage-sync-next/local-database.md"
+    chapter <- decodeUtf8 <$> readFile "../docs/storage-sync/local-database.md"
     let specified = T.takeWhile (/= '`') . T.drop 7 . snd $ T.breakOn "```sql\n" chapter
         wordsOf = concatMap (T.words . fst . T.breakOn "--") . T.lines
     wordsOf specified `shouldBe` wordsOf schema

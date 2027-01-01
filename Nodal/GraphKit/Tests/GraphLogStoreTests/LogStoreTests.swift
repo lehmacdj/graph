@@ -28,7 +28,7 @@ import Testing
         var root = URL(filePath: #filePath)
         for _ in 0..<5 { root.deleteLastPathComponent() }
         let chapter = try String(
-            contentsOf: root.appending(path: "docs/storage-sync-next/local-database.md"),
+            contentsOf: root.appending(path: "docs/storage-sync/local-database.md"),
             encoding: .utf8)
         let specified = try #require(
             chapter.components(separatedBy: "```sql\n").dropFirst().first?

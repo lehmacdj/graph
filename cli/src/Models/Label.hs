@@ -1,5 +1,5 @@
 -- | The labels of edges. In the design to build a label is a node
--- (docs/storage-sync-next/labels-and-system-nodes.md), and what is known of
+-- (docs/storage-sync/labels-and-system-nodes.md), and what is known of
 -- it is an augmentation, as of any node: it is fetched with the same
 -- 'Fetcher's and combined into the same bundles.
 module Models.Label
@@ -103,7 +103,7 @@ mapLabels f n =
     withLabels = Set.mapMonotonic \c -> Connect (f c.transition) c.node
 
 -- | What a label is and the texts that it has
--- (docs/storage-sync-next/labels-and-system-nodes.md)
+-- (docs/storage-sync/labels-and-system-nodes.md)
 data LabelInfo
   = -- | with its texts: several while its data is in conflict
     PlainLabel (Set LabelText)

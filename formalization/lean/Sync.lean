@@ -2,7 +2,7 @@
 Which changes the buckets hold, and what each database takes for sent.
 
 A database marks each change that it still has to send (not_sent). The rules
-are in docs/storage-sync-next: Upload and What the bucket lacks in Discovery
+are in docs/storage-sync: Upload and What the bucket lacks in Discovery
 and upload, and The repair and Moving a graph in Rebuilding and recovery. The
 theorems say that a database never takes a change for sent that its bucket
 never got, whatever stops, fails, is copied, goes back or moves. So a change

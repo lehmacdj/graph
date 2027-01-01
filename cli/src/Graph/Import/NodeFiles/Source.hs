@@ -1,7 +1,7 @@
 {-# LANGUAGE MultiWayIf #-}
 
 -- | The files in the directory of a graph of node files, as its import checks
--- them (docs/storage-sync-next/imports-types-and-migration.md, "Importing node
+-- them (docs/storage-sync/imports-types-and-migration.md, "Importing node
 -- files"): whether one changed meanwhile, which can't be read, and what the
 -- conflict copies are, which it leaves out
 module Graph.Import.NodeFiles.Source

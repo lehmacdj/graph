@@ -1,5 +1,5 @@
 -- | Garbage collection: the nodes that the origin doesn't lead to
--- (docs/storage-sync-next/data-conflicts-in-use.md, "Garbage collection")
+-- (docs/storage-sync/data-conflicts-in-use.md, "Garbage collection")
 module DAL.Log.Unreached (unreachedNodes) where
 
 import DAL.Log.Database

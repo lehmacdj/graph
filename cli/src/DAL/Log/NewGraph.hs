@@ -1,7 +1,7 @@
 {-# LANGUAGE MultiWayIf #-}
 
 -- | Making a whole graph where nothing is: an import of node files and a backup
--- (docs/storage-sync-next/imports-types-and-migration.md, "Importing node
+-- (docs/storage-sync/imports-types-and-migration.md, "Importing node
 -- files", and rebuilding-and-recovery.md, "Backups")
 module DAL.Log.NewGraph
   ( Making (..),

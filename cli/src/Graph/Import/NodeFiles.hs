@@ -1,5 +1,5 @@
 -- | Making a SQLite graph from a graph of node files
--- (docs/storage-sync-next/imports-types-and-migration.md, "Importing node
+-- (docs/storage-sync/imports-types-and-migration.md, "Importing node
 -- files")
 module Graph.Import.NodeFiles
   ( importNodeFiles,

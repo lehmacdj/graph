@@ -2,7 +2,7 @@
 """Recoveries, pause, resume and add at once on one Mac, with programs that are
 killed at any step.
 
-The rules are those of docs/storage-sync-next: The place of a graph, Running a
+The rules are those of docs/storage-sync: The place of a graph, Running a
 recovery and Moving a graph (rebuilding-and-recovery.md), Pausing
 (retiring-pausing-and-rejoining.md), One engine per database and Configuration
 changes (processes-on-one-device.md), and add and The file's lock

@@ -11,7 +11,7 @@ private struct Tag: Hashable {
     let index: UInt64
 }
 
-/// The state as docs/storage-sync-next/merge-semantics.md defines it, computed
+/// The state as docs/storage-sync/merge-semantics.md defines it, computed
 /// from a set of changes without the tables.
 private struct Model {
     var facts: [Tag: String] = [:]

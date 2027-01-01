@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generate merge.json, the shared test vectors of
-docs/storage-sync-next/merge-semantics.md: what a set of changes amounts to.
+docs/storage-sync/merge-semantics.md: what a set of changes amounts to.
 
 The results come from formalization/graph_log.py, a model that was written from
 the specification alone, independent of both implementations. For each vector

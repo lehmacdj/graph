@@ -1,5 +1,5 @@
 -- | The interpreters of 'GraphEditing' that keep the graph in a SQLite
--- graph's log and tables (docs/storage-sync-next/local-database.md), and what
+-- graph's log and tables (docs/storage-sync/local-database.md), and what
 -- runs the transactions of commands.
 --
 -- What commands may not write by path into the system nodes is refused here,
@@ -266,7 +266,7 @@ checkData n =
       <> " (system-node-data)"
 
 -- | Run an action that is an outermost transaction of the graph the way a
--- command's transaction runs (docs/storage-sync-next/local-database.md):
+-- command's transaction runs (docs/storage-sync/local-database.md):
 -- what it prints ('Echo', 'Warn') is written once the transaction has
 -- ended, since a slow reader of the output would otherwise hold up every
 -- writer of the database; and it is run again for a blob that it is to

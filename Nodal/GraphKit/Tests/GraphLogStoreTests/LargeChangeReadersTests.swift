@@ -7,7 +7,7 @@ import Testing
 @testable import GraphLogStore
 
 /// What others see while a large change is applied
-/// (docs/storage-sync-next/writing-and-applying-changes.md, Receiving).
+/// (docs/storage-sync/writing-and-applying-changes.md, Receiving).
 @Suite struct LargeChangeReadersTests {
     /// The clock is read once the change's actions are applied. At that moment
     /// another program reads the graph.

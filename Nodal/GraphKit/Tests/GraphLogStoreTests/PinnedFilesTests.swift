@@ -6,7 +6,7 @@ import Testing
 @testable import GraphLogStore
 
 /// An engine goes on where the last one in the process stopped pinning the files that the log names
-/// (docs/storage-sync-next/blobs.md, Wants and pins).
+/// (docs/storage-sync/blobs.md, Wants and pins).
 @Suite struct PinnedFilesTests {
     let scratch: Scratch
     let store: LogStore

@@ -4,7 +4,7 @@ import GraphLogStore
 import GraphStore
 
 /// The second stage of a repair, once the changes that the bucket lacks are
-/// marked as not sent (docs/storage-sync-next/rebuilding-and-recovery.md, The
+/// marked as not sent (docs/storage-sync/rebuilding-and-recovery.md, The
 /// repair). `Discovery` does the first one. The changes go as any others do, and
 /// so do the files, beside the cycle. This finds the files that the bucket lacks,
 /// also those of changes that it has, and says when all is done.

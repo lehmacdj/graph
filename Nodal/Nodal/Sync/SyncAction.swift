@@ -49,7 +49,7 @@ final class SyncAction: Identifiable {
     /// None once it has begun, since they can hold what was entered, such as a secret.
     private(set) var choices: [Choice]
     /// Whether it ends with the offer to show the key code, as when a graph is first synced
-    /// (docs/storage-sync-next/encryption.md).
+    /// (docs/storage-sync/encryption.md).
     let offersKeyCode: Bool
 
     private(set) var phase = Phase.explained

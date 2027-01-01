@@ -6,7 +6,7 @@ import Testing
 @testable import GraphLogStore
 
 /// What can be read of a damaged log makes a new graph
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, Rebuilding).
+/// (docs/storage-sync/rebuilding-and-recovery.md, Rebuilding).
 @Suite struct DamagedLogTests {
     static let itemCap = 2_000
     let scratch: Scratch

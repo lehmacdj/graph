@@ -1,7 +1,7 @@
 {-# LANGUAGE MultiWayIf #-}
 
 -- | Checking a SQLite graph, for @fsck@: its database, its log, the tables that
--- the log gives (docs/storage-sync-next/local-database.md, "The log"), and its
+-- the log gives (docs/storage-sync/local-database.md, "The log"), and its
 -- files.
 --
 -- All but the files is checked on a copy of the database in a temporary
@@ -551,7 +551,7 @@ checkSchema report copy = do
   pure (and areThere)
 
 -- | Check what other tables than those that the log gives have, as far as
--- docs/storage-sync-next/local-database.md says what it must be
+-- docs/storage-sync/local-database.md says what it must be
 checkRows :: Report -> Connection -> IO ()
 checkRows report copy = checkConditions report copy Replace checks
   where

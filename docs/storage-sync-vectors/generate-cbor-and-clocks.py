@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generate cbor-and-clocks.json, the shared test vectors of the deterministic
-CBOR and the hybrid logical clock that docs/storage-sync-next/ builds on.
+CBOR and the hybrid logical clock that docs/storage-sync/ builds on.
 
 The encodings are written out by hand and the clock's rules are repeated here,
 independent of both implementations. Run:
@@ -132,7 +132,7 @@ WELL_FORMED_CBOR = [
 
 # --- HLC ------------------------------------------------------------------
 #
-# "The hybrid logical clock" in docs/storage-sync-next/identifiers-and-clocks.md,
+# "The hybrid logical clock" in docs/storage-sync/identifiers-and-clocks.md,
 # whose exact steps are `edit` and `receive` in formalization/lean/Clock.lean.
 # Each result is worked out by hand, and the rules below must give the same.
 

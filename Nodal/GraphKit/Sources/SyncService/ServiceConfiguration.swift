@@ -5,7 +5,7 @@ import GraphStore
 import GraphSync
 
 /// One graph of the configuration
-/// (docs/storage-sync-next/commands-and-configuration.md, Sync configuration).
+/// (docs/storage-sync/commands-and-configuration.md, Sync configuration).
 public struct GraphConfiguration: Codable, Sendable, Equatable {
     /// The graph directory, as `realPath` has it. An entry made by hand can spell it otherwise.
     public var directory: String

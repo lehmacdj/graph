@@ -5,7 +5,7 @@ import GraphStore
 
 /// Uploads the files that unsent changes name, several at a time and beside the
 /// cycle, so that a large one holds up neither discovery nor other changes
-/// (docs/storage-sync-next/blobs.md, Uploading). `Uploader` says what it needs,
+/// (docs/storage-sync/blobs.md, Uploading). `Uploader` says what it needs,
 /// and takes a change into a segment only once all its files are settled.
 ///
 /// It lives only in memory: after a restart, each file is looked for in the

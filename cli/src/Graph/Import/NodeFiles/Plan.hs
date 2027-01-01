@@ -1,6 +1,6 @@
 -- | What an import of a graph of node files writes to a SQLite graph, and what
 -- it can't carry over
--- (docs/storage-sync-next/imports-types-and-migration.md, "Importing node
+-- (docs/storage-sync/imports-types-and-migration.md, "Importing node
 -- files"). "Graph.Import.NodeFiles" does it.
 module Graph.Import.NodeFiles.Plan
   ( Plan (..),

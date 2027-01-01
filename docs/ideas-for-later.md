@@ -1,6 +1,6 @@
 # Ideas for later
 
-Features that might be built after version 1. Nothing here is a rule or a decision to build something, and no program or chapter may rely on it. None is designed: each entry says what the idea is, and what was already learned about it. Whoever takes one up starts with its design. Earlier notes with more detail are in the history of `storage-sync-next/`.
+Features that might be built after version 1. Nothing here is a rule or a decision to build something, and no program or chapter may rely on it. None is designed: each entry says what the idea is, and what was already learned about it. Whoever takes one up starts with its design. Earlier notes with more detail are in the history of `storage-sync/`.
 
 ## Seeing and finding
 
@@ -31,7 +31,7 @@ Features that might be built after version 1. Nothing here is a rule or a decisi
 
 - **Several writers on one device,** each treated much like a device of its own, so that its edits show at once and are merged before they are uploaded. To solve: where an edit is kept until then so that a crash doesn't lose it, how a program reads what it doesn't hold itself, what happens without the sync service, and what the user sees if an edit is refused in the end.
 - **Devices without the full history,** to save space on a phone.
-- **Purging history,** so that something deleted is really gone from the bucket and the devices. Backups would stay as they are. A hash names a change, so no other change can have its id. Only a new object format could leave inline content out and mark that (see [The id of a change](storage-sync-next/operations.md#the-id-of-a-change)). Every device would have to understand it first.
+- **Purging history,** so that something deleted is really gone from the bucket and the devices. Backups would stay as they are. A hash names a change, so no other change can have its id. Only a new object format could leave inline content out and mark that (see [The id of a change](storage-sync/operations.md#the-id-of-a-change)). Every device would have to understand it first.
 - **Merging small segments, and snapshots,** so that a new device joins faster. Deleting the merged ones is the hard part, since another device may be listing them, and version 1 has no limit on how long a listing takes. The directories `merged/` and `snapshots/` are ignored by version 1.
 - **Applying downloaded edits in the order of their times** over all devices, so that a label's use rarely arrives before the label.
 - **Signed changes,** so that a holder of the key can't write as another device.

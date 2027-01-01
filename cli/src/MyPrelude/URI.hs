@@ -37,7 +37,7 @@ httpUrlText (HttpUrl t) = t
 
 -- | The domain in lowercase, with the port if there is one, and the rest of the
 -- URL as it was typed, without the slash that follows the domain
--- (docs/storage-sync-next/imports-types-and-migration.md, "Where imported URLs
+-- (docs/storage-sync/imports-types-and-migration.md, "Where imported URLs
 -- are stored")
 httpUrlParts :: HttpUrl -> (Text, Text)
 httpUrlParts url = (toLower domain, fromMaybe rest (stripPrefix "/" rest))

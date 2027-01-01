@@ -2,7 +2,7 @@ import Foundation
 import GraphLog
 
 /// A node with a fixed id that programs know
-/// (docs/storage-sync-next/labels-and-system-nodes.md, System nodes).
+/// (docs/storage-sync/labels-and-system-nodes.md, System nodes).
 public struct SystemNode: Sendable {
     public let id: NodeID
     public let name: String

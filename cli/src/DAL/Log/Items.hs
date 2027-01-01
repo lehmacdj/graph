@@ -1,5 +1,5 @@
 -- | Reading CBOR items one after another from bytes that may be too large to
--- hold at once (docs/storage-sync-next/operations.md, "Decoding"): each item
+-- hold at once (docs/storage-sync/operations.md, "Decoding"): each item
 -- is decoded from a window of the next bytes, as many as the item cap.
 module DAL.Log.Items
   ( Input,

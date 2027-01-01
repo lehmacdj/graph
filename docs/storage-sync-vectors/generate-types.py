@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate types.json: which media type a content gets in a graph without types. The
 expected types are written by hand, so these cases are the rules. The reasons are in
-docs/storage-sync-next/imports-types-and-migration.md, "How a type is found"."""
+docs/storage-sync/imports-types-and-migration.md, "How a type is found"."""
 
 import json
 

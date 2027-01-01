@@ -3,7 +3,7 @@ import GraphEncryption
 import GraphLog
 import GraphStore
 
-/// The edits of one change (docs/storage-sync-next/writing-and-applying-changes.md,
+/// The edits of one change (docs/storage-sync/writing-and-applying-changes.md,
 /// Writing a change). Each edit is applied at once, so that later ones see
 /// it.
 ///

@@ -90,7 +90,7 @@ struct EdgeLabel: Hashable, Comparable, Sendable, ExpressibleByStringLiteral, Cu
 }
 
 /// The contents that a node's data is in conflict between, as they were when it was read
-/// (docs/storage-sync-next/data-conflicts-in-use.md).
+/// (docs/storage-sync/data-conflicts-in-use.md).
 struct DataConflict: Equatable, Sendable {
     struct Version: Hashable, Sendable, Identifiable {
         let content: DataContent

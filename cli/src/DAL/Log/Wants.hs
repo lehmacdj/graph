@@ -1,5 +1,5 @@
 -- | Asking the sync engine for blobs that are not on this device
--- (docs/storage-sync-next/blobs.md, "Wants and pins"). A want is a row of
+-- (docs/storage-sync/blobs.md, "Wants and pins"). A want is a row of
 -- @blob_want@. This only waits for what tells it of a change, the
 -- notification or the engine's lock, and doesn't look again by itself.
 module DAL.Log.Wants

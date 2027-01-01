@@ -4,7 +4,7 @@
 A join makes the graph in its place, and then flushes the names that lead to it
 (local-database.md, Durability).
 An import of node files, a backup and a rebuild into a new directory build the
-graph in a hidden directory and then rename it (docs/storage-sync-next/blobs.md,
+graph in a hidden directory and then rename it (docs/storage-sync/blobs.md,
 The local store). This runs them with a library that writes down each write, flush and rename
 (trace.c). At the rename, each file and directory of the graph must have been
 flushed since it was last changed. Afterwards, the directory above it must be.

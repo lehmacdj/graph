@@ -21,7 +21,7 @@ enum DataDownload: Equatable, Sendable {
 }
 
 /// Asks the sync engine, in whatever program that runs, for files that aren't on this device
-/// (docs/storage-sync-next/blobs.md, Wants and pins).
+/// (docs/storage-sync/blobs.md, Wants and pins).
 struct DataDownloads: Sendable {
     let store: LogStore
     let configuration: ConfigurationFile

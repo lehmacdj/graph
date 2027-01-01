@@ -7,7 +7,7 @@ import Testing
 @testable import GraphSync
 
 /// Changes that a device can't read or takes for invalid, when it sends them
-/// (docs/storage-sync-next/unknown-and-invalid-operations.md).
+/// (docs/storage-sync/unknown-and-invalid-operations.md).
 @Suite struct UnreadableChangesTests {
     let world = World()
 

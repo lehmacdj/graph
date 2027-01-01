@@ -6,7 +6,7 @@ import GraphSync
 
 /// Makes a new graph of what can be read of a damaged one, and says what is missing in it and how
 /// it takes the place of the old one
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, Rebuilding).
+/// (docs/storage-sync/rebuilding-and-recovery.md, Rebuilding).
 struct GraphRebuild {
     let context: ServiceContext
 

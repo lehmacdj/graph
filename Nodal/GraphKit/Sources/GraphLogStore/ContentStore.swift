@@ -6,7 +6,7 @@ import GraphLog
 import GraphStore
 
 /// The blob files of a graph, `blobs/<aa>/<hash>`, each named by the SHA-256
-/// hash of its content (docs/storage-sync-next/blobs.md, The local store).
+/// hash of its content (docs/storage-sync/blobs.md, The local store).
 public struct ContentStore: Sendable {
     /// Writers refuse larger content.
     public static let maximumSize: UInt64 = 4 * 1_024 * 1_024 * 1_024
@@ -53,7 +53,7 @@ public struct ContentStore: Sendable {
     }()
 
     /// Leaves the blob's file out of the iPhone's own backup, or takes it in again
-    /// (docs/storage-sync-next/rebuilding-and-recovery.md, Backups). The mark is an attribute of
+    /// (docs/storage-sync/rebuilding-and-recovery.md, Backups). The mark is an attribute of
     /// the file, so it goes along with a rename, and a file that takes its place has none.
     /// - Parameter isInBucket: true only if the bucket has just been seen to have it. Throws only
     ///   with false, since a file that can't be left out just makes the backup larger.

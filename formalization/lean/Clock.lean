@@ -1,5 +1,5 @@
 import Lean.Data.Json
--- The hybrid logical clock of docs/storage-sync-next/identifiers-and-clocks.md:
+-- The hybrid logical clock of docs/storage-sync/identifiers-and-clocks.md:
 -- first its rules, then what they guarantee. The definitions of the first part
 -- belong to the specification: the chapter doesn't repeat them, and what it
 -- marks as (permanent) is permanent here too.

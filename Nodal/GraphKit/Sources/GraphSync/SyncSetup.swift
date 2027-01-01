@@ -4,7 +4,7 @@ import GraphLogStore
 import GraphStore
 
 /// What a program does to begin syncing a graph with a bucket, before an engine
-/// goes on (docs/storage-sync-next/encryption.md, Keys when a graph is first
+/// goes on (docs/storage-sync/encryption.md, Keys when a graph is first
 /// synced, joined or merged). A refusal throws, and changes nothing. Stopped
 /// anywhere, it can be called again.
 ///

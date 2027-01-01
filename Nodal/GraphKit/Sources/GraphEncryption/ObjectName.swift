@@ -81,7 +81,7 @@ extension GraphKeys {
 }
 
 /// The name of an object under `<prefix>/<graph id hex>/`
-/// (docs/storage-sync-next/object-storage.md, Layout).
+/// (docs/storage-sync/object-storage.md, Layout).
 public enum ObjectName: Hashable, Sendable {
     /// `positions` are those that it takes in the log of the device, from 1
     /// and below 2^63.

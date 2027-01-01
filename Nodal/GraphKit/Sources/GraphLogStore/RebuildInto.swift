@@ -101,7 +101,7 @@ public enum RebuildIntoError: Error, Equatable, CustomStringConvertible, Localiz
 }
 
 /// Making a new graph from the log of one that no rebuild in place can cure
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, Rebuilding).
+/// (docs/storage-sync/rebuilding-and-recovery.md, Rebuilding).
 extension LogStore {
     /// Makes a local graph at `target` with everything that can be read of the graph at `source`.
     /// This only reads the source, which others may use meanwhile. The new graph is built beside

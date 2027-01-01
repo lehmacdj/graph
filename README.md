@@ -11,4 +11,4 @@ A place for files and notes that is a graph instead of a tree of folders. A node
 
 `cd cli && stack run ge -- --help` builds `ge` and shows its options. On a Mac, `scripts/install.sh` installs `ge`, Nodal and the sync service, and Nodal on the iPhones it can reach.
 
-To read on: [how storage and sync work](docs/storage-sync-next.md), and [what is proved, modeled and tested about them](docs/storage-sync-formalization.md). The license is the [AGPL, version 3](LICENSE).
+To read on: [how storage and sync work](docs/storage-sync.md), and [what is proved, modeled and tested about them](docs/storage-sync-formalization.md). The license is the [AGPL, version 3](LICENSE).

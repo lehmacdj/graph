@@ -275,7 +275,7 @@ openGraph =
           <> intercalate ", " (map (pack . describeEdge) added.edges)
 
 -- | What a command that reads a SQLite graph is told while the sync service
--- maintains it (docs/storage-sync-next/rebuilding-and-recovery.md)
+-- maintains it (docs/storage-sync/rebuilding-and-recovery.md)
 incompleteWhileMaintained :: Text -> Maybe Int64 -> UserError
 incompleteWhileMaintained what percent =
   OtherError $

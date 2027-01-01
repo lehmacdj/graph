@@ -1,5 +1,5 @@
 -- | Segments of the design to build
--- (docs/storage-sync-next/object-storage.md, "Segments"): the changes at
+-- (docs/storage-sync/object-storage.md, "Segments"): the changes at
 -- consecutive positions of one device's log in object storage, which only the
 -- sync engine reads. The CLI has them for the tests of the format.
 module DAL.Log.Segment

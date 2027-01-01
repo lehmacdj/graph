@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """A request to retire a device ends with the command that asked for it.
 
-The rules are those of docs/storage-sync-next/retiring-pausing-and-rejoining.md
+The rules are those of docs/storage-sync/retiring-pausing-and-rejoining.md
 (Requests end with their command). A command writes the time into the
 database, renews it while it waits, and deletes it when it stops waiting. The
 engine carries the request out if the time is at most a minute from the clock.

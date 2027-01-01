@@ -94,7 +94,7 @@ transitionsViaManyTo s transitions t = do
 -- become self loops); @other@ and its data are deleted. Nothing that stays
 -- is removed and added again: on a synced graph that would undo concurrent
 -- removals of the survivor's edges and changes of its data elsewhere
--- (docs/storage-sync-next/merge-semantics.md, "Commands change only what changes"). Merging a
+-- (docs/storage-sync/merge-semantics.md, "Commands change only what changes"). Merging a
 -- node into itself does nothing.
 mergeNode ::
   forall t effs.

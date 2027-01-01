@@ -1,6 +1,6 @@
 -- | The types of files that a graph has, as a value, and how the type of a new
 -- file is found in them and in the programs' table
--- (docs/storage-sync-next/imports-types-and-migration.md, "Media types and file
+-- (docs/storage-sync/imports-types-and-migration.md, "Media types and file
 -- extensions"). A type is one node, and its MIME type and its extensions are
 -- names that lead to it:
 --

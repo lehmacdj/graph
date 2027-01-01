@@ -2,7 +2,7 @@ import Foundation
 import GraphLog
 
 /// Garbage collection, asked about one node
-/// (docs/storage-sync-next/data-conflicts-in-use.md, Garbage collection).
+/// (docs/storage-sync/data-conflicts-in-use.md, Garbage collection).
 extension LabelReader {
     /// Whether `gc` in `ge` lists the node: no path from the origin or from `tags` leads to it, and it
     /// isn't left out as a label, say, or as a part of the trees of tags and types.

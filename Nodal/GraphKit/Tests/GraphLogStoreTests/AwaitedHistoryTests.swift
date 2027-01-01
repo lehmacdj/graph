@@ -4,7 +4,7 @@ import Testing
 @testable import GraphLogStore
 
 /// The app asks what of the graph's history is awaited after each change of the database
-/// (docs/storage-sync-next/discovery-and-upload.md, What the bucket lacks).
+/// (docs/storage-sync/discovery-and-upload.md, What the bucket lacks).
 @Suite struct AwaitedHistoryTests {
     /// The joined device opened the graph while it was empty, or later.
     @Test(arguments: [false, true]) func costsTheSameInAnyGraph(isOpenedFirst: Bool) async throws {

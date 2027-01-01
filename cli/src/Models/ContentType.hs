@@ -1,5 +1,5 @@
 -- | What the content of a file shows of its type
--- (docs/storage-sync-next/imports-types-and-migration.md, "How a type is
+-- (docs/storage-sync/imports-types-and-migration.md, "How a type is
 -- found"). "Effect.IOWrapper.FileTypeOracle" asks file(1), and "Graph.TypeTree"
 -- finds the type from this and the graph's types.
 module Models.ContentType

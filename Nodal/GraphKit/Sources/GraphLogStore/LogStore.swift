@@ -6,7 +6,7 @@ import GraphStore
 
 /// One graph on this device: a directory with a SQLite database, which holds
 /// the graph's log and the tables made from it, and blob files
-/// (docs/storage-sync-next/local-database.md).
+/// (docs/storage-sync/local-database.md).
 ///
 /// It works on a queue of its own, so that a write that waits for another
 /// process blocks no thread of the cooperative pool.

@@ -27,7 +27,7 @@ extension ServiceContext {
 }
 
 /// Makes directories new devices of the graphs in a bucket
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, New devices). `ge sync join` and the app
+/// (docs/storage-sync/rebuilding-and-recovery.md, New devices). `ge sync join` and the app
 /// run the same code.
 public struct GraphJoin: Sendable {
     let context: ServiceContext

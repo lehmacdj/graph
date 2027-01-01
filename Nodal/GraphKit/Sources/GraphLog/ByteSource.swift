@@ -43,7 +43,7 @@ struct MalformedBytes: Error {
 }
 
 /// Reads CBOR items one after another from a window of the bytes
-/// (docs/storage-sync-next/operations.md, Decoding).
+/// (docs/storage-sync/operations.md, Decoding).
 package struct ItemReader {
     /// The largest item, encoded, and so the size of the window. **Permanent**
     /// for `ops/v1/`.

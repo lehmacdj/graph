@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Two copies of a local graph are added to an empty place in a bucket.
 
-The rules are those of docs/storage-sync-next/encryption.md (Keys when a graph
+The rules are those of docs/storage-sync/encryption.md (Keys when a graph
 is first synced, joined or merged) and commands-and-configuration.md (add).
 `ge sync add` looks into the bucket and refuses if anything is there. If it
 can't look, it goes on. It draws a new device id and sets a flag. While the

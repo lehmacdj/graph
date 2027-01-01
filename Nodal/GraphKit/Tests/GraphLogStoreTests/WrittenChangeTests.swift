@@ -6,7 +6,7 @@ import Testing
 @testable import GraphLogStore
 
 /// What a writer checks at the end
-/// (docs/storage-sync-next/writing-and-applying-changes.md, Writing a change).
+/// (docs/storage-sync/writing-and-applying-changes.md, Writing a change).
 @Suite struct WrittenChangeTests {
     /// A program that takes the zone for seconds writes a change that every reader
     /// would refuse. The edit fails, and the graph is as it was before.

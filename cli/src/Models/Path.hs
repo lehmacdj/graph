@@ -104,7 +104,7 @@ infixl 7 ::/
 infixl 6 ::&
 
 -- | A label as it is typed, which finds the labels that it means in a graph
--- (docs/storage-sync-next/labels-and-system-nodes.md, "Typing labels")
+-- (docs/storage-sync/labels-and-system-nodes.md, "Typing labels")
 data TypedLabel' nid
   = -- | @author@: every label that the text finds
     ByText Text

@@ -9,7 +9,7 @@ public struct EntryHasChanged: Error {}
 
 extension GraphEntry {
     /// The step to a new place, which is part of starting an engine
-    /// (docs/storage-sync-next/rebuilding-and-recovery.md, The place of a graph). Only for whoever
+    /// (docs/storage-sync/rebuilding-and-recovery.md, The place of a graph). Only for whoever
     /// holds the graph's engine lock and starts its engine next.
     ///
     /// If it throws, no engine may start. Once the database is where the request leads, the engine

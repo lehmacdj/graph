@@ -1,6 +1,6 @@
 -- | A graph of the design to build, read and changed in a transaction
 -- ("DAL.Log.Database"), with the semantics of
--- docs/storage-sync-next/merge-semantics.md.
+-- docs/storage-sync/merge-semantics.md.
 --
 -- An add that the user asks for ('insertEdge', 'addNode') always adds, with a
 -- fresh tag, so that it survives a concurrent removal. The other edits write

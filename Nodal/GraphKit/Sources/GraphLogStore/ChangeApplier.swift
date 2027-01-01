@@ -6,7 +6,7 @@ import GraphStore
 /// Applies the actions of one valid change to the tables, in order. Changes
 /// that are written here and received ones are applied by the same code, so the
 /// tables mean the same however they came
-/// (docs/storage-sync-next/writing-and-applying-changes.md, The steps).
+/// (docs/storage-sync/writing-and-applying-changes.md, The steps).
 struct ChangeApplier {
     private let tables: LogTables
     private var db: SQLiteConnection { tables.db }

@@ -1,5 +1,5 @@
 -- | Where a SQLite graph can't be, or not well
--- (docs/storage-sync-next/local-database.md and processes-on-one-device.md). The
+-- (docs/storage-sync/local-database.md and processes-on-one-device.md). The
 -- app and @ge sync@ have the same rules and texts (GraphPlaces.swift).
 module DAL.Log.Places
   ( refuseUnfitPlace,

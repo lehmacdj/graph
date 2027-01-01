@@ -7,7 +7,7 @@ import Testing
 @testable import GraphSync
 
 /// Merging a graph into another one
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, Merging graphs).
+/// (docs/storage-sync/rebuilding-and-recovery.md, Merging graphs).
 @Suite struct MergingTests {
     let world = World()
 

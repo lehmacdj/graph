@@ -6,7 +6,7 @@ import Synchronization
 
 /// Syncs one graph with its place in a bucket: finds and applies what is new
 /// there, uploads this device's changes, and keeps its status up to date
-/// (docs/storage-sync-next/discovery-and-upload.md).
+/// (docs/storage-sync/discovery-and-upload.md).
 ///
 /// `run` does this until `stop`. A test calls `cycle` and `serveWants` itself
 /// instead, one call of each at a time.

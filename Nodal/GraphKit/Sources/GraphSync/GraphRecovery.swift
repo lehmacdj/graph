@@ -4,7 +4,7 @@ import GraphLogStore
 import GraphStore
 
 /// Merges a graph into another one, moves it to another bucket, or rebuilds it
-/// (docs/storage-sync-next/rebuilding-and-recovery.md), and pauses and resumes it.
+/// (docs/storage-sync/rebuilding-and-recovery.md), and pauses and resumes it.
 ///
 /// A merge and a move are little more than a look at the old bucket (`LastLook`), one
 /// write of the configuration entry, and what the next engine does: it takes the database

@@ -59,7 +59,7 @@ public final class PinnedFilesMemory: Sendable {
     }
 }
 
-/// Keeping every file on this device (docs/storage-sync-next/blobs.md, Wants and pins).
+/// Keeping every file on this device (docs/storage-sync/blobs.md, Wants and pins).
 extension LogStore {
     /// How much of the disk stays free of files that no program waits for, in bytes. The database
     /// grows too, and an iPhone without space stops saving in every app.

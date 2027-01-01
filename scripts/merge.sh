@@ -155,7 +155,7 @@ suites_for() { # <from> <to>
   while IFS= read -r file; do
     case $file in
       docs/storage-sync-vectors/*) echo formalization ge graphkit ;;
-      docs/storage-sync-next/local-database.md) echo ge graphkit ;;
+      docs/storage-sync/local-database.md) echo ge graphkit ;;
       formalization/*) echo formalization ;;
       shared/syntax.json) echo examples formalization ge ;;
       cli/docs/commands.md | cli/docs/path-language.md) echo examples ;;

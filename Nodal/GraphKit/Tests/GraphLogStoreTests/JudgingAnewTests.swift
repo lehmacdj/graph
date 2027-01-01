@@ -6,7 +6,7 @@ import Testing
 @testable import GraphLogStore
 
 /// A rebuild corrects what an older program wrongly took for invalid
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, Rebuilding).
+/// (docs/storage-sync/rebuilding-and-recovery.md, Rebuilding).
 @Suite struct JudgingAnewTests {
     let scratch: Scratch
     /// It adds the nodes 1 and 2 and an edge.

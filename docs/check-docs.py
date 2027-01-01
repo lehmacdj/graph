@@ -23,7 +23,7 @@ import sys
 
 DOCS = os.path.dirname(os.path.abspath(__file__))
 # The specification: an entry page and a directory of chapter files.
-SPEC = ['storage-sync-next.md', 'storage-sync-next/*.md']
+SPEC = ['storage-sync.md', 'storage-sync/*.md']
 # Files whose links are checked.
 LINKED = SPEC + ['storage-sync-formalization.md', 'CLAUDE.md']
 

@@ -2,7 +2,7 @@ import Foundation
 import GraphStore
 
 /// A parsed `graph-syncd` command line 
-/// (docs/storage-sync-next/commands-and-configuration.md, `ge sync`). `ge sync
+/// (docs/storage-sync/commands-and-configuration.md, `ge sync`). `ge sync
 /// <command>` runs the same parser.
 public struct Invocation: Sendable, Equatable {
     public enum Command: Sendable, Equatable {

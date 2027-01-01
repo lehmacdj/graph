@@ -3,7 +3,7 @@ import GraphEncryption
 import GraphStore
 
 /// Changes, whoever wrote them, as an object in a device's log holds them
-/// (docs/storage-sync-next/object-storage.md, Segments).
+/// (docs/storage-sync/object-storage.md, Segments).
 public enum LogSegment {
     public static let formatVersion: UInt64 = 1
     /// A larger segment is invalid (**permanent**).

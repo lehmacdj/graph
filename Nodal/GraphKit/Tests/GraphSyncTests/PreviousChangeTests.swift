@@ -16,7 +16,7 @@ extension LogStore {
 }
 
 /// The chain of changes, by which a loss is noticed
-/// (docs/storage-sync-next/operations.md, The fields).
+/// (docs/storage-sync/operations.md, The fields).
 @Suite struct PreviousChangeTests {
     enum NewID: CaseIterable { case add, rejoin, merge }
 

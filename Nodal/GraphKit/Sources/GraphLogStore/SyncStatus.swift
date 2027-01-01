@@ -4,7 +4,7 @@ import GraphLog
 import GraphStore
 
 /// What a person is shown of a graph's syncing, beside `SyncState`, by what the
-/// database holds (docs/storage-sync-next/commands-and-configuration.md, status).
+/// database holds (docs/storage-sync/commands-and-configuration.md, status).
 public struct SyncStatus: Sendable, Equatable {
     /// How many changes aren't sent, up to `LogStore.mostUnsentCounted`.
     public var unsent = 0

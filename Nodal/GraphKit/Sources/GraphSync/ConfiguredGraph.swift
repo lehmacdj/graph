@@ -4,7 +4,7 @@ import GraphLogStore
 import GraphStore
 
 /// How the program that runs the engines is configured to sync a graph
-/// (docs/storage-sync-next/commands-and-configuration.md, Sync configuration).
+/// (docs/storage-sync/commands-and-configuration.md, Sync configuration).
 public struct ConfiguredGraph: Sendable, Equatable {
     /// The graph that the directory syncs with. The database can hold another one.
     public var graph: GraphID
@@ -50,7 +50,7 @@ public struct ConfiguredGraph: Sendable, Equatable {
 }
 
 /// The request of a move or a merge, in the entry that names the new place already
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, The place of a graph). Whoever starts the
+/// (docs/storage-sync/rebuilding-and-recovery.md, The place of a graph). Whoever starts the
 /// next engine takes the database there first.
 public struct GraphOrigin: Sendable, Equatable {
     public enum Kind: Sendable, Equatable {

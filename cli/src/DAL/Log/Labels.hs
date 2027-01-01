@@ -1,5 +1,5 @@
 -- | Labels as nodes, and the system nodes
--- (docs/storage-sync-next/labels-and-system-nodes.md), in a graph of the
+-- (docs/storage-sync/labels-and-system-nodes.md), in a graph of the
 -- design to build ("DAL.Log.Store").
 --
 -- What a label is, and its texts, are worked out from the graph at every

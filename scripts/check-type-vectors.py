@@ -2,7 +2,7 @@
 """Check docs/storage-sync-vectors/types.json with a detection of its own.
 
 It is written apart from the code of ge and from the generator of the vectors. The reasons for
-the rules are in docs/storage-sync-next/imports-types-and-migration.md, "How a type is found".
+the rules are in docs/storage-sync/imports-types-and-migration.md, "How a type is found".
 """
 
 import json

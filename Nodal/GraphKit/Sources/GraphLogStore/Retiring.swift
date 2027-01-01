@@ -2,7 +2,7 @@ import Foundation
 import GraphStore
 
 /// Asking the engine to retire a device or to let this one rejoin, and what it
-/// records of that (docs/storage-sync-next/retiring-pausing-and-rejoining.md).
+/// records of that (docs/storage-sync/retiring-pausing-and-rejoining.md).
 /// `DeviceRequest` makes these requests and waits for the engine. None of them
 /// needs the engine lock. A paused graph is for the caller to refuse.
 ///

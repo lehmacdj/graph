@@ -5,7 +5,7 @@ import GraphStore
 
 /// A label and what is known of it. What it is, and its texts, are worked out
 /// from the graph at every read
-/// (docs/storage-sync-next/labels-and-system-nodes.md, Kinds of labels).
+/// (docs/storage-sync/labels-and-system-nodes.md, Kinds of labels).
 public struct GraphLabel: Hashable, Sendable {
     public enum Text: Hashable, Sendable {
         /// In NFC, so that `==` compares it exactly.
@@ -135,7 +135,7 @@ struct LabelsFound: Hashable {
 }
 
 /// Where the redirects from a node lead
-/// (docs/storage-sync-next/commands-that-rearrange-facts.md, Stubs).
+/// (docs/storage-sync/commands-that-rearrange-facts.md, Stubs).
 enum Survivor: Hashable {
     case notMerged
     case mergedInto(NodeID)

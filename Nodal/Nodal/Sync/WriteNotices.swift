@@ -10,7 +10,7 @@ import SwiftUI
 import UIKit
 
 /// What the user is told of writes that go on, over any screen
-/// (docs/storage-sync-next/writing-and-applying-changes.md, Long transactions).
+/// (docs/storage-sync/writing-and-applying-changes.md, Long transactions).
 @MainActor
 @Observable
 final class WriteNotices {

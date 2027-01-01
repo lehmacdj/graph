@@ -44,7 +44,7 @@ cli/src/Models/Node.hs: traceNode traceMaybeNode traceGetNodeMetadata
 cli/src/Utils/Parsing.hs: debugParser
 cli/src/Models/Common.hs: UnshownAugmentation withoutShowingAugmentations
 
-# Version 1 deletes nothing in a bucket (docs/storage-sync-next/object-storage.md),
+# Version 1 deletes nothing in a bucket (docs/storage-sync/object-storage.md),
 # but tests do, and every store has to say how.
 Nodal/GraphKit/Sources/*: delete(_:)
 

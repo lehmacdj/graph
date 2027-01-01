@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import GraphStore
 
-/// The layout of an envelope (docs/storage-sync-next/encryption.md,
+/// The layout of an envelope (docs/storage-sync/encryption.md,
 /// Envelope): a header, then the framed plaintext in sealed chunks. The framed
 /// plaintext is the content's length, the content, and zeros.
 enum Envelope {

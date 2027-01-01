@@ -106,7 +106,7 @@ importUnder parent text dates d =
 -- there yet: the first of these nodes gets the edge, or else a new one.
 --
 -- The data goes to a node that has it already
--- (docs/storage-sync-next/imports-types-and-migration.md, "Reusing a node with
+-- (docs/storage-sync/imports-types-and-migration.md, "Reusing a node with
 -- the same content"): one that such an edge leads to, or else the first by id
 -- that has the type found for it too and whose data isn't in conflict. If there
 -- is none, a new node gets the data and its type.

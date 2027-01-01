@@ -57,7 +57,7 @@ public enum LogAction: Hashable, Sendable {
 }
 
 /// One change of a device, as the log of the design to build has it
-/// (docs/storage-sync-next/operations.md, format version 1).
+/// (docs/storage-sync/operations.md, format version 1).
 public struct LogOperation: Hashable, Sendable {
     public static let formatVersion: UInt64 = 1
 

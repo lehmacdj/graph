@@ -6,7 +6,7 @@ import Testing
 @testable import GraphLogStore
 
 /// The numbers of changes, which tags are made of
-/// (docs/storage-sync-next/local-database.md, Schema).
+/// (docs/storage-sync/local-database.md, Schema).
 @Suite struct ChangeNumberTests {
     /// Changes of every kind keep their numbers through whatever empties other
     /// tables, and later ones get new numbers.

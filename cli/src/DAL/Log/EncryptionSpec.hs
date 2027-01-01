@@ -1,6 +1,6 @@
 -- | The shared test vectors of the encryption of synced graphs,
 -- docs/storage-sync-vectors/encryption.json, checked by an implementation of
--- docs/storage-sync-next/encryption.md, and of the statuses and the directory
+-- docs/storage-sync/encryption.md, and of the statuses and the directory
 -- in devices-and-the-directory.md, of its own. Nothing but these tests uses
 -- it: the CLI never talks to object storage, nor reads a key. It is here so
 -- that the format is known to be described well enough to be built twice, and it

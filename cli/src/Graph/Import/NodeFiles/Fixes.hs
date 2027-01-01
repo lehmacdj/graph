@@ -1,6 +1,6 @@
 -- | What keeps a graph of node files from being imported as it is, and how the
 -- import settles it: only in what it read, never in the graph's files
--- (docs/storage-sync-next/imports-types-and-migration.md, "Importing node
+-- (docs/storage-sync/imports-types-and-migration.md, "Importing node
 -- files"). "Graph.Import.NodeFiles.Questions" asks the user what to do.
 module Graph.Import.NodeFiles.Fixes
   ( Contents (..),

@@ -2,7 +2,7 @@
 """One directory on one device: its graph is synced, moved, merged and joined,
 while programs are killed, the power fails, and backups are put back.
 
-The rules are those of docs/storage-sync-next/rebuilding-and-recovery.md
+The rules are those of docs/storage-sync/rebuilding-and-recovery.md
 (Merging graphs, Moving a graph, New devices) and of commands-and-configuration
 (Sync configuration). A place is a graph with a bucket. The configuration entry
 names the place that the directory syncs with, and the database records its

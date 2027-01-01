@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Generate label-texts.json, the shared test vectors of the normalization of
-label texts to NFC (docs/storage-sync-next/merge-semantics.md).
+label texts to NFC (docs/storage-sync/merge-semantics.md).
 
 Python's own Unicode tables normalize them, independent of both
 implementations. Every character is in Unicode 5.2 or older, so that all tables

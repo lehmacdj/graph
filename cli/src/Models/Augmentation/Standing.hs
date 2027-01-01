@@ -1,5 +1,5 @@
 -- | What a listing says of a node that needs the user's attention, in a graph
--- that several devices change (docs/storage-sync-next/data-conflicts-in-use.md
+-- that several devices change (docs/storage-sync/data-conflicts-in-use.md
 -- and commands-that-rearrange-facts.md, "Stubs")
 module Models.Augmentation.Standing where
 

@@ -3,7 +3,7 @@ import GraphLogStore
 import GraphStore
 import GraphSync
 
-/// The commands (docs/storage-sync-next/commands-and-configuration.md, `ge sync`). Each
+/// The commands (docs/storage-sync/commands-and-configuration.md, `ge sync`). Each
 /// writes what it did to the context's output, and throws if it couldn't.
 struct SyncCommands {
     let context: ServiceContext

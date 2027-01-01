@@ -5,7 +5,7 @@ import GraphLogStore
 
 /// Kills beside the simulation: copies of a graph's directory that are made between two steps of
 /// the program, without what a power failure takes. What the database then says of its files has
-/// to be true (docs/storage-sync-next/blobs.md, The local store and Fetching).
+/// to be true (docs/storage-sync/blobs.md, The local store and Fetching).
 extension World {
     var kills: URL { root.appending(path: "kills") }
 

@@ -2,7 +2,7 @@
 
 ## Which file is right
 
-- The specification is `storage-sync-next.md` (how to read it, and the list of chapters) with its chapters in `storage-sync-next/`. It is the only place for rules and their reasons, with one exception: where a chapter names a definition in `formalization/lean/`, that definition is the exact rule, and changes like the specification. Comments there say only what the code can't: units, error codes, reasons. Read only the chapters that a task needs.
+- The specification is `storage-sync.md` (how to read it, and the list of chapters) with its chapters in `storage-sync/`. It is the only place for rules and their reasons, with one exception: where a chapter names a definition in `formalization/lean/`, that definition is the exact rule, and changes like the specification. Comments there say only what the code can't: units, error codes, reasons. Read only the chapters that a task needs.
 - `python3 docs/check-docs.py` lists the open questions that a chapter depends on, and with `--choices` what agents chose, with the places in the chapters.
 - `ideas-for-later.md` holds ideas for features that nobody has designed, in a sentence or two each. Put such an idea there, and no rule or condition for it into the chapters.
 - `storage-sync-formalization.md` holds the evidence and what is left to check. It states no rules.
@@ -17,7 +17,7 @@
 - Keep paragraphs short, so that diffs are easy to check. Use descriptive names, not letter-and-number codes.
 - A marker (`[OPEN: name]`, `[AGENT CHOICE: name]`, `(permanent)`) covers only the sentence or bullet that it ends, so put decided and undecided claims in separate ones. A `(permanent)` claim that depends on an open question needs its `[OPEN: name]` marker too.
 - `scripts/merge.sh` runs `python3 docs/check-docs.py` and `python3 formalization/check_rules.py` at every landing. Run them before you commit, to see failures early.
-- `check_rules.py` compares the sentences quoted in the rules file beside each chapter (`storage-sync-next/<chapter>.toml`) with the chapter, or with the Lean file that it points to. If you changed one, update the quotation and tell the session "graph formalization" which rule changed, so that it looks at the evidence again.
+- `check_rules.py` compares the sentences quoted in the rules file beside each chapter (`storage-sync/<chapter>.toml`) with the chapter, or with the Lean file that it points to. If you changed one, update the quotation and tell the session "graph formalization" which rule changed, so that it looks at the evidence again.
 
 ## Choices agents may make
 

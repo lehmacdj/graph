@@ -42,7 +42,7 @@ public struct LogLosses: Sendable, Equatable {
 }
 
 /// What can still be read of a graph whose database may be damaged anywhere
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, Rebuilding). It sees the graph as of one
+/// (docs/storage-sync/rebuilding-and-recovery.md, Rebuilding). It sees the graph as of one
 /// moment, and writes nothing.
 ///
 /// The bytes of a change decide what it is, whatever its row says besides, since its id is a hash

@@ -1,4 +1,4 @@
-/// Schema version 4 of docs/storage-sync-next/local-database.md, without its
+/// Schema version 4 of docs/storage-sync/local-database.md, without its
 /// comments (a test compares the two).
 enum LogSchema {
     static let version: Int64 = 4

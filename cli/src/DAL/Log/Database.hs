@@ -1,5 +1,5 @@
 -- | The database of a graph of the design to build
--- (docs/storage-sync-next/local-database.md): creating and opening it, and
+-- (docs/storage-sync/local-database.md): creating and opening it, and
 -- its transactions. It holds the graph's log, which is its set of changes, each
 -- one operation, and the tables that are made from the log. The tables name a
 -- change by the number that it has in this database, and the log by its id.
@@ -145,7 +145,7 @@ data LogGraph = LogGraph
 schemaVersion :: Int64
 schemaVersion = 4
 
--- | Version 4 of the schema, as docs/storage-sync-next/local-database.md has
+-- | Version 4 of the schema, as docs/storage-sync/local-database.md has
 -- it, without its comments (a test compares the two)
 schema :: Text
 schema =
@@ -402,7 +402,7 @@ data Access
   deriving stock (Eq, Show, Generic)
 
 -- | A transaction in progress. What it changes becomes one operation
--- (docs/storage-sync-next/writing-and-applying-changes.md, "Writing a
+-- (docs/storage-sync/writing-and-applying-changes.md, "Writing a
 -- change").
 data Transaction = Transaction
   { graph :: LogGraph,

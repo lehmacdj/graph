@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Generate system-nodes.json, what every new SQLite graph starts with.
 
-Written from docs/storage-sync-next/labels-and-system-nodes.md (System nodes)
+Written from docs/storage-sync/labels-and-system-nodes.md (System nodes)
 and not from shared/system-nodes.json, which both programs read: a wrong edit
 of that file must make a test fail. The chapter leaves the ids of the plain
 labels to the shared file, so they were copied from it once. An id never
@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 CHAPTER = Path(__file__).resolve().parents[1] / (
-    "storage-sync-next/labels-and-system-nodes.md")
+    "storage-sync/labels-and-system-nodes.md")
 
 ROOT = "0daCJjMrQel8"
 IMPORT_URLS = "a0fVkm0kR7KE"

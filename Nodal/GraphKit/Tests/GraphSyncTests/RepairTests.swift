@@ -27,7 +27,7 @@ extension LogStore {
 }
 
 /// The repair of the bucket, and the check for a changed one
-/// (docs/storage-sync-next/rebuilding-and-recovery.md).
+/// (docs/storage-sync/rebuilding-and-recovery.md).
 @Suite struct RepairTests {
     let bucket: InMemoryObjectStore
     let front: HookedStore

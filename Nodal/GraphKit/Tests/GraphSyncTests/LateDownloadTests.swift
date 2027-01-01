@@ -7,7 +7,7 @@ import Testing
 @testable import GraphSync
 
 /// A download from before a loss, and the repair after it
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, The repair; the theorem
+/// (docs/storage-sync/rebuilding-and-recovery.md, The repair; the theorem
 /// old_download_undoes_repair in formalization/lean/Sync.lean).
 @Suite struct LateDownloadTests {
     /// The bucket loses a segment, and the user asks for a repair, after this device has

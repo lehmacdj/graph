@@ -58,7 +58,7 @@ struct CredentialsFields: View {
 
 /// Asks for a secret, such as a key code, with the system's field for passwords: it shows dots, also to
 /// programs that read the screen through accessibility, and on a Mac no other program gets the keys that
-/// are pressed (docs/storage-sync-next/encryption.md). Nothing else may show or keep the text, so whoever
+/// are pressed (docs/storage-sync/encryption.md). Nothing else may show or keep the text, so whoever
 /// has it clears it when the field goes, and see `clearingSecrets`.
 ///
 /// The system may offer to fill in or to save a password here: Apple documents no way to say that a secure

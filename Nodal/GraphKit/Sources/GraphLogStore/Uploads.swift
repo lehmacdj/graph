@@ -56,7 +56,7 @@ public struct UnsentChanges: Sendable, Equatable {
 }
 
 /// What the sync engine reads from the log to upload it
-/// (docs/storage-sync-next/discovery-and-upload.md, Upload).
+/// (docs/storage-sync/discovery-and-upload.md, Upload).
 extension LogStore {
     /// The next segment of the changes that aren't sent, in the order of their
     /// numbers, and those among them that are kept back.

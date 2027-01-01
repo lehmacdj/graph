@@ -1,6 +1,6 @@
 {-# LANGUAGE CPP #-}
 
--- | The blob files of a graph (docs/storage-sync-next/blobs.md, "The local
+-- | The blob files of a graph (docs/storage-sync/blobs.md, "The local
 -- store"): @blobs/<aa>/<hash>@, each named by the SHA-256 hash of its content.
 module DAL.Log.Blobs
   ( contentOf,

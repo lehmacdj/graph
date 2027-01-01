@@ -3,7 +3,7 @@ import GraphEncryption
 import GraphLogStore
 import GraphStore
 
-/// The first-sync check (docs/storage-sync-next/encryption.md, Keys when a graph
+/// The first-sync check (docs/storage-sync/encryption.md, Keys when a graph
 /// is first synced, joined or merged): two copies of a local graph can be added at
 /// once, and only one may fill the place in the bucket.
 extension RemoteGraph {

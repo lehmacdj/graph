@@ -28,7 +28,7 @@ extension GraphSyncState {
 }
 
 /// What `ge sync status` and the app show of one graph
-/// (docs/storage-sync-next/commands-and-configuration.md, `ge sync`).
+/// (docs/storage-sync/commands-and-configuration.md, `ge sync`).
 public enum GraphStatus {
     /// - Parameter advice: for whom the lines say what to do. The app shows the problems, the place,
     ///   the ids, the devices and `GraphSyncState.line` by themselves, so its lines are without

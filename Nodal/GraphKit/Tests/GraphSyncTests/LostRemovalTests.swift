@@ -7,7 +7,7 @@ import Testing
 @testable import GraphSync
 
 /// A removal that no device, backup or bucket has any more
-/// (docs/storage-sync-next/rebuilding-and-recovery.md, The repair).
+/// (docs/storage-sync/rebuilding-and-recovery.md, The repair).
 @Suite struct LostRemovalTests {
     /// The device that removed something is restored from an older backup, and the bucket
     /// loses the removal, or everything.

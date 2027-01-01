@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Devices are retired and rejoin while they upload, repair and are copied.
 
-The rules are those of docs/storage-sync-next/retiring-pausing-and-rejoining.md
+The rules are those of docs/storage-sync/retiring-pausing-and-rejoining.md
 and, for uploads, statuses and the first-sync check, of the chapters that it
 names. A database edits, uploads, is copied, loses its original (so the copy
 is a disk that went back), is asked to repair, to retire itself and to rejoin.

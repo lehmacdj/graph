@@ -233,7 +233,7 @@ checkVersion known conn =
     _ -> throwIO (invalidDatabase "it has no schema of a graph")
 
 -- | Whether a sync engine syncs the graph
--- (docs/storage-sync-next/local-database.md)
+-- (docs/storage-sync/local-database.md)
 data Mode = Local | Synced
   deriving stock (Eq, Show, Generic)
 

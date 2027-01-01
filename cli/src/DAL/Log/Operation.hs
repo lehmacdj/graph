@@ -1,4 +1,4 @@
--- | Operations of the design to build (docs/storage-sync-next/operations.md,
+-- | Operations of the design to build (docs/storage-sync/operations.md,
 -- format version 1): the encoding of one change, and the id that names it
 module DAL.Log.Operation
   ( -- * Operations
@@ -305,7 +305,7 @@ divideActionWithin cap inLog = \case
 -- * Reading
 
 -- | What a reader makes of the bytes of an operation
--- (docs/storage-sync-next/unknown-and-invalid-operations.md)
+-- (docs/storage-sync/unknown-and-invalid-operations.md)
 data Verdict
   = -- | the operation with this id
     Valid ByteString Header
