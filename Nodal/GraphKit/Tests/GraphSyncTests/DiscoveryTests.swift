@@ -991,7 +991,9 @@ import Testing
         #expect(listings.value >= 2)
         #expect(try await store.hasListed(.newer))
         #expect(try await notices(.changesMissing) == [])
-        #expect(try await notices(.upgradeNeeded).count == 1)
+        let notices = try await notices(.upgradeNeeded)
+        #expect(notices.count == 1)
+        #expect(notices.first?.contains("can't tell whether something is missing") == true)
     }
 
     static let newerSegment = Data([0x81]) + CBOR.unsigned(2).encoded()

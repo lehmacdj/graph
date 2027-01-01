@@ -520,7 +520,8 @@ actor Discovery {
                 try await store.addNotice(
                     .upgradeNeeded,
                     "changes in the bucket were written by a newer version, and wait for an update "
-                        + "of this program (upgrade-needed)",
+                        + "of this program. Until then, it can't tell whether something is missing "
+                        + "(upgrade-needed)",
                     replacing: "were written by a newer version, and wait for an update")
             case .invalid(let reason):
                 try await store.setListed(segment, .invalid)

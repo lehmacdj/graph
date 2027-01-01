@@ -425,7 +425,6 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerFormats",
 ]
 ge = "-"
-gap = "For a newer segment, the notice says only that changes wait for an update, and not that it can't tell whether something is missing."
 
 [[rule]]
 section = "what-the-bucket-lacks"
