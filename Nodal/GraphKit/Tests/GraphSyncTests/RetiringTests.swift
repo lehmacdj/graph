@@ -29,6 +29,23 @@ extension Machine {
 
     nonisolated func id() async throws -> DeviceID { try await store.deviceID() }
 
+    /// The same graph for a program whose first write waits for one of another program. That one
+    /// runs the SQL, and `meanwhile` before it ends.
+    nonisolated func overtaken(
+        by sql: String = "", meanwhile: @escaping @Sendable () -> Void = {}
+    ) async throws -> (store: LogStore, hasWaited: Shared<Bool>) {
+        let holder = Mutex(try LogStore.openDatabase(in: store.directory, create: false))
+        try holder.withLock { try $0.execute("BEGIN IMMEDIATE; \(sql)") }
+        let hasWaited = Shared(false)
+        var options = await store.options
+        options.betweenTries = {
+            if hasWaited.change({ let was = $0; $0 = true; return was }) { return }
+            meanwhile()
+            try holder.withLock { try $0.execute("COMMIT") }
+        }
+        return (try LogStore(at: store.directory, options: options), hasWaited)
+    }
+
     /// For a hook that can't wait.
     nonisolated func idOnDisk() throws -> DeviceID {
         let db = try LogStore.openDatabase(in: store.directory, create: false)
@@ -220,7 +237,13 @@ struct Statuses: Sendable {
         #expect(cycle.error?.contains("device-retired") == true)
         #expect(try await b.store.unsentIDs().count == 1)
         let notice = try #require(try await b.store.notices().first { $0.hasPrefix("retired: ") })
-        #expect(notice.hasSuffix("; what wasn't sent is kept here until it rejoins (device-retired)"))
+        let day = Date(timeIntervalSince1970: Double(try #require(after.retired).wall) / 1_000)
+            .formatted(date: .abbreviated, time: .omitted)
+        let label = try await b.store.label(of: try await a.id())
+        #expect(
+            notice == "retired: this device was retired from the graph on \(day) from \(label); "
+                + "what wasn't sent is kept here until it rejoins (device-retired)")
+        #expect(try await b.store.syncState().lastError?.contains("(device-retired)") == true)
         try await b.addNode()
         await expectFailure("(device-retired)") { try await b.perform(.retireThis(isForced: false)) }
         await expectFailure("(device-retired)") { try await b.perform(.retire(try await a.id())) }
@@ -577,18 +600,8 @@ struct Statuses: Sendable {
     /// The transaction that asks looks again.
     @Test func bucketLacksAChangeJustBeforeTheRequest() async throws {
         let (a, b) = try await pair()
-        let holder = Mutex(try LogStore.openDatabase(in: a.store.directory, create: false))
-        try holder.withLock {
-            try $0.execute(
-                "BEGIN IMMEDIATE; INSERT INTO sync_state VALUES ('missing_changes', '[[1,1]]')")
-        }
-        let hasWaited = Shared(false)
-        var options = await a.store.options
-        options.betweenTries = {
-            if hasWaited.change({ let was = $0; $0 = true; return was }) { return }
-            try holder.withLock { try $0.execute("COMMIT") }
-        }
-        let store = try LogStore(at: a.store.directory, options: options)
+        let (store, hasWaited) = try await a.overtaken(
+            by: "INSERT INTO sync_state VALUES ('missing_changes', '[[1,1]]')")
         await expectFailure("(changes-missing)") {
             _ = try await store.requestOwnRetirement(of: try await a.id(), isForced: false)
         }
@@ -596,6 +609,33 @@ struct Statuses: Sendable {
         #expect(try await !a.store.isAsked())
         try await a.store.requestRepair()
         try await expectWhole([a, b])
+    }
+
+    /// Nothing had to come first when the command looked, and now something does, or the device has
+    /// another id.
+    @Test(arguments: ["edit", "repair", "rejoin"])
+    func looksAgainAsItAsks(what: String) async throws {
+        let (a, _) = try await pair()
+        let id = try await a.id()
+        #expect(
+            try await a.store.requestOwnRetirement(of: id, isForced: false) == .awaitsListing)
+        try await a.cycle()
+        let sql = switch what {
+        case "edit": "UPDATE change SET not_sent = 1 WHERE n = 1"
+        case "repair": "INSERT INTO sync_state VALUES ('repair', 1)"
+        default: "UPDATE meta SET value = randomblob(16) WHERE key = 'device_id'"
+        }
+        let (store, hasWaited) = try await a.overtaken(by: sql)
+        func ask() async throws -> LogStore.OwnRetirement {
+            try await store.requestOwnRetirement(of: id, isForced: false, awaitsListing: true)
+        }
+        if what == "rejoin" {
+            await #expect(throws: LogStoreError.lookAgain) { _ = try await ask() }
+        } else {
+            #expect(try await ask() == .hasToWait)
+        }
+        #expect(hasWaited.value)
+        #expect(try await !a.store.isAsked())
     }
 
     /// Neither the table nor its index says any more that the edit isn't sent.
@@ -1300,6 +1340,43 @@ struct Statuses: Sendable {
         try await expectWhole([a])
     }
 
+    /// The same for a retirement with --force. No status goes up before the device knows that the
+    /// place is its own, or another copy of the graph could take it for a device that syncs there.
+    @Test func retiresDuringTheFirstSync() async throws {
+        var a = try await world.local()
+        try await a.add(to: oldOptions, canLook: false)
+        let id = try await a.id()
+        let key = statuses.remote.key(.directory)
+        let isLost = Shared(false)
+        world.old.after { request, asked in
+            if request == .put, asked == key { isLost.change { $0 = true } }
+            if isLost.value { throw InMemoryObjectStore.Fault(.put).error }
+        }
+        let request = try await DeviceRequest.begin(
+            .retireThis(isForced: true), a.store, entry: a)
+        try await a.cycle()
+        guard case .waiting(let waiting) = try await request.advance() else { throw Stopped() }
+        #expect(waiting.isFirstSyncPending && !waiting.hasAsked)
+        #expect(try await statuses.directory() == [id])
+        #expect(try await statuses.read(id) == nil)
+
+        statuses.watch()
+        a = try await a.restarted()
+        world.clock.advance(by: .seconds(300))
+        let wasPending = Shared<Bool?>(nil)
+        let status = statuses.key(id)
+        world.old.before { [store = a.store] request, asked in
+            guard request == .put, asked == status else { return }
+            let isPending = try await store.syncState().isFirstSyncPending
+            wasPending.change { $0 = $0 == true || isPending }
+        }
+        try await a.perform(.retireThis(isForced: true))
+        world.old.before(nil)
+        #expect(wasPending.value == false)
+        #expect(try await statuses.read(id)?.retired != nil)
+        try await expectWhole([a])
+    }
+
     /// The first-sync check stops the device, and the requests go.
     @Test(arguments: [DeviceRequest.Kind.rejoin, .retireThis(isForced: true)], [false, true])
     func refusedFirstSync(kind: DeviceRequest.Kind, isKnown: Bool) async throws {
@@ -1313,7 +1390,9 @@ struct Statuses: Sendable {
         let request = try await DeviceRequest.begin(kind, copy.store, entry: copy)
         try await copy.cycle()
         #expect(try await !copy.store.isAsked())
-        await expectFailure("(graph-already-exists)") { _ = try await request.advance() }
+        await #expect { _ = try await request.advance() } throws: {
+            "\($0)".contains("ge sync join --merge") && "\($0)".contains("(graph-already-exists)")
+        }
         #expect(try await copy.id() == id)
         #expect(try await statuses.directory() == [try await original.id()])
         // The merge is the way on.
@@ -1335,6 +1414,7 @@ struct Statuses: Sendable {
         try await world.old.bucket.put(
             key, .data(try testKeys().seal(Data([0x82, 0x02, 0xff]), as: .directory)))
         await expectFailure("(upgrade-needed)") { try await a.perform(.rejoin) }
+        #expect(try await a.store.syncState().lastError?.contains("(upgrade-needed)") == true)
         #expect(try await a.id() == id)
         #expect(try await !a.store.isAsked())
         try await world.old.bucket.put(key, .data(old))
@@ -1627,7 +1707,9 @@ struct Statuses: Sendable {
         for kind in [
             DeviceRequest.Kind.retire(try await b.id()), .retireThis(isForced: true), .rejoin,
         ] {
-            await expectFailure("(graph-paused)") { try await a.perform(kind) }
+            await #expect { try await a.perform(kind) } throws: {
+                "\($0)".contains("ge sync resume") && "\($0)".contains("(graph-paused)")
+            }
         }
         #expect(try await !a.store.isAsked())
         let id = try await a.id()

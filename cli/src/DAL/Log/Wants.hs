@@ -22,6 +22,7 @@ import DAL.SQLite.Database
 import Data.ByteString.Lazy qualified as L
 import Data.Time.Clock.POSIX (getPOSIXTime)
 import Database.SQLite3 (createFunction, funcResultNull)
+import Database.SQLite3.Direct (Utf8 (..), setTrace)
 import Error.UserError
 import Models.NID
 import MyPrelude
@@ -219,6 +220,22 @@ spec_wants = do
         readBlob g.directory digest `shouldReturn` Just content
         wait engine
         wants g `shouldReturn` []
+  -- (any other program that changes a graph ends the wait too, so this tells
+  -- nothing while one does)
+  -- (needs change notifications)
+  onMacOS . it "hears of a blob that is stored right after it looked" $
+    inGraph "synced" \g -> asEngine g.directory do
+      hasLooked <- newIORef False
+      -- it reads this once it has found no blob
+      setTrace g.database.database . Just $ \(Utf8 sql) ->
+        when ("SELECT error FROM blob_want" `isInfixOf` sql) do
+          looked <- atomicModifyIORef' hasLooked (True,)
+          unless looked do
+            _ <- storeBlob g.directory (L.fromStrict content)
+            postChange
+      -- without the notification, it would look again only as it gives up
+      timeout 15000000 (fetchBlob g missing) `shouldReturn` Just ()
+      readIORef hasLooked `shouldReturn` True
   -- (needs change notifications)
   onMacOS . it "fails with what the engine recorded, and asks again" $ inGraph "synced" \g ->
     asEngine g.directory do

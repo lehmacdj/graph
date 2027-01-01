@@ -4,6 +4,17 @@ import Foundation
 import Testing
 
 @Suite struct DarwinNotificationTests {
+    /// `ge` has the same test. With another name in one of them, neither would hear of the other's
+    /// changes.
+    @Test func hasTheNameOfTheSpecification() throws {
+        let docs = SharedVectors.url.deletingLastPathComponent().deletingLastPathComponent()
+        let chapter = try String(
+            contentsOf: docs.appending(path: "storage-sync/processes-on-one-device.md"),
+            encoding: .utf8)
+        let parts = chapter.components(separatedBy: "**Notifications.** The Darwin notification `")
+        #expect(parts.last?.prefix { $0 != "`" } ?? "" == DarwinNotification.changed)
+    }
+
     /// While other work keeps every core busy, a program still hears of another one's commit.
     ///
     /// Blocks that never end take all threads of the global queue. So how long the

@@ -195,6 +195,20 @@ private final class HangingBucket: PassingObjectStore {
         #expect(try await store.devices().first { $0.device == own }?.name == "phone")
     }
 
+    /// The user pauses the graph right after an edit, for which the engine would still have waited.
+    @Test func pauseSendsWhatIsLeft() async throws {
+        let app = App(), store = try await app.create("g"), service = app.service
+        await service.start().value
+        try await eventually("everything is sent") { try await store.unsentChanges().count == 0 }
+        let recovery = GraphRecovery(
+            store, entry: app.configuration.entry(directory: app.path("g")))
+        try await store.write { _ = try $0.createNode() }
+        try await recovery.pause()
+        try await recovery.waitForPause()
+        #expect(try await store.unsentChanges().count == 0)
+        await service.stop().value
+    }
+
     /// An app that keeps all files and comes back doesn't read the whole log again.
     @Test func remembersWhatIsPinned() async throws {
         let app = App(), store = try await app.create("g"), context = app.context()

@@ -1617,6 +1617,25 @@ extension LogStore {
             ]) == ("refused", 5))
     }
 
+    /// Another program answers right after the first look. A wait that began to listen only then
+    /// would never hear of it.
+    @Test(.timeLimit(.minutes(1))) func hearsOfAnAnswerRightAfterItsLook() async throws {
+        let device = try await TestDevice(front, clock)
+        defer { withExtendedLifetime(device) {} }
+        let other = try LogStore(at: device.store.directory, options: .test())
+        var looks = 0
+        let wait = try await LogStore.waitForEngine(of: device.store, patience: .seconds(3_600)) {
+            looks += 1
+            if looks > 1 { return (.ended("done"), left: 0) }
+            try await other.requestRepair()
+            return (.waiting(problem: nil), left: 0)
+        }
+        guard case .ended("done") = wait else {
+            Issue.record("\(wait)")
+            return
+        }
+    }
+
     /// A repair that gets on is no reason to give up, although the caller sees no
     /// difference.
     @Test(.timeLimit(.minutes(5))) func seesThatARepairGetsOn() async throws {

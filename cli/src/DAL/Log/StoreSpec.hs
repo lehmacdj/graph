@@ -9,7 +9,7 @@ import DAL.Log.Operation hiding (changeId)
 import DAL.Log.ReplaySpec (applyStored, encoded, logGivesTables, operationBy, storeReceived)
 import DAL.Log.Store
 import DAL.Log.Versions
-import DAL.SQLite.ChangeNotification (listeningForChanges)
+import DAL.SQLite.ChangeNotification (changeNotificationName, listeningForChanges)
 import DAL.SQLite.Database
   ( Connection (..),
     Hlc (..),
@@ -57,6 +57,14 @@ spec_logStore = do
     let specified = T.takeWhile (/= '`') . T.drop 7 . snd $ T.breakOn "```sql\n" chapter
         wordsOf = concatMap (T.words . fst . T.breakOn "--") . T.lines
     wordsOf specified `shouldBe` wordsOf schema
+
+  -- (GraphKit has the same test. With another name in one of them, neither
+  -- program would hear of the other's changes.)
+  it "posts the notification of the specification" do
+    chapter <-
+      decodeUtf8 <$> readFile "../docs/storage-sync/processes-on-one-device.md"
+    let (_, rest) = T.breakOnEnd "**Notifications.** The Darwin notification `" chapter
+    T.takeWhile (/= '`') rest `shouldBe` pack changeNotificationName
 
   it "writes a change as one operation" $ inGraph \g -> do
     withChange g False \c -> do

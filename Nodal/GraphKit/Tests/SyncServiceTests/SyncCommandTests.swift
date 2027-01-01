@@ -1305,7 +1305,12 @@ func eventually(
         #expect(text.contains("Waiting until no other program syncs or changes \(mac.path("g"))…"))
         #expect(text.contains("(sync-service-busy)"))
         #expect(try mac.configuration.load().graphs.first?.graph.isStopped == false)
-        #expect(try await mac.run(["pause", "g"]).status == 1)
+        let pause = try await mac.run(["pause", "g"])
+        #expect(pause.status == 1)
+        #expect(
+            pause.text.contains("so something may still be syncing it. The graph stays paused"),
+            "\(pause.text)")
+        #expect(pause.text.contains("(sync-service-busy)"))
         #expect(try mac.configuration.load().graphs.first?.isPaused == true)
         withExtendedLifetime(lock) {}
     }

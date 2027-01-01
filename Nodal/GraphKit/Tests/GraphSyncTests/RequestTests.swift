@@ -356,6 +356,47 @@ private actor SlowEntry: GraphEntry {
         try await base.expectWhole([a, b])
     }
 
+    enum News: CaseIterable, Sendable { case pause, sleep, takenBack }
+
+    /// The engine has found the request, and its own write then waits for another program's.
+    /// Meanwhile the graph is paused, the computer sleeps, or the command takes the request back.
+    @Test(arguments: Kind.allCases, News.allCases)
+    func looksAgainAsTheWriteBegins(kind: Kind, news: News) async throws {
+        let (a, b) = try await base.pair()
+        let (own, device) = (try await a.id(), try await device(kind, a, b))
+        try await ask(kind, a, b)
+        let isPaused = Shared(false)
+        let (store, hasWaited) = try await a.overtaken(
+            by: news != .takenBack ? "" : """
+                UPDATE device SET retire_requested_ms = NULL;
+                DELETE FROM sync_state WHERE key = 'rejoin_requested'
+                """
+        ) { [clock = world.clock] in
+            if news == .pause { isPaused.change { $0 = true } }
+            if news == .sleep { clock.advance(by: .seconds(61)) }
+        }
+        /// Whether the engine may write that the device is retired, or has given it a new id.
+        func begin() async throws -> Bool {
+            guard let device else {
+                return try await store.becomeNewDevice(isStopped: { isPaused.value })
+            }
+            do {
+                try await store.beginRetirement(of: device, isStopped: { isPaused.value })
+                return true
+            } catch is RequestIsGone { return false }
+        }
+        if news == .pause {
+            await #expect(throws: GraphIsStopped.self) { _ = try await begin() }
+        } else {
+            #expect(try await !begin())
+        }
+        #expect(hasWaited.value)
+        #expect(try await a.id() == own)
+        #expect(try await a.store.syncState().retiring == nil)
+        // The command that waits takes it back after a pause.
+        #expect(try await a.store.isAsked() == (news == .pause))
+    }
+
     /// The write fails, or only its answer is lost, and the computer sleeps before the
     /// next attempt. Then there is none, and the status says how the first one ended.
     @Test(arguments: [Kind.another, .this], [false, true])
@@ -530,7 +571,65 @@ private actor SlowEntry: GraphEntry {
         #expect(try await a.id() == id)
     }
 
+    /// The entry names another bucket. A retirement is refused at once, and no engine carries out a
+    /// request that is there.
+    @Test(arguments: [Kind.another, .this]) func retiresOnlyInItsPlace(kind: Kind) async throws {
+        let (a, b) = try await base.pair()
+        let device = try #require(try await device(kind, a, b))
+        let asked = try await request(kind, b)
+        await a.set(ConfiguredGraph(testGraph, remote: newOptions))
+        await base.expectFailure("(remote-changed)") {
+            _ = try await DeviceRequest.begin(asked, a.store, entry: a)
+        }
+        #expect(try await !a.store.isAsked())
+        try await ask(kind, a, b)
+        #expect(try await a.cycle()?.state == .remoteChanged)
+        #expect(try await statuses.read(device)?.retired == nil)
+        #expect(await world.new.bucket.requestCounts == [:])
+    }
+
     // MARK: Waiting
+
+    /// The engine has carried it out, and the command hasn't seen that yet when its time ends or
+    /// the graph is paused. It must not say that nothing was done.
+    @Test(arguments: Kind.allCases, [false, true])
+    func doneBeforeItGivesUp(kind: Kind, isPaused: Bool) async throws {
+        let (a, b) = try await base.pair()
+        let request = try await DeviceRequest.begin(
+            try await request(kind, b), a.store, entry: a)
+        try await a.cycle()
+        let outcome: DeviceRequest.Outcome
+        if isPaused {
+            try await a.recovery.pause()
+            guard case .ended(let end) = try await request.advance() else { throw Stopped() }
+            outcome = end
+        } else {
+            outcome = try await request.giveUp("Test")
+        }
+        switch kind {
+        case .another:
+            #expect(outcome == .retired(label: try await a.store.label(of: try await b.id())))
+        case .this: #expect(outcome == .retiredThis(unsent: 0, isForced: true))
+        case .rejoin: #expect(outcome == .rejoined(as: try await a.id()))
+        }
+    }
+
+    /// The engine sleeps until it is told of a request, and the command until it is told of the
+    /// answer.
+    @Test(.timeLimit(.minutes(1)), arguments: Kind.allCases)
+    func tellsWhoWaits(kind: Kind) async throws {
+        let (a, b) = try await base.pair()
+        let device = try await device(kind, a, b)
+        var changes = await a.store.changes().makeAsyncIterator()
+        try await ask(kind, a, b)
+        await changes.next()
+        if let device {
+            try await a.store.endRetirement(of: device, error: "Test")
+        } else {
+            #expect(try await a.store.becomeNewDevice(isStopped: { false }))
+        }
+        await changes.next()
+    }
 
     /// Renewing keeps a request, tells nobody, and brings none back.
     @Test(arguments: Kind.allCases) func renewal(kind: Kind) async throws {
