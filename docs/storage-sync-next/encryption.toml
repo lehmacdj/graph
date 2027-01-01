@@ -521,6 +521,11 @@ formal = [
   "encryption.json#moved-status",
   "encryption.json#moved-status-of-a-newer-version",
 ]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#segments",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#statuses",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#blobs",
+]
 
 [[rule]]
 section = "opening-an-envelope"
@@ -1949,6 +1954,15 @@ formal = [
   "encryption.json#moved-status",
   "encryption.json#another-graph",
   "encryption.json#directory-of-another-graph",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#segments",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#segmentOfAnotherGraph",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#statuses",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#statusOfAnotherGraph",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#directoryOfAnotherGraph",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#blobs",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SwappedObjectsTests.swift#blobOfAnotherGraph",
 ]
 
 [[rule]]
