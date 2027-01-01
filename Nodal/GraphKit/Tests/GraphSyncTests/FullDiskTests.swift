@@ -55,7 +55,9 @@ private final class SmallDisk {
                 var request = fstore(
                     fst_flags: UInt32(F_ALLOCATEALL), fst_posmode: F_PEOFPOSMODE, fst_offset: 0,
                     fst_length: size, fst_bytesalloc: 0)
-                return fcntl(file, F_PREALLOCATE, &request) == 0
+                // What lies beyond the end of a file is free again once the system forgets the file, which
+                // it does when many others are in use.
+                return fcntl(file, F_PREALLOCATE, &request) == 0 && ftruncate(file, size) == 0
             }
             if !hasFit { size /= 2 }
         }
