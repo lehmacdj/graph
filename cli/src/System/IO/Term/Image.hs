@@ -3,6 +3,7 @@
 --   back to the iTerm2 inline image protocol.
 module System.IO.Term.Image (printImage) where
 
+import Effect.IOWrapper.Editor (runToEnd)
 import MyPrelude hiding (putStrLn)
 import System.Directory (findExecutable)
 import System.IO.Term.Image.ITerm qualified as ITerm
@@ -20,6 +21,8 @@ printImage d = do
 -- (the next image, the prompt) was drawn over it.
 printImageKitten :: LByteString -> IO ()
 printImageKitten d =
-  runProcess_
+  -- not 'runProcess_': a Ctrl-C of the terminal ends kitten too, at the moment at
+  -- which the stop of that can fail
+  runToEnd stopProcess
     $ setStdin (byteStringInput d)
     $ proc "kitten" ["icat", "--stdin=yes", "--fit=both"]

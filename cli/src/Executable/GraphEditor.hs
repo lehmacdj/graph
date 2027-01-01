@@ -1028,7 +1028,10 @@ spec_repl = do
               proc self ["+RTS", "-N1", "-RTS", signalledChildArgument, show child]
                 & setStdin nullStream
                 & setStdout Process.createPipe
-        withProcessTerm config \running -> flip finally (sendSignal Signals.sigKILL running) do
+            -- and wait for its end: 'stopProcess' can fail when it comes as the
+            -- process ends (see 'Effect.IOWrapper.Editor.runToEnd')
+            kill running = sendSignal Signals.sigKILL running >> void (waitExitCode running)
+        withProcessTerm config \running -> flip finally (kill running) do
           let ready = (== Just "r") <$> timeout 60000000 (hGet (getStdout running) 1)
           unlessM ready $ do
             ended <- getExitCode running
