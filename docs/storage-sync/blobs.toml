@@ -599,7 +599,7 @@ gap = "The test configures three transfers and uses the implementation's large-f
 
 [[rule]]
 section = "blobs-the-remote-lacks"
-text = "When it flushes before it stops, it still sends small blobs, those of up to 1 MiB, at most 200 of them and 8 MiB together, and doesn't wait for larger ones."
+text = "When it flushes before it stops, it still sends small blobs, those of up to 1 MiB, at most 200 of them and 8 MiB together, and doesn't wait for larger ones. Up to four of these go beside the blobs that are already on their way."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#flushSendsSmallFiles",
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#flushHasLimits",
