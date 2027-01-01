@@ -625,9 +625,12 @@ ge = "-"
 [[rule]]
 section = "opening-an-envelope"
 text = "tried again only at the next complete listing"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#invalidSegmentIsTriedAgain"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#invalidSegmentIsTriedAgain",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#invalidStatusIsTriedAgain",
+]
 ge = "-"
-gap = "The code doesn't do so for a status: if two downloads in a row are damaged, it is tried again only when the object changes or the engine starts again. No test shows that."
+gap = "Not for the directory, which the engine replaces at once if it is junk."
 
 [[rule]]
 section = "opening-an-envelope"

@@ -411,6 +411,23 @@ import Testing
         #expect(try await notices(.invalidSegment) == ["invalid segment: another object"])
     }
 
+    /// Two damaged downloads make junk of a good status. A complete listing reads it again, and no
+    /// discovery before it does.
+    @Test func invalidStatusIsTriedAgain() async throws {
+        try await announce(testStatus(1, count: 0))
+        let key = remote.key(.status(testDevice(1)))
+        await bucket.damageDownloads(of: key, count: 2)
+        for _ in 0..<2 {
+            _ = try await discovery.run()
+            #expect(try await notices(.invalidDeviceStatus).count == 1)
+            #expect(try await record(1) == nil)
+        }
+        clock.advance(by: .seconds(86_400))
+        _ = try await discovery.run()
+        #expect(try await notices(.invalidDeviceStatus) == [])
+        #expect(try await record(1) != nil)
+    }
+
     /// Only the table of what is listed does without a journal in a file.
     @Test func journals() async throws {
         let before = try await store.pragmas()

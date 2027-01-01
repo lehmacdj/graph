@@ -42,7 +42,7 @@ actor Discovery {
     }
 
     private var directory: Directory?
-    private var statuses: [DeviceID: (etag: ETag, needsUpgrade: Bool)] = [:]
+    private var statuses: [DeviceID: (etag: ETag, needsUpgrade: Bool, isJunk: Bool)] = [:]
     /// Counts listings and rounds of fetching.
     private var counter: Int64 = 0
     /// When all logs were listed for a complete listing that isn't finished.
@@ -94,6 +94,8 @@ actor Discovery {
                 mustList = false
             }
         }
+        // A good one counts as junk too after two damaged downloads.
+        if mustList { statuses = statuses.filter { !$0.value.isJunk } }
         try await readStatuses(devices, all: isListingDue, &report)
         if report.needsUpgrade { try await store.addNewerFormat() }
         if try await store.syncState().isRetired { return report }
@@ -208,16 +210,16 @@ actor Discovery {
             case .valid(let status):
                 try await store.record(DeviceRecord(status, seen: version.lastModified))
                 try await dropNotice(ofStatus: device)
-                statuses[device] = (version.etag, false)
+                statuses[device] = (version.etag, needsUpgrade: false, isJunk: false)
             case .newerVersion:
                 try await dropNotice(ofStatus: device)
-                statuses[device] = (version.etag, true)
+                statuses[device] = (version.etag, needsUpgrade: true, isJunk: false)
                 try await store.addNotice(
                     .upgradeNeeded,
                     "the status of device \(device.hex) was written by a newer version, so its "
                         + "changes wait for an update of this program (upgrade-needed)")
             case .junk(let reason):
-                statuses[device] = (version.etag, false)
+                statuses[device] = (version.etag, needsUpgrade: false, isJunk: true)
                 try await store.addNotice(
                     .invalidDeviceStatus,
                     Self.status(of: device) + " in the bucket can't be used, so its new changes "
