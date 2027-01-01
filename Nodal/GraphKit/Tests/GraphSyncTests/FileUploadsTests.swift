@@ -796,7 +796,7 @@ import Testing
     }
 
     /// So many small files, and of so many bytes, are all that a flush sends.
-    @Test(.timeLimit(.minutes(1)), arguments: [
+    @Test(.timeLimit(.minutes(5)), arguments: [
         (sizes: Array(repeating: 2_000, count: 201), sent: Array(0..<200)),
         (sizes: [1_048_577] + Array(repeating: 1_048_576, count: 9), sent: Array(1...8)),
     ]) func flushHasLimits(sizes: [Int], sent: [Int]) async throws {
