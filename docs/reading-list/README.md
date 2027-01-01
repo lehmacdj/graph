@@ -26,11 +26,11 @@ What storage and sync and the language of paths promise, and what checks it. Eac
 | [Labels and system nodes](labels-and-system-nodes.md) | 124 | 5 |
 | [Commands that rearrange facts](commands-that-rearrange-facts.md) | 101 | 6 |
 | [Data conflicts in use](data-conflicts-in-use.md) | 59 | 3 |
-| [Imports, types and migration](imports-types-and-migration.md) | 87 | 3 |
+| [Imports, types and migration](imports-types-and-migration.md) | 91 | 3 |
 | [Commands and configuration](commands-and-configuration.md) | 104 | 14 |
 | [Commands and paths](commands.md) | 368 | 5 |
 | [The path language](path-language.md) | 279 | 1 |
-| **All** | **3053** | **144** |
+| **All** | **3057** | **144** |
 
 [Tests that no rule names](tests-that-no-rule-names.md): 1946.
 

@@ -354,7 +354,7 @@ As in any step, <b>a bare text in a label position finds a system label only thr
 <b>The hierarchy is the first thing written in every graph, an imported one included. So an edge with one of its texts uses the hierarchy's plain label</b>, and the text has no twin from the first day.
 
 - ge: [uses the plain labels of the hierarchy like any others](../../cli/src/DAL/Log/LabelsSpec.hs#L53)
-- ge: [gives edges the labels that they have in a SQLite graph](../../cli/src/Graph/Import/NodeFiles/Plan.hs#L688)
+- ge: [gives edges the labels that they have in a SQLite graph](../../cli/src/Graph/Import/NodeFiles/Plan.hs#L692)
 - app: [system nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L69)
 
 If a twin arises later, <b>the usual rules for twins apply, and the hierarchy's label has no precedence</b>.
