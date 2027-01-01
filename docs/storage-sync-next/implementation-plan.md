@@ -25,7 +25,7 @@ Choices that concern only the code are not in this document.
 
 ## Gates
 
-Questions that must be answered before real data syncs, or before the owner's graph is migrated, are listed under Open questions. Each of these points also needs the following.
+At each of these points, no question may be open that it depends on. Each also needs the following.
 
 - **Before the format was frozen** (done, 2026-12-26): both implementations pass the regenerated vectors and fixtures.
 - **Before real data syncs:** version-1 writers follow the writer rule for blobs (see Operations: Set data). Two more:

@@ -17,7 +17,7 @@ Version 1 uses [one fixed key per graph](storage-sync-next/encryption.md#graph-k
 
 ## What to decide before building
 
-The [implementation gates](storage-sync-next/implementation-plan.md#gates) and [open questions](storage-sync-next/open-questions.md) govern the release. These findings affect the most code:
+The [implementation gates](storage-sync-next/implementation-plan.md#gates) govern the release. These findings affect the most code:
 
 1. **Name changes by their hash.** A reader needs a [complete listing](#changes-named-by-their-hashes) once a day, skips only the change that has no id, and never goes by positions. Compare the ids and the removals of both stores with the [vectors](storage-sync-vectors/README.md#change-ids).
 2. **Send nothing before the repair has marked what the bucket lacks,** and record [which place a move or a merge leads to](#moving-a-graph-while-programs-stop).

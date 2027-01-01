@@ -27,8 +27,8 @@ from check_rules import (CHAPTERS, GE_DOCS, HASKELL_STRING, HERE, LOADED, ROOT,
                          VECTORS, anchor, plain)
 
 SPEC = ROOT / "docs/storage-sync-next.md"
-# They say what is left to do and to decide, and state no rules.
-WITHOUT_RULES = {"implementation-plan", "open-questions"}
+# It says what is left to do, and states no rules.
+WITHOUT_RULES = {"implementation-plan"}
 UNNAMED = "tests-that-no-rule-names"
 
 # name is what a rule calls it, title what a reader sees, and within the names

@@ -11,7 +11,7 @@ Both programs refuse databases of the prototype that came before this design. It
 ## How to read this document
 
 - **Text without a marker**: treat it as decided, and change what it says only after asking the owner. The missing marker doesn't prove that the owner said it: look in the history and the transcripts for that. A rule has its reason with it where somebody might otherwise undo it or suggest a rejected alternative again.
-- **`[OPEN: name]`** marks text that depends on a question the owner has not answered. The text usually follows the recommended answer so that the document reads as a whole, but nobody has decided it. Each is listed in [Open questions](storage-sync-next/open-questions.md).
+- **`[OPEN: name]`** marks text that depends on a question the owner has not answered. The text usually follows the recommended answer so that the document reads as a whole, but nobody has decided it. `python3 docs/check-docs.py` lists the open questions with their places.
 - **`[AGENT CHOICE: name]`** marks something an agent chose. **The owner did not decide it** and can come back to it at any time. What agents may choose is in [the instructions for these docs](CLAUDE.md#choices-agents-may-make). One that is also (permanent) was frozen with the format, so it can change only with a new format version. `python3 docs/check-docs.py --choices` lists all choices with their places.
 - **(permanent)** marks a rule that stored data or every reader depends on. Changing it takes a new format version. A rule can be both permanent and open.
 
@@ -44,4 +44,3 @@ A marker covers the sentence or bullet it ends. A reference such as "see Encrypt
 - [Imports, types and migration](storage-sync-next/imports-types-and-migration.md)
 - [Commands and configuration](storage-sync-next/commands-and-configuration.md)
 - [Implementation plan](storage-sync-next/implementation-plan.md)
-- [Open questions](storage-sync-next/open-questions.md)
