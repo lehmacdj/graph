@@ -27,8 +27,22 @@ final class WriteNotices {
     private let defaults: UserDefaults
     private static let key = "failures of edits"
 
-    init(defaults: UserDefaults = .standard) {
+    /// Those of `UIApplication`, which asks for time in the background and gives it back.
+    private let beginTask: (String, @escaping @MainActor @Sendable () -> Void) -> UIBackgroundTaskIdentifier
+    private let endTask: (UIBackgroundTaskIdentifier) -> Void
+
+    init(
+        defaults: UserDefaults = .standard,
+        beginTask: @escaping (String, @escaping @MainActor @Sendable () -> Void)
+            -> UIBackgroundTaskIdentifier = {
+                UIApplication.shared.beginBackgroundTask(withName: $0, expirationHandler: $1)
+            },
+        endTask: @escaping (UIBackgroundTaskIdentifier) -> Void = {
+            UIApplication.shared.endBackgroundTask($0)
+        }
+    ) {
         self.defaults = defaults
+        (self.beginTask, self.endTask) = (beginTask, endTask)
         failures = defaults.data(forKey: Self.key)
             .flatMap { try? JSONDecoder().decode([WriteProblem].self, from: $0) } ?? []
     }
@@ -66,13 +80,12 @@ final class WriteNotices {
     /// suspended before that can be ended, and the edit would be lost.
     /// - Parameter title: that of its failure.
     func run(as title: String, _ write: @escaping @MainActor () async throws -> Void) {
-        let application = UIApplication.shared
         var time = UIBackgroundTaskIdentifier.invalid
         func end() {
-            if time != .invalid { application.endBackgroundTask(time) }
+            if time != .invalid { endTask(time) }
             time = .invalid
         }
-        time = application.beginBackgroundTask(withName: "Write an edit") { end() }
+        time = beginTask("Write an edit") { end() }
         let id = UUID()
         running[id] = title
         Task {

@@ -757,7 +757,8 @@ gap = "The test sees how long the message shows, not what it says."
 section = "waiting-writers"
 text = "On iOS, the app asks for time in the background until it is."
 ge = "-"
-gap = "It needs the background of iOS, which no test has."
+app = ["Nodal/NodalTests/LogGraphRepositoryTests.swift#timeInTheBackground"]
+gap = "The test has its own calls in place of those of iOS, whose background no test has."
 
 [[rule]]
 section = "waiting-writers"

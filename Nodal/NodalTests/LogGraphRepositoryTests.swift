@@ -455,6 +455,39 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         #expect(notices.failures.isEmpty)
     }
 
+    /// Without that time, iOS could end the app before the edit is written.
+    @MainActor @Test(arguments: [false, true], [false, true])
+    func timeInTheBackground(fails: Bool, runsOut: Bool) async throws {
+        let suite = "timeInTheBackground-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        var events: [String] = []
+        var expire: (@MainActor @Sendable () -> Void)?
+        let notices = WriteNotices(
+            defaults: defaults,
+            beginTask: {
+                events.append("begin")
+                expire = $1
+                return UIBackgroundTaskIdentifier(rawValue: 7)
+            },
+            endTask: { events.append("end \($0.rawValue)") })
+        let (release, continuation) = AsyncStream<Void>.makeStream()
+        notices.run(as: "slow") {
+            events.append("write")
+            for await _ in release {}
+            events.append("written")
+            if fails { throw CocoaError(.fileNoSuchFile) }
+        }
+        try await eventually("the write") { events.count == 2 }
+        #expect(events == ["begin", "write"])
+        if runsOut { expire?() }
+        continuation.finish()
+        // Nothing waits between the end of what is kept of a running write and that of the time.
+        try await eventually("the end") { WriteNotices(defaults: defaults).failures == notices.failures }
+        #expect(events == ["begin", "write"] + (runsOut ? ["end 7", "written"] : ["written", "end 7"]))
+        #expect(notices.failures.count == (fails ? 1 : 0))
+    }
+
     /// The write can have waited until the row is gone, which would have asked.
     @MainActor @Test(arguments: [true, false])
     func aRemovalThatTheScreenCannotAskAbout(isShown: Bool) async throws {
