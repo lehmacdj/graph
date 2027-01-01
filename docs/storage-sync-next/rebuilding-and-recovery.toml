@@ -1612,6 +1612,12 @@ app = "-"
 
 [[rule]]
 section = "backups"
+text = "So does one that a newer program has applied, or kept as invalid, before the user went back to this `ge`."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#fails if there may be files that it can't know of, also if all that it knows are here"]
+app = "-"
+
+[[rule]]
+section = "backups"
 text = "It says how many such changes there are (`upgrade-needed`)."
 ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#fails if there may be files that it can't know of, also if all that it knows are here"]
 app = "-"
@@ -1620,6 +1626,30 @@ app = "-"
 section = "backups"
 text = "One that this `ge` can read doesn't count, even if the sync service still has to apply it."
 ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#fails if there may be files that it can't know of, also if all that it knows are here"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "Which files a change names depends only on its bytes, and not on its state in the database"
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#takes the files of a change from its bytes, whatever its state"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "The files of a valid change count even if it was kept as invalid by mistake, since the next rebuild applies it."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#takes the files of a change from its bytes, whatever its state"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "An invalid change names no files, whatever it says before its fault."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#takes the files of a change from its bytes, whatever its state"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "A change whose bytes don't give its id counts as one that can't be read, also if it was kept as invalid, since its state may be what is damaged."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#reports changes of the log that can't be read, and keeps the copy"]
 app = "-"
 
 [[rule]]

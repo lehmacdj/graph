@@ -255,16 +255,18 @@ factsOf copy = do
       <&> \found -> setFromList [digits | [SQLText digits] <- found]
   isComparing <- (== [[SQLInteger 1]]) <$> query copy "SELECT value FROM sync_state WHERE key = 'repair'" []
   rows <- query copy "SELECT hash, min(n) FROM data WHERE hash IS NOT NULL AND inline IS NULL GROUP BY hash" []
-  changes <- query copy "SELECT n, id, state, not_sent FROM change WHERE state IN (1, 2, 3) ORDER BY n" []
+  changes <- query copy "SELECT n, id, not_sent FROM change WHERE state IN (1, 2, 3, 4) ORDER BY n" []
   let current = mapFromList [(digest, nid) | [SQLBlob digest, SQLText n] <- rows, Just nid <- [readMay ("@" <> n)]]
-      add (!names, !unsent', !unread, !waiting) (n, name, state', notSent) =
+      -- What a change is depends only on its bytes. Its state can come from a program
+      -- that took it for something else, or be damaged itself.
+      add (!names, !unsent', !unread, !waiting) (n, name, notSent) =
         tryAny (filesOf copy n) <&> \case
           Right (found, verdict)
-            | isIntact name state' verdict ->
+            | (SQLBlob <$> verdictId verdict) == Just name ->
                 ( names <> found,
                   if notSent == 1 then unsent' <> found else unsent',
                   unread,
-                  case verdict of Valid _ _ -> waiting; _ -> waiting + 1
+                  case verdict of Waits _ _ -> waiting + 1; _ -> waiting
                 )
           -- the tables know the files of current versions
           _ -> (names, unsent', unread + 1, waiting)
@@ -272,22 +274,18 @@ factsOf copy = do
     foldM
       add
       (setFromList [digest | [SQLBlob digest, _] <- rows], mempty, 0, 0)
-      [(n, name, s, notSent) | [SQLInteger n, name, SQLInteger s, SQLInteger notSent] <- changes]
+      [(n, name, notSent) | [SQLInteger n, name, SQLInteger notSent] <- changes]
   pure Facts {..}
-  where
-    -- a change in state 2 waits for an update of the program, so what this one
-    -- makes of it doesn't matter, as long as it is the change that was stored
-    isIntact name state' verdict =
-      (SQLBlob <$> verdictId verdict) == Just name && case verdict of
-        Valid _ _ -> True
-        _ -> state' == 2
 
--- | The files that a change names, and what the change is. It is read now, so
--- that its damage can be caught.
+-- | The files that a change names, and what the change is. An invalid one names
+-- none, whatever it says before its fault. It is read now, so that its damage can
+-- be caught.
 filesOf :: Connection -> Int64 -> IO (Set ByteString, Verdict)
 filesOf copy n = do
   bytes <- storedOperation copy n
-  evaluate (maybe (mempty, NoId "it isn't there") (foldOperation add mempty) bytes)
+  evaluate (maybe (mempty, NoId "it isn't there") (foldOperation add mempty) bytes) <&> \case
+    (_, verdict@(Invalid _ _)) -> (mempty, verdict)
+    found -> found
   where
     add found = \case
       -- (without keeping the bytes of the change)

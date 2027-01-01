@@ -6,11 +6,12 @@ import DAL.Log.Backup (copyDatabase)
 import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Labels (ensureSystemNodes)
-import DAL.Log.Operation (checkOperation, contentHash, verdictId)
-import DAL.Log.ReplaySpec (logGivesTables)
+import DAL.Log.Operation (Action (..), Content (..), Verdict (..), checkOperation, contentHash, verdictId)
+import DAL.Log.ReplaySpec (encoded, logGivesTables, operationBy)
 import DAL.Log.Store qualified as Store
 import DAL.Log.Wants (asEngine)
 import DAL.SQLite.Database (Connection, SQLData (..), closeDatabase, execute, executeScript, openDatabase, openDatabaseReadOnly, query)
+import DAL.SQLite.Operation (Hlc (..))
 import Data.Bits ((.|.))
 import Data.Text qualified as T
 import Database.SQLite3 qualified as Direct
@@ -71,6 +72,17 @@ spec_backup = do
           g.database
           "INSERT OR REPLACE INTO meta (key, value) VALUES (?, ?)"
           [SQLText key, SQLText value]
+      -- add a change of another device to the log, in this state
+      keep :: FilePath -> Int -> LByteString -> IO ()
+      keep dir state' bytes = opened dir \g ->
+        execute
+          g.database
+          "INSERT INTO change (id, state, not_sent, length, bytes) VALUES (?, ?, 0, ?, ?)"
+          [ maybe SQLNull SQLBlob (verdictId (checkOperation bytes)),
+            SQLInteger (fromIntegral state'),
+            SQLInteger (fromIntegral (length (toStrict bytes))),
+            SQLBlob (toStrict bytes)
+          ]
       named :: Connection -> IO [ByteString]
       named conn =
         query conn "SELECT DISTINCT hash FROM data WHERE hash IS NOT NULL AND inline IS NULL" []
@@ -416,16 +428,13 @@ spec_backup = do
     -- this ge can read what an older program left waiting
     change "UPDATE change SET state = 2 WHERE n = 2"
     backedUp "readable" `shouldReturn` (0, [])
-    opened graph \g ->
-      execute
-        g.database
-        "INSERT INTO change (id, state, not_sent, length, bytes) VALUES (?, 2, 0, ?, ?)"
-        [ maybe SQLNull SQLBlob (verdictId (checkOperation newer)),
-          SQLInteger (fromIntegral (length (toStrict newer))),
-          SQLBlob (toStrict newer)
-        ]
-    backedUp "waiting"
-      `shouldReturn` (1, ["1 change waits for an update of this program, which can't tell yet which files it names (upgrade-needed)"])
+    keep graph 2 newer
+    -- a newer program may also have applied it, or kept it as invalid, before the
+    -- user went back to this one
+    for_ [2, 3, 4 :: Int] \state' -> do
+      change ("UPDATE change SET state = " <> tshow state' <> " WHERE n = (SELECT max(n) FROM change)")
+      backedUp ("waiting-" <> show state')
+        `shouldReturn` (1, ["1 change waits for an update of this program, which can't tell yet which files it names (upgrade-needed)"])
     change "DELETE FROM change WHERE n = (SELECT max(n) FROM change)"
     setMeta graph "maintenance" "joining"
     (joining, why) <- backedUp "joining"
@@ -434,6 +443,28 @@ spec_backup = do
     -- the whole log is there
     setMeta graph "maintenance" "rebuilding"
     backedUp "rebuilding" `shouldReturn` (0, [])
+  it "takes the files of a change from its bytes, whatever its state" $ inScratch \dir -> do
+    let graph = dir </> "g"
+        lacked = SetData (smallNID 1) (Content (contentHash (dataOf 9)) (fromIntegral (length (dataOf 9))) Nothing) []
+        bytesOf = snd . encoded . operationBy (replicate 16 7) (Hlc 5 0)
+        valid = bytesOf [lacked]
+        -- the second hash is too short
+        invalid = bytesOf [lacked, SetData (smallNID 1) (Content "short" 5 Nothing) []]
+        backedUpWith state' bytes name = do
+          keep graph state' bytes
+          (code, _, err) <- backup graph (dir </> (name <> show state'))
+          opened graph \g -> execute g.database "DELETE FROM change WHERE n = (SELECT max(n) FROM change)" []
+          pure (code, filter ("  missing: " `isPrefixOf`) (lines err), "(database-damaged)" `isInfixOf` err)
+    graphWith 2 graph
+    setMeta graph "mode" "synced"
+    opened graph \g -> execute g.database "UPDATE change SET not_sent = 0" []
+    checkOperation valid `shouldSatisfy` \case Valid _ _ -> True; _ -> False
+    checkOperation invalid `shouldSatisfy` \case Invalid _ _ -> True; _ -> False
+    for_ [2, 4] \state' -> do
+      backedUpWith state' invalid "invalid" `shouldReturn` (0, [], False)
+      -- a rebuild applies what was kept as invalid by mistake
+      backedUpWith state' valid "valid"
+        `shouldReturn` (1, ["  missing: replaced data, " <> pack (pathOf graph 9)], False)
   it "takes a file that the bucket is known to lack for lost" $ inScratch \dir -> do
     let graph = dir </> "g"
         hashOf = hashHex . contentHash . dataOf
@@ -551,7 +582,9 @@ spec_backup = do
       [ ("UPDATE change SET length = length + 1 WHERE n = 2", "length", "1 change of its log"),
         -- it still has the form of a change, but isn't the one that was stored
         ("UPDATE change SET bytes = CAST(replace(CAST(bytes AS TEXT), 'ge test', 'ge tesT') AS BLOB) WHERE n = 3", "bytes", "2 changes of its log"),
-        ("UPDATE change SET state = 3, length = length - 1, bytes = zeroblob(length - 1) WHERE n = 2", "zeros", "2 changes of its log")
+        ("UPDATE change SET state = 3, length = length - 1, bytes = zeroblob(length - 1) WHERE n = 2", "zeros", "2 changes of its log"),
+        -- the state may be what is damaged
+        ("UPDATE change SET state = 4 WHERE n = 2", "kept-as-invalid", "2 changes of its log")
       ]
       \(statement, name, expected) -> do
         (code, _, err) <- afterwards statement name
