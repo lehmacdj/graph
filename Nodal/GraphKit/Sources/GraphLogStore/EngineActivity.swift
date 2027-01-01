@@ -35,8 +35,27 @@ public struct EngineActivity: Codable, Sendable, Equatable {
         public init(hash: String, size: Size) { (self.hash, self.size) = (hash, size) }
     }
 
+    /// What isn't uploaded before the device is on Wi-Fi: files above
+    /// `LogStore.largestUnaskedFile`, and the changes that name them.
+    public struct Held: Codable, Sendable, Equatable, CustomStringConvertible {
+        /// None for files that only a repair sends.
+        public var changes: Int
+        /// Only the large ones.
+        public var files: Int
+        /// Of these files, in bytes.
+        public var size: Int64
+        /// Whether a repair goes on that has found everything that the bucket lacks, and has nothing
+        /// else left to send.
+        public var isRestOfRepair = false
+
+        public init(changes: Int, files: Int, size: Int64) {
+            (self.changes, self.files, self.size) = (changes, files, size)
+        }
+    }
+
     public var sending: Files?
     public var receiving: Files?
+    public var held: Held?
     /// By this device's clock, in milliseconds.
     public var nextTry: Int64?
     /// How many files aren't downloaded before the device is on Wi-Fi. Nil if none.
@@ -46,10 +65,11 @@ public struct EngineActivity: Codable, Sendable, Equatable {
     public var waitingForPower: Int?
 
     public init(
-        sending: Files? = nil, receiving: Files? = nil, nextTry: Int64? = nil,
+        sending: Files? = nil, receiving: Files? = nil, held: Held? = nil, nextTry: Int64? = nil,
         waitingForWiFi: Int? = nil, waitingForPower: Int? = nil
     ) {
-        (self.sending, self.receiving, self.nextTry) = (sending, receiving, nextTry)
+        (self.sending, self.receiving, self.held) = (sending, receiving, held)
+        self.nextTry = nextTry
         (self.waitingForWiFi, self.waitingForPower) = (waitingForWiFi, waitingForPower)
     }
 

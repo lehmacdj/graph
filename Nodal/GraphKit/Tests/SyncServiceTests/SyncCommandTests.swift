@@ -2408,6 +2408,10 @@ func eventually(
             let (status, text) = try await mac.run(["now", "g"])
             #expect(status == 0 && text == "Looked into the bucket of \(mac.path("g"))\n", "\(text)")
             #expect(try await store.syncState().lastLook ?? 0 >= before)
+            let large = try await mac.run(["now", "g", "--large-files"])
+            #expect(large.status == 0 && large.text.contains(" go up over any connection, "), "\(large.text)")
+            // Nothing is left that it is for.
+            try await eventually { try await store.sendingAnywhere() == nil }
             // The bucket can't be read any more. In one step, since the service makes a bucket's
             // directory again when it is gone.
             let aside = mac.root.appending(path: "aside").path
@@ -2417,6 +2421,72 @@ func eventually(
             #expect(failed.status == 1, "\(failed.text)")
             #expect(failed.text.contains("Couldn't look into the bucket of \(mac.path("g")): "), "\(failed.text)")
             #expect(try await store.syncState().lookRequested == nil)
+            // The permission is there all the same, and that is said.
+            try await store.write { _ = try $0.createNode() }
+            let allowed = try await mac.run(["now", "g", "--large-files"])
+            #expect(allowed.status == 1 && allowed.text.contains(" go up over any connection, "), "\(allowed.text)")
+            #expect(try await store.sendingAnywhere() != nil)
+        }
+    }
+
+    /// Each command says once why a large file isn't sent. A move says that the file comes along.
+    @Test(.timeLimit(.minutes(5))) func saysOnceThatAFilmWaits() async throws {
+        let buckets = ["p": InMemoryObjectStore(), "q": InMemoryObjectStore(), "r": InMemoryObjectStore()]
+        let isImpatient = Atomic(true), isMetered = Atomic(true)
+        let mac = Mac {
+            $0.conditions = {
+                AsyncStream { $0.yield(.init(isMetered: isMetered.load(ordering: .relaxed))) }
+            }
+            $0.bucket = { remote, _ in buckets[remote.prefix]! }
+            $0.patience = isImpatient.load(ordering: .relaxed) ? .seconds(3) : .seconds(100)
+        }
+        let endpoint = "https://e.example"
+        mac.credentials.save(
+            S3Credentials(accessKeyID: "AK", secretAccessKey: "s1"),
+            for: BucketID(endpoint: endpoint, bucket: "b"))
+        func place(_ prefix: String) -> [String] {
+            ["--endpoint", endpoint, "--bucket", "b", "--prefix", prefix]
+        }
+        let store = try await mac.create("g")
+        let added = try await mac.run(["add", "g"] + place("p"))
+        #expect(added.status == 0, "\(added.text)")
+        #expect(try await !store.hasLargeFile())
+        let film = try store.content(Data(repeating: 7, count: 20_000_001))
+        try await store.write { try $0.setData(film, of: try $0.createNode()) }
+        #expect(try await store.hasLargeFile())
+        let wait = "All files above 20 MB are sent to the new place, also those that were sent before, "
+            + "and wait for Wi-Fi there.\n\(mac.path("g")) syncs with "
+        try await mac.whileServing {
+            try await eventually { try await store.activity().held != nil }
+            let now = try await mac.run(["now", "g"])
+            #expect(now.text.contains("1 change waits for Wi-Fi because of 1 large file (20 MB). "), "\(now.text)")
+            #expect(now.text.contains("--large-files` sends it now, over any connection"), "\(now.text)")
+            for (words, code) in [
+                (["retire", "g"], "(changes-not-sent)"), (["repair", "g"], "(stopped-waiting)"),
+            ] {
+                let (status, text) = try await mac.run(words)
+                #expect(status == 1 && text.contains(code), "\(text)")
+                #expect(text.components(separatedBy: "(waiting-for-wifi)").count == 2, "\(text)")
+                #expect(text.contains("the warning above says what is in the way"), "\(text)")
+            }
+            // The user lets it go once the graph is at its new place.
+            isImpatient.store(false, ordering: .relaxed)
+            let (status, text) = try await mac.run(["repair", "g", "--yes"] + place("q")) { line in
+                if line.hasPrefix("Moved ") { Task { try? await store.sendAnywhere() } }
+            }
+            #expect(status == 0, "\(text)")
+            #expect(try await store.unsentChanges().count == 0)
+            #expect(text.contains("1 large file (20 MB) isn't in the old bucket and goes to the new one"), "\(text)")
+            #expect(!text.contains("(old-bucket-unread)"), "\(text)")
+            #expect(text.contains("Moved \(mac.path("g")) to "), "\(text)")
+            #expect(text.contains(wait), "\(text)")
+
+            // Another command sees the new connection, and the engine the one that it began with.
+            isMetered.store(false, ordering: .relaxed)
+            let onWiFi = try await mac.run(["repair", "g", "--yes"] + place("r")) { line in
+                if line.hasPrefix("Moved ") { Task { try? await store.sendAnywhere() } }
+            }
+            #expect(onWiFi.status == 0 && !onWiFi.text.contains("20 MB"), "\(onWiFi.text)")
         }
     }
 

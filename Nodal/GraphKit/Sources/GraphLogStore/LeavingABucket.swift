@@ -34,6 +34,8 @@ public struct LeavingReport: Sendable, Equatable, CustomStringConvertible {
     var nodes = ""
     /// The other devices of the graph that aren't retired.
     public var otherDevices: [String] = []
+    /// What is only here until this device is on Wi-Fi. It comes along, so it isn't lost.
+    public var waiting: EngineActivity.Held?
 
     /// For `hasChanged`: how far it has read the log, and the `missingChanges`.
     var mark = LogMark()
@@ -100,6 +102,13 @@ public struct LeavingReport: Sendable, Equatable, CustomStringConvertible {
             isComplete
                 ? "This device has everything that is in \(bucket)."
                 : "What stays behind may be lost to the graph.")
+        if let waiting {
+            let isOne = waiting.files == 1
+            lines.append(
+                "\(waiting.largeFiles) \(isOne ? "isn't" : "aren't") in the old bucket and "
+                    + "\(isOne ? "goes" : "go") to the new one, at the latest once this device is on "
+                    + "Wi-Fi. Until then, this device may have the only copy (waiting-for-wifi).")
+        }
         if !otherDevices.isEmpty {
             lines.append(
                 "What the graph's other devices (\(otherDevices.joined(separator: ", "))) write to "
@@ -185,7 +194,11 @@ public actor LastLook {
         if state.isRetired {
             return .ended(try await giveUp(LogStoreError.retiredDevice.description))
         }
-        if state.repair != nil { return .waiting(problem: state.lastError) }
+        if state.repair != nil {
+            // Then everything there is read. What isn't sent is here, so it goes to the new bucket.
+            let isRest = try await store.activity().held?.isRestOfRepair == true
+            guard state.repair == .sending, isRest else { return .waiting(problem: state.lastError) }
+        }
         while true {
             let wants = try await wantsOfFiles()
             for hash in wanted {
@@ -250,7 +263,8 @@ public actor LastLook {
         for hash in lacking.keys where store.blobs.problem(of: hash) == nil { lacking[hash] = nil }
         var report = LeavingReport(
             remote: source.remote, unfinished: unfinished, hasWaitingChanges: hasWaiting,
-            damagedChanges: damaged, files: lacking, mark: mark)
+            damagedChanges: damaged, files: lacking, waiting: try await store.activity().held,
+            mark: mark)
         try await store.complete(&report)
         return report
     }

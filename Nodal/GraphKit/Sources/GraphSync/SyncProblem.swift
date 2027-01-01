@@ -95,6 +95,8 @@ extension SyncAdvice {
         replace("\\buntil (ge sync resume(?: \(path))?)$", "until you choose $1")
         replace("\\bge sync retire(?: \(path))? --force\\b", "--force")
         replace("[\"`]?\\bge sync forget\\b(?: \(path))?\(end)", "“Forget” in the list of graphs")
+        replace("\\bge sync now(?: \(path))? --large-files\\b",
+            "“Send over mobile data” in the sync settings")
         for (command, name) in Self.names {
             replace("[\"`]?\\bge sync \(command)\\b(?: \(path))?(?: [0-9a-f]{6}\\b)?\(options)\(end)",
                 "“\(name)” in the sync settings")
@@ -375,28 +377,32 @@ extension GraphSyncState {
         if work == nil, missing > 0 {
             return "The bucket lacks \(Self.changes(missing)) that this device holds"
         }
+        let held = activity.held?.description
+        if let work { return [work, held].compactMap(\.self).joined(separator: ". ") }
         // An older engine doesn't say when it looked.
-        return work ?? "Up to date" + (lastLook.map { ", \(Self.ago($0, now: now))" } ?? "")
+        return (held ?? "Up to date" + (lastLook.map { ", \(Self.ago($0, now: now))" } ?? ""))
             + (activity.waiting.map {
                 let end = activity.waitingForPower == nil ? "for Wi-Fi"
                     : activity.waitingForWiFi == nil
                     ? "until Low Power Mode is off or this device is plugged in"
                     : "until this device is on Wi-Fi, and plugged in or out of Low Power Mode"
-                return ". \($0) \($0 == 1 ? "file waits" : "files wait") \(end)"
+                return ". \($0) file\($0 == 1 ? "" : "s")\(held == nil ? "" : " to download") "
+                    + "\($0 == 1 ? "waits" : "wait") \(end)"
             } ?? "")
     }
 
-    /// What is still to be done if no problem is in the way. Nil if the graph is up to date. The
-    /// app's symbol goes by it too, so that it never says something else than the line.
+    /// What is still to be done if no problem is in the way, without what waits for Wi-Fi. Nil if
+    /// nothing is. The app's symbol goes by it too, so that it never says something else than the line.
     public var work: String? {
         if let history {
             return "Getting the graph" + (history.percent.map { ", \($0)% read" } ?? "")
         }
-        if isRepairing {
+        let isHeld = repair == .sending && activity.held != nil && activity.sending == nil
+        if isRepairing, !isHeld {
             return ["Repairing the bucket", unsynced, activity.sending.map(Self.progress)]
                 .compactMap(\.self).joined(separator: ", ")
         }
-        if let unsent, unsent > 0 {
+        if let unsent = unsentNow, unsent > 0 {
             return ["Sending \(Self.changes(unsent))", activity.sending.map(Self.progress)]
                 .compactMap(\.self).joined(separator: ", ")
         }
@@ -417,6 +423,13 @@ extension GraphSyncState {
             : "The sync settings of the device that sends them say"
         return (awaited == .all ? "If the graph isn't new, its" : "Its") + " files go first, which can take "
             + "long. \(there) when everything is sent. What is missing then appears here by itself"
+    }
+
+    /// Those that don't wait for Wi-Fi.
+    private var unsentNow: Int? {
+        guard let unsent, let held = activity.held else { return unsent }
+        if held.changes >= unsent { return 0 }
+        return unsent == LogStore.mostUnsentCounted ? unsent : unsent - held.changes
     }
 
     private var unsynced: String? {

@@ -265,6 +265,26 @@ import Testing
         #expect(line { ($0.activity.waitingForWiFi, $0.activity.waitingForPower) = (12, 12) }
             == "Up to date, 1 minute ago. 12 files wait until this device is on Wi-Fi, and "
                 + "plugged in or out of Low Power Mode")
+        typealias Held = EngineActivity.Held
+        let held = Held(changes: 3, files: 1, size: 340_000_000)
+        let waits = "3 changes wait for Wi-Fi because of 1 large file (340 MB)"
+        #expect(line { ($0.unsent, $0.activity.held) = (3, held) } == waits)
+        #expect(line { ($0.unsent, $0.activity.held) = (5, held) } == "Sending 2 changes. \(waits)")
+        #expect(line { ($0.unsent, $0.repair, $0.activity.held) = (3, .sending, held) } == waits)
+        #expect(line { ($0.unsent, $0.activity.held, $0.activity.waitingForWiFi) = (3, held, 12) }
+            == "\(waits). 12 files to download wait for Wi-Fi")
+        let ofRepair = Held(changes: 0, files: 2, size: 50_000_000)
+        #expect(line { ($0.repair, $0.activity.held) = (.sending, ofRepair) }
+            == "2 large files (50 MB) wait for Wi-Fi")
+        #expect("\(Held(changes: 1_234, files: 1_000, size: 1_500_000_000))"
+            == "1,234 changes wait for Wi-Fi because of 1,000 large files (1.5 GB)")
+        #expect(held.line(URL(filePath: "/g")) == "\(waits). An import is one change, so all of it waits. "
+            + "`ge sync now /g --large-files` sends it now, over any connection")
+        #expect(ofRepair.line(URL(filePath: "/g")).hasSuffix(" sends them now, over any connection"))
+        #expect(SyncAdvice.app.adapted(Held.advice(URL(filePath: "/my g")), of: URL(filePath: "/my g"))
+            == "Files above 20 MB wait for Wi-Fi, and so do the changes that name them. A hotspot and Low "
+                + "Data Mode count as mobile data. An import is one change, so all of it waits. “Send over "
+                + "mobile data” in the sync settings sends them now, over any connection (waiting-for-wifi)")
         #expect(line { ($0.unsent, $0.activity) = (1, .init(sending: large, receiving: large)) }
             == "Sending 1 change, 120 of 800 MB")
         #expect(EngineActivity.Size(done: 1_250_000, all: 4_000_000).shown == "1.2 of 4.0 MB")

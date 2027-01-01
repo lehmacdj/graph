@@ -21,7 +21,7 @@ public struct Invocation: Sendable, Equatable {
         /// Every configured graph, or this one only.
         case status(directory: String?)
         /// Every configured graph, or this one only.
-        case now(directory: String?)
+        case now(directory: String?, sendsLargeFiles: Bool = false)
         /// Dismisses the notices of the graph in this directory.
         case dismiss(directory: String)
         /// With the remote of another bucket, moves the graph there.
@@ -104,8 +104,9 @@ public struct Invocation: Sendable, Equatable {
                   merge the graph in <dir> into that graph, which can't be undone
           status [<dir>]
                   show the sync service, the credentials and each graph's sync state
-          now [<dir>]
-                  look now what other devices have sent, instead of within 5 minutes
+          now [<dir>] [--large-files]
+                  look now what other devices have sent, instead of within 5 minutes; with
+                  --large-files, also send the files above 20 MB that wait for Wi-Fi
           dismiss <dir>
                   dismiss the notices that status shows for the graph in <dir>
           pause <dir>, resume <dir>
@@ -168,7 +169,7 @@ public struct Invocation: Sendable, Equatable {
             positionals: ["<dir>"], optionalPositionals: ["<graph id>"], options: remote,
             flags: ["--merge", "--yes"]),
         "status": Spec(optionalPositionals: ["<dir>"]),
-        "now": Spec(optionalPositionals: ["<dir>"]),
+        "now": Spec(optionalPositionals: ["<dir>"], flags: ["--large-files"]),
         "dismiss": Spec(positionals: ["<dir>"]),
         "repair": Spec(positionals: ["<dir>"], options: remote, flags: ["--yes"]),
         "rebuild": Spec(positionals: ["<dir>"], options: ["--into"]),
@@ -189,7 +190,7 @@ public struct Invocation: Sendable, Equatable {
     ]
     private static let generalFlags: Set<String> = ["--no-launchctl"]
     private static let allFlags: Set<String> = generalFlags.union([
-        "--merge", "--yes", "--force",
+        "--merge", "--yes", "--force", "--large-files",
     ])
 
     /// Parses arguments (without the program name). Options may come
@@ -288,7 +289,9 @@ public struct Invocation: Sendable, Equatable {
         case "forget":
             parsed = .forget(directory: positionals[0], isAgreed: flags.contains("--yes"))
         case "status": parsed = .status(directory: positionals.first)
-        case "now": parsed = .now(directory: positionals.first)
+        case "now":
+            parsed = .now(
+                directory: positionals.first, sendsLargeFiles: flags.contains("--large-files"))
         case "dismiss": parsed = .dismiss(directory: positionals[0])
         case "repair":
             parsed = .repair(

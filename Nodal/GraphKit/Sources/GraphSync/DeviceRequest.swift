@@ -353,6 +353,9 @@ public actor DeviceRequest {
                     do { _ = try store.blobs.isIntact(file) } catch { waiting.problem = describe(error) }
                 }
             }
+            if case .retireThis = kind, waiting.problem == nil {
+                waiting.problem = try await store.obstacleToSending(state)
+            }
         }
         return waiting
     }

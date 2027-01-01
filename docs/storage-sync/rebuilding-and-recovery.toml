@@ -1397,6 +1397,14 @@ ge = "-"
 
 [[rule]]
 section = "moving-a-graph"
+text = "deletes `meta.send_anywhere`"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#aMoveEndsThePermission",
+]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
 text = "drops requests to retire or rejoin, which were made for the old bucket;"
 ge = "-"
 app = [
@@ -1440,7 +1448,7 @@ app = [
 
 [[rule]]
 section = "moving-a-graph"
-text = "If something can't be sent, read or found, or the bucket can't be reached, it names what may be lost"
+text = "If something can't be sent for another reason than a wait for Wi-Fi, or can't be read or found, or the bucket can't be reached, it names what may be lost"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#losses",
   "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#outOfReach",
@@ -1451,6 +1459,50 @@ ge = "-"
 section = "moving-a-graph"
 text = "the user can go on at their own risk"
 app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#mergesWithoutALook"]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "**A file that is here needn't be in the old bucket first,** since it goes to the new one."
+formal = ["lean/Files.lean#no_file_left_behind"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#aFilmKeepsNothingBehind",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#saysOnceThatAFilmWaits",
+]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "It is complete only when every file that this device lacked is fetched or known to be missing."
+formal = ["lean/Files.lean#no_file_left_behind"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#aFilmKeepsNothingBehind",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#aFilmHidesNoFailure",
+]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "That includes large files that only the old bucket has: they are downloads that somebody asked for, so they don't wait for Wi-Fi."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#aFilmKeepsNothingBehind",
+]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "The report names in one line how many files of what size go to the new bucket once the device is on Wi-Fi, and that this device may have the only copy until then."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#aFilmKeepsNothingBehind",
+]
+ge = "-"
+
+[[rule]]
+section = "moving-a-graph"
+text = "the question before a move or a merge also says that all files above 20 MB go to the new place and wait for Wi-Fi there, if this device has one and its connection isn't known to be Wi-Fi or a cable"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#saysOnceThatAFilmWaits",
+]
 ge = "-"
 
 [[rule]]

@@ -46,7 +46,7 @@ enum SyncIndicator: CaseIterable {
         case nil where state.isRebuilding: .active
         case nil where !state.isSynced: .onlyHere
         case nil where state.work != nil: .active
-        case nil: state.missing == 0 ? .upToDate : .waits
+        case nil: state.missing == 0 && state.activity.held == nil ? .upToDate : .waits
         }
     }
 
@@ -87,8 +87,6 @@ extension SyncSettings {
 }
 
 extension EngineActivity {
-    static let whatIsMobileData = "A hotspot and Low Data Mode count as mobile data."
-
     struct Row: Identifiable, Equatable {
         var id: String
         var title: String
@@ -114,6 +112,30 @@ extension EngineActivity {
             if files.all == 1, !large.isEmpty { return large }
             return [Row(id: verb, title: "\(verb) files", progress: "\(files.done) of \(files.all)")] + large
         } + [waiting].compactMap(\.self)
+    }
+}
+
+/// Large files that wait for Wi-Fi before they are sent, which the user can send anyway.
+struct LargeFilesSection: View {
+    let settings: SyncSettings
+
+    var body: some View {
+        if let held = settings.status.state?.activity.held {
+            Section {
+                Button("Send over mobile data (\(held.shownSize))") { settings.sendLargeFiles() }
+            } footer: {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("""
+                        Files above 20 MB are sent only on Wi-Fi, together with the changes that name them. \
+                        \(EngineActivity.Held.whatAnImportDoes) \(EngineActivity.whatIsMobileData) Large files \
+                        that you add later wait again.
+                        """)
+                    if let problem = settings.sendingProblem {
+                        Text(problem).foregroundStyle(.red).textSelection(.enabled)
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -191,6 +213,7 @@ private struct SyncDetails: View {
                     }
                 }
             }
+            LargeFilesSection(settings: settings)
             Section {
                 if let lastLook = settings.status.state?.lastLook {
                     TimelineView(.everyMinute) { _ in

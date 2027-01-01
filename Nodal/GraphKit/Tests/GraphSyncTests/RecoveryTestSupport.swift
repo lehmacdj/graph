@@ -42,6 +42,8 @@ struct World: Sendable {
     let betweenTries = Shared(Duration.milliseconds(10))
     /// For which files the device's own backup leaves out. Set it before there is a machine.
     var setBackupMark = ContentStore.backupMarkOfIPhone
+    /// For the engines of all devices. Set it before there is a machine.
+    var changeEngine: @Sendable (inout EngineOptions) -> Void = { _ in }
 
     init() {
         for bucket in [old, new] {
@@ -202,7 +204,10 @@ actor Machine: GraphEntry {
         let device = try await TestDevice(
             world.bucket(entry.remote.remote), world.clock, at: store.directory,
             graph: entry.graph, remote: entry.remote.remote, keys: world.keys,
-            change: { [current] in $0.isStopped = { current.value?.isStopped ?? true } },
+            change: { [current, world] in
+                $0.isStopped = { current.value?.isStopped ?? true }
+                world.changeEngine(&$0)
+            },
             ofStore: { [world] in
                 $0.betweenTries = world.options.betweenTries
                 $0.setBackupMark = world.setBackupMark

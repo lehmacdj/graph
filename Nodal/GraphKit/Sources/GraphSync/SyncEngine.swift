@@ -111,6 +111,8 @@ public actor SyncEngine {
     static let longestGap = Duration.seconds(1_800)
     /// launchd ends a service 20 seconds after it asked it to stop.
     static let longestLastUpload = Duration.seconds(15)
+    /// How long `completeCycle` waits until the system has told how the device is connected.
+    static let longestWaitForConditions = Duration.seconds(1)
 
     /// Nil when a discovery is due.
     private var nextDiscovery: ContinuousClock.Instant?
@@ -125,7 +127,8 @@ public actor SyncEngine {
     private var askedLook: Int64?
     private let activity: ActivityReport
     private var isDiskFull = false
-    /// See `BlobTransfers.conditionsChanged`. Until the system has told, as without a connection.
+    /// See `conditionsChanged` of `BlobTransfers` and `FileUploads`. Until the system has told, as
+    /// without a connection.
     private var conditions: DeviceConditions
 
     /// What there was to send at one moment. A file that is done can make a change
@@ -351,6 +354,7 @@ public actor SyncEngine {
             if let parts {
                 try await store.removeMissingFiles(await parts.files.takeArrived())
                 try await sync(parts, occasion, &cycle)
+                try await endSendingAnywhere(parts)
                 state = try await store.syncState()
                 problems[.files] = await filesToTry(state, parts) + parts.files.errors
                 problems[.downloads] = await parts.transfers.problem.map { [$0] }
@@ -461,8 +465,9 @@ public actor SyncEngine {
             // id that it had, or an earlier engine's with the same connection.
             try await store.forgetListings()
             let discovery = Discovery(remote: remote, store: store, options: options)
-            let files = FileUploads(remote: remote, store: store, options: options) {
-                [cycleSignals, fileSignals] in
+            let files = FileUploads(
+                remote: remote, store: store, options: options, conditions: conditions
+            ) { [cycleSignals, fileSignals] in
                 cycleSignals.continuation.yield()
                 fileSignals.continuation.yield()
             }
@@ -670,6 +675,17 @@ public actor SyncEngine {
         }
     }
 
+    /// What the user let go over any connection is sent, so that later files wait for Wi-Fi again.
+    private func endSendingAnywhere(_ parts: Parts) async throws {
+        guard let last = try await store.sendingAnywhere(),
+            try await store.syncState().repair == nil,
+            try await store.unsentCount(through: last, except: await parts.uploader.heldBack) == 0
+        else { return }
+        // No change waits for these.
+        let returned = try await store.returnedFiles()
+        if await returned.isSubset(of: parts.files.blocked) { try await store.endSendingAnywhere(last) }
+    }
+
     private func findFilesToRepair(_ parts: Parts) async throws {
         isReceiving = true
         defer { isReceiving = false }
@@ -700,6 +716,8 @@ public actor SyncEngine {
             let isRepair = state.repair == .reading
             if isRepair {
                 try await parts.repair.beginAgain()
+                // What was the rest of an earlier repair isn't that of this one.
+                activity.filesChanged()
                 await parts.uploader.forgetFailures()
             }
             let report = try await parts.discovery.run(isRepair: isRepair)
@@ -918,6 +936,7 @@ public actor SyncEngine {
         -> (files: FileUploads, isBusy: Bool, next: ContinuousClock.Instant?)?
     {
         guard let files = try await filesToServe() else { return nil }
+        try await files.release()
         let (isBusy, next) = await files.startDue()
         // A cycle can have found that meanwhile, and ended what ran before.
         if try await filesToServe() != nil { return (files, isBusy, next) }
@@ -954,6 +973,8 @@ public actor SyncEngine {
     ///
     /// Throws `CancellationError` if it is cancelled.
     public func completeCycle(_ occasion: Occasion = .now) async throws -> Cycle {
+        let following = await followConditions()
+        defer { following?.cancel() }
         // If it can't be read, the cycle says why.
         let newest = try? await store.syncState().newestChange
         // Without a failure, a few do all, since each does what is known.
@@ -1006,10 +1027,34 @@ public actor SyncEngine {
         let state = try await store.syncState()
         // The next call serves a request that came meanwhile, and the user sees it.
         if state.isRejoinRequested || state.isRepairNew || options.isStopped() { return false }
-        if state.repair != nil { return true }
         // Each of these has a notice.
         let refused = await parts?.uploader.heldBack ?? []
-        return try await store.unsentCount(through: newest, except: refused) > 0
+        if state.repair != nil {
+            return try await parts?.repair.onlyWaitsForWiFi(heldBack: refused) != true
+        }
+        // The status says of these that they wait for Wi-Fi.
+        let held = await parts?.files.changesHeld ?? []
+        return try await store.unsentCount(through: newest, except: refused.union(held)) > 0
+    }
+
+    /// Goes by how the device is connected until the task is cancelled.
+    /// - Returns: once the system has told that, or hasn't for a while.
+    private func followConditions() async -> Task<Void, Never>? {
+        guard let conditions = options.conditions else { return nil }
+        let (answers, answer) = AsyncStream.makeStream(of: Void.self)
+        let following = Task {
+            for await now in conditions() {
+                await conditionsChanged(now)
+                answer.yield()
+            }
+        }
+        let limit = Task { [options] in
+            try? await options.sleep(Self.longestWaitForConditions)
+            answer.finish()
+        }
+        for await _ in answers { break }
+        limit.cancel()
+        return following
     }
 
     // MARK: Running
@@ -1055,6 +1100,7 @@ public actor SyncEngine {
                     let waiting = try? await parts?.transfers.waiting
                     return EngineActivity(
                         sending: await parts?.files.activity, receiving: await parts?.transfers.activity,
+                        held: try? await self.whatIsHeld(),
                         waitingForWiFi: waiting?.forWiFi, waitingForPower: waiting?.forPower)
                 }
             }
@@ -1069,11 +1115,22 @@ public actor SyncEngine {
         await parts?.files.stop()
     }
 
+    private func whatIsHeld() async throws -> EngineActivity.Held? {
+        guard let parts, var held = await parts.files.activityOfHeld else { return nil }
+        if try await store.syncState().repair == .sending {
+            held.isRestOfRepair = try await parts.repair.onlyWaitsForWiFi(
+                heldBack: await parts.uploader.heldBack)
+        }
+        return held
+    }
+
     private func conditionsChanged(_ conditions: DeviceConditions) async {
         self.conditions = conditions
         await parts?.transfers.conditionsChanged(conditions)
+        await parts?.files.conditionsChanged(conditions)
         activity.filesChanged()
         wantSignals.continuation.yield()
+        fileSignals.continuation.yield()
     }
 
     /// Makes the next cycle one of this occasion. A flush doesn't wait for a

@@ -60,7 +60,8 @@ actor BucketRepair {
         var search: Search
         if let known = self.search { search = known } else { search = try await compareFiles() }
         while !search.isAtEnd {
-            let room = mostFiles - (await files.countOfRepair)
+            // Those that wait for Wi-Fi can wait for days, and the others go on.
+            let room = mostFiles - (await files.countOfRepair) + (await files.countOfRepairHeld)
             if room <= 0 { break }
             let some = try await store.lackingFiles(after: search.last, limit: room)
             // A change that waits for one may have had it uploaded already.
@@ -112,7 +113,18 @@ actor BucketRepair {
     /// Whether everything is sent that can be.
     /// - Parameter heldBack: the changes that can't be, each with a notice.
     func isDone(heldBack: Set<Int64>) async throws -> Bool {
-        guard let search, search.isAtEnd, await files.countOfRepair == 0 else { return false }
+        try await isDone(but: 0, heldBack: heldBack)
+    }
+
+    /// Whether only large files that wait for Wi-Fi are left, and the changes that name them.
+    func onlyWaitsForWiFi(heldBack: Set<Int64>) async throws -> Bool {
+        let (count, changes) = (await files.countOfRepairHeld, await files.changesHeld)
+        if count == 0, changes.isEmpty { return false }
+        return try await isDone(but: count, heldBack: heldBack.union(changes))
+    }
+
+    private func isDone(but filesLeft: Int, heldBack: Set<Int64>) async throws -> Bool {
+        guard let search, search.isAtEnd, await files.countOfRepair == filesLeft else { return false }
         return try await store.unsentCount(through: search.newest, except: heldBack) == 0
     }
 

@@ -104,7 +104,7 @@ extension GraphActions {
     private func retire() async throws -> String? {
         do {
             let outcome = try await request(
-                .retireThis(isForced: false), patience: context.patience, offersForce: false)
+                .retireThis(isForced: false), patience: context.patience, isForRemoval: true)
             if case .retiredThis(let left) = outcome, left.check != .byAnother { return nil }
             return "Another device or another program retired this one meanwhile"
         } catch DeviceRequestError.notSent(_, _, _, _, let reason) {
@@ -129,7 +129,7 @@ extension GraphActions {
     private func retireAnyway() async {
         do {
             _ = try await request(
-                .retireThis(isForced: true), patience: min(context.patience, .seconds(20)), offersForce: false)
+                .retireThis(isForced: true), patience: min(context.patience, .seconds(20)), isForRemoval: true)
         } catch {
             progress("This device couldn't be retired: \(describe(error))")
         }

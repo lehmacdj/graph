@@ -72,6 +72,7 @@ public enum GraphStatus {
         let isServiceMissing = problems.contains { $0.code == "sync-service-not-running" }
         if state.mode == .synced { say(short.line(problems)) }
         if let awaited = short.whatIsAwaited(advice: .ge) { say(awaited) }
+        if short.activity.held != nil { say(EngineActivity.Held.advice(store.directory)) }
         if let place { say(place) }
         for problem in problems {
             // The line about the engine says that, and this is what says more.

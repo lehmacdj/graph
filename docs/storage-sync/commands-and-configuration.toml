@@ -1026,6 +1026,24 @@ ge = "-"
 
 [[rule]]
 section = "settings-in-the-app"
+text = "are a line of the status, such as \"3 changes wait for Wi-Fi because of 1 large file (340 MB)\", and the symbol is grey."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#saysWhatGoesOnInOneLine",
+  "Nodal/NodalTests/GraphSyncStatusTests.swift#hasASymbolForEachState",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "A file that was added seconds before goes too, and can be missing in that size."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#theUserLetsThemGo",
+]
+ge = "-"
+gap = "The test sees that what is there goes up, not that the size lacks it."
+
+[[rule]]
+section = "settings-in-the-app"
 text = "It covers replaced versions too"
 ge = "-"
 app = [
@@ -1047,6 +1065,40 @@ section = "settings-in-the-app"
 text = "`ge sync all-files` only says that they wait."
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#allFilesThatWait",
+]
+ge = "-"
+
+[[rule]]
+section = "ge-sync"
+text = "say so at once, and how to send them (`waiting-for-wifi`)"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#whoeverWaitsLearnsWhy",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#saysThatLargeFilesWait",
+]
+ge = "-"
+
+[[rule]]
+section = "ge-sync"
+text = "A command gives the same warning only once, and an error at its end refers to it."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#saysOnceThatAFilmWaits",
+]
+ge = "-"
+
+[[rule]]
+section = "ge-sync"
+text = "It says so before the look, since the permission stays if the look fails."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#looksNow",
+]
+ge = "-"
+
+[[rule]]
+section = "ge-sync"
+text = "With `--large-files`, it also lets the files above 20 MB that are here go up over any connection"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#looksNow",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#theUserLetsThemGo",
 ]
 ge = "-"
 

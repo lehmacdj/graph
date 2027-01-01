@@ -51,6 +51,9 @@ func temporaryDirectory() -> URL {
             == Invocation(command: .status(directory: nil), configPath: "/c.json",
                           skipLaunchctl: true))
         #expect(try Invocation.parse(["status", "g"]).command == .status(directory: "g"))
+        #expect(try Invocation.parse(["now", "g"]).command == .now(directory: "g"))
+        #expect(try Invocation.parse(["now", "--large-files"]).command
+            == .now(directory: nil, sendsLargeFiles: true))
         #expect(try Invocation.parse(["add", "~/Graphs/main"] + remoteWords).command
             == .add(directory: "~/Graphs/main", remote: remote))
         #expect(try Invocation.parse(["add", "g"]).command == .add(directory: "g", remote: nil))

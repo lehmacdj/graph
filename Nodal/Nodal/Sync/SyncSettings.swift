@@ -69,6 +69,8 @@ final class SyncSettings: Identifiable {
     /// Why the last one that the user asked for couldn't be done.
     private(set) var lookProblem: String?
     @ObservationIgnored private var lastReturn: ContinuousClock.Instant?
+    /// Why the large files that wait for Wi-Fi couldn't be let go.
+    private(set) var sendingProblem: String?
 
     init(
         store: LogStore, context: ServiceContext = .app,
@@ -238,6 +240,19 @@ final class SyncSettings: Identifiable {
     func stopLooking() {
         look?.cancel()
         (look, lookProblem) = (nil, nil)
+    }
+
+    /// The large files that wait for Wi-Fi go up over any connection.
+    @discardableResult
+    func sendLargeFiles() -> Task<Void, Never> {
+        sendingProblem = nil
+        return Task { [store] in
+            do {
+                try await store.sendAnywhere()
+            } catch {
+                sendingProblem = adapted(describe(error))
+            }
+        }
     }
 
     // MARK: Actions

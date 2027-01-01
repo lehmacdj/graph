@@ -192,6 +192,9 @@ import UIKit
         #expect(indicator { $0.notices = ["applied after update: x"] } == .upToDate)
         #expect(indicator { ($0.notices, $0.unsent) = (["applied after update: x"], 1) } == .active)
         #expect(indicator { $0.notices = ["file missing: x"] } == .needsHelp)
+        let held = EngineActivity.Held(changes: 1, files: 1, size: 340_000_000)
+        #expect(indicator { ($0.unsent, $0.activity.held) = (1, held) } == .waits)
+        #expect(indicator { ($0.unsent, $0.activity.held) = (2, held) } == .active)
 
         #expect(Set(SyncIndicator.allCases.map(\.symbol)).count == SyncIndicator.allCases.count)
         for indicator in SyncIndicator.allCases {

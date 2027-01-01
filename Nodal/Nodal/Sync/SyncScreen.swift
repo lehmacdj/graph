@@ -48,6 +48,7 @@ struct SyncScreen: View {
                     #endif
                     if details.isSynced {
                         DevicesSection(settings: settings, details: details)
+                        LargeFilesSection(settings: settings)
                         FilesSection(settings: settings, details: details)
                         KeysSection(settings: settings, details: details, code: $enteredCode) {
                             showsKeyCode = true

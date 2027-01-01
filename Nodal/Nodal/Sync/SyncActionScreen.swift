@@ -38,6 +38,7 @@ struct SyncActionScreen: View {
                         }
                     }
                     Section { state }
+                    if action.phase == .running { LargeFilesSection(settings: settings) }
                 }
                 if action.offersKeyCode, action.phase == .done {
                     Section {

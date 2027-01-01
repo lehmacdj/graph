@@ -33,7 +33,7 @@ extension LogStore {
             guard try !tables.isRetired(try tables.deviceID()) else {
                 throw LogStoreError.retiredDevice
             }
-            try tables.setSyncState(SyncStateKey.repair, RepairStage.reading.rawValue)
+            try tables.askForRepair()
             try tables.dropSyncState(SyncStateKey.repairReport)
         }
         announceChange()
@@ -394,6 +394,12 @@ extension LogTables {
             .repairAgain,
         ] { try dropNotices(kind) }
         try setRemote(SyncStateKey.remote, remote)
+        try askForRepair()
+    }
+
+    func askForRepair() throws {
+        // What the user let go over any connection was less than all that a repair can send.
+        try db.run("DELETE FROM meta WHERE key = 'send_anywhere'")
         try setSyncState(SyncStateKey.repair, RepairStage.reading.rawValue)
     }
 }

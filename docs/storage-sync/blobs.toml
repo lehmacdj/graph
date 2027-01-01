@@ -616,6 +616,161 @@ ge = "-"
 
 [[rule]]
 section = "blobs-the-remote-lacks"
+text = "On mobile data, the engine uploads no file above 20 MB (20,000,000 bytes of content), and the user can send those that wait all the same."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#waitsWithItsChange",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#theUserLetsThemGo",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "Changes wait with their files,** as with any file that isn't uploaded yet."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#waitsWithItsChange",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "Other changes go on, later ones of the same node included."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#waitsWithItsChange",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#laterEditsOfTheNodeGo",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "A file on its way is cut short** when the connection becomes one of these, and begins anew on Wi-Fi"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#stopsAndGoesOnByItself",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "The engine goes on by itself when the system says that the connection has changed. [AGENT CHOICE: large-uploads-wait]"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#stopsAndGoesOnByItself",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "seals the file only once it may go."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#waitsWithItsChange",
+]
+ge = "-"
+gap = "The test sees that the bucket is asked once and gets no upload, not that nothing is sealed."
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "If the bucket has it, nothing waits."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#theBucketHasItAlready",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "Until it is known how the device is connected,** these files wait too."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#unknownConnection",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "A `file:` bucket** needs no connection, so nothing waits there."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#aFolderAsTheBucket",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "It gives the number of the changes, and the number and the size of the files, also while it isn't known how the device is connected."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#stopsAndGoesOnByItself",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#anImportWaitsAsAWhole",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#saysWhatGoesOnInOneLine",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "It is the number of the newest change at that moment, and lets go every file that a change up to this number names"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#theUserLetsThemGo",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#allowedAgainMeanwhile",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "So a permission that is given once the repair or the move is asked for covers all that it sends, also what it finds only later."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#repair",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#aRepairFindsFilesAfterwards",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "So it covers neither a later film nor a later repair."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#theUserLetsThemGo",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#repair",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#aLaterRepairWaits",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "Whoever asks for a repair, a move, a merge or a switch to synced deletes it"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#aLaterRepairWaits",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#aMoveEndsThePermission",
+]
+ge = "-"
+gap = "A merge and a switch to synced use the same function as a move and aren't tried."
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "A rebuild in place keeps it, since the changes keep their numbers."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#aRebuildInPlaceKeepsThePermission",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "A graph that is rebuilt into another directory has none, since its changes have other numbers, and the permission could let go what nobody was asked about."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#aRebuiltGraphHasNoPermission",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "It deletes only the number that it read, so a permission that is given again meanwhile stays."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#allowedAgainMeanwhile",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "A repair goes on with the other files,** and ends only once these are sent."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#repair",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
 text = "Once three blobs have failed since the last one got there, for reasons that aren't about one blob, no further blob begins until a pause is over, or a segment was sent."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#failuresBetweenFilesThatGetThere",
@@ -1055,7 +1210,7 @@ gap = "The tests say how the device is connected. What the system says of a real
 
 [[rule]]
 section = "wants-and-pins"
-text = "What a client wants, label texts included, and everything else that the engine sends and receives uses any connection."
+text = "What a client wants, label texts included, and everything else that the engine receives uses any connection."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#onlyWhatAClientAsksForComes",
   "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#stoppedLargeFileIsOpened",

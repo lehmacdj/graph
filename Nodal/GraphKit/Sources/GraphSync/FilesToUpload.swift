@@ -33,8 +33,12 @@ struct FilesToUpload {
         /// The number of its last failure among those of all files. Whatever has failed goes behind
         /// the others, so that files which always fail don't keep them from their turn.
         var lastFailure = 0
+        /// Whether it waits for a connection that isn't metered.
+        var isHeld = false
 
-        var isWaiting: Bool { outcome == nil && upload == nil }
+        /// Whether nothing happens with it, although it isn't settled.
+        var isIdle: Bool { outcome == nil && upload == nil }
+        var isWaiting: Bool { isIdle && !isHeld }
         var isLarge: Bool { size > FileUploads.largeSize }
 
         enum Outcome {
@@ -78,6 +82,9 @@ struct FilesToUpload {
     /// Those that were settled since somebody began to count.
     var done = Total()
     private(set) var inFlight: Set<ContentHash> = []
+    /// Those that wait for a connection that isn't metered. They count as `left` too.
+    private(set) var held: Set<ContentHash> = []
+    private(set) var totalOfHeld = Total()
     /// Why files failed, each with the first change that names it. A failure stays until the
     /// file is settled, also while it is tried again.
     private(set) var failures: [ContentHash: (first: Int64, failure: File.Failure)] = [:]
@@ -108,6 +115,10 @@ struct FilesToUpload {
                 if let newValue, newValue.outcome != nil { done += newValue }
             }
             if let newValue, newValue.outcome == nil { left += newValue }
+            func isHeld(_ file: File) -> Bool { file.isHeld && file.outcome == nil }
+            if let old, isHeld(old) { totalOfHeld -= old }
+            if let newValue, isHeld(newValue) { totalOfHeld += newValue }
+            keep(\.held, isHeld)
             keep(\.inFlight) { $0.upload != nil }
             keep(\.ofRepair, \.isOfRepair)
             keep(\.unneeded) { $0.outcome != nil && $0.changes.isEmpty }

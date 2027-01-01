@@ -759,6 +759,21 @@ struct Statuses: Sendable {
         try await expectWhole([a, b])
     }
 
+    /// What isn't sent waits for Wi-Fi, which whoever waits for it learns at once. Without sending,
+    /// nothing is in the way.
+    @Test func saysThatLargeFilesWait() async throws {
+        let (a, _) = try await pair()
+        try await a.addFile(3)
+        try await a.store.setActivity(
+            .init(held: .init(changes: 1, files: 1, size: 340_000_000)))
+        let request = try await DeviceRequest.begin(.retireThis(isForced: false), a.store, entry: a)
+        guard case .waiting(let waiting) = try await request.advance() else { throw Stopped() }
+        #expect(waiting.problem == EngineActivity.Held.advice(a.store.directory))
+        let forced = try await DeviceRequest.begin(.retireThis(isForced: true), a.store, entry: a)
+        guard case .waiting(let other) = try await forced.advance() else { throw Stopped() }
+        #expect(other.problem == nil)
+    }
+
     /// The command is killed after the listing. The next one doesn't go by that.
     @Test func stopAfterTheListing() async throws {
         var (a, b) = try await pair()

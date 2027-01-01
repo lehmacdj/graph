@@ -16,6 +16,8 @@ public struct EngineOptions: Sendable {
     public var fetchesInFlight = RemoteGraph.fetchesInFlight
     /// How many files are uploaded at once.
     public var filesInFlight = 4
+    /// The size in bytes of the largest file that is uploaded over any connection.
+    public var largestUnaskedUpload = Int64(LogStore.largestUnaskedFile)
     /// How many files that the bucket lacks a repair takes at once.
     public var filesOfRepair = 1_000
     /// Whether the graph's entry is paused or has a recovery's mark at this moment

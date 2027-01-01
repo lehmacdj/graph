@@ -46,7 +46,8 @@ actor LogGraphRepository: GraphRepository, NodeUpdatesSource {
     private var askedTexts: Set<ContentHash> = []
 
     init(
-        store: LogStore, configuration: ConfigurationFile = .app, automaticDownloadLimit: UInt64 = 20_000_000
+        store: LogStore, configuration: ConfigurationFile = .app,
+        automaticDownloadLimit: UInt64 = LogStore.largestUnaskedFile
     ) async {
         self.store = store
         self.automaticDownloadLimit = automaticDownloadLimit

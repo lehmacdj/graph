@@ -26,8 +26,10 @@ struct SyncCommands {
         case .join(let directory, let graph, let remote):
             try await join(directory, graph: graph, remote: remote)
         case .status(let directory): return try await status(directory)
-        case .now(let directory?): try await actions(directory).look()
-        case .now(nil): return try await lookIntoAll()
+        case .now(let directory?, let sendsLargeFiles):
+            try await actions(directory).look(sendsLargeFiles: sendsLargeFiles)
+        case .now(nil, let sendsLargeFiles):
+            return try await lookIntoAll(sendsLargeFiles: sendsLargeFiles)
         case .dismiss(let directory): try await actions(directory).dismissNotices()
         case .repair(let directory, let remote, let isAgreed):
             try await actions(directory).repair(remote, isAgreed: isAgreed)
@@ -195,7 +197,7 @@ struct SyncCommands {
     // MARK: Looking
 
     /// All look at once. One that can't, or whose database isn't free, doesn't keep the others from it.
-    private func lookIntoAll() async throws -> Int32 {
+    private func lookIntoAll(sendsLargeFiles: Bool) async throws -> Int32 {
         let configuration = try context.configuration.load()
         let graphs = configuration.directories
         if graphs.isEmpty { say(Self.noGraphs) }
@@ -209,7 +211,7 @@ struct SyncCommands {
                     group.addTask {
                         do {
                             try configuration.graph(directory: path).map(checkGraph(of:))
-                            try await commands.actions(path).look()
+                            try await commands.actions(path).look(sendsLargeFiles: sendsLargeFiles)
                             return 0
                         } catch where !Task.isCancelled {
                             commands.context.errorOutput("\(path): \(describe(error))")

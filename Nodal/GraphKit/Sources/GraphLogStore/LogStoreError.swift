@@ -178,8 +178,11 @@ public enum LogStoreError: Error, Equatable, CustomStringConvertible, LocalizedE
     }
 
     package static func size(_ bytes: Int64) -> String {
-        bytes.formatted(.byteCount(style: .file))
+        bytes.formatted(.byteCount(style: .file).locale(english))
     }
+
+    /// The texts are in English wherever the user is, so their numbers are too.
+    static let english = Locale(identifier: "en_US")
 
     public var errorDescription: String? { description }
 }

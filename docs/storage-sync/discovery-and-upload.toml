@@ -944,6 +944,16 @@ ge = "-"
 
 [[rule]]
 section = "upload"
+text = "Nor are large files that wait for Wi-Fi, with what waits for them, whether the system calls the connection metered or hasn't said how the device is connected."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#waitsWithItsChange",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#unknownConnection",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#repair",
+]
+ge = "-"
+
+[[rule]]
+section = "upload"
 text = "high enough that a large repair never reaches it"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/CompleteCycleTests.swift#repairsMoreFilesThanTheBound",

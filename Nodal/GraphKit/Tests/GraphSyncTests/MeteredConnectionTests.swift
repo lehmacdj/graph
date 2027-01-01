@@ -491,21 +491,20 @@ private extension BlobTransfers {
     /// An app that is opened without a connection, and then gets mobile data in Low Power Mode, then
     /// Wi-Fi, and then a charger. That alone wakes the engine, whose next discovery is far away.
     @Test(.timeLimit(.minutes(5))) func goesOnByItself() async throws {
-        let (conditions, condition) = AsyncStream.makeStream(of: DeviceConditions.self)
+        let conditions = TestConditions(.init(isMetered: nil))
         let (a, b, hashes) = try await devices(Self.small(1...3)) {
             $0.now = { .now }
             $0.sleep = { try await Task.sleep(for: $0) }
-            $0.conditions = { conditions }
+            $0.conditions = conditions.follow
         }
         let store = b.store
         try await store.keepAllFiles(true)
-        condition.yield(.init(isMetered: nil))
         let engine = Task { await b.engine.run() }
         defer { engine.cancel() }
         try await eventually { try await store.syncState().lastLook != nil }
         #expect(try await store.activity().waiting == nil)
         #expect(asked.value == [])
-        condition.yield(.init(isMetered: true, savesPower: true))
+        conditions.set(.init(isMetered: true, savesPower: true))
         try await eventually { try await store.activity().waitingForWiFi == 3 }
         #expect(asked.value == [])
         let state = try await GraphSyncState(of: store, nil)
@@ -521,10 +520,10 @@ private extension BlobTransfers {
         #expect(try await remote().has(content.hash!))
         #expect(asked.value == [])
 
-        condition.yield(.init(isMetered: false, savesPower: true))
+        conditions.set(.init(isMetered: false, savesPower: true))
         try await eventually { try await store.activity() == EngineActivity(waitingForPower: 3) }
         #expect(asked.value == [])
-        condition.yield(.init(isMetered: false))
+        conditions.set(.init(isMetered: false))
         try await eventually { hashes.allSatisfy(store.blobs.contains) }
         try await eventually { try await store.activity().isEmpty }
         #expect(asked.value.sorted() == hashes.map(key).sorted())

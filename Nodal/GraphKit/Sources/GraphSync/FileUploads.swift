@@ -38,6 +38,10 @@ actor FileUploads {
     /// The last change that the uploader knew when it last looked for what to send.
     private var newestChange: Int64 = 0
     private var brake = Brake()
+    /// See `conditionsChanged`.
+    private var conditions: DeviceConditions
+    /// Those in flight that were cut short to wait for another connection.
+    private var cut: Set<ContentHash> = []
 
     /// While the bucket takes no files, not each of them is tried: that would read, seal and send
     /// all of them again and again.
@@ -79,15 +83,70 @@ actor FileUploads {
         }
     }
 
+    /// - Parameter conditions: see `conditionsChanged`.
     init(
         remote: RemoteGraph, store: LogStore, options: EngineOptions,
+        conditions: DeviceConditions = DeviceConditions(isMetered: false),
         onProgress: @escaping @Sendable () -> Void = {}
     ) {
         self.remote = remote
         self.store = store
         self.options = options
+        self.conditions = conditions
         self.onProgress = onProgress
     }
+
+    // MARK: Waiting for Wi-Fi
+
+    /// Large files wait while the connection is metered or nobody knows how the device is connected,
+    /// unless the user lets them go. What goes up over a connection that becomes metered is cut
+    /// short. If there is no connection any more, the request fails by itself.
+    func conditionsChanged(_ conditions: DeviceConditions) async {
+        self.conditions = conditions
+        let permission = try? await store.sendingAnywhere()
+        if self.conditions.isMetered == true {
+            for hash in files.inFlight where mustWait(files[hash]!, permission) {
+                cut.insert(hash)
+                files[hash]!.isHeld = true
+                files[hash]!.upload?.cancel()
+            }
+        }
+        release(permission)
+    }
+
+    /// The user may have let some go since.
+    func release() async throws {
+        if !files.held.isEmpty { release(try await store.sendingAnywhere()) }
+    }
+
+    private func release(_ permission: Int64?) {
+        for hash in files.held where !mustWait(files[hash]!, permission) {
+            files[hash]!.isHeld = false
+        }
+    }
+
+    /// - Parameter permission: that of `LogStore.sendingAnywhere`. It is also for files that no change
+    ///   waits for, since they were here before it or came back to a change from before it.
+    private func mustWait(_ file: File, _ permission: Int64?) -> Bool {
+        if conditions.isMetered == false || file.size <= options.largestUnaskedUpload { return false }
+        return permission.map { file.first > $0 && file.first != .max } ?? true
+    }
+
+    /// What waits for Wi-Fi. What is held otherwise is about to go.
+    var activityOfHeld: EngineActivity.Held? {
+        let total = files.totalOfHeld
+        if isStopped || conditions.isMetered == false || total.files == 0 { return nil }
+        return EngineActivity.Held(changes: changesHeld.count, files: total.files, size: total.bytes)
+    }
+
+    /// The changes that wait for a held file.
+    var changesHeld: Set<Int64> { files.held.reduce(into: []) { $0.formUnion(files[$1]!.changes) } }
+
+    /// How many held files the repair waits for.
+    var countOfRepairHeld: Int { files.held.count { files[$0]!.isOfRepair } }
+
+    /// The bucket lacks the file, and the connection isn't one for it.
+    private struct WaitsForWiFi: Error {}
 
     // MARK: For the uploader
 
@@ -132,7 +191,7 @@ actor FileUploads {
             var file = files[hash] ?? File(size: size(of: hash), first: change)
             file.changes.insert(change)
             file.first = min(file.first, change)
-            if isListed, file.isWaiting {
+            if isListed, file.isIdle {
                 try blobs.markAsInBucket(hash, true)
                 file.outcome = .inBucket
                 progress += 1
@@ -173,8 +232,7 @@ actor FileUploads {
         await cancelAll()
         for (hash, file) in files.all {
             var file = file
-            file.outcome = nil
-            file.isOfRepair = false
+            (file.outcome, file.isOfRepair, file.isHeld) = (nil, false, false)
             files[hash] = file.changes.isEmpty ? nil : file
         }
         missingOfRepair = []
@@ -263,7 +321,7 @@ actor FileUploads {
     func isUntried(namedIn text: String) -> Bool? {
         text.matches(of: /[0-9a-f]{64}/).lazy
             .compactMap { [files] in ContentHash(hex: String($0.output)).flatMap { files[$0] } }
-            .first.map { $0.outcome == nil && $0.failure == nil }
+            .first.map { $0.outcome == nil && $0.failure == nil && !$0.isHeld }
     }
 
     /// When the next file that failed is to be tried again. One that is due
@@ -321,9 +379,10 @@ actor FileUploads {
             sent += size.done
             if file.size > Self.smallSize { large.append(.init(hash: hash.hex, size: size)) }
         }
+        let (left, held) = (files.left, files.totalOfHeld)
         return EngineActivity.Files(
-            done: files.done.files, all: files.done.files + files.left.files,
-            size: .init(done: sent, all: files.done.bytes + files.left.bytes), large: large)
+            done: files.done.files, all: files.done.files + left.files - held.files,
+            size: .init(done: sent, all: files.done.bytes + left.bytes - held.bytes), large: large)
     }
 
     /// Begins with as many files as may be in flight. To be called again after
@@ -334,8 +393,11 @@ actor FileUploads {
     @discardableResult
     func startDue() -> (isBusy: Bool, next: ContinuousClock.Instant?) {
         guard !isStopped else { return (!files.inFlight.isEmpty, nil) }
-        // Between two large files, none is in flight. A file that can't be read may stay for ever.
-        if files.inFlight.isEmpty, files.left.files == blocked.count { files.done = .init() }
+        // Between two large files, none is in flight. A file that can't be read may stay for ever, and
+        // one that waits for Wi-Fi for days.
+        if files.inFlight.isEmpty, files.left.files - files.held.count == blocked.count {
+            files.done = .init()
+        }
         let now = options.now()
         while let next = nextToStart(at: now) { start(next) }
         return (!files.inFlight.isEmpty, nextRetry(after: now))
@@ -426,7 +488,12 @@ actor FileUploads {
                 result = .failure(error)
             }
             finish(hash, result, isExtra: isExtra)
-            if isExtra, case .success((_, isSent: false)) = result { tryOne() }
+            guard isExtra else { return }
+            switch result {
+            case .success((_, isSent: false)): tryOne()
+            case .failure(let error) where error is WaitsForWiFi: tryOne()
+            default: break
+            }
         }
     }
 
@@ -435,6 +502,7 @@ actor FileUploads {
         isExtra: Bool
     ) {
         let wasTry = brake.tries.remove(hash) != nil
+        let wasCut = cut.remove(hash) != nil
         guard var file = files[hash] else { return }
         defer {
             files[hash] = file
@@ -445,7 +513,7 @@ actor FileUploads {
         switch result {
         case .success((let outcome, let isSent)):
             (file.outcome, file.failure, file.retry) = (outcome, nil, nil)
-            file.failuresInARow = 0
+            (file.failuresInARow, file.isHeld) = (0, false)
             progress += 1
             if outcome == .inBucket { arrived.insert(hash) }
             // To find one there takes only the permission to read.
@@ -453,6 +521,13 @@ actor FileUploads {
                 brake = Brake()
                 if isExtra { retryNow(isBucketBack: true) }
             }
+        case .failure(let error) where wasCut || error is WaitsForWiFi:
+            // It may have become free to go since it was cut short. What failed before says nothing of
+            // why it waits now.
+            if !wasCut { file.isHeld = true }
+            // The repair looks for other files in its place.
+            if file.isOfRepair { progress += 1 }
+            (file.failure, file.failuresInARow, file.firstRetry) = (nil, 0, nil)
         case .failure(let error):
             // It was only stopped.
             if (try? rethrowCancellation(error)) == nil { return }
@@ -495,6 +570,7 @@ actor FileUploads {
             try await store.addUploadedBlob(tag(hash))
             return (.inBucket, false)
         }
+        if try await mustWait(hash) { throw WaitsForWiFi() }
         // The bucket can have lost it. A failure mustn't keep it from being sent.
         try? blobs.markAsInBucket(hash, false)
         var remote = remote
@@ -515,6 +591,12 @@ actor FileUploads {
         // with it, and the change must not go out as if nobody had the file.
         try await store.checkInPlace()
         return (.missing, false)
+    }
+
+    private func mustWait(_ hash: ContentHash) async throws -> Bool {
+        if size(of: hash) <= options.largestUnaskedUpload { return false }
+        let permission = try await store.sendingAnywhere()
+        return files[hash].map { mustWait($0, permission) } ?? false
     }
 
     private func failure(of hash: ContentHash, _ error: any Error) -> Failure {

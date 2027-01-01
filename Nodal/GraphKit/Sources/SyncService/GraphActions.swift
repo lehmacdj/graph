@@ -13,6 +13,7 @@ public struct GraphActions: Sendable {
     let context: ServiceContext
     let path: String
     let store: LogStore
+    private let warnings = Warnings()
     /// Asks for the credentials of a bucket that needs some and has none. False if it still
     /// has none.
     var askForCredentials: @Sendable (RemoteOptions) async throws -> Bool
@@ -29,7 +30,22 @@ public struct GraphActions: Sendable {
     // MARK: What the actions share
 
     func say(_ text: String) { context.output(text) }
-    private func warn(_ text: String) { context.errorOutput("warning: \(text)") }
+
+    /// Once for each text.
+    private func warn(_ text: String) {
+        if warnings.texts.withLock({ $0.insert(text).inserted }) { context.errorOutput("warning: \(text)") }
+    }
+
+    /// The reason in an error, which needn't repeat a warning.
+    private func reason(_ problem: String) -> String {
+        warnings.texts.withLock { $0.contains(problem) }
+            ? "the warning above says what is in the way" : problem
+    }
+
+    private final class Warnings: Sendable {
+        let texts = Mutex<Set<String>>([])
+    }
+
     /// Says how far it is, which the next one replaces.
     func progress(_ text: String) { (context.showProgress ?? context.output)(text) }
 
@@ -56,9 +72,10 @@ public struct GraphActions: Sendable {
     /// - Parameter work: what the engine does, for messages.
     /// - Parameter progress: what to show, or nil when the work is done.
     /// - Parameter showsProblems: false if what is recorded is about something else.
+    /// - Parameter sends: whether the work includes uploads, and so can wait for Wi-Fi.
     /// - Returns: false if no engine runs. Then this has said so.
     func waitForEngine(
-        _ work: String, showsProblems: Bool = true,
+        _ work: String, showsProblems: Bool = true, sends: Bool = false,
         progress: @escaping @Sendable (SyncState) async throws -> String?
     ) async throws -> Bool {
         let name = shellQuoted(path)
@@ -66,7 +83,7 @@ public struct GraphActions: Sendable {
             "\(work) goes on when the sync service runs, and "
                 + "\(shellCommand("ge sync status", name)) shows how far it is"
         ) { () -> EngineWait<Void> in
-            var (shown, problem) = ("", String?.none)
+            var shown = ""
             var last = ContinuousClock.now - .seconds(60)
             return try await LogStore.waitForEngine(of: store, patience: context.patience) {
                 let state = try await store.syncState()
@@ -75,15 +92,15 @@ public struct GraphActions: Sendable {
                     self.progress(text)
                     (shown, last) = (text, .now)
                 }
-                let now = showsProblems ? state.lastError : nil
-                if let now, now != problem { warn(now) }
-                problem = now
+                let problem = !showsProblems ? nil
+                    : sends ? try await store.obstacleToSending(state) : state.lastError
+                if let problem { warn(problem) }
                 return (.waiting(problem: problem), text)
             }
         }
         switch end {
         case .ended: return true
-        case .tooLong(let problem): throw ServiceError.stoppedWaiting(problem: problem)
+        case .tooLong(let problem): throw ServiceError.stoppedWaiting(problem: reason(problem))
         case .noEngine:
             let entry = try context.configuration.load().graph(directory: path)
             if let entry, entry.graph.isStopped {
@@ -422,7 +439,7 @@ public struct GraphActions: Sendable {
         var hasWarned = false
         defer { if !hasWarned { warnOfLosses(since: configuration) } }
         let origin = try await leave(
-            isAgreed: isAgreed,
+            for: remote, isAgreed: isAgreed,
             question: { state in
                 let now = state.mode == .local ? "isn't synced"
                     : state.isFirstSyncPending ? "hasn't been synced yet"
@@ -481,7 +498,7 @@ public struct GraphActions: Sendable {
         try await requireCredentials(new)
         let graph = try await store.syncState().graph
         let origin = try await leave(
-            isAgreed: isAgreed, prompt: warning.map { _ in "Go on without that? [y/N] " },
+            for: new, isAgreed: isAgreed, prompt: warning.map { _ in "Go on without that? [y/N] " },
             question: { state in
                 warning ?? """
                 \(path) syncs with \(state.remote.map { "\($0)" } ?? "a bucket that it doesn't name"). \
@@ -511,7 +528,7 @@ public struct GraphActions: Sendable {
     /// - Parameter question: what the step does, with both buckets.
     /// - Returns: the request.
     private func leave(
-        isAgreed: Bool, prompt: String? = nil,
+        for new: RemoteOptions, isAgreed: Bool, prompt: String? = nil,
         question: (SyncState) -> String,
         plan: @escaping @Sendable (GraphRecovery) async throws -> GraphRecovery.Plan
     ) async throws -> GraphOrigin {
@@ -527,8 +544,11 @@ public struct GraphActions: Sendable {
             do {
                 let report = plan.needsLook
                     ? try await look(configured: try await entry.read()?.place) : nil
+                let large = try await largeFilesWait(for: new)
+                    ? "All files above 20 MB are sent to the new place, also those that were sent before, "
+                        + "and wait for Wi-Fi there." : nil
                 try await confirm(
-                    [report?.description, text].compactMap(\.self).joined(separator: "\n"),
+                    [report?.description, large, text].compactMap(\.self).joined(separator: "\n"),
                     prompt ?? "Go on? [y/N] ", isAgreed: isAgreed)
                 try await carryOut(plan, after: report)
                 return plan.origin
@@ -537,6 +557,13 @@ public struct GraphActions: Sendable {
                     + "again (look-again)")
             }
         }
+    }
+
+    /// Whether this device has files that wait for Wi-Fi if they are sent to this bucket.
+    private func largeFilesWait(for new: RemoteOptions) async throws -> Bool {
+        guard let changes = context.conditions(for: new), try await store.hasLargeFile() else { return false }
+        for await now in changes() { return now.isMetered != false }
+        return true
     }
 
     /// The look at the bucket that the graph leaves, which the user sees.
@@ -582,7 +609,9 @@ public struct GraphActions: Sendable {
         if state.isFirstSyncPending {
             return "Waiting until it is known whether the bucket holds another copy of the graph"
         }
-        if let text = try await repairProgress(state) { return text }
+        // A repair that only waits for Wi-Fi doesn't keep the files from coming.
+        if try await store.activity().held?.isRestOfRepair != true,
+            let text = try await repairProgress(state) { return text }
         let files = try await store.wants().count { $0.reasons.contains(.client) }
         return files == 0 ? nil : "Downloading files that this device lacks: "
             + "\(shownNumber(files)) \(files == 1 ? "is" : "are") left"
@@ -647,12 +676,24 @@ public struct GraphActions: Sendable {
     }
 
     private func ask(_ kind: DeviceRequest.Kind) async throws {
-        say(try await request(kind, patience: context.patience).text(of: store.directory))
+        do {
+            say(try await request(kind, patience: context.patience).text(of: store.directory))
+        } catch DeviceRequestError.notSent(
+            let unsent, let files, let isRepairing, let isListing, let problem)
+        {
+            throw DeviceRequestError.notSent(
+                unsent: unsent, files: files, isRepairing: isRepairing, isListing: isListing,
+                reason: reason(problem))
+        } catch DeviceRequestError.gaveUp(let problem) {
+            throw DeviceRequestError.gaveUp(reason: reason(problem))
+        }
     }
 
     /// Has the engine do this. Unlike the other work of the engine, it ends with the command.
+    /// - Parameter isForRemoval: whether a question follows that says what is in the way, and what
+    ///   wouldn't wait for it.
     func request(
-        _ kind: DeviceRequest.Kind, patience: Duration, offersForce: Bool = true
+        _ kind: DeviceRequest.Kind, patience: Duration, isForRemoval: Bool = false
     ) async throws -> DeviceRequest.Outcome {
         let entry = context.configuration.entry(directory: path)
         let shown = Mutex<(waiting: DeviceRequest.Waiting, time: ContinuousClock.Instant)?>(nil)
@@ -661,6 +702,11 @@ public struct GraphActions: Sendable {
             do {
                 let request = try await DeviceRequest.begin(kind, store, entry: entry)
                 let outcome = try await request.run(patience: patience) { now in
+                    var now = now
+                    if !isForRemoval, let problem = now.problem {
+                        warn(problem)
+                        now.problem = nil
+                    }
                     var kind = now
                     // Numbers alone change often.
                     (kind.unsent, kind.files) = (min(now.unsent, 1), min(now.files, 1))
@@ -670,7 +716,7 @@ public struct GraphActions: Sendable {
                         $0 = (kind, .now)
                         return true
                     }
-                    if isNews { self.progress(now.text(offersForce: offersForce)) }
+                    if isNews { self.progress(now.text(offersForce: !isForRemoval)) }
                 }
                 return (outcome, Task.isCancelled ? outcome.text(of: store.directory) : nil)
             } catch where Task.isCancelled && !(error is CancellationError) {
@@ -734,7 +780,8 @@ public struct GraphActions: Sendable {
 
     /// Looks what is new in the bucket, and throws if that couldn't be done. Doesn't wait for what the
     /// engine sends afterwards.
-    public func look() async throws {
+    /// - Parameter sendsLargeFiles: whether the large files that are here may go up over any connection.
+    public func look(sendsLargeFiles: Bool = false) async throws {
         let end = ContinuousClock.now + context.patience
         guard try await store.mode() == .synced else { throw LogStoreError.notSynced }
         let configuration = try context.configuration.load()
@@ -745,13 +792,23 @@ public struct GraphActions: Sendable {
         guard try EngineLock.isHeld(graph: store.directory) else {
             throw ServiceError.engineNotRunning(path)
         }
+        if sendsLargeFiles {
+            try await store.sendAnywhere()
+            // Said now, since it holds too if the look fails.
+            say("The files above 20 MB that are here now go up over any connection, as soon as the bucket "
+                + "can be reached. Those that come later wait for Wi-Fi again")
+        }
         let request = try await store.requestLook(by: end)
         let answer = try await context.interruptible("The sync service looks all the same") {
             [store] in try await store.lookAnswer(to: request, by: end)
         }
         if let answer {
             if let problem = answer.problem { throw ServiceError.lookFailed(path, problem: problem) }
-            return say("Looked into the bucket of \(path)")
+            say("Looked into the bucket of \(path)")
+            if !sendsLargeFiles, let held = try await store.activity().held {
+                say(held.line(store.directory))
+            }
+            return
         }
         try context.configuration.load().graph(directory: path)?.graph.checkNotStopped(store.directory)
         throw try EngineLock.isHeld(graph: store.directory)
@@ -903,7 +960,7 @@ public struct GraphActions: Sendable {
     }
 
     private func waitForRepair() async throws {
-        let isDone = try await waitForEngine("The repair") {
+        let isDone = try await waitForEngine("The repair", sends: true) {
             try await repairProgress($0)
         }
         if isDone, let report = try await store.repairReport() { say(report.description) }
