@@ -7,6 +7,8 @@ import Testing
 /// Real HTTP on this machine, for the tests of stores. It logs the requests, and faults can
 /// take the place of answers.
 final class LocalHTTPServer: Sendable {
+    typealias OnPart = @Sendable (Int) async -> Void
+
     struct Request: Sendable {
         var method: String
         /// As it was sent, still percent-encoded.
@@ -37,8 +39,9 @@ final class LocalHTTPServer: Sendable {
 
     /// How far this server's clock is ahead.
     private let clockAhead: TimeInterval
-    /// How long it waits after each part of a body.
-    private let pause: Duration
+    /// Called after each part of a body, with how much of it has arrived. The rest stays unread until
+    /// this ends.
+    private let onPart: OnPart
     private let answer: @Sendable (Request) async -> Response
     private let listener: NWListener
     private let queue = DispatchQueue(label: "LocalS3Server")
@@ -53,11 +56,11 @@ final class LocalHTTPServer: Sendable {
     func clearFaults() { faults.withLock { $0 = [] } }
 
     init(
-        clockAhead: TimeInterval, pause: Duration,
+        clockAhead: TimeInterval = 0, onPart: @escaping OnPart = { _ in },
         answer: @escaping @Sendable (Request) async -> Response
     ) async throws {
         self.clockAhead = clockAhead
-        self.pause = pause
+        self.onPart = onPart
         self.answer = answer
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: "127.0.0.1", port: .any)
@@ -154,7 +157,7 @@ final class LocalHTTPServer: Sendable {
         while buffer.count < length {
             guard let more = try await Self.receive(connection) else { return nil }
             buffer += more
-            if pause > .zero { try await Task.sleep(for: pause) }
+            await onPart(buffer.count)
         }
         let body = Data(buffer.prefix(length))
         buffer = Data(buffer.dropFirst(length))
@@ -171,6 +174,15 @@ final class LocalHTTPServer: Sendable {
         formatter.timeZone = TimeZone(identifier: "GMT")
         formatter.dateFormat = "EEE, dd MMM yyyy HH:mm:ss 'GMT'"
         return formatter.string(from: date)
+    }
+}
+
+extension URLSession {
+    /// For a server on this machine. Its answers can take minutes while other tests block the threads (see
+    /// `forHangs`), and would otherwise be given up.
+    static func patient(_ configuration: URLSessionConfiguration = .ephemeral) -> URLSession {
+        configuration.timeoutIntervalForRequest = 3_600
+        return URLSession(configuration: configuration)
     }
 }
 
@@ -193,7 +205,7 @@ protocol LocalObjectServer: Sendable {
     associatedtype Store: ObjectStore
     var http: LocalHTTPServer { get }
     var objects: InMemoryObjectStore { get }
-    init(pageSize: Int, clockAhead: TimeInterval, pause: Duration) async throws
+    init(pageSize: Int, clockAhead: TimeInterval, onPart: @escaping LocalHTTPServer.OnPart) async throws
     /// A store with credentials that are good, for a bucket that may not exist.
     func client(bucket: String) -> Store
     /// An answer in the form that the service gives errors.
@@ -207,7 +219,7 @@ extension LocalObjectServer {
     static var bucket: String { "graphs" }
 
     init(pageSize: Int = 1000, clockAhead: TimeInterval = 0) async throws {
-        try await self.init(pageSize: pageSize, clockAhead: clockAhead, pause: .zero)
+        try await self.init(pageSize: pageSize, clockAhead: clockAhead, onPart: { _ in })
     }
 
     var requests: [Request] { http.requests }

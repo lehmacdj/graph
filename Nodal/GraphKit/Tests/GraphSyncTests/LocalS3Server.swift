@@ -15,10 +15,10 @@ final class LocalS3Server: LocalObjectServer {
     let objects: InMemoryObjectStore
     let http: LocalHTTPServer
 
-    init(pageSize: Int, clockAhead: TimeInterval, pause: Duration) async throws {
+    init(pageSize: Int, clockAhead: TimeInterval, onPart: @escaping LocalHTTPServer.OnPart) async throws {
         let objects = InMemoryObjectStore(pageSize: pageSize)
         self.objects = objects
-        http = try await LocalHTTPServer(clockAhead: clockAhead, pause: pause) {
+        http = try await LocalHTTPServer(clockAhead: clockAhead, onPart: onPart) {
             await Service(objects: objects, clockAhead: clockAhead).answer($0)
         }
     }
@@ -29,7 +29,7 @@ final class LocalS3Server: LocalObjectServer {
         S3ObjectStore(
             configuration: S3Configuration(
                 endpoint: http.endpoint, bucket: bucket, region: Self.region),
-            credentials: credentials, session: URLSession(configuration: .ephemeral))
+            credentials: credentials, session: .patient())
     }
 
     static func error(_ status: Int, _ code: String, _ message: String) -> Response {

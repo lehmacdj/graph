@@ -35,7 +35,7 @@ import Testing
         let store: LogStore
     }
 
-    /// - Parameter isStill: whether no time passes for the engine, so that it has nothing to do.
+    /// - Parameter isStill: whether no time passes for the engine, so that it does nothing by itself.
     private func device(isStill: Bool = false) async throws -> Running {
         let pauses = Pauses(), cycles = Shared(0)
         let device = try await TestDevice(front, clock) {
@@ -49,17 +49,9 @@ import Testing
             store: try LogStore(at: device.store.directory, options: .test()))
     }
 
-    private func eventually(
-        sourceLocation: SourceLocation = #_sourceLocation, _ holds: () async throws -> Bool
-    ) async throws {
-        let end = ContinuousClock.now + .seconds(60)
-        while try await !holds(), .now < end { try await Task.sleep(for: .milliseconds(2)) }
-        #expect(try await holds(), sourceLocation: sourceLocation)
-    }
-
     /// Once files have been under way for one pause, and then once in each at most. The engine
     /// doesn't wake from that.
-    @Test(.timeLimit(.minutes(5))) func aLongUpload() async throws {
+    @Test(.timeLimit(.forHangs)) func aLongUpload() async throws {
         let running = try await device(isStill: true), store = running.store
         let size = 2 * 1_024 * 1_024
         let content = try running.device.store.content(Data(count: size))
@@ -120,7 +112,7 @@ import Testing
     }
 
     /// A first sync sends in the same way, and nobody has asked for a repair there.
-    @Test(.timeLimit(.minutes(5))) func whatARepairSendsIsSaidAsSending() async throws {
+    @Test(.timeLimit(.forHangs)) func whatARepairSendsIsSaidAsSending() async throws {
         let running = try await device(), store = running.device.store
         _ = try await running.device.engine.completeCycle()
         let content = try store.content(Data(count: 5_000))
@@ -142,7 +134,7 @@ import Testing
         await engine.value
     }
 
-    @Test(.timeLimit(.minutes(5))) func shortUploadsAreNotSaid() async throws {
+    @Test(.timeLimit(.forHangs)) func shortUploadsAreNotSaid() async throws {
         let running = try await device()
         for i in 0..<5 {
             let content = try running.device.store.content(Data(repeating: UInt8(i), count: 5_000))
@@ -162,7 +154,7 @@ import Testing
         await engine.value
     }
 
-    @Test(.timeLimit(.minutes(5))) func downloads() async throws {
+    @Test(.timeLimit(.forHangs)) func downloads() async throws {
         let other = try await TestDevice(front, clock)
         try await other.store.write { transaction in
             for i in 0..<3 {
@@ -194,13 +186,13 @@ import Testing
     }
 
     /// The time of the next try goes with the failure.
-    @Test(.timeLimit(.minutes(5))) func theNextTry() async throws {
-        let running = try await device(), store = running.store
+    @Test(.timeLimit(.forHangs)) func theNextTry() async throws {
+        let running = try await device(isStill: true), store = running.store
         front.before { _, _ in throw InMemoryObjectStore.Fault(.get).error }
         let engine = Task { await running.device.engine.run() }
+        defer { engine.cancel() }
         try await eventually { try await store.activity().nextTry != nil }
-        let wait = try await store.activity().nextTry! - clock.wall
-        #expect(20_000...31_000 ~= wait)
+        #expect(try await store.activity().nextTry == clock.wall + 30_000)
         front.before(nil)
         await running.device.engine.wake(.now)
         try await eventually { try await store.activity().isEmpty }
@@ -209,8 +201,8 @@ import Testing
     }
 
     /// One change that the bucket refuses for now has a time of its own.
-    @Test(.timeLimit(.minutes(5))) func theNextTryOfAChange() async throws {
-        let running = try await device(), store = running.store
+    @Test(.timeLimit(.forHangs)) func theNextTryOfAChange() async throws {
+        let running = try await device(isStill: true), store = running.store
         _ = try await running.device.engine.completeCycle()
         front.before { request, key in
             if request == .put, key.contains("/ops/") { throw InMemoryObjectStore.Fault(.put).error }
@@ -220,15 +212,14 @@ import Testing
         defer { engine.cancel() }
         try await eventually { try await store.activity().nextTry != nil }
         #expect(try await store.syncState().lastErrorKinds == ["upload"])
-        let wait = try #require(try await store.activity().nextTry) - clock.wall
-        #expect(20_000...31_000 ~= wait)
+        #expect(try await store.activity().nextTry == clock.wall + 30_000)
         engine.cancel()
         await engine.value
     }
 
     /// No change waits, and only the status of this device doesn't go up.
-    @Test(.timeLimit(.minutes(5))) func theNextTryOfTheStatus() async throws {
-        let running = try await device(), store = running.store
+    @Test(.timeLimit(.forHangs)) func theNextTryOfTheStatus() async throws {
+        let running = try await device(isStill: true), store = running.store
         _ = try await running.device.engine.completeCycle()
         // It has to be written again.
         let name = ObjectName.status(try await store.deviceID())
@@ -241,8 +232,7 @@ import Testing
         try await eventually { try await store.activity().nextTry != nil }
         #expect(try await store.syncState().lastErrorKinds == ["upload"])
         #expect(try await store.unsentChanges().count == 0)
-        let wait = try #require(try await store.activity().nextTry) - clock.wall
-        #expect(20_000...31_000 ~= wait)
+        #expect(try await store.activity().nextTry == clock.wall + 30_000)
         front.before(nil)
         clock.advance(by: .seconds(31))
         try await running.device.store.requestLook()
@@ -253,8 +243,8 @@ import Testing
     }
 
     /// While only files don't go up, and everything else goes on, the user learns when they are tried.
-    @Test(.timeLimit(.minutes(5))) func theNextTryOfFiles() async throws {
-        let running = try await device(), store = running.store
+    @Test(.timeLimit(.forHangs)) func theNextTryOfFiles() async throws {
+        let running = try await device(isStill: true), store = running.store
         _ = try await running.device.engine.completeCycle()
         front.before { request, key in
             guard request == .put, key.contains("/blobs/") else { return }
@@ -283,7 +273,7 @@ import Testing
 
     /// The end of an engine waits for nothing that is only shown, so the next one of the process
     /// clears it.
-    @Test(.timeLimit(.minutes(5))) func ofTheEngineBefore() async throws {
+    @Test(.timeLimit(.forHangs)) func ofTheEngineBefore() async throws {
         let device = try await TestDevice(front, clock)
         try await device.store.setActivity(EngineActivity(nextTry: 5))
         let options = EngineOptions(cache: device.cache, deviceName: { "test" }, program: "test")
@@ -295,8 +285,8 @@ import Testing
         await report.value
     }
 
-    @Test(.timeLimit(.minutes(5))) func anEndDoesntWaitForTheDatabase() async throws {
-        let running = try await device(), store = running.store
+    @Test(.timeLimit(.forHangs)) func anEndDoesntWaitForTheDatabase() async throws {
+        let running = try await device(isStill: true), store = running.store
         front.before { _, _ in throw InMemoryObjectStore.Fault(.get).error }
         let engine = Task { await running.device.engine.run() }
         try await eventually { try await store.activity().nextTry != nil }
@@ -355,7 +345,7 @@ import Testing
     }
 
     /// Nothing is written at rest but the time of each look, and nothing more is requested.
-    @Test(.timeLimit(.minutes(5))) func atRest() async throws {
+    @Test(.timeLimit(.forHangs)) func atRest() async throws {
         let cycles = Shared(0)
         let (ends, end) = AsyncStream.makeStream(of: Void.self)
         let device = try await TestDevice(front, clock) {

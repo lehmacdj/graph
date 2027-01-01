@@ -11,13 +11,14 @@ enum LocalServiceKind: CaseIterable {
     case s3, azure
 
     func server(
-        pageSize: Int = 1000, clockAhead: TimeInterval = 0, pause: Duration = .zero
+        pageSize: Int = 1000, clockAhead: TimeInterval = 0,
+        onPart: @escaping LocalHTTPServer.OnPart = { _ in }
     ) async throws -> any LocalObjectServer {
         switch self {
         case .s3:
-            try await LocalS3Server(pageSize: pageSize, clockAhead: clockAhead, pause: pause)
+            try await LocalS3Server(pageSize: pageSize, clockAhead: clockAhead, onPart: onPart)
         case .azure:
-            try await LocalAzureServer(pageSize: pageSize, clockAhead: clockAhead, pause: pause)
+            try await LocalAzureServer(pageSize: pageSize, clockAhead: clockAhead, onPart: onPart)
         }
     }
 
@@ -115,23 +116,23 @@ enum LocalServiceKind: CaseIterable {
             == .bytes(data[4_000_000..<8_000_000]))
     }
 
-    /// The parts are reported while they go up, not at the end.
-    @Test(arguments: LocalServiceKind.allCases, [false, true])
+    /// The parts are reported while they go up, not at the end: the service reads on only once what it
+    /// has read was reported, and the connection doesn't hold all the rest meanwhile.
+    @Test(.timeLimit(.forHangs), arguments: LocalServiceKind.allCases, [false, true])
     func slowUpload(kind: LocalServiceKind, isFile: Bool) async throws {
-        let server = try await kind.server(pause: .milliseconds(100))
+        let sent = Shared<[Int64]>([])
+        let server = try await kind.server { arrived in
+            while sent.value.last ?? 0 < arrived, (try? await Task.sleep(for: .milliseconds(1))) != nil {}
+        }
         let data = Data(repeating: 1, count: 12_000_000)
         let file = temporaryGraphDirectory("content")
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         try data.write(to: file)
-        let start = ContinuousClock.now
-        let times = Shared<[Duration]>([]), sent = Shared<[Int64]>([])
         try await server.client().put("k", isFile ? .file(file) : .data(data)) { bytes in
-            times.change { $0.append(.now - start) }
             sent.change { $0.append(bytes) }
         }
-        #expect(times.value.count > 2)
-        #expect(times.value[0] < (.now - start) / 2)
+        #expect(sent.value.count > 2)
         #expect(sent.value == sent.value.sorted() && sent.value.last == 12_000_000)
     }
 
@@ -234,7 +235,7 @@ enum LocalServiceKind: CaseIterable {
     }
 
     /// No more than the limit is collected then either, so an answer that never ends does.
-    @Test(.timeLimit(.minutes(1)), arguments: LocalServiceKind.allCases)
+    @Test(.timeLimit(.forHangs), arguments: LocalServiceKind.allCases)
     func answersWithoutALength(kind: LocalServiceKind) async throws {
         let server = try await kind.server()
         let store = server.client()
@@ -266,19 +267,19 @@ enum LocalServiceKind: CaseIterable {
     }
 
     /// None of an engine's requests waits for another to end, which would use up its timeout.
-    @Test(.timeLimit(.minutes(2))) func connectionsForAllRequests() async throws {
+    @Test(.timeLimit(.forHangs)) func connectionsForAllRequests() async throws {
         let options = EngineOptions(
             cache: FileManager.default.temporaryDirectory, deviceName: { "Mac" }, program: "test")
         let count = 3 * options.fetchesInFlight + options.filesInFlight
         let arrived = Shared(0)
-        let server = try await LocalHTTPServer(clockAhead: 0, pause: .zero) { _ in
+        let server = try await LocalHTTPServer { _ in
             arrived.change { $0 += 1 }
             while arrived.value < count, (try? await Task.sleep(for: .milliseconds(5))) != nil {}
             return .init(status: 404)
         }
         let store = S3ObjectStore(
             configuration: S3Configuration(endpoint: server.endpoint, bucket: "b", region: "auto"),
-            credentials: LocalS3Server.credentials)
+            credentials: LocalS3Server.credentials, session: .patient(HTTPTransport.session.configuration))
         try await withThrowingTaskGroup { group in
             for number in 0..<count { group.addTask { _ = try await store.head("\(number)") } }
             try await group.waitForAll()

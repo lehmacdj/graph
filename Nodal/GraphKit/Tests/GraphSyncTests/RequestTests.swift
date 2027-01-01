@@ -616,7 +616,7 @@ private actor SlowEntry: GraphEntry {
 
     /// The engine sleeps until it is told of a request, and the command until it is told of the
     /// answer.
-    @Test(.timeLimit(.minutes(1)), arguments: Kind.allCases)
+    @Test(.timeLimit(.forHangs), arguments: Kind.allCases)
     func tellsWhoWaits(kind: Kind) async throws {
         let (a, b) = try await base.pair()
         let device = try await device(kind, a, b)
@@ -663,7 +663,7 @@ private actor SlowEntry: GraphEntry {
 
     /// The program renews its request while it waits, and takes it back when it is
     /// interrupted.
-    @Test(.timeLimit(.minutes(5)), arguments: Kind.allCases)
+    @Test(.timeLimit(.forHangs), arguments: Kind.allCases)
     func interrupted(kind: Kind) async throws {
         let (a, b) = try await base.pair()
         // It holds the lock, and does nothing.
@@ -817,7 +817,7 @@ private actor SlowEntry: GraphEntry {
     // MARK: Beside the engine's cycles
 
     /// The files are uploaded beside the cycles. None goes on under the old id.
-    @Test(.timeLimit(.minutes(5))) func uploadsEndWithTheOldID() async throws {
+    @Test(.timeLimit(.forHangs)) func uploadsEndWithTheOldID() async throws {
         let (a, b) = try await base.pair()
         let old = try await a.id()
         let engine = try #require(try await a.device()).engine
@@ -851,7 +851,7 @@ private actor SlowEntry: GraphEntry {
     /// A long upload, and a problem that has nothing to do with it. The command waits as
     /// long as parts of the file get through. Otherwise it gives up, and the device stays
     /// live.
-    @Test(.timeLimit(.minutes(5)), arguments: [false, true])
+    @Test(.timeLimit(.forHangs), arguments: [false, true])
     func longUpload(isMoving: Bool) async throws {
         let (a, b) = try await base.pair()
         let id = try await a.id()

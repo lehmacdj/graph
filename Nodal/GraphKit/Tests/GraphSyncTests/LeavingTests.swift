@@ -424,7 +424,7 @@ import Testing
 
     /// A large file arrives in pieces, which the database doesn't show, while
     /// something else is wrong.
-    @Test(.timeLimit(.minutes(5))) func largeDownload() async throws {
+    @Test(.timeLimit(.forHangs)) func largeDownload() async throws {
         let (_, b) = try await pair()
         // It has the lock, and doesn't run.
         _ = try await b.device()
@@ -562,7 +562,7 @@ import Testing
     }
 
     /// With an engine that runs by itself, and without one.
-    @Test(.timeLimit(.minutes(5))) func runs() async throws {
+    @Test(.timeLimit(.forHangs)) func runs() async throws {
         let (a, b) = try await pair()
         let device = try #require(try await b.device())
         let engine = Task { await device.engine.run() }

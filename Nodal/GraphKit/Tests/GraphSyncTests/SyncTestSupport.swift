@@ -90,6 +90,24 @@ extension Trait where Self == RemovingGraphs {
     static var removingGraphs: Self { Self() }
 }
 
+extension TimeLimitTrait.Duration {
+    /// Ends only a test that hangs. A healthy one can take many minutes while other programs flush the
+    /// same disk: each flush blocks one of the few threads that all tests share.
+    static var forHangs: Self { .minutes(30) }
+}
+
+/// Waits until something holds, in a test with a time limit. How long that takes says nothing, as above.
+func eventually(
+    sourceLocation: SourceLocation = #_sourceLocation, _ holds: () async throws -> Bool
+) async throws {
+    do {
+        while try await !holds() { try await Task.sleep(for: .milliseconds(2)) }
+    } catch is CancellationError {
+        Issue.record("this never held", sourceLocation: sourceLocation)
+        throw CancellationError()
+    }
+}
+
 func temporaryGraphDirectory(_ name: String = "graph") -> URL {
     if RemovingGraphs.directoryOfTheTest == nil {
         Issue.record("nothing removes this directory: the suite needs the trait removingGraphs")

@@ -52,7 +52,7 @@ import Testing
     }
 
     /// Groups grow up to the limit. The end waits for nothing.
-    @Test(.timeLimit(.minutes(5))) func groupsGrow() async throws {
+    @Test(.timeLimit(.forHangs)) func groupsGrow() async throws {
         let discovery = try await discovery(of: 1_600)
         let totals = Shared([0])
         didCommit.change { [store] in
@@ -68,7 +68,7 @@ import Testing
     }
 
     /// Those that are there don't wait for downloads that stall, and a stop loses none.
-    @Test(.timeLimit(.minutes(5)), arguments: [false, true])
+    @Test(.timeLimit(.forHangs), arguments: [false, true])
     func stalledDownloads(isStopped: Bool) async throws {
         let discovery = try await discovery(of: 120)
         let asked = Shared(0), isOver = Shared(false)
@@ -104,7 +104,7 @@ import Testing
 
     /// When there are no more to fetch, those that are there wait neither for the last ones
     /// nor for the time.
-    @Test(.timeLimit(.minutes(5))) func lastDownloadStalls() async throws {
+    @Test(.timeLimit(.forHangs)) func lastDownloadStalls() async throws {
         let discovery = try await discovery(of: 66)
         let asked = Shared(0)
         front.before { request, key in
@@ -121,7 +121,7 @@ import Testing
 
     /// Each attempt can take 5 seconds, if another program holds the database. So there are
     /// no more in a row than when each was stored alone.
-    @Test(.timeLimit(.minutes(5)), arguments: [0, 63])
+    @Test(.timeLimit(.forHangs), arguments: [0, 63])
     func nothingMoreCanBeStored(after stored: Int) async throws {
         let discovery = try await discovery(of: 300)
         // Not by their positions, since they come in about that order only.
@@ -137,7 +137,7 @@ import Testing
     }
 
     /// Those that can't be stored hold up none of those that came with them.
-    @Test(.timeLimit(.minutes(5))) func segmentsThatCannotBeStored() async throws {
+    @Test(.timeLimit(.forHangs)) func segmentsThatCannotBeStored() async throws {
         let discovery = try await discovery(of: 300)
         try await refuse("NEW.last % 10 = 0")
         #expect(try await discovery.run().failureCount == 30)
@@ -146,7 +146,7 @@ import Testing
     }
 
     /// Downloads that fail between others, while those wait to be stored, don't add up.
-    @Test(.timeLimit(.minutes(5))) func downloadsThatFail() async throws {
+    @Test(.timeLimit(.forHangs)) func downloadsThatFail() async throws {
         let discovery = try await discovery(of: 300)
         let asked = Shared(0)
         front.before { request, key in

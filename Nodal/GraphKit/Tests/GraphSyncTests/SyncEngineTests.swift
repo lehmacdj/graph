@@ -1064,16 +1064,18 @@ extension LogStore {
 
     /// Discovery works, and no request for a file gets an answer. The status says so until one
     /// comes, also that of the next engine.
-    @Test(.timeLimit(.minutes(5))) func filesThatDoNotCome() async throws {
+    @Test(.timeLimit(.forHangs)) func filesThatDoNotCome() async throws {
+        let cycles = Shared(0)
         let (_, device) = try await devicesWithFiles(3) {
             $0.now = { .now }
             $0.sleep = { try await Task.sleep(for: $0) }
+            $0.didCycle = { _ in cycles.change { $0 += 1 } }
         }
         let isLost = Shared(true)
         front.before { request, key in
             guard request == .get, key.contains("/blobs/"), isLost.value else { return }
             // Not before the first cycle is over. The next one would come after 30 seconds.
-            try await Task.sleep(for: .milliseconds(300))
+            while cycles.value == 0 { try await Task.sleep(for: .milliseconds(1)) }
             throw InMemoryObjectStore.Fault(.get).error
         }
         let store = device.store
@@ -1084,8 +1086,7 @@ extension LogStore {
         }
         let running = Task { await device.engine.run() }
         defer { running.cancel() }
-        let end = ContinuousClock.now + .seconds(20)
-        while try await problems().isEmpty, .now < end { try await Task.sleep(for: .milliseconds(5)) }
+        try await eventually { try await !problems().isEmpty }
         let problem = try #require(try await problems().first)
         #expect(problem.short == "No connection" && problem.kind == .waits, "\(problem)")
         #expect(problem.text.contains(/^syncing the graph failed: Couldn't download a file that this device keeps: Could not reach object storage for .*\(NSURLErrorDomain -\d+\) \(sync-error\)$/), "\(problem.text)")
@@ -1095,11 +1096,7 @@ extension LogStore {
         isLost.change { $0 = false }
         await device.engine.wake(.now)
         // The first file that comes ends the problem, and the others may take longer.
-        while try await problems().count + store.wants().count > 0, .now < end {
-            try await Task.sleep(for: .milliseconds(5))
-        }
-        #expect(try await problems() == [])
-        #expect(try await store.wants() == [])
+        try await eventually { try await problems().count + store.wants().count == 0 }
         await device.engine.stop()
         await running.value
 
@@ -1557,7 +1554,7 @@ extension LogStore {
     }
 
     /// The loop itself, on the real clock.
-    @Test(.timeLimit(.minutes(5))) func runsUntilItIsStopped() async throws {
+    @Test(.timeLimit(.forHangs)) func runsUntilItIsStopped() async throws {
         let a = try await TestDevice(front, clock), b = try await TestDevice(front, clock) {
             $0.now = { .now }
             $0.sleep = { try await Task.sleep(for: $0) }
@@ -1579,7 +1576,7 @@ extension LogStore {
     }
 
     /// A second stop doesn't cut the last upload short.
-    @Test(.timeLimit(.minutes(5))) func stoppedTwice() async throws {
+    @Test(.timeLimit(.forHangs)) func stoppedTwice() async throws {
         let device = try await TestDevice(front, clock) {
             $0.now = { .now }
             $0.sleep = { try await Task.sleep(for: $0) }
@@ -1607,7 +1604,7 @@ extension LogStore {
     }
 
     /// A bucket that never answers doesn't keep the engine from stopping.
-    @Test(.timeLimit(.minutes(5))) func lastUploadHasALimit() async throws {
+    @Test(.timeLimit(.forHangs)) func lastUploadHasALimit() async throws {
         let device = try await TestDevice(front, clock) {
             $0.now = { .now }
             $0.sleep = { time in
@@ -1624,7 +1621,7 @@ extension LogStore {
     }
 
     /// An engine that hangs without an error doesn't keep a command waiting.
-    @Test(.timeLimit(.minutes(5))) func waitWithoutAProblem() async throws {
+    @Test(.timeLimit(.forHangs)) func waitWithoutAProblem() async throws {
         let device = try await TestDevice(front, clock)
         // It holds the lock of an engine.
         defer { withExtendedLifetime(device) {} }
@@ -1636,7 +1633,7 @@ extension LogStore {
     }
 
     /// An engine that finds nothing new, again and again, doesn't get on with anything.
-    @Test(.timeLimit(.minutes(5))) func looksDontKeepACommandWaiting() async throws {
+    @Test(.timeLimit(.forHangs)) func looksDontKeepACommandWaiting() async throws {
         let device = try await TestDevice(front, clock)
         defer { withExtendedLifetime(device) {} }
         let other = try LogStore(at: device.store.directory, options: .test())
@@ -1654,7 +1651,7 @@ extension LogStore {
     }
 
     /// Any other change of the database is progress, also if the caller sees no difference.
-    @Test(.timeLimit(.minutes(5))) func changesKeepACommandWaiting() async throws {
+    @Test(.timeLimit(.forHangs)) func changesKeepACommandWaiting() async throws {
         let device = try await TestDevice(front, clock)
         defer { withExtendedLifetime(device) {} }
         let patience = Duration.seconds(1)
@@ -1682,7 +1679,7 @@ extension LogStore {
     /// Nothing tells the wait of a change here. It finds what the engine has done before
     /// it gives up, goes on as long as each look finds something new, and otherwise says
     /// what the last one found.
-    @Test(.timeLimit(.minutes(5))) func looksBeforeItGivesUp() async throws {
+    @Test(.timeLimit(.forHangs)) func looksBeforeItGivesUp() async throws {
         typealias Look = (EngineProgress<String>, left: Int)
         let device = try await TestDevice(front, clock)
         defer { withExtendedLifetime(device) {} }
@@ -1712,7 +1709,7 @@ extension LogStore {
 
     /// Another program answers right after the first look. A wait that began to listen only then
     /// would never hear of it.
-    @Test(.timeLimit(.minutes(1))) func hearsOfAnAnswerRightAfterItsLook() async throws {
+    @Test(.timeLimit(.forHangs)) func hearsOfAnAnswerRightAfterItsLook() async throws {
         let device = try await TestDevice(front, clock)
         defer { withExtendedLifetime(device) {} }
         let other = try LogStore(at: device.store.directory, options: .test())
@@ -1731,7 +1728,7 @@ extension LogStore {
 
     /// A repair that gets on is no reason to give up, although the caller sees no
     /// difference.
-    @Test(.timeLimit(.minutes(5))) func seesThatARepairGetsOn() async throws {
+    @Test(.timeLimit(.forHangs)) func seesThatARepairGetsOn() async throws {
         let device = try await TestDevice(front, clock)
         defer { withExtendedLifetime(device) {} }
         try await device.addNode()
@@ -1751,7 +1748,7 @@ extension LogStore {
     }
 
     /// An alarm that goes off during a long look doesn't end the wait right after it.
-    @Test(.timeLimit(.minutes(5))) func waitsAfterALongLook() async throws {
+    @Test(.timeLimit(.forHangs)) func waitsAfterALongLook() async throws {
         let device = try await TestDevice(front, clock)
         defer { withExtendedLifetime(device) {} }
         let patience = Duration.milliseconds(300)
@@ -1773,7 +1770,7 @@ extension LogStore {
     }
 
     /// What an engine did last counts also if it is gone when the wait hears of it.
-    @Test(.timeLimit(.minutes(5))) func looksOnceTheEngineIsGone() async throws {
+    @Test(.timeLimit(.forHangs)) func looksOnceTheEngineIsGone() async throws {
         let store = try UploaderTests().makeStore()
         var looks = 0
         let wait = try await LogStore.waitForEngine(of: store, patience: .seconds(3_600)) {
@@ -1787,7 +1784,7 @@ extension LogStore {
     }
 
     /// A flush sends at once, although a discovery is waiting for the bucket.
-    @Test(.timeLimit(.minutes(5))) func flushDuringADiscovery() async throws {
+    @Test(.timeLimit(.forHangs)) func flushDuringADiscovery() async throws {
         let a = try await TestDevice(bucket, clock), b = try await TestDevice(front, clock) {
             $0.now = { .now }
             $0.sleep = { try await Task.sleep(for: $0) }

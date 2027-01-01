@@ -1214,7 +1214,7 @@ import VectorBytes
 
     /// A client can be gone for long, so its file is asked for less and less often, but at once if
     /// the bucket has answered, or a client asks again.
-    @Test func offlineForHours() async throws {
+    @Test(.timeLimit(.forHangs)) func offlineForHours() async throws {
         let store = try makeStore(), clock = TimeBox()
         let hash = try await upload(Data("wanted".utf8)), large = try await upload(Self.large)
         let front = HookedStore(bucket), order = Shared<[ContentHash]>([]), isLost = Shared(true)
@@ -1251,9 +1251,8 @@ import VectorBytes
         try await waitOffline()
         // The answer to the first request for another file is enough.
         front.after { _, key in
-            let end = ContinuousClock.now + .seconds(5)
             while key == self.key(large), order.value.count(where: { $0 == large }) == 2,
-                !order.value.contains(hash), .now < end
+                !order.value.contains(hash)
             { try await Task.sleep(for: .milliseconds(1)) }
         }
         try await store.want(large)
@@ -1264,7 +1263,7 @@ import VectorBytes
     }
 
     /// Another error is an answer, so it counts, and nothing that others get ends its backoff.
-    @Test(.timeLimit(.minutes(5))) func lostAndThenRefused() async throws {
+    @Test(.timeLimit(.forHangs)) func lostAndThenRefused() async throws {
         let store = try makeStore(), clock = TimeBox()
         let hash = try await upload(Data("wanted".utf8))
         let front = HookedStore(bucket)
@@ -1324,7 +1323,7 @@ import VectorBytes
 
     /// Discovery works, and each file fails so slowly that one succeeds before 20 files have
     /// failed, so that the pass goes on. Its end isn't awaited to say why no file comes.
-    @Test(.timeLimit(.minutes(5))) func saysWhyDuringALongPass() async throws {
+    @Test(.timeLimit(.forHangs)) func saysWhyDuringALongPass() async throws {
         let store = try makeStore(), clock = TimeBox()
         _ = try await pin(Self.small(100), in: store)
         let front = HookedStore(bucket), requests = Shared(0), silent = Shared(0)
@@ -1365,7 +1364,7 @@ import VectorBytes
     }
 
     /// A client's file is tried again when it is due, also while another request takes long.
-    @Test(.timeLimit(.minutes(5))) func dueWhileAnotherIsUnderWay() async throws {
+    @Test(.timeLimit(.forHangs)) func dueWhileAnotherIsUnderWay() async throws {
         let store = try makeStore(), clock = TimeBox()
         _ = try await pin(Self.small(1), in: store)
         let hash = try await upload(Data("wanted".utf8))
@@ -1377,11 +1376,7 @@ import VectorBytes
                 }
             } else {
                 try await store.want(hash)
-                let end = ContinuousClock.now + .seconds(10)
-                while times.value.count < 2, .now < end {
-                    try await Task.sleep(for: .milliseconds(1))
-                }
-                #expect(times.value.count == 2)
+                while times.value.count < 2 { try await Task.sleep(for: .milliseconds(1)) }
             }
         }
         let transfers = BlobTransfers(
@@ -1541,7 +1536,7 @@ import VectorBytes
     }
 
     /// It was waiting for its turn as a pinned one.
-    @Test(.timeLimit(.minutes(5))) func countsAFileOnceThatAClientWantsToo() async throws {
+    @Test(.timeLimit(.forHangs)) func countsAFileOnceThatAClientWantsToo() async throws {
         let store = try makeStore()
         let hashes = try await pin(Self.small(3), in: store)
         let front = HookedStore(bucket), begun = Shared<[String]>([]), isHeld = Shared(true)

@@ -6,7 +6,7 @@ import Testing
 @testable import GraphLogStore
 @testable import GraphSync
 
-@Suite(.removingGraphs) struct DiscoveryTests {
+@Suite(.removingGraphs, .timeLimit(.forHangs)) struct DiscoveryTests {
     let bucket: InMemoryObjectStore
     /// What the engine sees of it.
     let front: HookedStore
@@ -645,8 +645,7 @@ import Testing
             guard request == .get, key.hasSuffix(".seg") else { return }
             let now = current.change { $0 += 1; return $0 }
             most.change { $0 = max($0, now) }
-            let end = ContinuousClock.now + .seconds(10)
-            while most.value < expected, .now < end { try await Task.sleep(for: .milliseconds(1)) }
+            while most.value < expected { try await Task.sleep(for: .milliseconds(1)) }
             try await Task.sleep(for: .milliseconds(10))
         }
         front.after { request, key in

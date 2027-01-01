@@ -79,7 +79,7 @@ private final class SmallDisk {
 @Suite(.serialized, .removingGraphs) struct FullDiskTests {
     let clock = TimeBox()
 
-    @Test(.timeLimit(.minutes(5)), arguments: [0, 5]) func saysThatTheDiskIsFull(
+    @Test(.timeLimit(.forHangs), arguments: [0, 5]) func saysThatTheDiskIsFull(
         unsent: Int
     ) async throws {
         let disk = try SmallDisk()

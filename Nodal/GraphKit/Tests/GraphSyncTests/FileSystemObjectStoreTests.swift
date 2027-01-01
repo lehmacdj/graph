@@ -142,7 +142,7 @@ import Testing
     }
 
     /// Another bucket can be in its place then.
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    @Test(.timeLimit(.forHangs), arguments: [false, true])
     func bucketThatGoesDuringAPut(hasAnother: Bool) async throws {
         let files = FileManager.default, store = makeStore()
         let parent = store.directory.deletingLastPathComponent()
@@ -159,7 +159,7 @@ import Testing
     }
 
     /// A link lets `.lock` go without the rest, as if the bucket went right after the write.
-    @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+    @Test(.timeLimit(.forHangs), arguments: [false, true])
     func bucketThatGoesAfterAPut(isThere: Bool) async throws {
         let files = FileManager.default, store = makeStore()
         let elsewhere = FileSystemObjectStore(

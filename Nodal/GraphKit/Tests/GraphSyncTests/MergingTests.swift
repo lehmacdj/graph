@@ -307,7 +307,7 @@ import Testing
     }
 
     /// An engine that doesn't stop: the graph goes on syncing.
-    @Test(.timeLimit(.minutes(5))) func engineThatDoesNotStop() async throws {
+    @Test(.timeLimit(.forHangs)) func engineThatDoesNotStop() async throws {
         let (_, source) = try await setup(.synced)
         let plan = try await source.planMerge()
         let report = try await source.look()

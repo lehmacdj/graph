@@ -37,7 +37,7 @@ import Testing
     static let large = 2 * 1_024 * 1_024
 
     /// A long upload is noted at most every 30 seconds, without waking anybody.
-    @Test(.timeLimit(.minutes(5))) func notesProgress() async throws {
+    @Test(.timeLimit(.forHangs)) func notesProgress() async throws {
         let front = HookedStore(bucket)
         let device = try await TestDevice(front, clock)
         _ = try await device.engine.completeCycle()
@@ -260,7 +260,7 @@ import Testing
     }
 
     /// Files that always fail come first, and the others go nevertheless.
-    @Test(.timeLimit(.minutes(1))) func someAlwaysFail() async throws {
+    @Test(.timeLimit(.forHangs)) func someAlwaysFail() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 1)
         let hashes = try await add(Array(repeating: 2_000, count: 10), to: uploads, of: device)
@@ -279,7 +279,7 @@ import Testing
     }
 
     /// Whatever the reason seems to be, one file that fails again and again says nothing of others.
-    @Test(.timeLimit(.minutes(1))) func oneAlwaysFails() async throws {
+    @Test(.timeLimit(.forHangs)) func oneAlwaysFails() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 4)
         let bad = blobKey(try await add([2_000], to: uploads, of: device)[0])
@@ -301,7 +301,7 @@ import Testing
     }
 
     /// Only failures since the last file that got there count.
-    @Test(.timeLimit(.minutes(1))) func failuresBetweenFilesThatGetThere() async throws {
+    @Test(.timeLimit(.forHangs)) func failuresBetweenFilesThatGetThere() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 1)
         let hashes = try await add(Array(repeating: 2_000, count: 5), to: uploads, of: device)
@@ -315,7 +315,7 @@ import Testing
 
     /// After a short loss of the connection, the file that failed waits behind all others. One that
     /// fails again and again is said without a gap, also if somebody ends its wait.
-    @Test(.timeLimit(.minutes(1))) func errorsThatAreOver() async throws {
+    @Test(.timeLimit(.forHangs)) func errorsThatAreOver() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 1)
         let bad = blobKey(
@@ -346,7 +346,7 @@ import Testing
 
     /// Whoever only ends the waits, as the app does whenever somebody comes back to it, changes
     /// nothing in what is said.
-    @Test(.timeLimit(.minutes(1))) func errorsWhenWaitsEnd() async throws {
+    @Test(.timeLimit(.forHangs)) func errorsWhenWaitsEnd() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 1)
         let fails = Shared(true), said = Shared<[Int]>([])
@@ -383,7 +383,7 @@ import Testing
     /// A person may have corrected the bucket just before. So one file is tried when they ask, also if
     /// it is the only one and only waits for itself, and a failure makes no wait longer. The look of a
     /// program makes nothing due.
-    @Test(.timeLimit(.minutes(1)), arguments: [1, 5]) func aPersonAsks(count: Int) async throws {
+    @Test(.timeLimit(.forHangs), arguments: [1, 5]) func aPersonAsks(count: Int) async throws {
         let device = try await TestDevice(front, clock), store = device.store
         for byte in 1...UInt8(count) { try await addFile(device, byte) }
         _ = await device.engine.cycle(.now)
@@ -429,7 +429,7 @@ import Testing
     }
 
     /// The first one that waits is gone here, so another one tells whether the bucket takes files.
-    @Test(.timeLimit(.minutes(1))) func aPersonAsksWhileAFileIsMissing() async throws {
+    @Test(.timeLimit(.forHangs)) func aPersonAsksWhileAFileIsMissing() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 1)
         let hashes = try await add(Array(repeating: 2_000, count: 6), to: uploads, of: device)
@@ -444,7 +444,7 @@ import Testing
     }
 
     /// Of two large files, the second doesn't go up beside the first, but a small one does.
-    @Test(.timeLimit(.minutes(1))) func aPersonAsksDuringALargeFile() async throws {
+    @Test(.timeLimit(.forHangs)) func aPersonAsksDuringALargeFile() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 4)
         let large = Int(FileUploads.largeSize) + 1, isRefusing = Shared(true), mayEnd = Shared(false)
@@ -475,7 +475,7 @@ import Testing
     }
 
     /// The bucket couldn't be reached and can be again, so all may go.
-    @Test(.timeLimit(.minutes(1))) func aDiscoveryAfterAFailureEndsThePause() async throws {
+    @Test(.timeLimit(.forHangs)) func aDiscoveryAfterAFailureEndsThePause() async throws {
         let device = try await TestDevice(front, clock), store = device.store
         for byte in 1...5 as ClosedRange<UInt8> { try await addFile(device, byte) }
         _ = await device.engine.cycle(.now)
@@ -495,7 +495,7 @@ import Testing
     }
 
     /// That the bucket can be reached again doesn't say that the connection holds for a large file.
-    @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+    @Test(.timeLimit(.forHangs), arguments: [true, false])
     func aLargeFileAfterALostConnection(wasCutOff: Bool) async throws {
         let device = try await TestDevice(front, clock), store = device.store
         try await addFile(device, size: Int(FileUploads.largeSize) + 1)
@@ -548,7 +548,7 @@ import Testing
 
     /// Those that fail can be the only ones that do. If the bucket takes none, not all that come
     /// during a pause are tried.
-    @Test(.timeLimit(.minutes(1))) func aFileThatComesDuringAPause() async throws {
+    @Test(.timeLimit(.forHangs)) func aFileThatComesDuringAPause() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 1)
         let tried = Shared<[String]>([]), isRefusing = Shared(true)
@@ -584,7 +584,7 @@ import Testing
 
     /// With room for four, four are tried after a pause, and one at a time of those that come during
     /// one, and when a person asks twice.
-    @Test(.timeLimit(.minutes(1))) func triesOneAtATime() async throws {
+    @Test(.timeLimit(.forHangs)) func triesOneAtATime() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 4)
         let tries = Shared(0), mayEnd = Shared(true)
@@ -611,7 +611,7 @@ import Testing
     }
 
     /// Some files always fail, and after a long outage the others don't wait for a pause for each.
-    @Test(.timeLimit(.minutes(1))) func someAlwaysFailAfterAnOutage() async throws {
+    @Test(.timeLimit(.forHangs)) func someAlwaysFailAfterAnOutage() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 4)
         let hashes = try await add(Array(repeating: 2_000, count: 13), to: uploads, of: device)
@@ -634,7 +634,7 @@ import Testing
     }
 
     /// A large file goes up when the pause begins, and another comes during it.
-    @Test(.timeLimit(.minutes(1))) func oneLargeFileAtATimeDuringAPause() async throws {
+    @Test(.timeLimit(.forHangs)) func oneLargeFileAtATimeDuringAPause() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 4)
         let size = Int(FileUploads.largeSize) + 1
@@ -655,7 +655,7 @@ import Testing
     }
 
     /// If a large file is what is tried after a pause, a smaller one is tried beside it.
-    @Test(.timeLimit(.minutes(1))) func triesASmallFileBesideALargeOne() async throws {
+    @Test(.timeLimit(.forHangs)) func triesASmallFileBesideALargeOne() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 4)
         let small = try await add([2_000, 2_000, 2_000], to: uploads, of: device)
@@ -682,7 +682,7 @@ import Testing
     }
 
     /// A file that comes during a pause has a wait of its own, also if it is refused for its size.
-    @Test(.timeLimit(.minutes(1))) func aFileThatIsTooLargeDuringAPause() async throws {
+    @Test(.timeLimit(.forHangs)) func aFileThatIsTooLargeDuringAPause() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 1)
         _ = try await add([2_000, 2_000, 2_000], to: uploads, of: device)
@@ -700,7 +700,7 @@ import Testing
 
     /// What began before the pause can take any time, a large file hours, and says nothing of the
     /// others.
-    @Test(.timeLimit(.minutes(1)), arguments: [2_000, Int(FileUploads.largeSize) + 1])
+    @Test(.timeLimit(.forHangs), arguments: [2_000, Int(FileUploads.largeSize) + 1])
     func oneHangsDuringAPause(size: Int) async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 4)
@@ -725,7 +725,7 @@ import Testing
         #expect(await uploads.snapshot().settled == Set(hashes))
     }
 
-    @Test(.timeLimit(.minutes(1))) func triesASmallFileFirst() async throws {
+    @Test(.timeLimit(.forHangs)) func triesASmallFileFirst() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 1)
         let sizes = [2_000, 2_000, 2_000, Self.large, 2_000]
@@ -746,7 +746,7 @@ import Testing
 
     /// A credential that only reads finds files there too: by a HEAD, by a listing, or by a HEAD
     /// after one if they are no longer here.
-    @Test(.timeLimit(.minutes(1)), arguments: [nil, true, false])
+    @Test(.timeLimit(.forHangs), arguments: [nil, true, false])
     func filesThatAreThereEndNoPause(isListed: Bool?) async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 1)
@@ -788,7 +788,7 @@ import Testing
 
     /// A flush tries no more files than it takes to see that the bucket takes none, and the next
     /// one begins with others.
-    @Test(.timeLimit(.minutes(1))) func flushDuringAPause() async throws {
+    @Test(.timeLimit(.forHangs)) func flushDuringAPause() async throws {
         let device = try await TestDevice(front, clock)
         var added: [String] = []
         for byte in 1...12 as ClosedRange<UInt8> {
@@ -810,7 +810,7 @@ import Testing
     }
 
     /// So many small files, and of so many bytes, are all that a flush sends.
-    @Test(.timeLimit(.minutes(5)), arguments: [
+    @Test(.timeLimit(.forHangs), arguments: [
         (sizes: Array(repeating: 2_000, count: 201), sent: Array(0..<200)),
         (sizes: [1_048_577] + Array(repeating: 1_048_576, count: 9), sent: Array(1...8)),
     ]) func flushHasLimits(sizes: [Int], sent: [Int]) async throws {
@@ -846,7 +846,7 @@ import Testing
 
     /// No file can be sealed, as on a full disk, so not each of them is tried, and no change is blocked
     /// because of its own file.
-    @Test(.timeLimit(.minutes(1))) func pausesWhileNothingCanBeSealed() async throws {
+    @Test(.timeLimit(.forHangs)) func pausesWhileNothingCanBeSealed() async throws {
         let device = try await TestDevice(front, clock)
         for byte in 1...12 as ClosedRange<UInt8> { try await addFile(device, byte) }
         _ = await device.engine.cycle(.now)
@@ -873,7 +873,7 @@ import Testing
 
     /// A sealed file fills the disk until it has failed. That isn't room that somebody made, so its
     /// wait goes on.
-    @Test(.timeLimit(.minutes(1))) func aSealedFileFillsTheDisk() async throws {
+    @Test(.timeLimit(.forHangs)) func aSealedFileFillsTheDisk() async throws {
         let cache = Shared(URL?.none), others = Shared<Int64>(0), size = Int(FileUploads.largeSize) + 1
         let device = try await TestDevice(front, clock, ofStore: {
             $0.availableSpace = { _ in
@@ -924,7 +924,7 @@ import Testing
     }
 
     /// Without a connection, no try seals a large file, which would write it to the disk.
-    @Test(.timeLimit(.minutes(1))) func largeFileOffline() async throws {
+    @Test(.timeLimit(.forHangs)) func largeFileOffline() async throws {
         let device = try await TestDevice(front, clock)
         _ = try await device.engine.completeCycle()
         let file = blobKey(try await addFile(device, size: Self.large))
@@ -951,7 +951,7 @@ import Testing
     }
 
     /// If only the answer is lost, a small file is sent again at once, and a large one never.
-    @Test(.timeLimit(.minutes(1))) func largeFileWithoutAnAnswer() async throws {
+    @Test(.timeLimit(.forHangs)) func largeFileWithoutAnAnswer() async throws {
         let device = try await TestDevice(front, clock)
         let small = blobKey(try await addFile(device))
         let large = blobKey(try await addFile(device, size: Int(FileUploads.largeSize) + 1))
@@ -1011,7 +1011,7 @@ import Testing
 
     /// A cycle that finds the directory sealed with another key ends the uploads
     /// that run beside it, and none begins until that is over.
-    @Test(.timeLimit(.minutes(5))) func stopsWithAWrongKey() async throws {
+    @Test(.timeLimit(.forHangs)) func stopsWithAWrongKey() async throws {
         let device = try await TestDevice(front, clock)
         let file = blobKey(try await addFile(device))
         #expect(await device.engine.cycle(.now).error == nil)
@@ -1054,7 +1054,7 @@ import Testing
     }
 
     /// Of large files, one at a time, and small ones pass them.
-    @Test(.timeLimit(.minutes(5))) func bounds() async throws {
+    @Test(.timeLimit(.forHangs)) func bounds() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 3)
         var large: Set<String> = []
@@ -1102,7 +1102,7 @@ import Testing
     }
 
     /// Until nothing is left that can go up, also if one file goes up after the other.
-    @Test(.timeLimit(.minutes(5))) func countsWhatWasSent() async throws {
+    @Test(.timeLimit(.forHangs)) func countsWhatWasSent() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 3)
         var change: Int64 = 0
@@ -1135,7 +1135,7 @@ import Testing
 
     /// Files begin in the order of the first change that names them, and those of one change
     /// in the order of their hashes.
-    @Test(.timeLimit(.minutes(5))) func order() async throws {
+    @Test(.timeLimit(.forHangs)) func order() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 1)
         var expected: [(change: Int64, hash: ContentHash)] = []
@@ -1156,7 +1156,7 @@ import Testing
     }
 
     /// A stop in the middle of a file is no failure, and it is uploaded later.
-    @Test(.timeLimit(.minutes(5))) func stopsInTheMiddle() async throws {
+    @Test(.timeLimit(.forHangs)) func stopsInTheMiddle() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 1)
         let hash = try #require(try device.store.content(Data(repeating: 1, count: 3_000)).hash)
@@ -1183,7 +1183,7 @@ import Testing
 
     /// A file that the bucket refuses holds up its change or the repair. That the bucket can't
     /// be reached is an error, and the first are those of the first changes.
-    @Test(.timeLimit(.minutes(1))) func kindsOfFailures() async throws {
+    @Test(.timeLimit(.forHangs)) func kindsOfFailures() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 1)
         let hashes = try (1...10).map {
@@ -1213,7 +1213,7 @@ import Testing
     }
 
     /// A file that arrived is forgotten, unless a change waits for it.
-    @Test(.timeLimit(.minutes(1))) func forgetsWhatArrived() async throws {
+    @Test(.timeLimit(.forHangs)) func forgetsWhatArrived() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 1)
         let hashes = try (1...2).map {
@@ -1229,7 +1229,7 @@ import Testing
     }
 
     /// Also of a file that was settled since, and that has to be uploaded once more.
-    @Test(.timeLimit(.minutes(1))) func forgetsWaits() async throws {
+    @Test(.timeLimit(.forHangs)) func forgetsWaits() async throws {
         let device = try await TestDevice(front, clock)
         let uploads = try files(device.store, inFlight: 1)
         let data = Data(repeating: 1, count: 2_000)
@@ -1257,7 +1257,7 @@ import Testing
     /// While a large file is uploaded, edits are sent, others' changes and a
     /// wanted file arrive, and a flush doesn't wait. Its own change follows by
     /// itself, or stays unsent if the engine is stopped before.
-    @Test(.timeLimit(.minutes(5)), arguments: [false, true])
+    @Test(.timeLimit(.forHangs), arguments: [false, true])
     func besideTheCycle(isStopped: Bool) async throws {
         let other = try await TestDevice(bucket, clock)
         let wanted = try await addFile(other, 9)

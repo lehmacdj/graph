@@ -844,7 +844,7 @@ struct Statuses: Sendable {
 
     /// The listing goes on for longer than the command waits without news, and the command that
     /// asked for it is gone. The next one goes on with the same listing.
-    @Test(.timeLimit(.minutes(5))) func slowListing() async throws {
+    @Test(.timeLimit(.forHangs)) func slowListing() async throws {
         let (a, b) = try await pair()
         for _ in 0..<4 {
             try await a.addNode()
@@ -1687,11 +1687,13 @@ struct Statuses: Sendable {
         func state(_ machine: Machine) async throws -> GraphSyncState {
             try await GraphSyncState(of: machine.store, machine.entry)
         }
+        let start = Date()
         let (a, b) = try await pair()
         let synced = try await state(a)
         #expect(synced.isSynced && synced.unsent == 0 && synced.lastError == nil)
         #expect(!synced.isRetired && synced.pausedSince == nil && synced.recoveries.isEmpty)
-        #expect(abs(try #require(synced.lastSynced).timeIntervalSinceNow) < 60)
+        // It is kept in milliseconds.
+        #expect(try start.addingTimeInterval(-0.001)...Date() ~= #require(synced.lastSynced))
 
         try await a.addNode()
         try await a.store.setLastErrors(["It failed (test)"])
@@ -1764,7 +1766,7 @@ struct Statuses: Sendable {
 
     // MARK: With an engine that runs by itself
 
-    @Test(.timeLimit(.minutes(5))) func runs() async throws {
+    @Test(.timeLimit(.forHangs)) func runs() async throws {
         let (a, b) = try await pair()
         // Without an engine, nothing stays asked.
         for kind in [

@@ -27,19 +27,21 @@ final class LocalAzureServer: LocalObjectServer {
     let http: LocalHTTPServer
     let service: Service
 
-    convenience init(pageSize: Int, clockAhead: TimeInterval, pause: Duration) async throws {
-        try await self.init(pageSize: pageSize, clockAhead: clockAhead, pause: pause, open: Open())
+    convenience init(
+        pageSize: Int, clockAhead: TimeInterval, onPart: @escaping LocalHTTPServer.OnPart
+    ) async throws {
+        try await self.init(pageSize: pageSize, clockAhead: clockAhead, onPart: onPart, open: Open())
     }
 
     init(
-        pageSize: Int = 1000, clockAhead: TimeInterval = 0, pause: Duration = .zero, open: Open,
-        isHierarchical: Bool = false
+        pageSize: Int = 1000, clockAhead: TimeInterval = 0,
+        onPart: @escaping LocalHTTPServer.OnPart = { _ in }, open: Open, isHierarchical: Bool = false
     ) async throws {
         objects = InMemoryObjectStore(pageSize: pageSize)
         let service = Service(
             objects: objects, pageSize: pageSize, open: open, isHierarchical: isHierarchical)
         self.service = service
-        http = try await LocalHTTPServer(clockAhead: clockAhead, pause: pause) {
+        http = try await LocalHTTPServer(clockAhead: clockAhead, onPart: onPart) {
             await service.answer($0)
         }
     }
@@ -50,7 +52,7 @@ final class LocalAzureServer: LocalObjectServer {
         try! AzureObjectStore(
             endpoint: http.endpoint, container: bucket,
             credentials: S3Credentials(accessKeyID: Self.policy, secretAccessKey: sas),
-            session: URLSession(configuration: .ephemeral))
+            session: .patient())
     }
 
     /// The stored access policies of the container, with their rights.

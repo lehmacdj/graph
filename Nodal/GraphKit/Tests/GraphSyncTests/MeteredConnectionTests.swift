@@ -14,7 +14,7 @@ private extension BlobTransfers {
 
 /// Files that only the setting "keep all files" wants wait for a connection that isn't metered, and in
 /// Low Power Mode on battery also for power (docs/storage-sync/blobs.md, Wants and pins).
-@Suite(.removingGraphs) struct MeteredConnectionTests {
+@Suite(.removingGraphs, .timeLimit(.forHangs)) struct MeteredConnectionTests {
     let bucket = InMemoryObjectStore(), clock = TimeBox()
     let front: HookedStore
     /// The keys of the files that were asked for, one for each request.
@@ -69,14 +69,6 @@ private extension BlobTransfers {
         let hashes = try await add(contents, to: a)
         #expect(try await b.engine.completeCycle().error == nil)
         return (a, b, hashes)
-    }
-
-    private func eventually(
-        sourceLocation: SourceLocation = #_sourceLocation, _ holds: () async throws -> Bool
-    ) async throws {
-        let end = ContinuousClock.now + .seconds(60)
-        while try await !holds(), .now < end { try await Task.sleep(for: .milliseconds(2)) }
-        #expect(try await holds(), sourceLocation: sourceLocation)
     }
 
     @Test func onlyWhatAClientAsksForComes() async throws {
@@ -490,7 +482,7 @@ private extension BlobTransfers {
 
     /// An app that is opened without a connection, and then gets mobile data in Low Power Mode, then
     /// Wi-Fi, and then a charger. That alone wakes the engine, whose next discovery is far away.
-    @Test(.timeLimit(.minutes(5))) func goesOnByItself() async throws {
+    @Test func goesOnByItself() async throws {
         let conditions = TestConditions(.init(isMetered: nil))
         let (a, b, hashes) = try await devices(Self.small(1...3)) {
             $0.now = { .now }

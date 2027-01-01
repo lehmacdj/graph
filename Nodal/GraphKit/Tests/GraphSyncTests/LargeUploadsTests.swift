@@ -36,7 +36,7 @@ final class TestConditions: Sendable {
 
 /// Files above the limit wait for a connection that isn't metered
 /// (docs/storage-sync/blobs.md, Blobs the remote lacks).
-@Suite(.removingGraphs, .timeLimit(.minutes(5))) struct LargeUploadsTests {
+@Suite(.removingGraphs, .timeLimit(.forHangs)) struct LargeUploadsTests {
     let bucket = InMemoryObjectStore(), clock = TimeBox()
     let front: HookedStore
     /// Each request about a file, such as "head" and its key.
@@ -85,14 +85,6 @@ final class TestConditions: Sendable {
 
     func unsent(_ device: TestDevice) async throws -> Int {
         try await device.store.unsentChanges().count
-    }
-
-    func eventually(
-        sourceLocation: SourceLocation = #_sourceLocation, _ holds: () async throws -> Bool
-    ) async throws {
-        let end = ContinuousClock.now + .seconds(60)
-        while try await !holds(), .now < end { try await Task.sleep(for: .milliseconds(2)) }
-        #expect(try await holds(), sourceLocation: sourceLocation)
     }
 
     // MARK: Waiting
@@ -176,7 +168,7 @@ final class TestConditions: Sendable {
             else { return }
             conditions.set(.init(isMetered: true))
             do {
-                try await Task.sleep(for: .seconds(100))
+                try await Task.sleep(for: .seconds(100_000))
             } catch {
                 wasCut.change { $0 = true }
                 throw error
@@ -466,6 +458,7 @@ final class TestConditions: Sendable {
     ) async throws -> LeavingReport {
         let device = try #require(try await machine.device())
         let engine = Task { await device.engine.run() }
+        defer { engine.cancel() }
         try await eventually { try await machine.store.activity().held != nil }
         let place = await machine.entry?.place
         let report = try await run(LastLook.begin(machine.store, configured: place))
