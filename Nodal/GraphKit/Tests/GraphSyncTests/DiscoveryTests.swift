@@ -674,6 +674,24 @@ import Testing
         #expect(try await store.dataVersions(of: NodeID("nnnnnnnnnnn1")!).count == 10)
     }
 
+    /// Many are under way at once, or wait to be stored with others.
+    @Test func nextSegmentWhileOthersAreFetched() async throws {
+        try await store.prepareListings()
+        let tag = TagPrefix(uncheckedBytes: Data(count: 16))
+        try await store.add(
+            (1...300).map {
+                RemoteSegment(device: testDevice(1), positions: $0...$0, tag: tag, size: 1)
+            }, listing: 1)
+        var steps: Set<Int> = []
+        for position in UInt64(1)...300 {
+            let before = await store.stepsRun()
+            #expect(try await store.nextListed(round: 1)?.positions == position...position)
+            steps.insert(await store.stepsRun() - before)
+        }
+        #expect(steps.count == 1)
+        #expect(try await store.nextListed(round: 1) == nil)
+    }
+
     // MARK: The complete listing
 
     /// What a refused upload left, and a log without a status.

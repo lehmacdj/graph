@@ -135,7 +135,7 @@ extension LogStore {
               failures INTEGER NOT NULL DEFAULT 0,
               was_junk INTEGER NOT NULL DEFAULT 0,
               PRIMARY KEY (device, last, first, tag)) STRICT, WITHOUT ROWID;
-            CREATE INDEX IF NOT EXISTS temp.listed_next ON listed (state, failures);
+            CREATE INDEX IF NOT EXISTS temp.listed_next ON listed (state, failures, round);
             """)
     }
 
