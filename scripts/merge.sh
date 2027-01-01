@@ -21,8 +21,10 @@
 # so after a failure by chance, start it again. If main moves meanwhile, it starts over
 # with what that calls for. After landing, it removes the workspaces below tmp/
 # that were on the commits, if all in them is on main or build output, and
-# nothing uses them. tmp/landing can be deleted when nothing runs, after
-# "jj workspace forget landing"; it has the logs, which nothing else deletes.
+# nothing uses them. Then it names the code that nothing uses since this landing
+# (scripts/unused.py), which is only a hint. tmp/landing can be deleted when
+# nothing runs, after "jj workspace forget landing"; it has the logs, which
+# nothing else deletes.
 set -euo pipefail
 
 stop() { reason=$*; exit 1; }
@@ -528,6 +530,30 @@ remove_finished_workspaces() {
   done
 }
 
+# ---- unused code
+
+# Names what unused.py didn't find after the landing before this one.
+report_unused() {
+  local half stores known found new
+  for half in haskell swift; do
+    stores=()
+    [[ $half == haskell ]] || stores=("$ws/Nodal/GraphKit/.build/out"
+      "$state"/dd-{ios,mac}/Index.noindex/DataStore)
+    known=$state/unused-$half
+    touch "$known"
+    run "unused-$half" '' python3 -B scripts/unused.py "$half" "${stores[@]}"
+    if (( code > 1 )); then
+      results+="can't tell what $half code is unused: $(tail -n 1 "$logs/unused-$half.log")"$'\n'
+      continue
+    fi
+    # (Without the lines, which move.)
+    found=$(sed -nE 's/:[0-9]+: error: /: /p' "$logs/unused-$half.log")
+    new=$(grep -vxFf "$known" <<< "$found") || true
+    [[ -z $new ]] || results+="new unused code, to remove or to list in scripts/unused.txt:"$'\n'"$new"$'\n'
+    printf '%s\n' "$found" > "$known"
+  done
+}
+
 main() {
   local set='' dry='' place=suite each last='' keep_workspaces=''
   while (( $# )); do
@@ -587,6 +613,7 @@ main() {
   done
   # (Whatever fails in this, the landing is a success: see finish.)
   if [[ $landed && -z $keep_workspaces ]]; then remove_finished_workspaces; fi
+  [[ ! $landed ]] || report_unused
 }
 
 all_suites='formalization catalyst examples ge graphkit nodal'

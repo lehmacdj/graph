@@ -42,6 +42,14 @@ if rules and sys.argv[1:] == ["--write"]:
     pathlib.Path("docs/reading-list").mkdir(exist_ok=True)
     pathlib.Path("docs/reading-list/README.md").write_text(" ".join(rules))
 EOF
+# What it finds is in docs/unused-<language>.
+cat > unused.py << 'EOF'
+import pathlib, sys
+path = pathlib.Path("docs/unused-" + sys.argv[1])
+if path.exists():
+    print(path.read_text(), end="")
+    sys.exit(1 if ": error: " in path.read_text() else 2)
+EOF
 # Lands a commit with the given file by hand, but only once.
 cat > arrive << 'EOF'
 cd "$repo/../w"
@@ -76,6 +84,7 @@ new() { # <name> [private]
   printf '#!/bin/sh\neval "$IN_LINE"\nshift; exec "$@"\n' > scripts/slot.py
   chmod +x scripts/slot.py
   cp "$top/check.sh" "$top/reading_list.py" formalization/
+  cp "$top/unused.py" scripts/
   touch formalization/check_rules.py docs/check-docs.py
   echo tmp > .gitignore
   seq 100 > formalization/öld
@@ -223,6 +232,26 @@ commit=$(log -T commit_id -r finished@-)
 WHEN_FORGETTING='exit 1' merge 0
 stays finished "jj can't forget it"
 main_is base,feature,more, "priv: mine,,"
+
+new unused-code
+finds() { # <language> <line>
+  commit unused bash -c 'echo "$2" > "docs/unused-$1"' - "$@"
+}
+merge 0
+! grep -q "unused code" "$top/out" || fail "reported though there is nothing"
+finds haskell "a.hs:1: error: nothing uses x"
+merge 0
+grep -q "^a.hs: nothing uses x" "$top/out" || fail "didn't report x"
+finds haskell "a.hs:2: error: nothing uses x"$'\n'"a.hs:3: error: only tests use y"
+merge 0
+! grep -q "uses x" "$top/out" || fail "reported x again"
+grep -q "^a.hs: only tests use y" "$top/out" || fail "didn't report y"
+finds haskell "no index"
+merge 0
+grep -q "^can't tell what haskell code is unused: no index" "$top/out" || fail "says nothing"
+finds haskell "a.hs:3: error: only tests use y"
+merge 0
+! grep -q "use y" "$top/out" || fail "forgot y meanwhile"
 
 new dry-run private
 merge 3 --dry-run
