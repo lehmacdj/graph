@@ -320,8 +320,17 @@ extension LogStore {
         try read {
             var now = LogMark()
             now.newest = try syncState().newestChange
+            // A change is only named when it gets its number, or never. The engine asks at each
+            // change of the database, and to look at all of them would read the whole log.
+            let named = "[\(old.named.map(String.init).joined(separator: ","))]"
             now.named = Set(
-                try db.rows("SELECT n FROM change WHERE state = 0").map { $0.int(0) })
+                try db.rows(
+                    """
+                    SELECT n FROM change WHERE n > ? AND state = 0
+                    UNION ALL
+                    SELECT n FROM json_each(?) JOIN change ON n = value WHERE state = 0
+                    """, [old.newest, named]
+                ).map { $0.int(0) })
             var spans = old.named.subtracting(now.named).sorted()
                 .map { LogMark.Span(last: $0 - 1, newest: $0) }
             if now.newest > old.newest {
