@@ -651,10 +651,10 @@ gap = "Opening in pieces covers all kinds and bounded reads cover a blob."
 
 [[rule]]
 section = "sealing-and-opening-in-pieces"
-text = "Blobs and large segments are always streamed and never held whole in memory."
+text = "Blobs of more than 1 MiB and large segments are streamed and never held whole in memory."
 app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#largeObjectsArePiecewise"]
 ge = "-"
-gap = "The codec bounds blob reads without bounding engine memory or segment buffering. The code holds a blob whole if its object has at most 1 MiB, or 4 MiB when it looks for the key."
+gap = "The codec bounds blob reads without bounding engine memory or segment buffering."
 
 [[rule]]
 section = "sealing-and-opening-in-pieces"
