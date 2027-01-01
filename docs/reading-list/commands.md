@@ -2,20 +2,13 @@
 
 [The document](../../cli/docs/commands.md) · [All documents](README.md)
 
-<details><summary>12 of 367 rules have no test</summary>
+<details><summary>5 of 368 rules have no test</summary>
 
 - … as Ctrl-G at the prompt does. [↓](#no-test-1)
 - A graph of node files keeps the times in its tree of dates: the earliest that a node has there is when it was created, and the latest when it was last changed. [↓](#no-test-2)
-- A list of more than 20 is cut short. [↓](#no-test-3)
-- The size that `mk` and `tag` estimate (4.8) is estimated of the path as typed with each `%all(…)` counted as one step, before anything is looked up, and again of the path that each round of expanding leaves: the first … [↓](#no-test-4)
-- … again of the path that each round of expanding leaves … [↓](#no-test-5)
-- In the expanded path every match is a route of its own, counted with the steps before it, so a `%all(…)` with `n` matches after `k` steps counts about `n × (k + 1)` of the 256. [↓](#no-test-6)
-- The edge that one step of a join creates is never one that another step of the same join follows. [↓](#no-test-7)
-- An edge that one of them creates counts for other steps at the distance of the step that created it. [↓](#no-test-8)
-- An `ls` or `at` of a URL counts as writing, since it imports the URL (2.7; an interrupted `ls` on a SQLite graph undoes its import with it), and so … [↓](#no-test-9)
-- … one right after Enter stops that line's command. [↓](#no-test-10)
-- … also for a regex inside a `%targets(…)` in `p`. [↓](#no-test-11)
-- … `fix` under `ge --dry-run` lists them and then `Would write node: …` lines … [↓](#no-test-12)
+- An edge that one of them creates counts for other steps at the distance of the step that created it. [↓](#no-test-3)
+- An `ls` or `at` of a URL counts as writing, since it imports the URL (2.7; an interrupted `ls` on a SQLite graph undoes its import with it), and so … [↓](#no-test-4)
+- … one right after Enter stops that line's command. [↓](#no-test-5)
 
 </details>
 
@@ -105,14 +98,14 @@ When a command runs, <b>each of its paths is expanded</b> (its directives `%targ
 <b>`rm [--dry-run] p`</b>
 
 - ge: [reads as the grammar does: …](../../cli/src/Models/Command/SyntaxSpec.hs#L29)
-- ge: [lists the edges that rm would delete, and deletes nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L958)
+- ge: [lists the edges that rm would delete, and deletes nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1019)
 - other check: [rm, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L37)
 - other check: [dry run, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L67)
 
 <b>`rmnf [--dry-run] p`</b>
 
 - ge: [reads as the grammar does: …](../../cli/src/Models/Command/SyntaxSpec.hs#L29)
-- ge: [lists the nodes that rmnf would delete with their edges, each once](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L972)
+- ge: [lists the nodes that rmnf would delete with their edges, each once](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1033)
 - other check: [rmnf, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L38)
 - other check: [dry run, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L67)
 - Not checked: shared/syntax.json has `rmnf` only with `--dry-run`.
@@ -210,12 +203,12 @@ The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`
 
 <b>`vi` edits the current node's data with the editor that `$VISUAL`, or `$EDITOR`, names</b> (`vim` when neither is set), as Ctrl-G at the prompt does.
 
-- ge: [runs VISUAL rather than EDITOR when both are set](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1523)
-- ge: [edits a node's data with vi, through a copy](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1481)
+- ge: [runs VISUAL rather than EDITOR when both are set](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1584)
+- ge: [edits a node's data with vi, through a copy](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1485)
 
 … <b>`vim` when neither is set</b> …
 
-- ge: [says when VISUAL and EDITOR are set but empty, and vim runs](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1530)
+- ge: [says when VISUAL and EDITOR are set but empty, and vim runs](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1591)
 - Not checked: The test sets both to the empty text; none leaves them unset.
 
 <a name="no-test-1"></a>… <b>as Ctrl-G at the prompt does</b>.
@@ -225,16 +218,16 @@ The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`
 
 <b>A shell runs it, so the variable may hold arguments and quotes</b> (`EDITOR="code --wait"`).
 
-- ge: [runs an EDITOR with arguments and quotes the way a shell does](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1506)
+- ge: [runs an EDITOR with arguments and quotes the way a shell does](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1567)
 
 <b>When an editor fails (`editor-failed`), what it saved to the data before that stays</b>.
 
-- ge: [says readably that the editor failed, with its exit status](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1514)
-- ge: [edits a node's data with vi, through a copy](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1481)
+- ge: [says readably that the editor failed, with its exit status](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1575)
+- ge: [edits a node's data with vi, through a copy](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1485)
 
 <b>If the node was deleted or merged away while the editor ran, a graph of node files keeps what it saved in `unsaved/` in `ge`'s data directory</b>, and `ge` names the file (`vi-edit-kept`); see SQLite graphs for those.
 
-- ge: [keeps what the editor saved of a node that was deleted meanwhile, and leaves no data without a node](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1548)
+- ge: [keeps what the editor saved of a node that was deleted meanwhile, and leaves no data without a node](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1609)
 
 <b>`vi` at a current node whose file is gone is refused, as `cd` and `text` are</b>.
 
@@ -244,7 +237,7 @@ The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`
 
 <b>`cat` prints the current node's data as it is, with no newline added, and nothing if it has none</b>.
 
-- ge: [prints data unchanged](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3401)
+- ge: [prints data unchanged](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3410)
 
 <b>`sd p` (`set-data`) sets the current node's data to the data of the one node that `p` reaches</b>, and refuses a node without data, so that a mistyped path cannot remove data.
 
@@ -262,7 +255,7 @@ The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`
 … <b>`^deleted` is the only one that a graph of node files has</b> …
 
 - ge: [cli/test/golden/ge/data/set-data-version.golden](../../cli/test/golden/ge/data/set-data-version.golden)
-- ge: [says that node files have no versions](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3735)
+- ge: [says that node files have no versions](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3742)
 
 <b>`swd p` (`swap-data`) exchanges the current node's data with that of the one node `p` reaches</b>; either may have none.
 
@@ -279,7 +272,7 @@ The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`
 
 … <b>there setting the data a node already has writes nothing</b>.
 
-- ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2191)
+- ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2195)
 
 <b>To change another node's data, use `at`: `at p sd q`</b>.
 
@@ -293,7 +286,7 @@ The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`
 … <b>an edge named after it to a node for it, and so on for what it holds</b> …
 
 - ge: [cli/test/golden/ge/import/import-twice.golden](../../cli/test/golden/ge/import/import-twice.golden)
-- ge: [imports what it can read of a directory and names the rest, and fails without the directory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1105)
+- ge: [imports what it can read of a directory and names the rest, and fails without the directory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1109)
 
 … <b>each file's content becoming the data of a node (files with the same content share one)</b>.
 
@@ -305,16 +298,16 @@ The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`
 
 … <b>a `~` at its start, alone or before a `/`, is the home directory</b>.
 
-- ge: [reads a \~ at the start of the path as the home directory](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1410)
+- ge: [reads a \~ at the start of the path as the home directory](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1471)
 
 <b>A directory that can't be read imports nothing and fails (`unreadable-directory`)</b>.
 
-- ge: [fails, saying readably why, when the directory can't be read](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1347)
+- ge: [fails, saying readably why, when the directory can't be read](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1408)
 
 <b>Links are followed. The parts of it that can't be read are skipped, with a warning that names each (`unreadable-files`), and so are links to what isn't there (`broken-link`) or back to a directory that they are in (`directory-cycle`), and pipes, sockets and the like (`not-a-file`).</b>
 
-- ge: [imports what it can read, and says readably what it skipped](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1366)
-- ge: [names the links that lead nowhere or back, and what is no file, and imports the rest](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1125)
+- ge: [imports what it can read, and says readably what it skipped](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1427)
+- ge: [names the links that lead nowhere or back, and what is no file, and imports the rest](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1129)
 
 <b>Commands can be sequenced with `;` or a line break and grouped with `{ … }`</b>, so the input given to `ge -e` can hold one command per line.
 
@@ -532,7 +525,7 @@ After `:i` (`:import`) and a space <b>it offers the files and directories whose 
 <b>The time is when the node was last changed</b>.
 
 - ge: [shows the modification time, without saying whether it is another](../../cli/src/Models/Augmentation/Preview.hs#L112)
-- ge: [lists when nodes were last changed, and with --created when they were created](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1089)
+- ge: [lists when nodes were last changed, and with --created when they were created](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1093)
 
 <b>`ls --created` shows when it was created instead</b>, and `ls --created --modified` shows both, in either order of the options with …
 
@@ -606,11 +599,11 @@ A system node (the origin, `tags`, …) is never deleted: <b>if one is among the
 
 <b>`rmnf --dry-run p` deletes nothing and lists what `rmnf p` would delete: each target node, then each of their edges once</b>.
 
-- ge: [lists the nodes that rmnf would delete with their edges, each once](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L972)
+- ge: [lists the nodes that rmnf would delete with their edges, each once](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1033)
 
 <b>It refuses what `rmnf` refuses</b>.
 
-- ge: [refuses rmnf --dry-run of a system node as rmnf does](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L988)
+- ge: [refuses rmnf --dry-run of a system node as rmnf does](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1049)
 
 ### [2.4 `at`](../../cli/docs/commands.md#24-at)
 
@@ -702,13 +695,13 @@ A warning about a path (path-language.md) <b>is given once, not once per target<
 
 <b>Only the edges that the survivor lacks are added to it, and its own edges and data are left as they are</b>, so that on a synced graph `mg` undoes no concurrent change of them elsewhere.
 
-- ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2191)
-- ge: [writes only what mg changes: the survivor's other edges stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1898)
+- ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2195)
+- ge: [writes only what mg changes: the survivor's other edges stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1902)
 
 `--yes` only matters on SQLite graphs, where `mg` follows other rules: <b>which node survives doesn't depend on the arguments, and the others redirect to it</b>.
 
 - ge: [moves every edge to the first node by id, wherever the other one stood](../../cli/src/DAL/Log/MergeSpec.hs#L21)
-- ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2191)
+- ge: [writes neither edges nor data that stay](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2195)
 
 <b>A system node (the origin, `tags`, …) is never merged away: if one of the nodes is one, it survives whatever the order of the arguments</b>; two system nodes, or `--keep` on another node, is an error that changes nothing.
 
@@ -763,26 +756,26 @@ Otherwise <b>`--keep` before one argument (at most one) marks the survivor, whic
 
 <b>The import happens while the path is expanded, before the path is checked and before the command runs</b>.
 
-- ge: [keeps the import of a URL on node files when its command fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1972)
+- ge: [keeps the import of a URL on node files when its command fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1976)
 - Not checked: That a refused path has imported its URL is not looked for here; the test has a command that fails.
 
 <b>On a graph of node files it stays even if the path is then refused or the command fails</b>.
 
-- ge: [keeps the import of a URL on node files when its command fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1972)
+- ge: [keeps the import of a URL on node files when its command fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1976)
 - Not checked: A refused path is not tested, only a command that fails.
 
 <b>On a SQLite graph it is part of the command's one change and goes with the rest of the command if that fails</b> (for `at`, whose command is a change of its own at each target, the import of …
 
-- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1928)
+- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1932)
 
 … <b>for `at`, whose command is a change of its own at each target, the import of a URL in its path is a change of its own</b>).
 
-- ge: [imports a URL of at in the operation of each target, and nothing for one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1950)
+- ge: [imports a URL of at in the operation of each target, and nothing for one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1954)
 - Not checked: The test has the URL in the command of `at`; one in the path of `at` was not confirmed.
 
 <b>Each distinct URL is fetched at most once per command line, however often it is written or expanded</b> (repeated across `;` or at each target of an `at`), and later uses take the …
 
-- ge: [fetches a URL once for a command line, also after its node was deleted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L968)
+- ge: [fetches a URL once for a command line, also after its node was deleted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L972)
 
 … <b>later uses take the node of the first import while that node exists</b> …
 
@@ -791,13 +784,13 @@ Otherwise <b>`--keep` before one argument (at most one) marks the survivor, whic
 
 … <b>makes a second node of the one download</b>).
 
-- ge: [fetches a URL once for a command line, also after its node was deleted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L968)
+- ge: [fetches a URL once for a command line, also after its node was deleted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L972)
 - ge: [imports again when the cached node was deleted](../../cli/src/Graph/Command.hs#L727)
 
 <b>The URL is used exactly as it is typed: for the download, as the label of its edge (on a SQLite graph in NFC, like every label) and to tell URLs apart</b>.
 
-- ge: [fetches a URL and labels its edge exactly as it was typed, in both stores](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L939)
-- ge: [stores the fragment of a URL, and its text in NFC, but fetches it as typed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L922)
+- ge: [fetches a URL and labels its edge exactly as it was typed, in both stores](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L943)
+- ge: [stores the fragment of a URL, and its text in NFC, but fetches it as typed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L926)
 
 <b>It begins with `http://` or `https://`, in any case, and a domain that isn't empty</b>, and letters such as `é` and brackets need no escapes.
 
@@ -809,7 +802,7 @@ Otherwise <b>`--keep` before one argument (at most one) marks the survivor, whic
 … <b>letters such as `é` and brackets need no escapes</b>.
 
 - ge: [reads as the grammar does: …](../../cli/src/Models/Command/SyntaxSpec.hs#L29)
-- ge: [stores the fragment of a URL, and its text in NFC, but fetches it as typed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L922)
+- ge: [stores the fragment of a URL, and its text in NFC, but fetches it as typed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L926)
 - other check: [url char, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L132)
 
 It extends to the next space, `{`, `}`, `|` or `"`, so <b>one followed by `;` or `)` needs a space before it</b>: `mk x/URL; ls`.
@@ -868,10 +861,9 @@ The witnesses, <b>counted (one solution of every component), and the targets</b>
 
 - ge: [cli/test/golden/ge/path/resolve.golden](../../cli/test/golden/ge/path/resolve.golden)
 
-<a name="no-test-3"></a><b>A list of more than 20 is cut short</b>.
+<b>A list of more than 20 is cut short</b>.
 
-- **Nothing checks this.**
-- Not checked: No golden of resolve lists so many missing nodes.
+- ge: [cuts the missing nodes of resolve short if there are more than 20](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L965)
 
 ### [2.9 `%all(p)`](../../cli/docs/commands.md#29-allp)
 
@@ -886,20 +878,17 @@ The witnesses, <b>counted (one solution of every component), and the targets</b>
 - ge: [cli/test/golden/ge/directives/all-note.golden](../../cli/test/golden/ge/directives/all-note.golden)
 - Not checked: Shown for `tag`, `mk` and `ls`, not for the others.
 
-<a name="no-test-4"></a>The size that `mk` and `tag` estimate (4.8) <b>is estimated of the path as typed with each `%all(…)` counted as one step, before anything is looked up</b>, and again of the path that each round of expanding leaves: the first …
+The size that `mk` and `tag` estimate (4.8) <b>is estimated of the path as typed with each `%all(…)` counted as one step, before anything is looked up</b>, and again of the path that each round of expanding leaves: the first …
 
-- **Nothing checks this.**
-- Not checked: No test comes near the limit with a %all.
+- ge: [counts a %all(…) as one step before it is looked up](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L994)
 
-<a name="no-test-5"></a>… <b>again of the path that each round of expanding leaves</b> …
+… <b>again of the path that each round of expanding leaves</b> …
 
-- **Nothing checks this.**
-- Not checked: No test comes near the limit with a %all.
+- ge: [counts a %all(…) after another as one step until that is expanded](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1003)
 
-<a name="no-test-6"></a>In the expanded path every match is a route of its own, counted with the steps before it, so <b>a `%all(…)` with `n` matches after `k` steps counts about `n × (k + 1)` of the 256</b>.
+In the expanded path every match is a route of its own, counted with the steps before it, so <b>a `%all(…)` with `n` matches after `k` steps counts about `n × (k + 1)` of the 256</b>.
 
-- **Nothing checks this.**
-- Not checked: No test comes near the limit with a %all.
+- ge: [counts each match of a %all(…) with the steps before it](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L999)
 
 ## [3. The edge commands: `rm`, `mv`, `cp`, `rn`, `cl`](../../cli/docs/commands.md#3-the-edge-commands-rm-mv-cp-rn-cl)
 
@@ -973,12 +962,12 @@ The notice is no failure: <b>the rest of a `;` line runs</b>, `ge -e` exits with
 
 <b>`rm --dry-run p` deletes nothing and lists the edges that `rm p` would delete, each once, also if several matches end in it</b>; when the path matches nothing it gives the same notice.
 
-- ge: [lists the edges that rm would delete, and deletes nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L958)
-- ge: [lists an edge once that several walks end in](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L966)
+- ge: [lists the edges that rm would delete, and deletes nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1019)
+- ge: [lists an edge once that several walks end in](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1027)
 
 … <b>when the path matches nothing it gives the same notice</b>.
 
-- ge: [says rm --dry-run matched nothing as rm does](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L983)
+- ge: [says rm --dry-run matched nothing as rm does](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1044)
 
 ### [3.2 `mv` and `cp`](../../cli/docs/commands.md#32-mv-and-cp)
 
@@ -1124,10 +1113,13 @@ The steps into a join (`/@` or `/!{…}`) go together: <b>to a node that one of 
 
 - ge: [with none it creates one node with an edge for each step](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L442)
 
-<a name="no-test-7"></a><b>The edge that one step of a join creates is never one that another step of the same join follows</b>.
+<b>The edge that one step of a join creates is never one that another step of the same join follows</b>, except a `*` or regex step into a written node: it can't create an edge of …
 
-- **Nothing checks this.**
-- Not checked: No test names it. The random tests of mk against its laws may reach it.
+- ge: [cli/test/golden/ge/path/walk-join-step-not-from-its-own-edge.golden](../../cli/test/golden/ge/path/walk-join-step-not-from-its-own-edge.golden)
+
+… <b>except a `*` or regex step into a written node</b> …
+
+- ge: [cli/test/golden/ge/path/walk-wildcard-between-written-nodes.golden](../../cli/test/golden/ge/path/walk-wildcard-between-written-nodes.golden)
 
 <b>Two steps with the same label from the same node make one new node</b> (`a/b & a/c` creates one `a` edge).
 
@@ -1159,7 +1151,7 @@ With `1 -b-> 2`, <b>`mk a/b/@2` does not look for a node that already has a `b` 
 
 - ge: [a join is as far as the furthest of its steps: mk (x/y & a)/@ & a/@2](../../cli/src/Models/PathPattern/ResiduateSpec.hs#L497)
 
-<a name="no-test-8"></a><b>An edge that one of them creates counts for other steps at the distance of the step that created it</b>.
+<a name="no-test-3"></a><b>An edge that one of them creates counts for other steps at the distance of the step that created it</b>.
 
 - **Nothing checks this.**
 - Not checked: No test names it. The random tests of mk against its laws may reach it.
@@ -1439,7 +1431,7 @@ As in `mk`: it reads `+` in `p` as `++`, <b>takes `--max-repairs N` before `p`</
 
 <b>On a SQLite graph several tag nodes `@tags/t` are one tag, so `tag #t q` uses the first of them by id and does not ask</b>.
 
-- ge: [tags with the first of several nodes that are one tag](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2595)
+- ge: [tags with the first of several nodes that are one tag](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2592)
 
 <b>If `T` has no node file, the edge into it is not written</b> (damaged-graphs.md).
 
@@ -1568,7 +1560,7 @@ The current node written by its id: <b>at node 0, `mk (a & b)/@ & @0/a` is refus
 - ge: [says at which targets at had changed the graph when it is interrupted](../../cli/src/Executable/GraphEditor.hs#L1444)
 - ge: [says that the interrupted command had written, also the first of a line](../../cli/src/Executable/GraphEditor.hs#L1474)
 
-<a name="no-test-9"></a><b>An `ls` or `at` of a URL counts as writing, since it imports the URL</b> (2.7; an interrupted `ls` on a SQLite graph undoes its import with it), and so …
+<a name="no-test-4"></a><b>An `ls` or `at` of a URL counts as writing, since it imports the URL</b> (2.7; an interrupted `ls` on a SQLite graph undoes its import with it), and so …
 
 - **Nothing checks this.**
 - Not checked: It needs a web server.
@@ -1580,7 +1572,7 @@ The current node written by its id: <b>at node 0, `mk (a & b)/@ & @0/a` is refus
 The node files of one change, and the data that it replaces or deletes, <b>are written whole before the interrupt takes effect, never half</b>, so the prompt can take a moment to come back, and an interrupted command may have been applied.
 
 - ge: [is written for all of them before an interrupt ends the change](../../cli/src/DAL/Interpreters/GraphEditingSpec.hs#L542)
-- ge: [of a swap, at the signals …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1243)
+- ge: [of a swap, at the signals …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1304)
 
 <b>`at` leaves the REPL at the node it was at, also when it is interrupted</b>.
 
@@ -1592,7 +1584,7 @@ The node files of one change, and the data that it replaces or deletes, <b>are w
 - ge: [takes ctrl-c in the thread that asks, not in the session](../../cli/src/Executable/GraphEditor.hs#L1169)
 - Not checked: The tests are of the parts. None types half a line in a REPL and reads the next prompt.
 
-<a name="no-test-10"></a>… <b>one right after Enter stops that line's command</b>.
+<a name="no-test-5"></a>… <b>one right after Enter stops that line's command</b>.
 
 - **Nothing checks this.**
 - Not checked: Not tested: it depends on when the key is pressed.
@@ -1609,7 +1601,7 @@ The node files of one change, and the data that it replaces or deletes, <b>are w
 <b>A second interrupt ends it without the notes, though not in the middle of a change</b>.
 
 - ge: [ends at the second Ctrl-C after what cleans up, also when it is stuck](../../cli/src/Executable/GraphEditor.hs#L1087)
-- ge: [of a swap, at the signals …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1243)
+- ge: [of a swap, at the signals …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1304)
 - Not checked: That the notes are left out at the second interrupt is not checked.
 
 SIGTERM, and SIGHUP (the terminal closed) <b>end `ge` as an interrupt does, with the notes and the damage warning on stderr</b>.
@@ -1707,39 +1699,38 @@ It is an option of `mk` and `tag` alone, since it limits what they do with the w
 
 <b>With `label-texts = skip`, the default, it skips the label, and the command says how many labels were skipped (`label-text-missing`, or `label-text-not-readable` with what is wrong with each file)</b>.
 
-- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2919)
-- ge: [goes on without a label text that it can't read, and says why](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2648)
+- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2914)
+- ge: [goes on without a label text that it can't read, and says why](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2643)
 
 <b>A command that changes the graph and needs one node or edge is refused if a regex skips a label in the path of it</b>, since the skipped label could match too (`label-skipped`).
 
-- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2783)
+- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2778)
 
 <b>Such paths are both paths of `rn` and `cl` (with `--all-parents` only the first), the last argument of `mv`, `cp` and `tag`, the path of `sd` and `swd`, an argument of `mg` with `--keep`, and the path of `mk` and the first of `tag`, outside a `%all(…)`</b>.
 
-- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2783)
+- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2778)
 - Not checked: `cl` is tested with the label in its first path only.
 
 <b>Write the label by its id there, wait for the texts if they are only missing on this device, or write `label-texts = skip` around the regex to go on without the label</b>.
 
-- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2783)
-- ge: [waits for the texts of the one place that a path leads to if it says so](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2853)
+- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2778)
+- ge: [waits for the texts of the one place that a path leads to if it says so](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2848)
 
 <b>What takes every match goes on with those it finds: `rm`, `rmnf`, `at`, the first argument of `mv` and `cp`, and the other arguments of `mg`. So does `cd`</b>, which changes nothing.
 
-- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2783)
+- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2778)
 
 <b>With `label-texts = wait` the command has the sync service download the texts that the regexes in `p` need, and waits for them</b>, also for a regex inside a `%targets(…)` in `p`.
 
-- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2919)
+- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2914)
 
-<a name="no-test-11"></a>… <b>also for a regex inside a `%targets(…)` in `p`</b>.
+… <b>also for a regex inside a `%targets(…)` in `p`</b>.
 
-- **Nothing checks this.**
-- Not checked: The test has the override inside `%targets(…)`, not around it.
+- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2914)
 
 <b>Around the whole path of an `ls`, it also waits for the texts of the labels that are listed</b>.
 
-- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2919)
+- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2914)
 
 <b>If a text doesn't come within 30 seconds</b>, if the sync service isn't running, or if nothing can bring the text (its file …
 
@@ -1748,19 +1739,19 @@ It is an option of `mk` and `tag` alone, since it limits what they do with the w
 
 … <b>if the sync service isn't running, or if nothing can bring the text (its file can't be read, or the graph isn't synced), the command fails and changes nothing</b>.
 
-- ge: [waits for the texts of the one place that a path leads to if it says so](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2853)
+- ge: [waits for the texts of the one place that a path leads to if it says so](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2848)
 
 <b>The innermost override wins</b>.
 
-- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2919)
+- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2914)
 
 <b>A text over 64 KiB is never read for a regex, so that label is skipped and counted too, also with `label-texts = wait`</b> (`label-text-too-long`).
 
-- ge: [skips a label whose text is too long in a regex, and says so only there](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2707)
+- ge: [skips a label whose text is too long in a regex, and says so only there](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2702)
 
 <b>The refusal above holds for it as well</b>.
 
-- ge: [skips a label whose text is too long in a regex, and says so only there](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2707)
+- ge: [skips a label whose text is too long in a regex, and says so only there](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2702)
 
 ## [6. When a command fails](../../cli/docs/commands.md#6-when-a-command-fails)
 
@@ -1822,10 +1813,9 @@ For each change <b>it prints a `would delete at path: …` line for each node fi
 
 - ge: [cli/test/golden/ge/damaged/fix-dry-run.golden](../../cli/test/golden/ge/damaged/fix-dry-run.golden)
 
-<a name="no-test-12"></a>… <b>`fix` under `ge --dry-run` lists them and then `Would write node: …` lines</b> …
+… <b>`fix` under `ge --dry-run` lists them and then `Would write node: …` lines</b> …
 
-- **Nothing checks this.**
-- Not checked: No golden has fix under --dry-run.
+- ge: [lists the repairs of fix, then says which nodes it would write, and writes nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L728)
 
 Since the node files are not written, <b>a later command of the line sees the graph as it was and not as the earlier ones would have left it</b>, so a line in which one command builds on what another wrote can end …
 
@@ -1879,7 +1869,7 @@ A command that changes something <b>is refused before it writes anything if the 
 
 - ge: [cli/test/golden/ge/damaged/one-decision-garbage.golden](../../cli/test/golden/ge/damaged/one-decision-garbage.golden)
 - ge: [cli/test/golden/ge/damaged/one-shot-decision-mg-targets-missing.golden](../../cli/test/golden/ge/damaged/one-shot-decision-mg-targets-missing.golden)
-- ge: [… writes nothing past …, also in a dry run](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L774)
+- ge: [… writes nothing past …, also in a dry run](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L790)
 
 <b>The refusal is of that change only, and what the command wrote before it stays, as on a `;` line</b>.
 
@@ -1907,5 +1897,5 @@ A command that changes something <b>is refused before it writes anything if the 
 
 <b>On a SQLite graph `fsck` checks the database, and says what helps; `fix` repairs nothing there</b> (sqlite-graphs.md).
 
-- ge: [checks a graph with fsck, and says that fix is for node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L805)
+- ge: [checks a graph with fsck, and says that fix is for node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L809)
 - ge: [finds tables that aren't what the log gives:, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L227)

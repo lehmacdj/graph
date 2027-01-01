@@ -141,11 +141,11 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 
 So <b>readers take the list only as a hint about losses, never as proof that a device holds a change or that nothing is missing</b>.
 
-- app: [behind only if all its last IDs are held](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L986) – A device that names a change which isn't here can be ahead.
+- app: [behind only if all its last IDs are held](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1016) – A device that names a change which isn't here can be ahead.
 
 <b>Other devices then report it as missing or not sent yet.</b>
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L942) – A change that this device read and the bucket lost, and one that only a status names.
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L972) – A change that this device read and the bucket lost, and one that only a status names.
 
 <b>It is the status object's `LastModified`.</b>
 
@@ -218,12 +218,12 @@ So <b>readers take the list only as a hint about losses, never as proof that a d
 
 <b>The last ids that it named before go on counting, since they only show losses.</b>
 
-- app: [known loss](../../Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#L208) – The bucket has lost a change, and then the status that names it.
+- app: [known loss](../../Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#L308) – The bucket has lost a change, and then the status that names it.
 - Not checked: Only the device's own lost status is checked.
 
 <b>The notice goes when the status opens again.</b>
 
-- app: [notices go with their cause](../../Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#L239) – A status that opens again, an invalid segment that is deleted, and names that nothing should have, of which each listing reports five.
+- app: [notices go with their cause](../../Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#L339) – A status that opens again, an invalid segment that is deleted, and names that nothing should have, of which each listing reports five.
 
 <b>The complete listing still finds its log.</b>
 
@@ -247,19 +247,19 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>Readers believe the bucket about other devices. They keep no record that overrides a status they can read.</b>
 
-- app: [retirement that is lost](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1066) – An old copy of the bucket was copied back, and a device that was stolen can sync again.
+- app: [retirement that is lost](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1096) – An old copy of the bucket was copied back, and a device that was stolen can sync again.
 
 <b>It then adds a `retirement lost` notice, which says that the user can retire it again.</b>
 
-- app: [retirement that is lost](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1066)
+- app: [retirement that is lost](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1096)
 
 <b>If a device's own retired status disappears before it has read it, the device goes on as a live one.</b>
 
-- app: [retirement that it never read](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1306) – Nobody told the device, and nobody else keeps a record of it.
+- app: [retirement that it never read](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1378) – Nobody told the device, and nobody else keeps a record of it.
 
 <b>A device that still syncs writes its own again: a discovery that finds it missing or junk makes a status write due at once.</b>
 
-- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1053) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
+- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1125) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
 
 ## [The directory](../../docs/storage-sync-next/devices-and-the-directory.md#the-directory)
 
@@ -387,7 +387,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>The complete listing lists `devices/v1/` and adds every id it finds that is missing.</b>
 
-- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L897)
+- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L927)
 
 <b>So does an engine that finds the directory missing or junk, except while `sync_state.first_sync_pending` is set (then it makes the first-sync check instead, see Encryption).</b>
 
@@ -396,11 +396,11 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 
 <b>The directory's own name in the listing is not a device id.</b>
 
-- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L897)
+- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L927)
 
 <b>Any other name that isn't 32 lowercase hex digits is skipped, never fetched, and reported once.</b>
 
-- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L897)
+- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L927)
 - Not checked: That it is never fetched is checked only under `ops/v1/`.
 
 <b>A device without the graph's key writes neither the directory nor a status.</b>
@@ -507,16 +507,16 @@ The short id of a device is <b>the first six hex digits of its device id</b>.
 <b>A row stays when the status is gone, so the name stays known there.</b>
 
 - ge: **no test**
-- app: [name of a lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1080)
+- app: [name of a lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1110)
 
 <b>`ge` labels its own device with its name followed by `(this device)`.</b>
 
-- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3467)
+- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3476)
 - app: **no test**
 
 <b>A data version is labelled with its device's label and the time it was written</b> (see Data conflicts in use).
 
-- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3467)
+- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3476)
 - app: **no test**
 
 <b>The `device` table. The engine keeps what the bucket says about each device, its own included, in the local `device` table, and updates it at every discovery from the statuses it reads.</b>

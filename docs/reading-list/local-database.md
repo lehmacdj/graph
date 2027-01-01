@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/local-database.md) · [All documents](README.md)
 
-<details><summary>2 of 102 rules have no test</summary>
+<details><summary>2 of 103 rules have no test</summary>
 
 - It is built with the options that the release has by default, never with options of our own. [↓](#no-test-1)
 - A program raises `user_version` before older ones would misread its edits. It does so in the transaction in which it first writes a change that programs … [↓](#no-test-2)
@@ -22,24 +22,24 @@
 
 <b>A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory is a node-file graph, unless its database is gone.</b>
 
-- ge: [creates a SQLite graph with --new --sqlite, and opens it as one](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L154)
+- ge: [creates a SQLite graph with --new --sqlite, and opens it as one](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L159)
 - app: [lists only graphs](../../Nodal/NodalTests/GraphJoiningTests.swift#L264) – What an interrupted creation leaves isn't shown as a graph, and its name can be used.
 
 <b>The database is gone if a directory has no node files, but something that only a SQLite graph has beside its database: a `-wal`, `-shm` or `-journal` of it, one of the lock files, or a blob under its hash.</b>
 
-- ge: [refuses a graph whose database is gone, and no other directory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L726) – GraphKit has the same cases (LogStoreTests.swift)
+- ge: [refuses a graph whose database is gone, and no other directory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L730) – GraphKit has the same cases (LogStoreTests.swift)
 - app: [tells a graph without its database](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L102) – `ge` has the same cases (SQLiteGraphSpec.hs).
 - app: [a graph without its database is no graph of node files](../../Nodal/NodalTests/Tests.swift#L49) – Only the directory of a SQLite graph whose database is gone is refused, and nothing is written.
 
 <b>Then every program refuses the directory without writing (`database-missing`)</b>, since new system nodes would make it a node-file graph and hide the loss.
 
-- ge: [refuses a graph whose database is gone, and no other directory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L726)
+- ge: [refuses a graph whose database is gone, and no other directory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L730)
 - app: [tells a graph without its database](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L102)
 - app: [refuses a graph without its database](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L264)
 
 So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `ge sync` and the app refuse it with `target-in-icloud`</b>, and a network drive with `target-on-network-drive`.
 
-- ge: [makes no SQLite graph in iCloud Drive, by any name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L441)
+- ge: [makes no SQLite graph in iCloud Drive, by any name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L445)
 - ge: [refuses iCloud Drive and network drives and warns of folders in the shared words](../../cli/src/DAL/Log/PlacesSpec.hs#L13)
 - app: [places of graphs](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L298) – The rest is tested in GraphPlacesTests.
 - app: [creates nothing in i cloud drive](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L150)
@@ -47,7 +47,7 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 … <b>a network drive with `target-on-network-drive`</b>.
 
-- ge: [makes no SQLite graph on a network drive](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L477) – (elsewhere ge can't tell, see 'isOnLocalDisk')
+- ge: [makes no SQLite graph on a network drive](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L481) – (elsewhere ge can't tell, see 'isOnLocalDisk')
 - ge: [refuses iCloud Drive and network drives and warns of folders in the shared words](../../cli/src/DAL/Log/PlacesSpec.hs#L13)
 - app: [places of graphs](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L298)
 - app: [refuses network drives by any name](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphPlacesTests.swift#L54)
@@ -56,8 +56,8 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 <b>`ge backup` refuses both too</b>: a backup for such a place is made on a local disk and copied there.
 
-- ge: [makes no SQLite graph in iCloud Drive, by any name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L441)
-- ge: [makes no SQLite graph on a network drive](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L477)
+- ge: [makes no SQLite graph in iCloud Drive, by any name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L445)
+- ge: [makes no SQLite graph on a network drive](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L481)
 
 ## [Connections and transactions](../../docs/storage-sync-next/local-database.md#connections-and-transactions)
 
@@ -89,8 +89,8 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 <b>While a program has a graph open, it opens `graph.sqlite3` and its `-wal` and `-shm` files in no other way, not even to read, copy or hash them.</b>
 
-- ge: [refuses :import of the open graph's own database, by whatever path, before it opens a file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1215)
-- ge: [keeps the edits of another program after an :import of its own directory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1253)
+- ge: [refuses :import of the open graph's own database, by whatever path, before it opens a file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1219)
+- ge: [keeps the edits of another program after an :import of its own directory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1257)
 - app: **no test**
 - Not checked: Only `:import` is tried in ge, and nothing in the app or the service.
 
@@ -131,7 +131,7 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 <b>It refuses to write, with a readable message, if the version is newer than it knows or if maintenance is in progress.</b>
 
 - ge: [refuses to write once a newer program has raised the version](../../cli/src/DAL/Log/StoreSpec.hs#L676)
-- ge: [reads a graph that the sync service maintains, saying it may be incomplete](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1367)
+- ge: [reads a graph that the sync service maintains, saying it may be incomplete](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1371)
 - app: [refuses newer schema and maintenance](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L401)
 
 <b>A transaction that only reads checks `user_version` in the same way</b>, so that a program that has been open for long doesn't misread what a newer one wrote.
@@ -152,7 +152,7 @@ So <b>nothing creates, joins, adds or restores a graph in iCloud Drive: `ge`, `g
 
 So <b>a program may read tags in one transaction and write them in a later one</b>, as `vi` and the app do.
 
-- ge: [sets the data that vi edited also when the graph is rebuilt meanwhile](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1578)
+- ge: [sets the data that vi edited also when the graph is rebuilt meanwhile](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1582)
 - app: [edits replace what was seen](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L735) – An edit replaces the versions that the user saw, not one that arrived while they edited.
 
 <b>A program refuses to open a database whose `user_version` is newer than it knows.</b>
@@ -167,7 +167,7 @@ So <b>a program may read tags in one transaction and write them in a later one</
 
 <b>An engine that is running stops when it sees the newer version.</b>
 
-- app: [newer database](../../Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#L406) – The engine of the old program lets go of a database that a newer one has changed.
+- app: [newer database](../../Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#L506) – The engine of the old program lets go of a database that a newer one has changed.
 
 Apart from that, <b>only the program that creates or migrates a database changes its schema</b>.
 
@@ -180,16 +180,16 @@ The one exception is the index of the changes that aren't sent: <b>the service m
 
 <b>A command collects what it prints and writes it after its transaction ends.</b>
 
-- ge: [prints what a command prints after its transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L852)
+- ge: [prints what a command prints after its transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L856)
 
 <b>It fetches URLs and asks questions before its transaction.</b>
 
-- ge: [lists a path with a URL after its transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L869)
-- ge: [asks about a dualized graph before a URL's transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L889)
+- ge: [lists a path with a URL after its transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L873)
+- ge: [asks about a dualized graph before a URL's transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L893)
 
 <b>A command that needs a blob it doesn't have, or that edits data in an editor, does that before its write transaction.</b>
 
-- ge: [keeps what is written while the editor runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3553)
+- ge: [keeps what is written while the editor runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3561)
 - Not checked: Nothing looks whether the wait for a blob holds a lock.
 
 <b>A transaction holds the write lock for at most about a second</b>, except for the long transactions listed under Long transactions (see Writing …
@@ -240,12 +240,12 @@ After the first commit, <b>the program that creates a graph flushes the graph's 
 
 <b>Programs for it refuse databases of versions 1 to 3, which held only test data, all with the code `prototype-database`.</b>
 
-- ge: [refuses a graph of a prototype, and leaves it alone](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L231)
+- ge: [refuses a graph of a prototype, and leaves it alone](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L235)
 - app: [prototype databases](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L393)
 
 <b>A `graph.sqlite3` with `user_version` 0 and no tables is an interrupted creation and counts as no graph.</b>
 
-- ge: [goes on with an interrupted creation, which is no graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L705)
+- ge: [goes on with an interrupted creation, which is no graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L709)
 - app: [interrupted creation](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L78) – What a creation leaves that was interrupted, before and after the first page was written.
 
 <b>The app doesn't list it.</b>
@@ -357,7 +357,7 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 
 <b>When a complete listing no longer holds a segment, its row goes, with its `segment_change` rows.</b>
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L942) – A change that this device read and the bucket lost, and one that only a status names.
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L972) – A change that this device read and the bucket lost, and one that only a status names.
 - Not checked: The test sees only that the lost changes count as missing then.
 
 <b>A client writes `retire_requested_ms`, in the device's own row to retire this device, renews it while it waits, and clears it when it stops waiting</b> (see Retiring, pausing and rejoining: Requests end with their command).
@@ -368,7 +368,7 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 <b>Once the row of the device's own id is retired, its retirement is never cleared, whatever the bucket says later</b> (see Devices and the directory).
 
 - app: [is final](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L393) – The database remembers it, also if the bucket has lost the status.
-- app: [own retirement](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1090) – Nothing is read any more, and the retirement stays.
+- app: [own retirement](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1120) – Nothing is read any more, and the retirement stays.
 
 <b>`ge` can't read the bucket, so it takes every device's name from this table.</b>
 
@@ -378,8 +378,8 @@ A program may divide the bytes into rows as it likes, and <b>every reader joins 
 
 INTEGER: <b>when the engine last finished a complete listing and had read every segment in it</b>.
 
-- app: [listing that fails](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L833) – Any step of a listing fails, and nothing is recorded or reported wrongly.
-- app: [segment that cannot be fetched](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1203) – A segment that can't be fetched at all: nothing is reported as missing, and the error stays until it can.
+- app: [listing that fails](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L863) – Any step of a listing fails, and nothing is recorded or reported wrongly.
+- app: [segment that cannot be fetched](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1275) – A segment that can't be fetched at all: nothing is reported as missing, and the error stays until it can.
 
 INTEGER: <b>when the last complete look into the bucket began, by this device's clock. The beginning, since what came into the bucket after it can be missing here. A device that finds itself retired doesn't write it.</b>
 
@@ -388,60 +388,60 @@ INTEGER: <b>when the last complete look into the bucket began, by this device's 
 
 INTEGER: <b>the number of the last request for a look before the next one is due. A client raises it, and nothing deletes it</b>
 
-- app: [looks when it is asked](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L487) – Another program asks. Nothing else becomes due by that.
-- app: [asks again only after a while](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L624) – Somebody who opens the app again and again asks for one look.
+- app: [looks when it is asked](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L487) – Another program asks.
+- app: [asks again only after a while](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L645) – Somebody who opens the app again and again asks for one look.
 
 TEXT: <b>the request that the engine had read before its last look began, and why that look isn't complete, if so. It answers that request and all before it.</b>
 
 - app: [looks when it is asked](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L487)
-- app: [answers what was asked during the cycle](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L582) – Each look answers what was asked before it began, also the first of an engine, and the one after an upload.
-- app: [answers if it may not look](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L612) – The configuration names another bucket, so this engine doesn't look.
+- app: [answers what was asked during the cycle](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L583) – Each look answers what was asked before it began, also the first of an engine, and the one after an upload.
+- app: [answers if it may not look](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L633) – The configuration names another bucket, so this engine doesn't look.
 
 <b>While files are under way it is written at most every 10 seconds</b>, since each write wakes the programs that show it.
 
-- app: [a long upload](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L61) – Once files have been under way for one pause, and then once in each at most. The engine doesn't wake from that.
+- app: [a long upload](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L62) – Once files have been under way for one pause, and then once in each at most. The engine doesn't wake from that.
 - Not checked: The ten seconds themselves are not checked, since the test ends the pauses itself.
 
 <b>An engine leaves it at its end, killed or not, and the next one replaces it, so readers believe it only while that process lives and the engine lock is held.</b>
 
-- app: [of the engine before](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L259) – The end of an engine waits for nothing that is only shown, so the next one of the process clears it.
-- app: [an end doesnt wait for the database](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L271)
-- app: [of an engine that was killed](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L288) – What it was doing isn't believed, also while another program holds its lock.
-- app: [of an engine that was killed before a rebuild](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L309) – Nobody but the rebuild may write then, and it has to end.
+- app: [of the engine before](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L286) – The end of an engine waits for nothing that is only shown, so the next one of the process clears it.
+- app: [an end doesnt wait for the database](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L298)
+- app: [of an engine that was killed](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L315) – What it was doing isn't believed, also while another program holds its lock.
+- app: [of an engine that was killed before a rebuild](../../Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#L336) – Nobody but the rebuild may write then, and it has to end.
 
 1: <b>the bucket is to be repaired, and the engine doesn't know yet what it lacks, so it uploads nothing and writes no status of its own</b>.
 
-- app: [report after stops](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1124) – Stops after every request and transaction. A flush comes first then. The numbers are those of a repair that nothing stopped.
-- app: [request during the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L944) – A new request at any time makes the engine begin again, and is never lost: what the bucket loses before it is brought back.
+- app: [report after stops](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1162) – Stops after every request and transaction. A flush comes first then. The numbers are those of a repair that nothing stopped.
+- app: [request during the repair](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L982) – A new request at any time makes the engine begin again, and is never lost: what the bucket loses before it is brought back.
 - model: [a repair leaves nothing out](../../formalization/test_repair.py#L166)
 - Not checked: No test looks for an upload or a status in the first stage of a repair.
 
 <b>These three are written in its last transaction.</b>
 
-- app: [report after stops](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1124)
+- app: [report after stops](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1162)
 
 <b>The report calls something uploaded only by these numbers, never because no notice is there</b>, since the user can dismiss a notice.
 
-- app: [report without its notice](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L643) – The user can dismiss the notice, and the report still says what wasn't sent. The file is of a version that isn't current any more.
+- app: [report without its notice](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L681) – The user can dismiss the notice, and the report still says what wasn't sent. The file is of a version that isn't current any more.
 
 <b>The client that asks for a repair deletes the key in the same transaction.</b>
 
-- app: [request drops the report](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1201) – Of an earlier repair, whether it has ended or not.
+- app: [request drops the report](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1239) – Of an earlier repair, whether it has ended or not.
 - Not checked: That it is one transaction is not looked at together with the report.
 
 <b>The step that joins, merges, switches to synced or moves writes it</b>
 
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
-- app: [moves and goes back](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L488)
+- app: [moves and goes back](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L480)
 
 INTEGER 1: <b>a repair met changes that wait for an update, so the user is asked for another one after it</b>
 
-- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L809) – A change of a newer version may need files that this one can't tell.
+- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L847) – A change of a newer version may need files that this one can't tell.
 
 TEXT: <b>the changes that the last complete listing showed as missing, without those that a segment from the bucket has brought since</b>, as a JSON array of ranges `[first, last]` of `change.n`, ascending and not adjacent.
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L942)
-- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1014) – Changes that were reported as missing were only late.
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L972)
+- app: [late changes](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L1044) – Changes that were reported as missing were only late.
 
 <b>The engine adds one when it sends a change whose file neither it nor the bucket has, or when a wanted file turns out to be missing in the bucket. It removes one once the bucket has it</b>, which it checks at each complete listing.
 
@@ -454,16 +454,20 @@ At each discovery, and before this device retires, <b>it looks whether it holds 
 
 After each complete listing, <b>the engine takes out those that are no longer missing, and deletes the key when none is left</b>
 
-- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L942)
+- app: [losses](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L972)
 - Not checked: No test has some of the dismissed changes come back and others stay away.
 
 <b>It stays while any error lasts, and is deleted when `last_error` is</b>.
 
-- app: [failing since](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L124) – The first error says since when, however it changes, until there is none.
+- app: [failing since](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L160) – The first error says since when, however it changes, until there is none.
 
 <b>It isn't set while the only errors are of `downloads`.</b>
 
-- app: [failing since](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L124)
+- app: [failing since](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L160)
+
+<b>Whatever moves `failing_since_ms` on sets it to that moment, so that no time is left out twice.</b>
+
+- app: [failures of a stopped service](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L302) – The service of a Mac leaves out all of the time in which it didn't run, and that of a pause once.
 
 INTEGER: <b>when the engine last got a part of an upload or a page of a complete listing through, written at most every 30 seconds</b>.
 
@@ -512,8 +516,8 @@ INTEGER 1: <b>set by `ge sync add` until the engine creates `devices/v1/director
 
 So <b>any device, and any copy of its directory, can bring back what the bucket loses</b>.
 
-- app: [any loss](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1259) – Edits, cycles, failures, stops, copies, restored disks and repairs, while the bucket is emptied, goes back or loses any of its objects. One repair on each device then brings back all that some device has.
-- app: [backup repairs the bucket](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1050) – No device is left, and the bucket has lost some objects, or all of them. A repair of the backup brings back what it holds.
+- app: [any loss](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1297) – Edits, cycles, failures, stops, copies, restored disks and repairs, while the bucket is emptied, goes back or loses any of its objects. One repair on each device then brings back all that some device has.
+- app: [backup repairs the bucket](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1031) – No device is left, and the bucket has lost some objects, or all of them. A repair of the backup brings back what it holds.
 - model: [a repair leaves nothing out](../../formalization/test_repair.py#L166)
 
 ## [Modes](../../docs/storage-sync-next/local-database.md#modes)
@@ -552,7 +556,7 @@ Switching a local graph to synced (`ge sync add`) <b>sets `mode`, stores or reus
 <b>If the graph is there already and isn't this device's own create, the engine stops with `graph-already-exists`</b>, and `ge sync join --merge` is the way on.
 
 - app: [two copies](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L752)
-- app: [copies added at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1126) – Copies of a local graph are added to one place, on devices with the same key or with one each, and neither `add` finds anything there, since no service has sent anything yet. The services then begin at once. One goes on, and the other stops and is merged.
+- app: [copies added at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1104) – Copies of a local graph are added to one place, on devices with the same key or with one each, and neither `add` finds anything there, since no service has sent anything yet. The services then begin at once. One goes on, and the other stops and is merged.
 - model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L224)
 
 <b>The repair then sends whatever the bucket lacks, which is the whole log if the bucket is empty</b> (see Rebuilding and recovery: The repair).

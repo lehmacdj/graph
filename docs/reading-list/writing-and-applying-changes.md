@@ -161,7 +161,7 @@ After it, in both modes, <b>the writer posts the Darwin notification `io.github.
 
 <b>The engine also scans when it starts.</b>
 
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L171) – The app goes to the background and comes back. What it sent at last is announced.
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L174) – The app goes to the background and comes back. What it sent at last is announced.
 
 ## [Applying a change](../../docs/storage-sync-next/writing-and-applying-changes.md#applying-a-change)
 
@@ -313,16 +313,16 @@ After an upgrade, the engine <b>classifies the changes in state 2 again and appl
 <b>It says which devices' waiting changes applied.</b>
 
 - app: [after an upgrade](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1120)
-- app: [update during maintenance](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1164) – Changes that waited for an update apply once the graph can be written.
+- app: [update during maintenance](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1236) – Changes that waited for an update apply once the graph can be written.
 
 <b>If `sync_state.repair_unread` is set and no change waits any more, it adds the notice `repair again`</b>, which asks for another repair, since the earlier one couldn't tell which …
 
-- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L809) – A change of a newer version may need files that this one can't tell.
+- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L847) – A change of a newer version may need files that this one can't tell.
 - Not checked: The last waiting change succeeds without another still pending.
 
 <b>The engine then clears the key.</b>
 
-- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L809)
+- app: [changes that wait for an update](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L847)
 
 ## [Long transactions](../../docs/storage-sync-next/writing-and-applying-changes.md#long-transactions)
 
@@ -360,13 +360,13 @@ An import of node files writes its graph <b>in a directory that no other process
 
 If not, <b>it records a readable error</b>, such as "applying a change of 540 MB from \<device\> needs about 6.5 GB of free …
 
-- app: [update without space](../../Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#L379) – A change that waited for an update needs space first. It applies once there is some.
+- app: [update without space](../../Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#L479) – A change that waited for an update needs space first. It applies once there is some.
 - app: [lack of space](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1254)
 - Not checked: The error code and amounts are asserted separately from the wording.
 
 … <b>retries with the download backoff</b>.
 
-- app: [update without space](../../Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#L379)
+- app: [update without space](../../Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#L479)
 - Not checked: A forced retry does not check the delay.
 
 <b>Other changes go on applying meanwhile</b>, since changes apply in any order.
@@ -392,7 +392,7 @@ If not, <b>it records a readable error</b>, such as "applying a change of 540 MB
 
 <b>If the session ends before the transaction commits, the change rolls back</b>, and the engine applies it again from the start in a later session.
 
-- app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1630) – The engine is stopped after every single request and transaction, also between a request and its answer, and another one goes on.
+- app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1702) – The engine is stopped after every single request and transaction, also between a request and its answer, and another one goes on.
 
 … <b>the engine applies it again from the start in a later session</b>.
 
@@ -488,7 +488,7 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 <b>An edit says after 5 seconds that it waits, and fails after about 30 seconds with a readable error.</b>
 
 - ge: [waits for a large change of another program, and for no other](../../cli/src/DAL/Log/StoreSpec.hs#L299)
-- ge: [reads while another program writes, and says to try again a write that waited](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1459)
+- ge: [reads while another program writes, and says to try again a write that waited](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1463)
 - app: [waiting for a long write](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1490)
 - Not checked: The waits are counted at 10 ms each; no clock is read.
 
@@ -510,7 +510,7 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 
 <b>The message says that a lot is being written to the graph and that this can take minutes.</b>
 
-- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1752)
+- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1756)
 - app: **no test**
 - Not checked: Only the start of the message is checked in ge, and nothing in the app.
 
@@ -526,16 +526,16 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 
 Failed edits in the app <b>are told over any screen until the user dismisses them, also after the app was started again.</b>
 
-- app: [failures of edits](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L440) – Whoever made an edit may be on another screen when it fails, or iOS may have ended the app.
+- app: [failures of edits](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L424) – Whoever made an edit may be on another screen when it fails, or iOS may have ended the app.
 
 <b>An edit that was going on when the app ended is told then too, as one to check, since it may have been written.</b>
 
-- app: [failures of edits](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L440)
+- app: [failures of edits](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L424)
 
 <b>In `ge`, the user can interrupt it.</b>
 
 - ge: [says that it waits, so that the engine lets it write first](../../cli/src/DAL/Log/StoreSpec.hs#L336)
-- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1752)
+- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1756)
 
 <a name="no-test-7"></a><b>In the app, an edit that waits can't be cancelled.</b>
 

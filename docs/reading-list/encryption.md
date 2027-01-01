@@ -60,7 +60,7 @@
 
 <b>There is no unencrypted mode</b>: tests use a fixed test key.
 
-- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L911) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
+- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L892) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
 
 <a name="no-test-1"></a>… <b>tests use a fixed test key</b>.
 
@@ -142,7 +142,7 @@ Each synced graph has <b>one fixed graph key for its life</b>, never shared with
 
 … <b>never shared with another graph</b>.
 
-- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1181) – The steps after the loss of a device (encryption.md, "A lost or stolen device"), without those at the provider and at Apple.
+- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1159) – The steps after the loss of a device (encryption.md, "A lost or stolen device"), without those at the provider and at Apple.
 - Not checked: Each graph has an item of its own. Their bytes aren't compared.
 
 Version 1 has no in-place key rotation and <b>stores no key records or supersession records in object storage</b>.
@@ -358,12 +358,12 @@ A reader opens an envelope against the kind that its name implies, and <b>checks
 <b>A writer checks the sealed size before it uploads one.</b>
 
 - app: [writes](../../Nodal/GraphKit/Tests/SyncServiceTests/RecordSizeTests.swift#L53) – Nothing is written that readers would take for junk, and what is there stays.
-- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1190) – A status that no reader would take: it isn't uploaded, and the user learns why.
+- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1262) – A status that no reader would take: it isn't uploaded, and the user learns why.
 
 If it is over the limit, it <b>uploads nothing, leaves the object in the bucket as it is, and reports `object-too-large`</b>.
 
 - app: [writes](../../Nodal/GraphKit/Tests/SyncServiceTests/RecordSizeTests.swift#L53)
-- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1190)
+- app: [status that is too large](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1262)
 - Not checked: The directory case starts with no prior object.
 
 <b>The envelope version is `1`. Otherwise it is junk</b>, not a sign that an upgrade is needed.
@@ -501,7 +501,7 @@ A segment is large if its plaintext is <b>over 4 MiB when it is sealed</b>, or i
 
 The engine <b>checks the file's hash before it starts</b>, and takes `P` from the file's size and the name from `H`.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1248) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1278) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
 - Not checked: The failed upload does not locate the first hash check.
 
 … <b>takes `P` from the file's size and the name from `H`</b>.
@@ -516,7 +516,7 @@ The engine <b>checks the file's hash before it starts</b>, and takes `P` from th
 
 If the result is not `H`, <b>it abandons the upload and treats the file as one whose content does not match its name</b>.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1248)
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1278)
 - app: [abandons changed content](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L97)
 
 <b>Each opened chunk is written to the temporary file in `blobs/` and hashed.</b>
@@ -559,12 +559,12 @@ The segment counts as received <b>only after the last chunk has opened, the padd
 
 When an engine starts, <b>holding the engine lock, it deletes its own temporary files in its cache</b>.
 
-- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1364) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
+- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1436) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
 - Not checked: The test checks cleanup without observing lock ownership.
 
 In `blobs/`, <b>it deletes those of downloads, which only the engine makes, and other temporary files that are more than a day old</b>, since another program may be writing a newer one.
 
-- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1364)
+- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1436)
 - Not checked: Fresh and 90000-second-old files leave the exact cutoff open.
 
 An object is fetched with one `GET`, or with <b>ranged `GET`s that all carry `If-Match` with the first response's ETag</b>, as a resumed download does.
@@ -594,11 +594,11 @@ A download that delivers <b>fewer or more bytes than the object's length is a fa
 
 <b>Nothing replaces junk by itself</b>, since the `HEAD` before an upload only finds that the name is taken.
 
-- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L726) – Junk, objects of a newer version and names of nothing are neither replaced nor deleted, and the repair ends.
+- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L764) – Junk, objects of a newer version and names of nothing are neither replaced nor deleted, and the repair ends.
 
 <b>After the user has deleted the object, a repair on a device that holds the blob uploads it again.</b>
 
-- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L726)
+- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L764)
 
 ## [Finding the key](../../docs/storage-sync-next/encryption.md#finding-the-key)
 
@@ -608,12 +608,12 @@ An engine needs the graph's key from the Keychain (see Keys on devices) <b>befor
 
 <b>It looks for the key when it starts.</b>
 
-- app: [key comes later](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1090) – The key reaches a device late, and nothing tells its service.
+- app: [key comes later](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1071) – The key reaches a device late, and nothing tells its service.
 
 While it lacks the key, it also reads its Keychain again <b>whenever the app comes to the foreground</b> and when a discovery falls due, before testing whether it holds the key.
 
 - app: [key that an early look finds](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L383) – The graph then doesn't wait for the time of the next look.
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L171) – The app goes to the background and comes back. What it sent at last is announced.
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L174) – The app goes to the background and comes back. What it sent at last is announced.
 - Not checked: That the app starts the service in the foreground is not tested with a key that arrives.
 
 … <b>when a discovery falls due, before testing whether it holds the key</b>.
@@ -690,7 +690,7 @@ If the remote holds no object at all and the Keychain holds <b>exactly one valid
 While the engine lacks the key, it does not sync the graph: <b>uploads, downloads and status writes wait</b>, its changes stay marked as not sent, and it records `key needed` ("this …
 
 - app: [never uses a wrong key](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L129)
-- app: [key comes later](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1090)
+- app: [key comes later](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1071)
 
 … <b>its changes stay marked as not sent</b> …
 
@@ -956,7 +956,7 @@ A merge uploads the source graph's changes from this device's plaintext log, <b>
 <b>The bucket's credential comes in the same way, and then the device joins.</b>
 
 - app: [needs credentials](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L73)
-- app: [joins with nothing typed](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L214) – The other device has the key and the credentials from iCloud Keychain.
+- app: [joins with nothing typed](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L234) – The other device has the key and the credentials from iCloud Keychain.
 - app: [joins with nothing typed](../../Nodal/NodalTests/GraphJoiningTests.swift#L105) – The key and the credentials came from iCloud Keychain.
 - Not checked: Only with a fake Keychain.
 
@@ -996,12 +996,12 @@ Because an item's data is a function of its account, <b>two devices never write 
 
 <b>Nothing deletes a key item automatically.</b> Deleting a synchronizable item deletes it on every device.
 
-- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1181)
+- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1159)
 - Not checked: Through two merges, a retirement and a pause.
 
 <b>Retiring (with or without `--force`), pausing and rejoining all keep the key item.</b>
 
-- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1181)
+- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1159)
 - Not checked: Not with `--force`, and no rejoin.
 
 <b>Version 1 has no action that deletes a graph's key.</b>
@@ -1010,8 +1010,8 @@ Because an item's data is a function of its account, <b>two devices never write 
 
 Engines read them: <b>the app's engine on iOS, and `graph-syncd` on a Mac</b>.
 
-- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L911)
-- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L393) – In the background, the app sends what waits and looks for what others have sent, and ends.
+- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L892)
+- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L424) – In the background, the app sends what waits and looks for what others have sent, and ends.
 - Not checked: Both take keys from a file or from memory.
 
 <b>The program that makes a key writes it</b>: `graph-syncd` for `ge sync`, or the app.
@@ -1052,7 +1052,7 @@ The apps may read a key to show it, but <b>only after the device owner authentic
 
 <b>A restored or copied database finds its key in the Keychain</b> if iCloud Keychain or an encrypted device backup brought it.
 
-- app: [key comes later](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1090)
+- app: [key comes later](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1071)
 - Not checked: The test restores simulated key storage without restoring a database backup.
 
 <b>Otherwise its engine reports `key needed`.</b>
@@ -1194,7 +1194,7 @@ The CLI never sees a key, so <b>`ge sync add` cannot show the code. It says inst
 
 … <b>whether the key is needed</b>.
 
-- ge: [key comes later](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1090)
+- ge: [key comes later](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1071)
 - app: [takes the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L805)
 
 ## [A lost or stolen device](../../docs/storage-sync-next/encryption.md#a-lost-or-stolen-device)
@@ -1225,28 +1225,28 @@ On Azure, <b>also end the leases that it may have left</b>, which would lock obj
 Choose a Mac that will do the merge, and <b>turn on `ge sync all-files` there</b>.
 
 - ge: **no test**
-- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1181)
+- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1159)
 
 <b>Let every other remaining device finish uploading, then pause each of them</b> (`ge sync pause`) and stop editing on it.
 
 - ge: **no test**
-- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1181)
+- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1159)
 
 Let that Mac go on syncing until it has read everything and <b>holds every file, replaced versions included, before the merge</b>, because after the merge its database reads only the new graph.
 
 - ge: **no test**
 - app: [brings everything](../../Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#L75) – It sends what this device has, reads what others have sent, and gets every file, also those of replaced versions.
-- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1181)
+- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1159)
 
 <b>Create a new empty synced graph `G_new` in a temporary directory</b> (which generates a fresh key `K_new`) and run `ge sync join --merge <old dir> <G_new>` on that Mac.
 
 - ge: **no test**
-- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1181)
+- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1159)
 
 On each other remaining device, <b>resume its old graph (`ge sync resume`), and merge it into `G_new` in the same way right afterwards</b>.
 
 - ge: **no test**
-- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1181)
+- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1159)
 
 <b>It sends only what `G_new` lacks</b>, such as an edit made after step 1 or a file that only this device has.
 
@@ -1260,19 +1260,19 @@ On each other remaining device, <b>resume its old graph (`ge sync resume`), and 
 <b>Retire the temporary seed device in `G_new` and remove its directory</b>, so that the list of devices doesn't go on showing it.
 
 - ge: **no test**
-- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1181)
+- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1159)
 - Not checked: Its directory stays.
 
 Delete `<prefix>/<old graph id hex>/` (or the old bucket only if `G_new` uses a different bucket) <b>only once every remaining device has merged the old graph</b>, and `ge sync status` shows on each of them that the merge, its repair and its uploads are done.
 
 - ge: **no test**
-- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1181)
+- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1159)
 - Not checked: The test keeps to the order. Nothing warns who doesn't.
 
 … <b>its repair and its uploads are done</b>.
 
 - ge: **no test**
-- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1181)
+- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1159)
 - Not checked: The test looks into the database, not at `ge sync status`.
 
 <a name="no-test-17"></a>Then <b>first join the old graph anew in a temporary directory</b> (`ge sync join`), turn on `ge sync all-files` there, wait until it has read …
@@ -1299,7 +1299,7 @@ From then on, <b>merge a backup or a copy of the old graph into `G_new`</b>.
 
 <b>Until then its engine reports `key needed`, and its edits wait in the database.</b>
 
-- app: [key comes later](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1090)
+- app: [key comes later](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1071)
 
 <a name="no-test-19"></a>Then recover into a new graph: <b>pause the old graph on every other device, and leave it paused until its turn</b>; on a Mac, create a new empty synced graph `G_new` in a temporary directory …
 
@@ -1309,7 +1309,7 @@ From then on, <b>merge a backup or a copy of the old graph into `G_new`</b>.
 … <b>on a Mac, create a new empty synced graph `G_new`</b> …
 
 - ge: **no test**
-- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1181)
+- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1159)
 
 … <b>upload the whole history and every locally held blob into `G_new`</b> …
 
@@ -1319,23 +1319,23 @@ From then on, <b>merge a backup or a copy of the old graph into `G_new`</b>.
 … <b>merge the old graph of every other device and of every backup that may hold more</b> …
 
 - ge: **no test**
-- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1181)
+- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1159)
 - Not checked: The test still has the old key.
 
 … <b>resuming it just before</b> …
 
 - ge: **no test**
-- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1181)
+- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1159)
 
 … <b>retire and remove the temporary seed device</b>.
 
 - ge: **no test**
-- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1181)
+- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1159)
 
 <b>Nothing old is deleted before all of them have merged and finished their repair.</b>
 
 - ge: **no test**
-- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1181)
+- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1159)
 - Not checked: The test still has the old key.
 
 <a name="no-test-20"></a><b>The app's setup screen says so.</b>
@@ -1351,13 +1351,13 @@ From then on, <b>merge a backup or a copy of the old graph into `G_new`</b>.
 … <b>otherwise delete `<prefix>/<old graph id hex>/` once every remaining device has merged the old graph and its repair and uploads are done</b>.
 
 - ge: **no test**
-- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1181)
+- app: [key is replaced](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1159)
 
 ## [What encryption protects against](../../docs/storage-sync-next/encryption.md#what-encryption-protects-against)
 
 Without the graph's key, <b>nobody can learn a label, node id, edge, data content, blob content hash, change id, device name or retirement from the bucket</b>.
 
-- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L911)
+- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L892)
 - Not checked: Not for change ids and retirements.
 
 <b>Nobody can forge, alter, truncate or splice an object</b>, or move it to another content-derived name, device or graph, without every reader rejecting it.
@@ -1394,4 +1394,4 @@ put <b>junk under any name, which costs readers a second fetch and a notice</b>.
 
 <b>No device counts positions by names alone</b> (see Discovery and upload: Upload).
 
-- app: [planted position](../../Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#L190) – Somebody without the key deletes the status, and plants a name with the last position that there is. It doesn't count.
+- app: [planted position](../../Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#L290) – Somebody without the key deletes the status, and plants a name with the last position that there is. It doesn't count.

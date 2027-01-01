@@ -33,7 +33,7 @@
 
 <b>Both read the log, so each gets the other's changes.</b>
 
-- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1677) – A disk that goes back to an earlier state gets back what it had sent, and what it does then is sent too.
+- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1749) – A disk that goes back to an earlier state gets back what it had sent, and what it does then is sent too.
 - Not checked: The restored copy reads back its log, with no simultaneous writers in this check.
 
 <b>Both may send the same unsent changes, and every reader takes them once.</b>
@@ -43,7 +43,7 @@
 
 <b>The device gets back what the bucket holds, its own changes included, like any other device's.</b>
 
-- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1677)
+- app: [restored database](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1749)
 - model: [go, in formalization/test\_change\_sets.py](../../formalization/test_change_sets.py#L718) – With a bucket that keeps everything
 
 <b>In the device list, the two show as one device, with the name of the last one to write.</b>
@@ -71,7 +71,7 @@
 <b>Once one of them is synced, `ge sync add` refuses the other and names `ge sync join --merge`, which brings the edits of both together</b> (see Rebuilding and recovery: Merging graphs).
 
 - ge: **no test**
-- app: [copies added at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1126) – Copies of a local graph are added to one place, on devices with the same key or with one each, and neither `add` finds anything there, since no service has sent anything yet. The services then begin at once. One goes on, and the other stops and is merged.
+- app: [copies added at once](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L1104) – Copies of a local graph are added to one place, on devices with the same key or with one each, and neither `add` finds anything there, since no service has sent anything yet. The services then begin at once. One goes on, and the other stops and is merged.
 - app: [merges](../../Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#L68)
 - app: [two copies](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L752) – Two copies are added at once, and one goes on at any request of the other. One syncs, and the other stops, with one key and with two. The step of a merge then brings everything together.
 - model: [one copy goes on and the other can merge](../../formalization/test_first_sync.py#L224)

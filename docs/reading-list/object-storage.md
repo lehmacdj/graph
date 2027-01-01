@@ -38,7 +38,7 @@
 
 - ge: **no test**
 - app: [sends everything](../../Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#L150)
-- app: [expect nothing in the clear, in Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L978) – Neither the words, nor ids of nodes, names of devices or hashes of files, in the names or in the contents of the objects.
+- app: [expect nothing in the clear, in Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L959) – Neither the words, nor ids of nodes, names of devices or hashes of files, in the names or in the contents of the objects.
 
 ## [Layout](../../docs/storage-sync-next/object-storage.md#layout)
 
@@ -115,7 +115,7 @@ The prefix is chosen in the sync configuration, <b>has no leading or trailing `/
 
 … <b>readers of version 1 never read it</b>.
 
-- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L922)
+- app: [newer formats](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L952)
 
 ## [Content-named objects and bookkeeping objects](../../docs/storage-sync-next/object-storage.md#content-named-objects-and-bookkeeping-objects)
 
@@ -240,7 +240,7 @@ Conditional reads: <b>a `GET` with `If-None-Match` and an ETag, which answers 30
 
 <b>Version 1 deletes nothing in the bucket</b>, so a credential without the right to delete works.
 
-- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L726) – Junk, objects of a newer version and names of nothing are neither replaced nor deleted, and the repair ends.
+- app: [objects that cant be used](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L764) – Junk, objects of a newer version and names of nothing are neither replaced nor deleted, and the repair ends.
 - app: [deletes nothing in the bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L360) – One repair is enough only as long as every loss comes from outside.
 
 S3 and Azure can withhold that right, and <b>can keep what a device overwrites as an older version</b>.
@@ -338,7 +338,7 @@ So the first sync can write its first objects before <b>the next listing refuses
 
 <b>The devices of one Apple Account share one credential</b> (see Credentials).
 
-- app: [joins with nothing typed](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L214) – The other device has the key and the credentials from iCloud Keychain.
+- app: [joins with nothing typed](../../Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#L234) – The other device has the key and the credentials from iCloud Keychain.
 
 A service SAS for the container, <b>bound to a stored access policy of its own</b>, with the rights to read, create, write and list, and none to delete.
 
@@ -378,7 +378,7 @@ So <b>the message for a refused SAS names all three</b>, and the engine tries ag
 
 … <b>the engine tries again with backoff</b>.
 
-- app: [backoff](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1229) – Failures are retried less and less often, until the bucket answers again.
+- app: [backoff](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1301) – Failures are retried less and less often, until the bucket answers again.
 
 <b>What waits is sent once the SAS works.</b>
 
@@ -407,7 +407,7 @@ It <b>checks and performs each conditional write under a lock</b>.
 
 <b>Objects are encrypted there too, with a fixed test key.</b>
 
-- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L911) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
+- app: [used with ge](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L892) – Two devices that are used with `ge` only. Nothing in the bucket is in the clear.
 - Not checked: The key there is made for the graph, as elsewhere.
 
 ## [Conditional writes](../../docs/storage-sync-next/object-storage.md#conditional-writes)
@@ -478,8 +478,8 @@ It carries <b>`If-Match` with the ETag of the version that the writer last read 
 
 If the engine finds its own status absent, <b>it reads its own log and then creates one with `If-None-Match: *`</b> (see Upload), unless its `device` row says that the id is retired (see Who writes a status).
 
-- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1053) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
-- app: [own log after a lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1094) – After the status was lost, what a copy of this database wrote meanwhile is read, and the count goes on after it, so that others miss nothing.
+- app: [lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1125) – This device's status is gone or damaged, and is there again after the next discovery, without a new change.
+- app: [own log after a lost status](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1166) – After the status was lost, what a copy of this database wrote meanwhile is read, and the count goes on after it, so that others miss nothing.
 - app: [statuses](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L330)
 - Not checked: Recreation and the create condition are tested separately.
 
@@ -593,7 +593,7 @@ It <b>opens a segment larger than 4 MiB into a temporary file in the engine's ca
 
 <b>An abandoned fetch leaves only a cache file.</b>
 
-- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1364) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
+- app: [temporary files](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1436) – What a stopped engine left in its cache goes, and what other programs may be writing stays.
 
 ### [How readers check a segment](../../docs/storage-sync-next/object-storage.md#how-readers-check-a-segment)
 
@@ -612,7 +612,7 @@ Neither is a name under `ops/v1/` of <b>any other shape than Layout gives</b>, s
 
 The engine <b>skips it, never fetches it, and reports it once</b> with an `invalid segment` notice.
 
-- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L897)
+- app: [completes the directory](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L927)
 
 It reports <b>at most five such names for each listing</b>, so that a bucket full of them doesn't flood the notices.
 
@@ -770,4 +770,4 @@ Until then, junk counts as a failed download, <b>which is tried again at the nex
 
 … <b>when a complete listing no longer holds it</b>.
 
-- app: [notices go with their cause](../../Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#L239) – A status that opens again, an invalid segment that is deleted, and names that nothing should have, of which each listing reports five.
+- app: [notices go with their cause](../../Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#L339) – A status that opens again, an invalid segment that is deleted, and names that nothing should have, of which each listing reports five.
