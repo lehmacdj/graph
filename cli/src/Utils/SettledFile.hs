@@ -64,19 +64,19 @@ ifThere action = either (const Nothing) Just <$> tryJust (guard . isDoesNotExist
 -- ago. So an edit that was saved a while before the editor ended isn't held up: what is
 -- left to do when a terminal closes has to fit into a quarter of a second.
 readingSettled :: FilePath -> (FileState -> IO a) -> IO (Settling a)
-readingSettled = readingSettledBy getPOSIXTime (threadDelay 100000)
+readingSettled = readingSettledBy getPOSIXTime getMonotonicTime (threadDelay 100000)
 
--- | 'readingSettled', given the clock and the pause
-readingSettledBy :: IO POSIXTime -> IO () -> FilePath -> (FileState -> IO a) -> IO (Settling a)
-readingSettledBy clock pause file reading = do
-  start <- getMonotonicTime
+-- | 'readingSettled', given the clock of the files, the one for its limit, and the pause
+readingSettledBy :: IO POSIXTime -> IO Double -> IO () -> FilePath -> (FileState -> IO a) -> IO (Settling a)
+readingSettledBy clock stopwatch pause file reading = do
+  start <- stopwatch
   let settling = do
         before <- look
         now <- clock
         let isQuiet = maybe False (\state -> now - state.changed > 0.1) before
         settled <- if isQuiet then pure before else pause >> look
         found <- if settled == before then readingIf settled else pure Unsettled
-        elapsed <- subtract start <$> getMonotonicTime
+        elapsed <- subtract start <$> stopwatch
         case found of
           Unsettled | elapsed < 3 -> settling
           _ -> pure found
@@ -104,10 +104,14 @@ spec_readingSettled = do
   it "reads again what changes while it is read" $ withFile' \file -> do
     writeFile file "one"
     changes <- newIORef [appendTo file " more"]
-    readingSettledBy earlier (pure ()) file (\_ -> readFile file <* next changes) `shouldReturn` Settled "one more"
-  it "gives up on a file that never stops changing" $ withFile' \file -> do
-    writeFile file ""
-    readingSettledBy earlier (threadDelay 10000 >> appendTo file "x") file (\_ -> readFile file) `shouldReturn` Unsettled
+    readingSettledBy earlier (pure 0) (pure ()) file (\_ -> readFile file <* next changes) `shouldReturn` Settled "one more"
+  it "gives up on a file that is still changing after 3 seconds" $ withFile' \file ->
+    for_ [(5, Settled "xxxxx"), (1000, Unsettled)] \(changes, expected) -> do
+      writeFile file ""
+      (time, remaining) <- (,) <$> newIORef 0 <*> newIORef (replicate changes (appendTo file "x") :: [IO ()])
+      let pause = modifyIORef' time (+ 0.5) >> next remaining
+      readingSettledBy earlier (readIORef time) pause file (\_ -> readFile file) `shouldReturn` expected
+      readIORef time `shouldReturn` 3
   it "doesn't pause for a file that hasn't changed for a while, but looks again after reading it" $ withFile' \file -> do
     let later = (+ 1) <$> getPOSIXTime
         pausing = fail "paused"
@@ -115,11 +119,12 @@ spec_readingSettled = do
     now <- getPOSIXTime
     writeFile file "saved"
     setModificationTime file (posixSecondsToUTCTime 0)
-    readingSettledBy (pure now) pausing file (\_ -> readFile file) `shouldThrow` anyIOException
-    readingSettledBy later pausing file (\_ -> readFile file) `shouldReturn` Settled "saved"
+    let readingAt time = readingSettledBy time (pure 0) pausing
+    readingAt (pure now) file (\_ -> readFile file) `shouldThrow` anyIOException
+    readingAt later file (\_ -> readFile file) `shouldReturn` Settled "saved"
     changes <- newIORef [appendTo file " more"]
-    readingSettledBy later pausing file (\_ -> readFile file <* next changes) `shouldReturn` Settled "saved more"
-    readingSettledBy later pausing (file <> "~") (\_ -> readFile file) `shouldThrow` anyIOException
+    readingAt later file (\_ -> readFile file <* next changes) `shouldReturn` Settled "saved more"
+    readingAt later (file <> "~") (\_ -> readFile file) `shouldThrow` anyIOException
   where
     -- all changes are newer than this
     earlier = pure 0
@@ -129,4 +134,4 @@ spec_readingSettled = do
     next steps = join (atomicModifyIORef' steps \s -> (drop 1 s, sequence_ (take 1 s)))
     settled file steps = do
       remaining <- newIORef steps
-      readingSettledBy earlier (next remaining) file (\_ -> readFile file)
+      readingSettledBy earlier (pure 0) (next remaining) file (\_ -> readFile file)

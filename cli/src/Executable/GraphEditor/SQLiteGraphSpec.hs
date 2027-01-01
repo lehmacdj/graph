@@ -1958,8 +1958,8 @@ spec_sqliteGraph = againIfGeIsKilled do
       -- a graph with a node a, and ge on it with this editor, whose stderr
       -- goes to a file. If it waits to write, it says so after half a second
       -- instead of 5.
-      viProcess = viProcessWith []
-      viProcessWith variables scratch editor = do
+      viProcess = viProcessWith [] []
+      viProcessWith options variables scratch editor = do
         let set = ("EDITOR", editor) : variables
         let dir = scratch </> "g"
         _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
@@ -1967,11 +1967,13 @@ spec_sqliteGraph = againIfGeIsKilled do
         pure $
           proc
             "sh"
-            [ "-c",
-              "exec ge \"$0\" --test-only-wait-between-tries 1000 -e 'at a vi' 2> \"$1\"",
-              dir,
-              scratch </> "err"
-            ]
+            ( [ "-c",
+                "err=\"$1\"; shift; exec ge \"$0\" --test-only-wait-between-tries 1000 -e 'at a vi' \"$@\" 2> \"$err\"",
+                dir,
+                scratch </> "err"
+              ]
+                <> options
+            )
             & setEnv (set <> filter ((`notElem` ("VISUAL" : map fst set)) . fst) environment)
             & setStdin nullStream
             & setStdout nullStream
@@ -2124,11 +2126,13 @@ spec_sqliteGraph = againIfGeIsKilled do
         decodeUtf8 err `shouldSatisfy` (part `isInfixOf`)
       (listDirectory (unsaved </> folder) >>= traverse (readFile . ((unsaved </> folder) </>)) . sort)
         `shouldReturn` (["renamed\n", "hello"] :: [ByteString])
-  it "stores nothing of a file that goes on changing, and says where it is" $ inScratch \scratch -> do
+  -- On a busy machine, the one who writes can rest for longer than vi looks. So that vi
+  -- gives up on a file is tested in 'spec_readingSettled', with a clock of its own.
+  it "stores a file that goes on changing as it was at one moment, or says where it is" $ inScratch \scratch -> do
     let dir = scratch </> "g"
         stop = scratch </> "stop"
-    -- It starts no program between two writes, which could take longer than vi looks.
-    -- So no clock ends it after a test that failed, but the count does.
+        unsaved = scratch </> "data" </> "ge" </> "unsaved"
+    -- (the count ends it after a test that failed)
     editor <-
       editorThat
         scratch
@@ -2139,11 +2143,16 @@ spec_sqliteGraph = againIfGeIsKilled do
     (code, _, err) <-
       geWith [("EDITOR", editor), ("VISUAL", ""), ("XDG_DATA_HOME", scratch </> "data")] dir ["-e", "at a vi"]
         `finally` writeFile stop ("" :: ByteString)
-    code `shouldBe` 1
-    for_ ["didn't stop changing", "(vi-edit-kept)"] \part ->
-      decodeUtf8 err `shouldSatisfy` (part `isInfixOf`)
-    map snd <$> dataIn dir `shouldReturn` ["hello"]
-    void $ editKeptIn (scratch </> "data")
+    left <- listDirectory unsaved
+    (code, null left) `shouldSatisfy` (`elem` [(1, False), (0, True)])
+    map snd <$> dataIn dir >>= \case
+      ["hello"] ->
+        for_ ["didn't stop changing", "(vi-edit-kept)"] \part ->
+          decodeUtf8 err `shouldSatisfy` (part `isInfixOf`)
+      [stored] -> do
+        stored `shouldSatisfy` (\text -> text == "edited\n" <> mconcat (replicate (length text `div` 5 - 1) "more\n"))
+        unless (null left) $ decodeUtf8 err `shouldSatisfy` ("(vi-files-left)" `isInfixOf`)
+      other -> expectationFailure ("the data is " <> show other)
   for_ [("SIGINT", Signals.sigINT, False), ("SIGTERM", Signals.sigTERM, False), ("SIGHUP", Signals.sigHUP, False), ("SIGINT (its file was moved away)", Signals.sigINT, True)] \(name, signal, isMoved) ->
     it ("says where the edit is when " <> name <> " ends it while it looks whether that is text") . inScratch $ \scratch -> do
       let slowFile = scratch </> "bin" </> "file"
@@ -2153,7 +2162,8 @@ spec_sqliteGraph = againIfGeIsKilled do
       setFileMode slowFile 0o755
       path <- fromMaybe "" . List.lookup "PATH" <$> getEnvironment
       editor <- editorThat scratch []
-      config <- viProcessWith [("PATH", scratch </> "bin" <> ":" <> path)] scratch editor
+      -- a busy machine can need longer to say it than ge has when a terminal closes
+      config <- viProcessWith ["--test-only-ending-allowance", "3600000000"] [("PATH", scratch </> "bin" <> ":" <> path)] scratch editor
       _ <- ge (scratch </> "g") ["-e", "tag " <> show mimeTypesNID <> "/text/noeol a"]
       withProcessTerm config \p -> do
         eventuallyWithin 20 (doesFileExist (scratch </> "ready")) `shouldReturn` True
