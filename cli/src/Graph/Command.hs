@@ -2307,7 +2307,9 @@ editingCopyOfData g n version = do
       liftIO (maybe (pure False) (\content -> readingData content (L.writeFile file) >> setModificationTime file (posixSecondsToUTCTime untouched) >> endsInNewline file) original)
         `onException` removeCopy
     ownCopy <- liftIO (newIORef Nothing)
-    let saveEdit hasSucceeded = do
+    changed <- graphFilesChanged
+    let isStored = (/= changed) <$> graphFilesChanged
+        saveEdit hasSucceeded = do
           -- (that of an editor that failed can come back while this waits)
           isGone <- liftIO $ not <$> doesFileExist file
           settled <- if isGone && not hasSucceeded then pure Nothing else noting stillInFolder readSettled
@@ -2333,8 +2335,6 @@ editingCopyOfData g n version = do
         saveSettled hasSucceeded settled = do
           let saved = snd <$> settled
               isUntouched = maybe (isNothing original) (isOld . fst) settled
-          changed <- graphFilesChanged
-          let isStored = (/= changed) <$> graphFilesChanged
           notingUnless isStored (if isJust saved then editKept else notDeleted) $
             do
               edited <- restore (traverse withoutAddedNewline saved)
@@ -2367,11 +2367,11 @@ editingCopyOfData g n version = do
         -- on, with the note printed before it. An interrupt can arrive when the
         -- edit has just been stored: then the note would be wrong.
         notingUnless :: Eff effs Bool -> Eff effs UserError -> Eff effs a -> Eff effs a
-        notingUnless isStored note action = do
-          let ifNotStored telling = isStored >>= \stored -> unless stored (note >>= telling)
+        notingUnless isDone note action = do
+          let unlessDone telling = isDone >>= \done -> unless done (note >>= telling)
           result <-
-            tryError @UserError action `withException` \(_ :: SomeException) -> ifNotStored warn
-          either (\(_, e) -> ifNotStored (throwError . (e <>)) >> throwError e) pure result
+            tryError @UserError action `withException` \(_ :: SomeException) -> unlessDone warn
+          either (\(_, e) -> unlessDone (throwError . (e <>)) >> throwError e) pure result
         -- nobody saved anything, and the editor left nothing beside the file
         isAsGiven =
           liftIO $
@@ -2384,19 +2384,28 @@ editingCopyOfData g n version = do
               `catch` \(_ :: IOException) -> pure False
         -- Once the graph has the edit, given the file's state when that was read: a
         -- window can have saved again since then, and an editor can have moved its
-        -- file away. What a program left beside the file counts only if that is gone.
+        -- file away, or have saved under another name. What a program left beside the
+        -- file doesn't count if the editor saved the file too: it can be a backup.
         removeFolder settled = do
           isRemoved <- liftIO . handle (pure . isDoesNotExistError) $ do
             removeEditCopy
             stateOfFile file >>= \case
               Nothing -> removeDirectory dir $> True
-              now
-                | now == settled -> removePathForcibly dir $> True
-                | otherwise -> pure False
-          pure $ if isRemoved then Nothing else Just editorLeft
-        editorLeft =
+              now -> do
+                names <- listDirectory dir
+                let isDone = now == settled && (not (any isOld now) || names == [takeFileName file])
+                when isDone $ removePathForcibly dir
+                pure isDone
+          hasStored <- isStored
+          pure $ if isRemoved then Nothing else Just (editorLeft (isJust settled && hasStored))
+        editorLeft hasStoredFile =
           OtherError $
-            "Note: the editor left something that is not in the graph; it is in "
+            "Note: "
+              <> ( if hasStoredFile
+                     then "what vi read is stored, but the editor left something else"
+                     else "the editor left something"
+                 )
+              <> " that is not in the graph; it is in "
               <> pack dir
               <> " (vi-files-left)"
         folderStays =
@@ -2467,12 +2476,14 @@ editingCopyOfData g n version = do
                     <> tshow n
                     <> " was not deleted, although the editor removed its file"
           pure $ maybe note (note <>) remaining
-        editKept =
+        editKept = do
+          -- (the editor can have moved it away since it was read)
+          isThere <- liftIO (doesFileExist file)
           pure . OtherError $
             "Note: what the editor saved was not made the data of "
               <> tshow n
               <> "; it is kept in "
-              <> pack file
+              <> pack (if isThere then file else dir)
               <> " (vi-edit-kept)"
     -- However the editor ends, what it saved is stored next. An interrupt
     -- finds that either not begun, in the editor, or in 'saveEdit', which can
