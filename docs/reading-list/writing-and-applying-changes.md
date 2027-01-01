@@ -159,7 +159,7 @@ After it, in both modes, <b>the writer posts the Darwin notification `io.github.
 
 <b>The engine also scans when it starts.</b>
 
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L174) – The app goes to the background and comes back. What it sent at last is announced.
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L178) – The app goes to the background and comes back. What it sent at last is announced.
 
 ## [Applying a change](../../docs/storage-sync-next/writing-and-applying-changes.md#applying-a-change)
 

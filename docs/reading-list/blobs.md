@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/blobs.md) · [All documents](README.md)
 
-<details><summary>5 of 173 rules have no test</summary>
+<details><summary>5 of 189 rules have no test</summary>
 
 - This applies to local graphs too, since they may be synced later. [↓](#no-test-1)
 - It must do this before it commits the want. [↓](#no-test-2)
@@ -149,7 +149,7 @@ An import into a new graph, a backup and a rebuild into a new directory are the 
 
 <b>They never hold a whole blob of more than 1 MiB in memory.</b>
 
-- ge: [imports files that are larger than its memory, on a graph of …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1494)
+- ge: [imports files that are larger than its memory, on a graph of …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1495)
 - ge: [tells the contents of data apart without reading blobs](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L321)
 - ge: [shows and edits data that is larger than its memory](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1560)
 - app: **no test**
@@ -730,6 +730,85 @@ If the bucket can't be reached, <b>a client's want records that at once, and the
 - app: [lost connection](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1142)
 - app: [never comes alone](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1444)
 
+<b>While the system calls the connection expensive or constrained, as with mobile data, a personal hotspot or Low Data Mode, the engine requests no file that only a pin wants.</b>
+
+- app: [only what a client asks for comes](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L76)
+- app: [stops while it asks](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L166) – The connection changes while the engine makes several requests.
+- Not checked: The tests say how the device is connected. What the system says of a real connection is unchecked.
+
+<b>What a client wants, label texts included, and everything else that the engine sends and receives uses any connection.</b>
+
+- app: [only what a client asks for comes](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L76)
+- app: [stopped large file is opened](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L141) – Somebody opens it then, or while its first part comes.
+- app: [goes on by itself](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L440) – An app that is opened without a connection and then gets mobile data, and then Wi-Fi. That alone wakes the engine, whose next discovery is far away.
+
+<b>A large file stops before its next part then, and goes on later where it stopped.</b>
+
+- app: [large file stops at the next part](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L119) – The first request finds out that the file is large, and two more bring two of its three parts.
+- app: [large file begun anew stops too](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L196) – What is here is wrong, which shows only at the end. So the file is begun anew, which takes as many requests, and that doesn't go on without Wi-Fi either.
+
+<b>The engine goes on by itself when the system says that the connection has changed.</b>
+
+- app: [goes on by itself](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L440)
+
+<b>That lasts until this loading is done or the setting is turned off.</b>
+
+- app: [loads anywhere until all is there](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L289) – - Parameter goesOn: whether the next engine knows what the one before it has pinned.
+- app: [turning it off or on again ends the permission](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L423)
+
+<b>A client writes it together with `pin_all`, and the engine deletes it once it has asked for every pinned file, none of those left failed in a way that can pass by itself, and the device has read the whole history.</b>
+
+- app: [loads anywhere until all is there](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L289)
+- app: [all files on a metered connection](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L185) – On a metered connection, the user chooses whether the files wait. `ge` only says that they do.
+
+<b>A file that the bucket lacks or refuses, or that doesn't fit on the disk, doesn't keep it, since files that are added later would load over mobile data then.</b>
+
+- app: [ends without a file](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L350) – A file that can't come doesn't keep the permission for all that are added later. One whose error can pass by itself does.
+
+<b>One that gets no answer, a cut-off one or a server error keeps it, for ever if that never ends, since the engine can't tell that from trouble that passes.</b>
+
+- app: [ends without a file](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L350)
+- Not checked: A cut-off answer is unchecked.
+
+<b>If the engine stops asking because the disk is full, it deletes it at once.</b>
+
+- app: [ends without a file](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L350)
+
+<b>The engine deletes only the value that it read before it looked for files, so one that the user gives meanwhile stays.</b>
+
+- app: [turning it off or on again ends the permission](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L423)
+- app: [allowed again meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L388) – The user gives the permission again during the pass that ends the first one.
+
+<b>The graph's status says how many files wait, and not as an error.</b>
+
+- app: [goes on by itself](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L440)
+- app: [asks on mobile data](../../Nodal/NodalTests/SyncSettingsTests.swift#L345) – The files wait for Wi-Fi unless the user lets them load at once.
+
+<b>It doesn't count those of which the bucket is known to have no usable copy, since the permission wouldn't bring them.</b>
+
+- app: [ends without a file](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L350)
+- Not checked: The known junk is unchecked.
+
+<b>On a retired device, which loads nothing, none waits.</b>
+
+- app: [nothing waits on a retired device](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L409) – It loads nothing, over any connection.
+
+<b>What failed before is tried at once on the next connection, except a file that the bucket lacks or has only as junk, which keeps its time.</b>
+
+- app: [lost wi fi](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L232) – With Wi-Fi, requests fail that are under way, and none begins. What failed is asked for at once when there is Wi-Fi again. On mobile data it is no problem either.
+- app: [failed before a stored file](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L253) – Also one that failed before another was stored, which says that the bucket can be reached.
+- app: [a missing file keeps its time](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L274) – That the bucket lacks a file has nothing to do with the connection, so it waits for its time.
+- Not checked: Junk is unchecked.
+
+<b>Without a connection, and until the system has said how the device is connected, no pinned file is requested either, since the next connection can be mobile data.</b>
+
+- app: [unknown connection](../../Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#L98) – Without a connection, or before the system has said how the device is connected, nobody is told that files wait for Wi-Fi.
+
+<b>A `file:` bucket needs no connection, so nothing waits there.</b>
+
+- app: [a directory needs no connection](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L216) – A Mac that is offline can have its bucket on a drive.
+- app: [all files without a connection](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L210) – Without a connection, the engine waits by itself, and nobody can say for which one. A bucket in a directory needs none.
+
 <b>The graph's status says why pinned files don't come, also if discovery works and only files get no answer.</b>
 
 - app: [says why during a long pass](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1312) – Discovery works, and each file fails so slowly that one succeeds before 20 files have failed, so that the pass goes on. Its end isn't awaited to say why no file comes.
@@ -775,8 +854,8 @@ Files that have disappeared: <b>when an engine starts, and when a client turns t
 
 <b>Until then, `present_at` tells `ge fsck` and `ge backup` that this device had the file, so neither takes its absence for a download that hasn't ended.</b>
 
-- ge: [a file that has disappeared from a device that keeps all files](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L461)
-- ge: [where a synced graph lacks files](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L213)
+- ge: [a file that has disappeared from a device that keeps all files](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L462)
+- ge: [where a synced graph lacks files](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L214)
 - ge: [says what a backup lacks](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L281)
 
 <a name="no-test-4"></a><b>A running engine doesn't look for such files, since that would mean asking for every file again and again.</b>

@@ -331,16 +331,16 @@ Only a `.` alone is something else (1.2): <b>the label `.` is written `"."`</b>.
 <b>It is searched for in the label</b>: `regex:"a"` matches every label with an `a` in it, and `regex:"^a$"` the label `a` alone.
 
 - ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3420)
-- ge: [$ is the very end of a label, not the place before a last newline, in cli/src/Executable/GraphEditor/GoldenSpec.hs](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L633)
+- ge: [$ is the very end of a label, not the place before a last newline, in cli/src/Executable/GraphEditor/GoldenSpec.hs](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L634)
 
 <b>`$` is the very end of the label, also when that ends in a newline</b>; with `(?m)` in the regex, `^` and `$` are the start and end of each line.
 
-- ge: [$ is the very end of a label, not the place before a last newline, in cli/src/Executable/GraphEditor/GoldenSpec.hs](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L633)
+- ge: [$ is the very end of a label, not the place before a last newline, in cli/src/Executable/GraphEditor/GoldenSpec.hs](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L634)
 - ge: [takes $ for the very end of the text, also when a newline ends it](../../cli/src/MyPrelude/Regex.hs#L104)
 
 … <b>with `(?m)` in the regex, `^` and `$` are the start and end of each line</b>.
 
-- ge: [a regex that asks for lines itself gets them, in cli/src/Executable/GraphEditor/GoldenSpec.hs](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L645)
+- ge: [a regex that asks for lines itself gets them, in cli/src/Executable/GraphEditor/GoldenSpec.hs](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L646)
 
 <b>The regex is matched against the bytes of the label in UTF-8, so `.` is one byte and does not match an `é`, which is two</b>; `(*UTF8)` at the start of the regex makes it match characters.
 

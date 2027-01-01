@@ -98,14 +98,14 @@ When a command runs, <b>each of its paths is expanded</b> (its directives `%targ
 <b>`rm [--dry-run] p`</b>
 
 - ge: [reads as the grammar does: …](../../cli/src/Models/Command/SyntaxSpec.hs#L29)
-- ge: [lists the edges that rm would delete, and deletes nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1019)
+- ge: [lists the edges that rm would delete, and deletes nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1020)
 - other check: [rm, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L37)
 - other check: [dry run, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L67)
 
 <b>`rmnf [--dry-run] p`</b>
 
 - ge: [reads as the grammar does: …](../../cli/src/Models/Command/SyntaxSpec.hs#L29)
-- ge: [lists the nodes that rmnf would delete with their edges, each once](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1033)
+- ge: [lists the nodes that rmnf would delete with their edges, each once](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1034)
 - other check: [rmnf, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L38)
 - other check: [dry run, in formalization/language/syntax.peg](../../formalization/language/syntax.peg#L67)
 - Not checked: shared/syntax.json has `rmnf` only with `--dry-run`.
@@ -203,12 +203,12 @@ The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`
 
 <b>`vi` edits the current node's data with the editor that `$VISUAL`, or `$EDITOR`, names</b> (`vim` when neither is set), as Ctrl-G at the prompt does.
 
-- ge: [runs VISUAL rather than EDITOR when both are set](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1584)
+- ge: [runs VISUAL rather than EDITOR when both are set](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1585)
 - ge: [edits a node's data with vi, through a copy](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1489)
 
 … <b>`vim` when neither is set</b> …
 
-- ge: [says when VISUAL and EDITOR are set but empty, and vim runs](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1591)
+- ge: [says when VISUAL and EDITOR are set but empty, and vim runs](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1592)
 - Not checked: The test sets both to the empty text; none leaves them unset.
 
 <a name="no-test-1"></a>… <b>as Ctrl-G at the prompt does</b>.
@@ -218,16 +218,16 @@ The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`
 
 <b>A shell runs it, so the variable may hold arguments and quotes</b> (`EDITOR="code --wait"`).
 
-- ge: [runs an EDITOR with arguments and quotes the way a shell does](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1567)
+- ge: [runs an EDITOR with arguments and quotes the way a shell does](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1568)
 
 <b>When an editor fails (`editor-failed`), what it saved to the data before that stays</b>.
 
-- ge: [says readably that the editor failed, with its exit status](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1575)
+- ge: [says readably that the editor failed, with its exit status](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1576)
 - ge: [edits a node's data with vi, through a copy](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1489)
 
 <b>If the node was deleted or merged away while the editor ran, a graph of node files keeps what it saved in `unsaved/` in `ge`'s data directory</b>, and `ge` names the file (`vi-edit-kept`); see SQLite graphs for those.
 
-- ge: [keeps what the editor saved of a node that was deleted meanwhile, and leaves no data without a node](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1609)
+- ge: [keeps what the editor saved of a node that was deleted meanwhile, and leaves no data without a node](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1610)
 
 <b>`vi` at a current node whose file is gone is refused, as `cd` and `text` are</b>.
 
@@ -298,15 +298,15 @@ The other commands (`nid`, `d`, `back n`, `gc [--tagged]`, `check-types`, `fsck`
 
 … <b>a `~` at its start, alone or before a `/`, is the home directory</b>.
 
-- ge: [reads a \~ at the start of the path as the home directory](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1471)
+- ge: [reads a \~ at the start of the path as the home directory](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1472)
 
 <b>A directory that can't be read imports nothing and fails (`unreadable-directory`)</b>.
 
-- ge: [fails, saying readably why, when the directory can't be read](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1408)
+- ge: [fails, saying readably why, when the directory can't be read](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1409)
 
 <b>Links are followed. The parts of it that can't be read are skipped, with a warning that names each (`unreadable-files`), and so are links to what isn't there (`broken-link`) or back to a directory that they are in (`directory-cycle`), and pipes, sockets and the like (`not-a-file`).</b>
 
-- ge: [imports what it can read, and says readably what it skipped](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1427)
+- ge: [imports what it can read, and says readably what it skipped](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1428)
 - ge: [names the links that lead nowhere or back, and what is no file, and imports the rest](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1133)
 
 <b>Commands can be sequenced with `;` or a line break and grouped with `{ … }`</b>, so the input given to `ge -e` can hold one command per line.
@@ -599,11 +599,11 @@ A system node (the origin, `tags`, …) is never deleted: <b>if one is among the
 
 <b>`rmnf --dry-run p` deletes nothing and lists what `rmnf p` would delete: each target node, then each of their edges once</b>.
 
-- ge: [lists the nodes that rmnf would delete with their edges, each once](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1033)
+- ge: [lists the nodes that rmnf would delete with their edges, each once](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1034)
 
 <b>It refuses what `rmnf` refuses</b>.
 
-- ge: [refuses rmnf --dry-run of a system node as rmnf does](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1049)
+- ge: [refuses rmnf --dry-run of a system node as rmnf does](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1050)
 
 ### [2.4 `at`](../../cli/docs/commands.md#24-at)
 
@@ -863,7 +863,7 @@ The witnesses, <b>counted (one solution of every component), and the targets</b>
 
 <b>A list of more than 20 is cut short</b>.
 
-- ge: [cuts the missing nodes of resolve short if there are more than 20](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L965)
+- ge: [cuts the missing nodes of resolve short if there are more than 20](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L966)
 
 ### [2.9 `%all(p)`](../../cli/docs/commands.md#29-allp)
 
@@ -880,15 +880,15 @@ The witnesses, <b>counted (one solution of every component), and the targets</b>
 
 The size that `mk` and `tag` estimate (4.8) <b>is estimated of the path as typed with each `%all(…)` counted as one step, before anything is looked up</b>, and again of the path that each round of expanding leaves: the first …
 
-- ge: [counts a %all(…) as one step before it is looked up](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L994)
+- ge: [counts a %all(…) as one step before it is looked up](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L995)
 
 … <b>again of the path that each round of expanding leaves</b> …
 
-- ge: [counts a %all(…) after another as one step until that is expanded](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1003)
+- ge: [counts a %all(…) after another as one step until that is expanded](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1004)
 
 In the expanded path every match is a route of its own, counted with the steps before it, so <b>a `%all(…)` with `n` matches after `k` steps counts about `n × (k + 1)` of the 256</b>.
 
-- ge: [counts each match of a %all(…) with the steps before it](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L999)
+- ge: [counts each match of a %all(…) with the steps before it](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1000)
 
 ## [3. The edge commands: `rm`, `mv`, `cp`, `rn`, `cl`](../../cli/docs/commands.md#3-the-edge-commands-rm-mv-cp-rn-cl)
 
@@ -962,12 +962,12 @@ The notice is no failure: <b>the rest of a `;` line runs</b>, `ge -e` exits with
 
 <b>`rm --dry-run p` deletes nothing and lists the edges that `rm p` would delete, each once, also if several matches end in it</b>; when the path matches nothing it gives the same notice.
 
-- ge: [lists the edges that rm would delete, and deletes nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1019)
-- ge: [lists an edge once that several walks end in](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1027)
+- ge: [lists the edges that rm would delete, and deletes nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1020)
+- ge: [lists an edge once that several walks end in](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1028)
 
 … <b>when the path matches nothing it gives the same notice</b>.
 
-- ge: [says rm --dry-run matched nothing as rm does](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1044)
+- ge: [says rm --dry-run matched nothing as rm does](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1045)
 
 ### [3.2 `mv` and `cp`](../../cli/docs/commands.md#32-mv-and-cp)
 
@@ -1572,7 +1572,7 @@ The current node written by its id: <b>at node 0, `mk (a & b)/@ & @0/a` is refus
 The node files of one change, and the data that it replaces or deletes, <b>are written whole before the interrupt takes effect, never half</b>, so the prompt can take a moment to come back, and an interrupted command may have been applied.
 
 - ge: [is written for all of them before an interrupt ends the change](../../cli/src/DAL/Interpreters/GraphEditingSpec.hs#L542)
-- ge: [of a swap, at the signals …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1304)
+- ge: [of a swap, at the signals …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1305)
 
 <b>`at` leaves the REPL at the node it was at, also when it is interrupted</b>.
 
@@ -1601,7 +1601,7 @@ The node files of one change, and the data that it replaces or deletes, <b>are w
 <b>A second interrupt ends it without the notes, though not in the middle of a change</b>.
 
 - ge: [ends at the second Ctrl-C after what cleans up, also when it is stuck](../../cli/src/Executable/GraphEditor.hs#L1087)
-- ge: [of a swap, at the signals …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1304)
+- ge: [of a swap, at the signals …](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L1305)
 - Not checked: That the notes are left out at the second interrupt is not checked.
 
 SIGTERM, and SIGHUP (the terminal closed) <b>end `ge` as an interrupt does, with the notes and the damage warning on stderr</b>.
@@ -1793,21 +1793,21 @@ On a `;` line the commands run from left to right, and the line stops at the fir
 
 <b>On a SQLite graph `fsck` also fails if it couldn't check all</b>.
 
-- ge: [a file that can't be read, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L915)
+- ge: [a file that can't be read, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L916)
 
 `ge --dry-run` (with `-e` or as a REPL) <b>prints the changes instead of writing them, and leaves the node files as they were</b>.
 
-- ge: [says what a change would delete, then what it would write, by file name](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L651)
+- ge: [says what a change would delete, then what it would write, by file name](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L652)
 - Not checked: The tests use `-e`, not the REPL.
 
 For each change <b>it prints a `would delete at path: …` line for each node file that it would delete, then a `would write: …` line for each that it would write, then a `delete data for …` line for the data of each node that would be deleted</b>.
 
-- ge: [says what a change would delete, then what it would write, by file name](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L651)
+- ge: [says what a change would delete, then what it would write, by file name](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L652)
 - ge: [ge --dry-run -e 'rm a', in cli/docs/commands.md](../../cli/docs/commands.md#L776)
 
 <b>`mk` says `would create …` instead of `created …`</b>.
 
-- ge: [says what mk would create, and creates nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L709)
+- ge: [says what mk would create, and creates nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L710)
 
 <b>`fix --dry-run` lists the repairs and nothing more</b>; `fix` under `ge --dry-run` lists them and then `Would write node: …` lines, …
 
@@ -1815,11 +1815,11 @@ For each change <b>it prints a `would delete at path: …` line for each node fi
 
 … <b>`fix` under `ge --dry-run` lists them and then `Would write node: …` lines</b> …
 
-- ge: [lists the repairs of fix, then says which nodes it would write, and writes nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L728)
+- ge: [lists the repairs of fix, then says which nodes it would write, and writes nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L729)
 
 Since the node files are not written, <b>a later command of the line sees the graph as it was and not as the earlier ones would have left it</b>, so a line in which one command builds on what another wrote can end …
 
-- ge: [says what mk would create, and creates nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L709)
+- ge: [says what mk would create, and creates nothing](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L710)
 
 `ge` <b>writes its standard output a line at a time, also into a pipe or a file</b>.
 
@@ -1869,7 +1869,7 @@ A command that changes something <b>is refused before it writes anything if the 
 
 - ge: [cli/test/golden/ge/damaged/one-decision-garbage.golden](../../cli/test/golden/ge/damaged/one-decision-garbage.golden)
 - ge: [cli/test/golden/ge/damaged/one-shot-decision-mg-targets-missing.golden](../../cli/test/golden/ge/damaged/one-shot-decision-mg-targets-missing.golden)
-- ge: [… writes nothing past …, also in a dry run](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L790)
+- ge: [… writes nothing past …, also in a dry run](../../cli/src/Executable/GraphEditor/GoldenSpec.hs#L791)
 
 <b>The refusal is of that change only, and what the command wrote before it stays, as on a `;` line</b>.
 
@@ -1898,4 +1898,4 @@ A command that changes something <b>is refused before it writes anything if the 
 <b>On a SQLite graph `fsck` checks the database, and says what helps; `fix` repairs nothing there</b> (sqlite-graphs.md).
 
 - ge: [checks a graph with fsck, and says that fix is for node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L813)
-- ge: [finds tables that aren't what the log gives:, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L227)
+- ge: [finds tables that aren't what the log gives:, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L228)

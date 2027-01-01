@@ -313,7 +313,7 @@ If the data of any of the nodes is in conflict, <b>`mg` fails with `data-conflic
 
 With `--keep`, <b>the warning also names the types of the discarded data that stay on the survivor</b> and that the kept data's node didn't have.
 
-- ge: [says which types of discarded data mg --keep leaves](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L510)
+- ge: [says which types of discarded data mg --keep leaves](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L511)
 
 ### [`mg` on labels](../../docs/storage-sync-next/commands-that-rearrange-facts.md#mg-on-labels)
 
@@ -494,7 +494,7 @@ What was typed for the merged node doesn't run at the survivor, since `rmnf @` w
 On a node whose data is not in conflict, <b>`split` creates one new node with a random id, the same data if there is any, and copies of every edge into and out of the node</b>.
 
 - ge: [splits no deletion off, nor a plain label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4182)
-- ge: [copies the types to the nodes that split makes](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L676)
+- ge: [copies the types to the nodes that split makes](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L677)
 - app: [split](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L793)
 
 <b>A version argument is allowed only if it names the node's value.</b>
@@ -559,7 +559,7 @@ Some edges stay on the original only and are not copied: <b>`merged-into` edges 
 
 After `sd`, `swd` or `vi`, <b>`ge` corrects the node's types if the content leaves no doubt</b>, such as a PNG that became an MP3 (see Imports, types and migration: When a file changes).
 
-- ge: [corrects a type that fitted the old data and contradicts the new, in one change](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L269)
+- ge: [corrects a type that fitted the old data and contradicts the new, in one change](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L270)
 
 ## [`rmnf`](../../docs/storage-sync-next/commands-that-rearrange-facts.md#rmnf)
 

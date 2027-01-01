@@ -293,8 +293,8 @@ Local tables are not permanent, but <b>both implementations use the same ones, b
 
 <b>If the number of missing rows isn't `given_up`, the log has lost changes since the last rebuild.</b>
 
-- ge: [finds what the log has lost:, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L506) – fsck and a rebuild go by the same
-- ge: [nothing where a rebuild gave it up already](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L559)
+- ge: [finds what the log has lost:, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L507) – fsck and a rebuild go by the same
+- ge: [nothing where a rebuild gave it up already](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L560)
 - app: [check numbers, in formalization/engine/swift/LostChanges.swift](../../formalization/engine/swift/LostChanges.swift#L65) – Whether each number that was ever given has a change or was given up. Only damage takes a change out of the log.
 - app: [last numbers](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L166) – SQLite would take the highest number that is left.
 
@@ -305,7 +305,7 @@ Local tables are not permanent, but <b>both implementations use the same ones, b
 
 <b>In a graph whose definition of `change` doesn't say `AUTOINCREMENT`, as older programs made it, nobody compares these numbers.</b>
 
-- ge: [in an older graph what something names, and no damage in the definition](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L570)
+- ge: [in an older graph what something names, and no damage in the definition](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L571)
 - app: [older graph](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#L180) – It works as it did, though nobody sees that its newest change is gone if nothing names it.
 
 <b>`previous`, `device`, `hlc_wall` and `hlc_counter` are NULL in the states 0, 2 and 4</b>, since the program can't read or trust them.
@@ -467,7 +467,7 @@ After each complete listing, <b>the engine takes out those that are no longer mi
 
 <b>Whatever moves `failing_since_ms` on sets it to that moment, so that no time is left out twice.</b>
 
-- app: [failures of a stopped service](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L319) – The service of a Mac leaves out all of the time in which it didn't run, and that of a pause once.
+- app: [failures of a stopped service](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L339) – The service of a Mac leaves out all of the time in which it didn't run, and that of a pause once.
 
 INTEGER: <b>when the engine last got a part of an upload or a page of a complete listing through, written at most every 30 seconds</b>.
 

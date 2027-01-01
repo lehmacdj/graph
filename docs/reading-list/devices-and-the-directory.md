@@ -362,7 +362,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 <b>The text says that the user can merge into the graph that is there if they have its key, and otherwise delete the object, if no other device syncs with the bucket and nothing in it is needed.</b>
 
 - app: [directory of another key is left alone](../../Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#L474)
-- app: [names the settings instead of commands](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L555)
+- app: [names the settings instead of commands](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#L610)
 
 <b>Retirements are not recorded in it</b>.
 

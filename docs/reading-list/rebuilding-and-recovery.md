@@ -633,7 +633,7 @@ The message for `move-pending` holds in this case too: <b>it says that the move 
 
 <b>On iOS, a background refresh runs an engine once and tries nothing again.</b>
 
-- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L441) – In the background, the app sends what waits and looks for what others have sent, and ends.
+- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L461) – In the background, the app sends what waits and looks for what others have sent, and ends.
 - Not checked: That it tries nothing again is not tested.
 
 <a name="no-test-10"></a><b>The order of the locks is always the engine lock, the file's lock, the database transaction.</b>
@@ -1654,7 +1654,7 @@ If it goes on, <b>the transaction of step 2 makes sure that nothing names the nu
 
 <b>`ge fsck` finds it, and a rebuild cures it, unless the tables also show something else that the lost change did.</b>
 
-- ge: [finds what the log has lost:, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L506) – fsck and a rebuild go by the same
+- ge: [finds what the log has lost:, in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L507) – fsck and a rebuild go by the same
 - app: [arrives again](../../Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#L75) – The bucket has lost it too, and the other device sends it again. Until a rebuild, what the change did is back although its removal was applied: to see that when a change arrives would cost each of them something.
 - Not checked: The test of fsck has a lost change, but none that arrived again.
 
@@ -1883,7 +1883,7 @@ For a merge or a move, <b>the entry may have no origin</b> (`move-pending`), and
 
 <b>A merge changes the graph id when that engine starts, and the iOS app then reopens the graph's session.</b>
 
-- app: [opens again once the graph is another](../../Nodal/NodalTests/SyncSettingsTests.swift#L533) – The merge is done after the action has ended, or while another program asked for it. The screen of the settings needn't be shown.
+- app: [opens again once the graph is another](../../Nodal/NodalTests/SyncSettingsTests.swift#L588) – The merge is done after the action has ended, or while another program asked for it. The screen of the settings needn't be shown.
 
 <b>If the mark can't be removed, the program says whether the step was done, that the graph still doesn't sync, and that `ge sync resume` starts it again (`still-paused`).</b>
 

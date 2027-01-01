@@ -135,7 +135,7 @@
 
 <b>How long ago the engine last wrote is no sign of it, since a Mac that slept and a slow download look the same.</b>
 
-- app: [ordinary states of an engine that is quiet](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L307) – That the engine has recorded nothing for long isn't taken for a full disk.
+- app: [ordinary states of an engine that is quiet](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L311) – That the engine has recorded nothing for long isn't taken for a full disk.
 
 <b>Once there is room, the next cycle of the engine tries at once what failed meanwhile, whose pause can have grown to an hour.</b>
 
@@ -240,7 +240,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>embedded engine while the app runs</b>; reads the credentials and the graph keys
 
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L174) – The app goes to the background and comes back. What it sent at last is announced.
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L178) – The app goes to the background and comes back. What it sent at last is announced.
 
 <a name="no-test-6"></a><b>client only, never an engine.</b>
 
@@ -254,11 +254,11 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>It makes the graph's key when it enables sync</b>, and may show a key after the device owner authenticates
 
-- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L265)
+- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L270)
 
 … <b>may show a key after the device owner authenticates</b>
 
-- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L869)
+- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L924)
 
 <a name="no-test-7"></a>client only; <b>never reads credentials or graph keys</b>.
 
@@ -344,7 +344,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>The app registers the agent with `SMAppService.agent(plistName:)` when the user turns the sync service on, enables sync or joins a graph, and not before.</b>
 
-- app: [turns on the service too](../../Nodal/NodalTests/SyncSettingsTests.swift#L296) – Only when the graph begins to sync, and only if it does.
+- app: [turns on the service too](../../Nodal/NodalTests/SyncSettingsTests.swift#L301) – Only when the graph begins to sync, and only if it does.
 - Not checked: Only the enable-sync callback is checked.
 
 <a name="no-test-12"></a><b>The iOS build doesn't include the agent.</b>
@@ -472,33 +472,33 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>On iOS, each graph directory is in the app's own Application Support directory, never in iCloud Drive.</b>
 
-- app: [container moves](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L149) – The file has no path of the app's container, which can be another one after an update.
+- app: [container moves](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L153) – The file has no path of the app's container, which can be another one after an update.
 - Not checked: Relative configuration paths are checked in simulated containers only.
 
 <b>The embedded engine runs while the app runs, started by the same code as in the service</b> (see Commands and configuration: Sync configuration).
 
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L174)
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L178)
 - Not checked: The test drives the embedded service directly.
 
 <b>When the app goes to the background, the engine cuts a segment and finishes uploading it under `beginBackgroundTask`.</b>
 
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L174)
-- app: [stop waits for the last upload](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L212) – Nothing is cut short unless the system says that the time is up.
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L178)
+- app: [stop waits for the last upload](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L232) – Nothing is cut short unless the system says that the time is up.
 - Not checked: The final upload is checked without the UIKit background task.
 
 <b>Later, a `BGAppRefreshTask` uploads anything still pending and looks for remote changes.</b>
 
-- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L441) – In the background, the app sends what waits and looks for what others have sent, and ends.
+- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L461) – In the background, the app sends what waits and looks for what others have sent, and ends.
 - Not checked: Task scheduling by iOS is unchecked.
 
 <b>Each such upload must end with the status write.</b>
 
-- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L441)
+- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L461)
 - Not checked: For a refresh, not for an upload in the background.
 
 <b>What isn't sent when the time runs out stays marked as not sent.</b>
 
-- app: [hurries](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L362) – The system gives less time than the last upload takes.
+- app: [hurries](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L382) – The system gives less time than the last upload takes.
 
 <b>If the first-sync check hasn't ended yet, nothing is sent in the background, and the check goes on at the next start or refresh.</b>
 

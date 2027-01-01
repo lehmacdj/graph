@@ -694,7 +694,7 @@ A command of `ge` that gives a plain label or a name node its data (`vi`, `text`
 <b>`vi` drops the final newline that an editor such as vim adds, but only for data of the type `text/noeol`</b>, which labels have (see Imports, types and migration: Text without a final newline).
 
 - ge: [stores what vi's editor saved, but for the newline after a label's text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1698)
-- ge: [drops the newline that an editor adds to text/noeol](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L641)
+- ge: [drops the newline that an editor adds to text/noeol](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L642)
 
 <b>When `vi` or `text` gives a label data that isn't UTF-8, or a text with U+0000, `ge` stores it and warns that no typed text finds the label by it (`label-not-text`).</b>
 

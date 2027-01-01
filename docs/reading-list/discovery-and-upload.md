@@ -309,8 +309,8 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>when the app comes to the foreground, or the service starts;</b>
 
-- app: [looks on return](../../Nodal/NodalTests/SyncSettingsTests.swift#L137) – Only the lock is held here, since an engine could look by itself meanwhile.
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L174) – The app goes to the background and comes back. What it sent at last is announced.
+- app: [looks on return](../../Nodal/NodalTests/SyncSettingsTests.swift#L142) – Only the lock is held here, since an engine could look by itself meanwhile.
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L178) – The app goes to the background and comes back. What it sent at last is announced.
 
 <b>when somebody asks for it: `ge sync now`, "Look now", or a person who comes back to the app, but then at most every 30 seconds</b>.
 
@@ -419,7 +419,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 <b>the app goes to the background, or the service is asked to stop.</b>
 
 - app: [stopped twice](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L1489) – A second stop doesn't cut the last upload short.
-- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L174)
+- app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L178)
 - Not checked: The actual iOS lifecycle callback is unchecked.
 
 <b>Uploads wait while a repair is asked for and hasn't yet marked what the bucket lacks (`sync_state.repair` is 1, see Rebuilding and recovery: The repair).</b>
@@ -531,7 +531,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>On iOS, a background upload must include the status write too.</b>
 
-- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L441) – In the background, the app sends what waits and looks for what others have sent, and ends.
+- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L461) – In the background, the app sends what waits and looks for what others have sent, and ends.
 - Not checked: Another device finds the change at its next look, which could also list the log.
 
 <b>After a crash, a refusal or an unknown outcome, the changes are still marked as not sent.</b>

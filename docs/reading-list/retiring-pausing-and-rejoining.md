@@ -191,7 +191,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 - ge: **no test**
 - app: [retires this device](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2198)
-- app: [does not retire while the bucket lacks changes](../../Nodal/NodalTests/SyncSettingsTests.swift#L389) – Repairing the bucket comes first, and the page says so with its own names.
+- app: [does not retire while the bucket lacks changes](../../Nodal/NodalTests/SyncSettingsTests.swift#L444) – Repairing the bucket comes first, and the page says so with its own names.
 
 <b>First the engine uploads and announces everything that isn't sent, which needs the network.</b>
 
@@ -224,7 +224,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 - app: [bucket lacks a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L511) – It is marked as sent, so only what the last complete listing showed says that it is missing.
 - app: [bucket turns out to lack a change](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L536) – The engine finds out while the command waits.
 - app: [refuses while the bucket lacks changes](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2840) – The last complete listing didn't find a change in the bucket that this device holds.
-- app: [does not retire while the bucket lacks changes](../../Nodal/NodalTests/SyncSettingsTests.swift#L389)
+- app: [does not retire while the bucket lacks changes](../../Nodal/NodalTests/SyncSettingsTests.swift#L444)
 - other check: [ask, in formalization/engine/swift/main.swift](../../formalization/engine/swift/main.swift#L831)
 
 <b>If a repair is asked for or under way, the command waits for it first and looks at `missing_changes` after it.</b>
@@ -423,7 +423,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 - ge: **no test**
 - app: [retire and rejoin](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L795)
-- app: [does not retire while the bucket lacks changes](../../Nodal/NodalTests/SyncSettingsTests.swift#L389)
+- app: [does not retire while the bucket lacks changes](../../Nodal/NodalTests/SyncSettingsTests.swift#L444)
 - Not checked: The test of the app sees that the sync page offers it, and does not rejoin.
 
 <b>It never rejoins automatically, because that would undo a deliberate retirement, for example of a device that is being given away.</b>
@@ -542,7 +542,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 <b>`ge sync pause <dir>` stops syncing a graph on this device for a while, and `ge sync resume <dir>` starts it again.</b>
 
 - ge: **no test**
-- app: [pauses and resumes](../../Nodal/NodalTests/SyncSettingsTests.swift#L354)
+- app: [pauses and resumes](../../Nodal/NodalTests/SyncSettingsTests.swift#L409)
 - app: [several names](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L692) – A symbolic link, and other capitals on a volume that ignores them.
 
 <b>The device keeps its id, its place in the graph and its key.</b>
