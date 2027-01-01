@@ -75,7 +75,7 @@ These have only one fix, which loses nothing, and share a question: data on a sy
 
 ### Rehearsing it
 
-[`scripts/rehearse-migration.py`](../../scripts/rehearse-migration.py) rehearses all of a migration on a copy: the import, a comparison of what `ge` lists before and after, backups, and syncing with a second device through a bucket in a local directory. It only reads the graph, and prints only numbers and fixed words. If the content of a file isn't on this device, it names the command to download it and stops, since it reads every file. It works on a copy, so it can't notice newer versions or conflicts in iCloud: only an import of the graph itself asks about these. It also generates a graph to try it on. `--help` says how to run it.
+[`scripts/rehearse-migration.py`](../../scripts/rehearse-migration.py) rehearses all of a migration on a copy: the import, a comparison of what `ge` lists before and after, backups, and syncing with a second device through a bucket in a local directory. It only reads the graph, and prints only numbers and fixed words. If the content of a file isn't on this device, it names the command to download it and stops, since it reads every file. It works on a copy, so it can't notice newer versions or conflicts in iCloud: only an import of the graph itself asks about these. It can't ask either, so it stops at what an import in a terminal asks about, and says how many there are of each. If all data that isn't there was removed on purpose, `--without-missing-data` has it go on. It also generates a graph to try it on. `--help` says how to run it.
 
 An import of a generated graph of 25,000 nodes, 75,000 edges and 12,000 files of 240 MB together took 2 to 3 minutes and 0.7 GB of memory on an Apple M1 Max.
 

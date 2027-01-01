@@ -473,8 +473,8 @@ SF_DATALESS = 0x40000000
 CODES = set('''
 attributes-not-imported blob-damaged blob-disappeared blob-download-failed blob-download-timeout
 blob-missing
-blob-too-large blobs-directory-missing clock-offset conflict-versions damaged-graph data-conflict data-not-imported
-data-without-node database-damaged device-retired disk-full edges-not-members editor-failed
+blob-too-large blobs-directory-missing clock-offset conflict-versions damaged-graph data-conflict
+data-file-missing data-not-imported data-without-node database-damaged device-retired disk-full edges-not-members editor-failed
 file-not-copied files-not-on-device fixed-ids-in-use graph-already-exists graph-exists
 graph-in-maintenance graph-moved graph-not-found graph-not-readable graph-paused
 incompatible-options invalid-changes invalid-directory key-not-here keychain-error
@@ -1026,6 +1026,9 @@ class Rehearsal:
                 ['/bin/cp', '-cRp', self.source_path, self.old], one.home)
             self.must(cp, 'the clone was made')
             self.check('the clone has the same files', tree_files(self.old) == self.source.files)
+            if self.options.without_missing_data:
+                self.forget_missing_data()
+            self.cloned = tree_files(self.old)
         with self.step('look for damage (fsck)'):
             fsck = one.ge(self.old, '-e', 'fsck', on_node_files=True)
             self.must(fsck, 'fsck ran')
@@ -1061,6 +1064,32 @@ class Rehearsal:
                     device.stop_service()
             self.check_source()
 
+    def forget_missing_data(self):
+        """Takes the hashes of data that isn't there out of the clone, which are
+        all that the import asks about."""
+        def is_hash(label):
+            return re.fullmatch('[0-9a-fA-F]{128}', label)
+
+        def forget(n, side, others):
+            path = os.path.join(self.old, n + '.json')
+            with open(path, encoding='utf-8') as f:
+                node = json.load(f)
+            node[side] = [
+                c for c in node[side] if not (is_hash(c['t']) and c['n'] in others)]
+            # not written through a link, which leads to the source also in the clone
+            with open(path + '.new', 'w', encoding='utf-8') as f:
+                json.dump(node, f)
+            os.replace(path + '.new', path)
+
+        missing = {
+            n for t, n in self.source.outgoing.get(FILE_HASHES, [])
+            if is_hash(t) and n in self.source.outgoing and n + '.data' not in self.source.files}
+        if missing:
+            forget(FILE_HASHES, 'outgoing', missing)
+        for n in missing:
+            forget(n, 'incoming', {FILE_HASHES})
+        self.say(f'  {len(missing):,} nodes with a hash but no data file, rehearsed without data')
+
     def import_node_files(self):
         result = self.one.ge(
             '--import-node-files', self.old, self.one.graph,
@@ -1089,7 +1118,7 @@ class Rehearsal:
         self.say(f'  the new graph has {size:,} bytes in {files:,} files; the import took '
                  f'{result.seconds:.1f} s and {result.memory / 1e6:,.0f} MB of memory')
         self.check('the import left the node files as they were',
-                   tree_files(self.old) == self.source.files)
+                   tree_files(self.old) == self.cloned)
         self.check_data()
 
     def explain_refusal(self, text):
@@ -1104,6 +1133,8 @@ class Rehearsal:
         self.say(f'  One of each, with names, is at the end of {self.programs.log_path}')
         self.say('  Your graph is unchanged. A rehearsal compares the new graph with the old one,')
         self.say('  so it needs a graph without these')
+        if 'data-file-missing' in kinds:
+            self.say('  (--without-missing-data goes on without the data that has no file)')
 
     def check_data(self):
         """Every data file is in the new graph."""
@@ -1655,6 +1686,8 @@ def main():
                    help='only the import, its checks and a backup, without syncing')
     r.add_argument('--cut-future-times', action='store_true',
                    help='give this option to the import too')
+    r.add_argument('--without-missing-data', action='store_true',
+                   help='go on if nodes with a hash have no data file, such as after sd ^deleted')
     r.add_argument('--jobs', type=int, default=4, help='runs of ge at once for listings')
     r.add_argument('--patience', type=int, default=600,
                    help='seconds without progress of syncing after which it has failed')
