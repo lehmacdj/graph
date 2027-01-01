@@ -1342,7 +1342,10 @@ gap = "The single commit is checked for the old move transaction only."
 [[rule]]
 section = "moving-a-graph"
 text = "It - marks every change that the database holds as not sent, since the new bucket may lack it;"
-formal = ["lean/Sync.lean#always_clean"]
+formal = [
+  "lean/Sync.lean#always_clean",
+  "lean/Sync.lean#move_brings_everything",
+]
 ge = "-"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgetting"]
 

@@ -185,6 +185,37 @@ theorem always_clean [DecidableEq Id] {p : Place}
   | step _ s ih =>
     exact (clean_step s (ih i)).resolve_right (fun ⟨j, bad, _⟩ => bad (ih j))
 
+/-- A database never lets go of a change, unless a copy or a backup takes its
+place. -/
+theorem held_stays [DecidableEq Id] {w w' : World Id Place Change}
+    (s : Step w w') (i : Id) :
+    (∀ c, (w.databases i).held c → (w'.databases i).held c) ∨
+      ∃ j, w'.databases i = (w.databases j).stop := by
+  cases s
+  case copy k j =>
+    by_cases e : i = k
+    · exact .inr ⟨j, by simp [World.set, e]⟩
+    · left
+      simp [World.set, e]
+  case restore => exact .inl fun _ h => h
+  all_goals
+    left
+    intro c
+    simp only [World.set, World.add, Database.write, Database.send,
+      Database.accept, Database.fetch, Database.store, Database.stop,
+      Database.move, Database.repair]
+    grind
+
+/-- **A move or a merge brings everything along:** if the database had read its
+old bucket, then once it has nothing to send, its new bucket has every change
+that the old one had when it left. -/
+theorem move_brings_everything {w w' : World Id Place Change} {i : Id}
+    (read : ∀ c, w.bucket i c → (w.databases i).held c)
+    (kept : ∀ c, (w.databases i).held c → (w'.databases i).held c)
+    (clean : Clean w' i) (nothing : ∀ c, ¬(w'.databases i).unsent c)
+    (c : Change) (old : w.bucket i c) : w'.bucket i c :=
+  (clean.sent c (kept c (read c old))).resolve_left (nothing c)
+
 /-- What the database would report after a listing, of what it holds -/
 def Reports (w : World Id Place Change) (i : Id) (listed : Change → Prop)
     (c : Change) : Prop :=
