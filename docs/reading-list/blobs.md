@@ -64,14 +64,14 @@
 
 <b>Flush `blobs/<aa>/` and `blobs/`, so that the rename is durable.</b>
 
-- ge: [writes no change that names a blob before the directory of blobs is flushed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2577)
+- ge: [writes no change that names a blob before the directory of blobs is flushed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2587)
 - app: [files that are there are flushed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L811) – Whoever stored a file may have been killed before it flushed the folder. A folder that can't be opened for that, but whose files can, shows that it is done.
 - other check: [check kills, in formalization/engine/swift/Power.swift](../../formalization/engine/swift/Power.swift#L34)
 - Not checked: For ge, not of `blobs/<aa>/`.
 
 <b>`blobs/` is flushed even if `<aa>` was there already, since another program may have just created it without having flushed that yet.</b>
 
-- ge: [writes no change that names a blob before the directory of blobs is flushed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2577)
+- ge: [writes no change that names a blob before the directory of blobs is flushed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2587)
 - app: [flushes blobs if the folder is there](../../Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#L39) – Another program may have just created `<aa>` without having flushed that yet. After a power loss, the whole folder would be gone, and with it the file of a committed change.
 
 <b>Check, inside the transaction that refers to the blob, that the graph's path still leads to the database file that this program has open.</b>
@@ -83,7 +83,7 @@
 <b>Only then commit that transaction.</b>
 
 - ge: [has the blobs stored before the change that refers to them](../../cli/src/DAL/Log/StoreSpec.hs#L450)
-- ge: [writes no change that names a blob before the directory of blobs is flushed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2577)
+- ge: [writes no change that names a blob before the directory of blobs is flushed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2587)
 - app: **no test**
 - other check: [check kills, in formalization/engine/swift/Power.swift](../../formalization/engine/swift/Power.swift#L34)
 

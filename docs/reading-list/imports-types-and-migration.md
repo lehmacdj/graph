@@ -31,13 +31,13 @@
 
 <b>A URL import is part of the change of the command that names it, so a command that fails leaves nothing of it in the log.</b>
 
-- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2428)
-- ge: [imports the URL of sd and swd in their one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2638)
-- ge: [imports a URL of at in the operation of each target, and nothing for one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2450)
+- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2438)
+- ge: [imports the URL of sd and swd in their one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2648)
+- ge: [imports a URL of at in the operation of each target, and nothing for one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2460)
 
 <b>On a node-file graph it is a change of its own and stays.</b>
 
-- ge: [keeps the import of a URL on node files when its command fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2472)
+- ge: [keeps the import of a URL on node files when its command fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2482)
 
 <b>Questions and downloads come before the transaction, so that no transaction waits for the user or the network.</b>
 
@@ -47,26 +47,26 @@
 
 <b>A new session downloads a URL again</b>, since reusing the earlier import is opt-in: the user names its node by the …
 
-- ge: [keeps what a URL led to when its content has changed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2526)
+- ge: [keeps what a URL led to when its content has changed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2536)
 
 ### [Where imported URLs are stored](../../docs/storage-sync-next/imports-types-and-migration.md#where-imported-urls-are-stored)
 
 <b>The node labelled `https` holds both http and https URLs.</b>
 
 - ge: [splits URLs, and refuses labels that aren't URLs](../../cli/src/Graph/Import/NodeFiles/Plan.hs#L516)
-- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2428)
+- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2438)
 - other check: [check seeds, in formalization/import/check.py](../../formalization/import/check.py#L558)
 
 <b>The domain is in lowercase, with the port if the URL has one.</b>
 
-- ge: [stores a URL by its domain, and refuses one with a user name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2596)
+- ge: [stores a URL by its domain, and refuses one with a user name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2606)
 - ge: [splits URLs, and refuses labels that aren't URLs](../../cli/src/Graph/Import/NodeFiles/Plan.hs#L516)
-- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2428)
+- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2438)
 - other check: [check seeds, in formalization/import/check.py](../../formalization/import/check.py#L558)
 
 <b>Twin domain nodes are handled like plain-label twins.</b>
 
-- ge: [reads all twins of a URL's domain, writes under the first, and merges them with mg](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2487)
+- ge: [reads all twins of a URL's domain, writes under the first, and merges them with mg](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2497)
 
 The rest of the URL is one label, <b>exactly as the user typed it but for the normalization to NFC, with the query string and the fragment</b>.
 
@@ -80,11 +80,11 @@ The split: <b>the domain ends at the first `/`, `?` or `#`, and a slash right af
 
 <b>A URL with a user name or password is refused.</b> Storing the user name would put passwords into listings and into the history …
 
-- ge: [stores a URL by its domain, and refuses one with a user name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2596)
+- ge: [stores a URL by its domain, and refuses one with a user name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2606)
 
 If the content of a URL changed, <b>a new import keeps the old edge beside the new one</b>, so that the URL leads to everything that it has served.
 
-- ge: [keeps what a URL led to when its content has changed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2526)
+- ge: [keeps what a URL led to when its content has changed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2536)
 
 ## [Directory imports](../../docs/storage-sync-next/imports-types-and-migration.md#directory-imports)
 
@@ -476,7 +476,7 @@ One sign of it alone would make Markdown of shell comments and of plain lists, <
 
 … <b>and the only writer of that flag</b> …
 
-- ge: [flags no change of a command as an import of node files, such as one of mg or :import](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2510)
+- ge: [flags no change of a command as an import of node files, such as one of mg or :import](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2520)
 - app: **no test**
 
 <b>Nodes keep their ids.</b>

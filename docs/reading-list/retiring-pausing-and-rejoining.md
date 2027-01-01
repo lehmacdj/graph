@@ -415,7 +415,7 @@ In the transaction of that check, <b>the engine records in `sync_state.retiring`
 
 <b>`ge` warns, as when no engine runs, and names the retirement and `ge sync rejoin <dir>`.</b>
 
-- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3567)
+- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3577)
 
 ## [Rejoining](../../docs/storage-sync-next/retiring-pausing-and-rejoining.md#rejoining)
 

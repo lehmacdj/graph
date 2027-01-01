@@ -644,59 +644,59 @@
 - [says that the graph moved also if vi would look at the old data to store the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1640)
 - [stores one save, and keeps what happens to the file while vi looks whether that is text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1657)
 - [keeps what the editor saved when vi can't set it, and says where](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1903)
-- [leaves alone what vi's editor saved beside its file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1986)
-- [keeps what vi's editor left if its file is gone](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2006)
-- [keeps what vi's editor saved only under another name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2026)
-- [keeps the edit if there is no space for vi's copy of it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2043)
-- [names the folder that it can't put the editor's copy into](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2060)
-- [says where the edit is also when the editor failed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2070)
-- [says where the edit is also when the editor was interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2080)
-- [stores what the editor saved when it is interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2089)
-- [keeps both texts of an editor that … between moving its file away and writing it, and says what became of the data](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2105)
-- [stores nothing of a file that goes on changing, and says where it is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2127)
-- [says where the edit is when … ends it while it looks whether that is text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2148)
-- [doesn't say that an edit wasn't stored if the interrupt comes after that](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2169)
-- [removes the folder of vi's file only once the editor is done with it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2202)
-- [keeps what the editor saved when … ends vi while another program writes](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2223)
+- [leaves alone what vi's editor saved beside its file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1988)
+- [keeps what vi's editor left if its file is gone](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2008)
+- [keeps what vi's editor saved only under another name](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2028)
+- [keeps the edit if there is no space for vi's copy of it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2045)
+- [names the folder that it can't put the editor's copy into](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2062)
+- [says where the edit is also when the editor failed](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2072)
+- [says where the edit is also when the editor was interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2082)
+- [stores what the editor saved when it is interrupted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2091)
+- [keeps both texts of an editor that … between moving its file away and writing it, and says what became of the data](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2107)
+- [stores a file that goes on changing as it was at one moment, or says where it is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2131)
+- [says where the edit is when … ends it while it looks whether that is text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2157)
+- [doesn't say that an edit wasn't stored if the interrupt comes after that](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2179)
+- [removes the folder of vi's file only once the editor is done with it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2212)
+- [keeps what the editor saved when … ends vi while another program writes](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2233)
 
 **changes of commands**
 
-- [imports a directory in one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2547)
-- [writes nothing to look at a URL that was imported](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2611)
-- [reads what its paths reach in the transaction that writes](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2655)
+- [imports a directory in one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2557)
+- [writes nothing to look at a URL that was imported](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2621)
+- [reads what its paths reach in the transaction that writes](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2665)
 
 **labels in commands**
 
-- [has no labels or plain-labels in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3031)
-- [writes no types in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3049)
-- [has the sync service bring only the label texts that it can](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3177)
-- [fails if too many files are open to read a label text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3191)
-- [finds a label by its id and a text that is too long to be read](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3237)
-- [changes and deletes edges only by what it knows of a label without its text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3247)
-- [waits for data that the sync service downloads](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3666)
+- [has no labels or plain-labels in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3041)
+- [writes no types in node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3059)
+- [has the sync service bring only the label texts that it can](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3187)
+- [fails if too many files are open to read a label text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3201)
+- [finds a label by its id and a text that is too long to be read](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3247)
+- [changes and deletes edges only by what it knows of a label without its text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3257)
+- [waits for data that the sync service downloads](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3676)
 
 **versions in commands**
 
-- [suggests commands that do what they say at any prompt](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3924)
-- [doesn't take a node for deleted when the graph is dualized](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4098)
-- [keeps and gives away no content that is damaged, and says which one is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4107)
-- [merges nothing into a node whose data is damaged](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4142)
+- [suggests commands that do what they say at any prompt](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3934)
+- [doesn't take a node for deleted when the graph is dualized](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4108)
+- [keeps and gives away no content that is damaged, and says which one is](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4117)
+- [merges nothing into a node whose data is damaged](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4152)
 
 **going to a hub**
 
-- [goes to a node and shows its data without reading its links](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4285)
+- [goes to a node and shows its data without reading its links](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4295)
 
 **memory of matches**
 
-- [keeps of the matches of a path only the walks of its first route](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4315)
+- [keeps of the matches of a path only the walks of its first route](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4325)
 
 **unreached nodes**
 
-- [refuses a graph of node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4527)
+- [refuses a graph of node files](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4537)
 
 **goldens on SQ lite**
 
-- [named only while it runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4557)
+- [named only while it runs](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4567)
 
 </details>
 
@@ -2032,8 +2032,8 @@
 - [waits until a save by renaming is complete](../../cli/src/Utils/SettledFile.hs#L95)
 - [waits for a file that is missing at first](../../cli/src/Utils/SettledFile.hs#L102)
 - [reads again what changes while it is read](../../cli/src/Utils/SettledFile.hs#L104)
-- [gives up on a file that never stops changing](../../cli/src/Utils/SettledFile.hs#L108)
-- [doesn't pause for a file that hasn't changed for a while, but looks again after reading it](../../cli/src/Utils/SettledFile.hs#L111)
+- [gives up on a file that is still changing after 3 seconds](../../cli/src/Utils/SettledFile.hs#L108)
+- [doesn't pause for a file that hasn't changed for a while, but looks again after reading it](../../cli/src/Utils/SettledFile.hs#L115)
 
 </details>
 
