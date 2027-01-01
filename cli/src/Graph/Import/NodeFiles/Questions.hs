@@ -77,6 +77,18 @@ suchAs = \case
   [a, b] -> ["  " <> short a, "  " <> short b]
   a : b : _ -> ["  such as " <> short a, "  and " <> short b]
 
+-- | Those of the cases of a question that it shows, and whether that is all.
+-- Where the newest are what matters, a list of all would put them far above the
+-- prompt.
+someOf :: Topic -> [Text] -> ([Text], Bool)
+someOf t shown = case t of
+  FileProgramMissing -> ([], True)
+  DataFilesMissing ->
+    ( map (("  " <>) . short) (take 10 shown) <> ["  and " <> tshow (length shown - 10) <> " more" | length shown > 10],
+      length shown <= 10
+    )
+  _ -> (suchAs shown, length shown <= 2)
+
 -- * Choices
 
 -- | Show these lines and the choices, each with what is typed for it, until
@@ -164,11 +176,11 @@ settleAll ask' source clock = go True
         (title, text) = case topics of
           [(t, xs)]
             | not (isSmall t) ->
-                (withCode t (things t (length xs)), \shown -> (guard (t /= FileProgramMissing) *> suchAs shown) <> map ("  " <>) (advice source clock t xs))
+                (withCode t (things t (length xs)), \shown -> fst (someOf t shown) <> map ("  " <>) (advice source clock t xs))
           _ -> ("small fixes, which lose nothing", const ["  " <> withCode t (doneWith t Keep (length xs)) | (t, xs) <- topics])
         choices = maybe [] (choicesOf . fst) (headMay topics)
         others shown =
-          [("a", "list all", Left (map ("  " <>) shown)) | length cases > 2 || any isSmall (map fst topics) || any isLong shown]
+          [("a", "list all", Left (map ("  " <>) shown)) | any (\(t, _) -> isSmall t || not (snd (someOf t shown))) topics || any isLong shown]
             <> [("?", "why", Left ["  " <> why]) | Just why <- [reason . fst =<< headMay topics]]
             <> [("q", "stop", Right Stop)]
 
@@ -328,9 +340,9 @@ describeCase name = \case
   LaterThanNow n times -> do
     shown <- traverse (shownTime . (/ 1000) . fromIntegral) (toList times)
     pure (name n <> ": " <> intercalate ", " (ordNub shown))
-  x@(DataMissing _ (Just time)) -> do
-    shown <- shownTime (fromIntegral time / 1000)
-    pure (describe name x <> " (" <> shown <> ")")
+  DataMissing n time label -> do
+    shown <- traverse (shownTime . (/ 1000) . fromIntegral) time
+    pure ("the data of " <> name n <> foldMap (\t -> " (changed " <> t <> ")") shown <> foldMap ((", " <>) . quoteLabel) label)
   x -> pure (describe name x)
 
 -- | Without the times, which are shown in local time
@@ -339,7 +351,7 @@ describe name = \case
   NotDownloaded n isNode _ _ -> (if isNode then "the node file of " else "the data of ") <> name n
   Forbidden n _ -> "the data of " <> name n
   NoFile n what -> "the data of " <> name n <> " is " <> what
-  DataMissing n _ -> "the data of " <> name n
+  DataMissing n _ _ -> "the data of " <> name n
   NoFileProgram -> "file"
   LaterThanNow n _ -> name n
   TooLarge n -> "the data of " <> name n

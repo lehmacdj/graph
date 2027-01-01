@@ -30,6 +30,7 @@ import Models.Connect
 import Models.Edge
 import Models.NID
 import MyPrelude hiding (at, from, to)
+import System.FilePath (takeExtension)
 import System.Random (StdGen, mkStdGen, uniform)
 import Utils.Testing hiding (edge)
 
@@ -76,8 +77,9 @@ data Case
   | -- | what has the name of a data file, and what it is
     NoFile NID Text
   | -- | The data file of this node isn't there, but the graph has a hash of its
-    -- data. With the latest time of the node, in milliseconds.
-    DataMissing NID (Maybe Int64)
+    -- data. With the latest time of the node, in milliseconds, and a label that
+    -- leads to it.
+    DataMissing NID (Maybe Int64) (Maybe Text)
   | NoFileProgram
   | -- | with the times
     LaterThanNow NID (Set Int64)
@@ -188,7 +190,7 @@ ignoringCapitals = toLower . nidRepresentation
 -- the newest come first: among many whose data was removed long ago, those are
 -- the ones that may be missing.
 withMissingData :: Contents -> Contents
-withMissingData c = c {found = c.found <> map (uncurry DataMissing) (sortOn (Down . snd) missing)}
+withMissingData c = c {found = c.found <> [DataMissing n time (labelOf n) | (n, time) <- sortOn (Down . snd) missing]}
   where
     missing =
       [ (n, maximumMay =<< lookup n plan.times)
@@ -198,6 +200,8 @@ withMissingData c = c {found = c.found <> map (uncurry DataMissing) (sortOn (Dow
         ignoringCapitals n `notMember` strays
       ]
     (_, plan) = planOf c
+    -- the name of a file, if there is one
+    labelOf n = headMay (sortOn (null . takeExtension . unpack) (filter (not . null) (toList (findWithDefault mempty n plan.names))))
     others = setFromList (concatMap about' c.found) :: Set NID
     about' = \case
       NotDownloaded n False _ _ -> [n]

@@ -644,6 +644,7 @@ section = "importing-node-files"
 text = "The newest nodes come first"
 ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#asks about nodes whose data file is gone, the newest first",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#shows the ten newest of many nodes whose data file is gone",
 ]
 app = "-"
 

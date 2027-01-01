@@ -121,6 +121,8 @@ class Answers:
             "brctl download" in text)
         # and that what is missing may still be coming
         most += "The graph is damaged" in text
+        # ten nodes and how many more there are, instead of two
+        most += 9 * ("(data-file-missing)" in lines[head])
         if len(shown) > most and \
                 not re.match("Ready|Question .* small", lines[head]):
             self.problems.append("LONG question: " + text)

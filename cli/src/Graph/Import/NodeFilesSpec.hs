@@ -855,6 +855,7 @@ spec_importNodeFiles = do
       ( [hashed i | i <- [1, 2, 3, 5]]
           <> day
           <> [Edge (n 13) "00:00:01.000000000000" (n 2), Edge (n 13) "00:05:00.000000000000" (n 3)]
+          <> [Edge nilNID label (n 3) | label <- ["", "12", "photo.jpg"]]
           -- without a hash, nothing tells that it had data
           <> [Edge nilNID "a" (n 4)]
       )
@@ -864,7 +865,11 @@ spec_importNodeFiles = do
     listDirectory dir `shouldReturn` ["source.g"]
     older <- time 1
     newer <- time 300
-    let cases = ["  the data of " <> tshow (n 3) <> " (" <> newer <> ")", "  the data of " <> tshow (n 2) <> " (" <> older <> ")", "  the data of " <> tshow (n 5)]
+    let cases =
+          [ "  the data of " <> tshow (n 3) <> " (changed " <> newer <> "), \"photo.jpg\"",
+            "  the data of " <> tshow (n 2) <> " (changed " <> older <> ")",
+            "  the data of " <> tshow (n 5)
+          ]
         importing' ask = do
           (out, said) <- saying
           void (importNodeFilesWith theSystem {say = out} (\_ -> pure ()) (Just ask) "ge test" False source target)
@@ -873,10 +878,10 @@ spec_importNodeFiles = do
     said <- importing' \text -> do
       modifyIORef' asked (<> [text])
       count <- length <$> readIORef asked
-      pure (headMay (drop (count - 1) ["a", "w", ""]))
+      pure (headMay (drop (count - 1) ["w", ""]))
     take 5 said `shouldBe` ["please look at:", "- " <> about <> ": imported without data"] <> cases
-    [_, listed, _] <- readIORef asked
-    take 3 (lines listed) `shouldBe` cases
+    [question, _] <- readIORef asked
+    take 3 (drop 2 (lines question)) `shouldBe` cases
     contents <- sqliteContents target
     contents.nodeData `shouldBe` singletonMap (n 1) "text"
     -- once the files have arrived, there is nothing to ask
@@ -889,6 +894,15 @@ spec_importNodeFiles = do
     length <$> readIORef asked `shouldReturn` 1
     contents' <- sqliteContents target
     contents'.nodeData `shouldBe` mapFromList ((n 1, "text") : [(n i, "late") | i <- [2, 3, 5]])
+  it "shows the ten newest of many nodes whose data file is gone" $ inDirectory \dir -> do
+    let source = dir </> "source.g"
+        times = [Edge (n 13) ("00:00:" <> T.justifyRight 2 '0' (tshow i) <> ".000000000000") (n i) | i <- [20 .. 31]]
+    write source ([Edge fileHashesNID (replicate 125 'a' <> tshow (100 + i)) (n i) | i <- [20 .. 31]] <> day <> times) []
+    (result, asked) <- answering source (dir </> "new.g") ["a", "w", ""]
+    result `shouldBe` Right ()
+    let named text = [i | line <- lines text, i <- [20 .. 31], ("  the data of " <> tshow (n i)) `isPrefixOf` line]
+    map named asked `shouldBe` [[31, 30 .. 22], [31, 30 .. 20], []]
+    map (("  and 2 more" `elem`) . lines) asked `shouldBe` [True, False, False]
   it "asks once about data that isn't usable, also if the node has a hash" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         node = unsafeNID "aBcDeFgHiJkL"
