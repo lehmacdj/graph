@@ -1,0 +1,336 @@
+<!doctype html>
+<!-- An example of a page with questions for the owner. Copy it, and change
+     everything up to the script: nothing generates or checks these pages.
+     In the script, only KEY changes. -->
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Three questions about the notes app</title>
+<style>
+:root { color-scheme: light dark; --line: light-dark(#d5d5d0, #444);
+  --muted: light-dark(#5c5c58, #aaa); --accent: light-dark(#0b5cad, #7db8f5) }
+body { font: 16px/1.55 system-ui; max-width: 44rem; margin: 2.5rem auto;
+  padding: 0 1rem 2rem; overflow-wrap: break-word;
+  background: light-dark(#fff, #1b1b1a); color: light-dark(#1c1c1a, #eee) }
+h1 { font-size: 1.6rem; line-height: 1.25 }
+h2 { font-size: 1.2rem; margin: 0 0 .5rem }
+a, summary { color: var(--accent) }
+section, footer { border-top: 1px solid var(--line); padding-top: 1.5rem;
+  margin-top: 2rem }
+table { border-collapse: collapse; width: 100%; font-size: .95rem }
+th, td { text-align: left; vertical-align: top; padding: .45rem .6rem;
+  border-bottom: 1px solid var(--line) }
+.option { display: grid; grid-template-columns: 1.4rem 1fr; cursor: pointer;
+  border: 1px solid var(--line); border-radius: 8px; padding: .7rem .8rem;
+  margin: .5rem 0 }
+.option:has(:checked) { border-color: var(--accent);
+  outline: 1px solid var(--accent) }
+.option small { display: block; font-size: .92rem; color: var(--muted) }
+.cost, .comment { color: var(--muted); font-size: .92rem }
+textarea { width: 100%; box-sizing: border-box; font: inherit; padding: .5rem;
+  background: transparent; color: inherit; border: 1px solid var(--line);
+  border-radius: 8px }
+button { font: inherit; padding: .6rem 1.1rem; background: transparent;
+  color: inherit; border: 1px solid var(--line); border-radius: 8px }
+#answers { white-space: pre-wrap; margin: 0 0 .8rem; font-size: .85rem }
+#copy { min-width: 9.5rem }
+.edit button { margin: .2rem .5rem .4rem 0 }
+.edit textarea, .diff { font: .84rem/1.5 ui-monospace, Menlo, monospace }
+.edit textarea { field-sizing: content; min-height: 8rem }
+.diff { white-space: pre-wrap; overflow-wrap: anywhere; margin: .5rem 0;
+  border: 1px solid var(--line); border-radius: 8px; padding: .6rem .8rem }
+.diff div { margin: 0 0 .25rem; padding-left: .9rem; text-indent: -.9rem }
+.diff b { font-weight: 400 }
+.diff .del { background: light-dark(#fdecea, #3c2322) }
+.diff .del b { background: light-dark(#f6b9b3, #7a3430) }
+.diff .add { background: light-dark(#e8f5e9, #1f3524) }
+.diff .add b { background: light-dark(#aadfb0, #2f6b3a) }
+.diff .gap { color: var(--muted) }
+</style>
+
+<h1>Three questions about the notes app</h1>
+<p><b>Nothing waits for these answers except the release.</b> The first one is
+the most important, since it can lose notes.</p>
+
+<!-- A question. data-q is how the copied answers call it, after the number that
+     begins the h2. Each question has its own name for its options, and the
+     same with -c for its comment. An option's value is what gets copied.
+     Changing a name or a value later drops the draft of that answer. -->
+<section data-q="How long does the trash keep deleted notes?">
+<h2>1. How long does the trash keep deleted notes?</h2>
+<p>You delete a note on your phone and miss it on your laptop five weeks later.
+Today it is gone by then, because the trash is emptied after 30 days.</p>
+<label class="option"><input type="radio" name="trash" value="One year">
+<span>One year (my recommendation)
+<small>Notes are small: a year of them took 4 MB in the test account.</small>
+</span></label>
+<label class="option"><input type="radio" name="trash" value="30 days">
+<span>30 days, as now</span></label>
+<label class="option"><input type="radio" name="trash" value="Forever">
+<span>Until you empty it
+<small>Nothing is ever lost, but nothing private disappears by itself
+either.</small></span></label>
+<p class="cost">You can change this at any time. A longer time doesn’t bring
+back what is already gone. If notes could hold videos, I’d recommend 30
+days.</p>
+<label class="comment">Comment
+<textarea name="trash-c" rows="2"></textarea></label>
+</section>
+
+<!-- A question whose options need a comparison -->
+<section data-q="Which format does the export use?">
+<h2>2. Which format does the export use?</h2>
+<p>Somebody who leaves the app wants to read their notes elsewhere, with the
+pictures in them.</p>
+<table>
+<tr><th>Format<th>Opens in<th>Keeps
+<tr><td>Markdown<td>any editor<td>text, links, pictures as files
+<tr><td>HTML<td>any browser<td>all, but it is hard to edit
+<tr><td>PDF<td>any reader<td>the look, but no links between notes
+</table>
+<label class="option"><input type="radio" name="export" value="Markdown">
+<span>Markdown (my recommendation)</span></label>
+<label class="option"><input type="radio" name="export" value="HTML">
+<span>HTML</span></label>
+<label class="option"><input type="radio" name="export" value="PDF">
+<span>PDF</span></label>
+<p class="cost">Another format can be added later. I didn’t check how other apps
+import Markdown with pictures.</p>
+<label class="comment">Comment
+<textarea name="export-c" rows="2"></textarea></label>
+</section>
+
+<!-- A question about a text that the owner can edit. data-edit is its name in
+     the copied answers. The template has the text as it is now, and the
+     textarea the proposal, both with &amp; &lt; &gt; for & < >. -->
+<section data-q="Use this text in the README?">
+<h2>3. Use this text in the README?</h2>
+<p>The section on backups still describes the old command.</p>
+<div class="edit" data-edit="README.md, Backups">
+<template>
+## Backups
+
+Run export-notes &lt;file&gt; once a week.
+The copy has all notes, but no pictures.
+Keep it on another disk.
+</template>
+<div class="diff"></div>
+<button type="button">Edit this text</button>
+<button type="button" hidden>Undo my edits</button>
+<textarea class="proposal" aria-label="The proposed text" hidden>
+## Backups
+
+Run notes backup &lt;folder&gt; once a week.
+The copy has all notes and their pictures.
+Keep it on another disk.
+Try once a year whether you can restore it.
+</textarea>
+</div>
+<label class="option"><input type="radio" name="readme" value="Yes">
+<span>Yes, with this text (my recommendation)</span></label>
+<label class="option"><input type="radio" name="readme" value="No">
+<span>No</span></label>
+<label class="comment">Comment
+<textarea name="readme-c" rows="2"></textarea></label>
+</section>
+
+<section>
+<h2>Anything else</h2>
+<textarea name="more" aria-label="Anything else" rows="3"></textarea>
+</section>
+<footer>
+<pre id="answers"></pre>
+<button id="copy">Copy my answers</button>
+</footer>
+
+<script>
+// The name of the drafts in the browser: another one for each page, and the
+// same one when a page is only corrected, so that its drafts stay.
+const KEY = 'question-page-example';
+
+let draft = {};
+try { draft = JSON.parse(localStorage.getItem(KEY)) || {}; } catch {}
+const all = (selector, within = document) =>
+  [...within.querySelectorAll(selector)];
+const radios = all('input');
+const comments = all('textarea:not(.proposal)');
+const more = comments.at(-1);
+const output = document.getElementById('answers');
+const copy = document.getElementById('copy');
+
+// ---- comparing texts
+
+// What makes list b from list a: pairs of ' ', '-' or '+' and an item.
+function compare(a, b) {
+  // common[i][j]: how many items a from i on and b from j on have in common
+  const common = Array.from({length: a.length + 1},
+    () => new Uint16Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--)
+    for (let j = b.length - 1; j >= 0; j--)
+      common[i][j] = a[i] === b[j] ? common[i + 1][j + 1] + 1
+        : Math.max(common[i + 1][j], common[i][j + 1]);
+  const pairs = [];
+  let i = 0, j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      pairs.push([' ', a[i++]]);
+      j++;
+    } else if (i < a.length
+        && (j >= b.length || common[i + 1][j] >= common[i][j + 1])) {
+      pairs.push(['-', a[i++]]);
+    } else {
+      pairs.push(['+', b[j++]]);
+    }
+  }
+  return pairs;
+}
+
+const compareLines = (a, b) => compare(a.split('\n'), b.split('\n'));
+
+// The words of two lines, or nothing if the lines have little in common
+function compareWords(a, b) {
+  if (a === undefined || b === undefined) return;
+  const pairs = compare(a.split(/(\s+)/), b.split(/(\s+)/));
+  const words = pairs.filter(([, text]) => text.trim());
+  const same = words.filter(([kind]) => kind === ' ').length;
+  if (same >= (words.length - same) / 3) return pairs;
+}
+
+function element(name, className, ...content) {
+  const made = document.createElement(name);
+  made.className = className;
+  made.append(...content);
+  return made;
+}
+
+function differences(before, after) {
+  const pairs = compareLines(before, after), rows = [];
+  for (let start = 0, end; start < pairs.length; start = end) {
+    const stays = pairs[start][0] === ' ';
+    end = start;
+    while (end < pairs.length && (pairs[end][0] === ' ') === stays) end++;
+    const part = pairs.slice(start, end);
+    if (stays && part.length > 3) {
+      rows.push(element('div', 'gap', '… ' + part.length + ' lines stay'));
+    } else if (stays) {
+      rows.push(...part.map(([, line]) => element('div', '', '  ' + line)));
+    } else {
+      const lines = kind => part.filter(p => p[0] === kind).map(p => p[1]);
+      const removed = lines('-'), added = lines('+');
+      const show = (kind, className) => (line, n) => {
+        const words = compareWords(removed[n], added[n]);
+        rows.push(element('div', className, kind + ' ', ...!words ? [line]
+          : words.filter(([k]) => k === ' ' || k === kind).map(
+            ([k, text]) => k === ' ' ? text : element('b', '', text))));
+      };
+      removed.forEach(show('-', 'del'));
+      added.forEach(show('+', 'add'));
+    }
+  }
+  return rows;
+}
+
+// ---- texts to edit
+
+const edits = all('.edit').map(box => {
+  const text = box.querySelector('textarea');
+  const view = box.querySelector('.diff');
+  const [open, undo] = all('button', box);
+  const now = box.querySelector('template').content.textContent
+    .replace(/^\n/, '');
+  const proposal = text.value;
+  const name = box.dataset.edit;
+  // A draft keeps the proposal that it began from, in case the page gets
+  // another one.
+  let base = proposal;
+  const saved = draft['edit:' + name];
+  if (saved) ({text: text.value, base} = saved);
+
+  const draw = () => {
+    view.replaceChildren(...text.value === now
+      ? [element('div', 'gap', 'Nothing would change.')]
+      : differences(now, text.value));
+    undo.hidden = text.value === proposal;
+    if (undo.hidden) base = proposal;
+  };
+  text.addEventListener('input', draw);
+  open.onclick = () => {
+    text.hidden = !text.hidden;
+    open.textContent = text.hidden ? 'Edit this text' : 'Hide the text';
+  };
+  undo.onclick = () => {
+    text.value = proposal;
+    draw();
+    save();
+  };
+  draw();
+  return {
+    box, name,
+    draft: () => ({base, text: text.value}),
+    changes: () => text.value === base ? '' : compareLines(base, text.value)
+      .filter(([kind]) => kind !== ' ')
+      .map(([kind, line]) => '   ' + kind + ' ' + line).join('\n'),
+  };
+});
+
+// ---- answers
+
+function answers() {
+  const lines = all('[data-q]').map(section => {
+    const choice = section.querySelector('input:checked');
+    const comment = section.querySelector('textarea:not(.proposal)')
+      .value.trim();
+    const changed = edits.filter(
+      edit => section.contains(edit.box) && edit.changes());
+    return parseInt(section.querySelector('h2').textContent) + '. '
+      + section.dataset.q + ' '
+      + (choice ? choice.value
+        : changed.length ? '(see my changes)' : '(no answer)')
+      + (comment ? '\n   ' + comment : '')
+      + changed.map(edit => '\n   My changes to your text for ' + edit.name
+        + ':\n' + edit.changes()).join('');
+  });
+  if (more.value.trim()) lines.push('Anything else: ' + more.value.trim());
+  return lines.join('\n');
+}
+
+function save() {
+  const draft = {};
+  for (const radio of radios) if (radio.checked) draft[radio.name] = radio.value;
+  for (const text of comments) if (text.value) draft[text.name] = text.value;
+  for (const edit of edits)
+    if (edit.changes()) draft['edit:' + edit.name] = edit.draft();
+  try { localStorage.setItem(KEY, JSON.stringify(draft)); } catch {}
+  output.textContent = answers();
+  copy.textContent = 'Copy my answers';
+}
+
+for (const radio of radios) {
+  radio.checked = draft[radio.name] === radio.value;
+  // Another click on the chosen option clears it.
+  let wasChecked = false;
+  radio.closest('label').addEventListener('pointerdown',
+    () => { wasChecked = radio.checked; });
+  radio.addEventListener('click', () => {
+    if (!wasChecked) return;
+    radio.checked = wasChecked = false;
+    save();
+  });
+}
+for (const text of comments) text.value = draft[text.name] || '';
+output.textContent = answers();
+document.addEventListener('input', save);
+
+copy.onclick = async () => {
+  const text = answers();
+  try {
+    await navigator.clipboard.writeText(text);
+    copy.textContent = 'Copied';
+  } catch { // as on a page without https
+    getSelection().selectAllChildren(output);
+    copy.textContent = document.execCommand('copy')
+      ? 'Copied' : 'Select the text above';
+  }
+};
+</script>
+</html>
