@@ -51,13 +51,34 @@ import Testing
         try await store.delete("k")
         try await store.put("k", .data(Data("one".utf8)))
         try await store.put("odd %2F key/ü", .data(Data()))
+        try await store.put(".a/.b.c", .data(Data()))
         let odd = try await store.listAll(prefix: "odd").objects
         #expect(odd.map(\.key) == ["odd %2F key/ü"])
         #expect(odd.map(\.size) == [0])
         try await store.delete("k")
         // No temporary files are left behind or listed.
         let names = try FileManager.default.contentsOfDirectory(atPath: store.directory.path)
-        #expect(names.sorted() == [".lock", "odd %252F key%2Fü"])
+        #expect(names.sorted() == ["%2Ea%2F.b.c", ".lock", "odd %252F key%2Fü"])
+    }
+
+    /// Another device lists and reads while a large object is written.
+    @Test func objectsAreWholeOrAbsent() async throws {
+        let store = makeStore()
+        try await store.create()
+        let content = Data(repeating: 1, count: 30_000_000)
+        let isWritten = Shared(false)
+        async let writing: Void = {
+            defer { isWritten.change { $0 = true } }
+            for _ in 0..<5 { try await store.put("k", .data(content)) }
+        }()
+        while !isWritten.value {
+            for object in try await store.listAll(prefix: "").objects {
+                #expect(object.key == "k" && object.size == 30_000_000)
+            }
+            let object = try await store.get("k")
+            #expect(object == nil || object?.data == content)
+        }
+        try await writing
     }
 
     /// Its drive isn't connected. There can be an empty directory in its place.

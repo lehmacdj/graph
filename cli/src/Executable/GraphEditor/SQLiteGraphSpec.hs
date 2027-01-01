@@ -186,6 +186,22 @@ spec_sqliteGraph = againIfGeIsKilled do
       (code, err) `shouldBe` (0, "")
       out `shouldSatisfy` ("b" `B.isInfixOf`)
       (== before) <$> rows `shouldReturn` True
+  -- if two were the same, a merge or a sync would take different things for one
+  it "gives every new graph, its device and its nodes ids of their own" $
+    inScratch \scratch -> do
+      [(ids, nodes), (ids', nodes'), (_, system)] <-
+        for [("a", "mk a/b/c/d"), ("b", "mk a/b/c/d"), ("c", "nid")] \(name, command) -> do
+          let dir = scratch </> name
+          (code, _, err) <- geNew ["--new", "--sqlite", dir, "-e", command]
+          (code, err) `shouldBe` (0, "")
+          withLogGraph "ge test" (pure ()) dir \g ->
+            (,)
+              <$> query g.database "SELECT value FROM meta WHERE key IN ('graph_id', 'device_id')" []
+              <*> query g.database "SELECT n FROM node ORDER BY n" []
+      length (List.nub (ids <> ids')) `shouldBe` 4
+      (nodes `List.intersect` nodes') `shouldBe` system
+      let digits = concat [unpack n | [SQLText n] <- nodes List.\\ system] :: String
+      length (List.nub digits) `shouldSatisfy` (> 20)
   it "adds the system nodes to a graph that lacks them, and says so once" $
     inScratch \scratch -> do
       let dir = scratch </> "g"

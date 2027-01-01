@@ -55,6 +55,24 @@ import Testing
         #expect(try await again.graphID() == testGraph)
     }
 
+    /// Two nodes of one id would be one node, and two devices of one id would write one log. Each
+    /// character and byte takes most of its values, in every place.
+    @Test func newIDsAreRandom() async throws {
+        let store = try LogStore.create(
+            at: scratch.root.appending(path: "a"), options: scratch.options)
+        let other = try LogStore.create(
+            at: scratch.root.appending(path: "b"), options: scratch.options)
+        #expect(try await store.graphID() != other.graphID())
+        let joined = try scratch.store("c", graph: try await store.graphID())
+        #expect(try await store.deviceID() != joined.deviceID())
+        try await store.write { for _ in 0..<200 { _ = try $0.createNode() } }
+        let nodes = try await store.nodes().filter { $0 != .origin }.map { Array("\($0)") }
+        #expect(nodes.count == 200)
+        for place in 0..<12 { #expect(Set(nodes.map { $0[place] }).count > 40) }
+        let devices = (0..<1_000).map { _ in Array(DeviceID.random().bytes) }
+        for place in 0..<16 { #expect(Set(devices.map { $0[place] }).count > 200) }
+    }
+
     /// Else a loss of power could take a new graph with the edits in it. Here the first directory
     /// that is there can't be opened for a flush, while others can be made and found in it.
     @Test func flushesTheNamesOfWhatItMakes() throws {
@@ -999,6 +1017,13 @@ import Testing
         #expect(try await scratch.store("g").clock() == HLC(wall: 0, counter: 0))
     }
 
+    /// The other program writes milliseconds too, and the later time wins.
+    @Test func systemClockIsInMilliseconds() {
+        let before = Date().timeIntervalSince1970 * 1_000
+        let now = Double(LogStore.Options.systemNow())
+        #expect(before - 1 <= now && now <= Date().timeIntervalSince1970 * 1_000)
+    }
+
     @Test func clockAtItsEnd() async throws {
         let store = try scratch.store("g")
         scratch.time.withLock { $0 = .max - 1 }
@@ -1738,6 +1763,14 @@ import Testing
             try await store.recordClockOffset(offset)
             #expect(try await store.syncStatus().clockOffset == expected)
         }
+    }
+
+    /// The bucket's clock can be the wrong one, so the offset is only shown.
+    @Test func clockOffsetStampsNothing() async throws {
+        let store = try scratch.store("g", mode: .synced)
+        try await store.recordClockOffset(3_600_000)
+        try await store.write { try $0.addNode(node(1)) }
+        #expect(try await store.clock() == HLC(wall: 1_760_000_000_000, counter: 0))
     }
 
     // MARK: Uploading

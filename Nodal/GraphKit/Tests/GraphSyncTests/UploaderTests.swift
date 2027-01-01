@@ -305,6 +305,13 @@ import Testing
         #expect(try await uploader.send() == .init())
         try await uploader.updateStatus()
         #expect(await bucket.requestCounts == requests)
+
+        // A new status in place of a lost one would undo it too.
+        try await bucket.delete(key)
+        let next = self.uploader(store)
+        #expect(try await next.send() == .init())
+        try await next.updateStatus(always: true)
+        #expect(await bucket.object(key) == nil)
     }
 
     /// A newer program on this device wrote an element that this one doesn't know. It would be

@@ -75,6 +75,32 @@ enum LocalServiceKind: CaseIterable {
         #expect(try await store.listAll(prefix: "none").objects == [])
     }
 
+    /// A listing that ends early would pass for a bucket that lacks the rest.
+    @Test(arguments: LocalServiceKind.allCases, [
+        .init(status: 200), .init(status: 200, body: Data("<html><body/></html>".utf8)),
+        .init(status: 500), .init(status: 404),
+    ] as [LocalHTTPServer.Response])
+    func laterPageThatFails(kind: LocalServiceKind, answer: LocalHTTPServer.Response) async throws {
+        let server = try await kind.server(pageSize: 1)
+        let store = server.client()
+        for key in ["k1", "k2"] { try await store.put(key, .data(Data())) }
+        let listed = Shared<[String]>([])
+        await #expect {
+            try await store.forEachPage(prefix: "k") { page in
+                listed.change { $0 += page.objects.map(\.key) }
+                server.inject(.answer(answer))
+            }
+        } throws: { error in
+            switch error as? ObjectStoreError {
+            case .http(let status, _, _, _): status == answer.status
+            case .invalidResponse: answer.status == 200
+            default: false
+            }
+        }
+        #expect(listed.value == ["k1"])
+        #expect(try await store.listAll(prefix: "k").objects.map(\.key) == ["k1", "k2"])
+    }
+
     @Test(arguments: LocalServiceKind.allCases) func largeBodies(kind: LocalServiceKind) async throws {
         let server = try await kind.server()
         let store = server.client()

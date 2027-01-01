@@ -409,6 +409,26 @@ func testStatus(
         #expect(try await status(1)?.content == .valid(testStatus(1, count: 1)))
     }
 
+    /// A service that is overloaded gets no second request at once.
+    @Test func pausesBeforeEveryRepetition() async throws {
+        for request in [.put, .head, .put] as [InMemoryObjectStore.Request] {
+            await store.inject(.init(request))
+        }
+        let pauses = Shared<[[Int]]>([])
+        let remote = RemoteGraph(
+            store: store, prefix: "", keys: testKeys(),
+            retries: RetryPolicy(attempts: 4) { [store] number in
+                let puts = await store.requestCounts[.put] ?? 0
+                pauses.change { $0.append([number, puts]) }
+            })
+        guard case .written = try await remote.write(testStatus(1), over: nil) else {
+            Issue.record("the write was not sent again")
+            return
+        }
+        #expect(pauses.value == [[1, 1], [2, 1], [3, 2]])
+        #expect(await store.requestCounts[.put] == 3)
+    }
+
     @Test func failuresThatDoNotEnd() async throws {
         for _ in 0..<4 { await store.inject(.init(.put)) }
         await #expect(throws: ObjectStoreError.self) {

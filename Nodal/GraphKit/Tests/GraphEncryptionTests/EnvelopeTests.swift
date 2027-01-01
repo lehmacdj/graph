@@ -104,13 +104,17 @@ import VectorBytes
     }
 
     @Test func everyWriteDrawsANewSalt() throws {
-        let name = blobName(Data("a".utf8))
-        let first = try keys.seal(Data("a".utf8), as: name)
-        let second = try keys.seal(Data("a".utf8), as: name)
-        #expect(try EnvelopeHeader(of: first, expecting: .blob).salt
-            != EnvelopeHeader(of: second, expecting: .blob).salt)
-        #expect(first.suffix(from: EnvelopeHeader.length)
-            != second.suffix(from: EnvelopeHeader.length))
+        let content = CBOR.array([
+            .unsigned(1), .bytes(keys.graph.bytes), .bytes(device.bytes),
+        ]).encoded()
+        for name in [blobName(content), .status(device), .directory] {
+            let first = try keys.seal(content, as: name)
+            let second = try keys.seal(content, as: name)
+            #expect(try EnvelopeHeader(of: first, expecting: name.kind).salt
+                != EnvelopeHeader(of: second, expecting: name.kind).salt)
+            #expect(first.suffix(from: EnvelopeHeader.length)
+                != second.suffix(from: EnvelopeHeader.length))
+        }
     }
 
     // MARK: Content that changes while it is sealed
