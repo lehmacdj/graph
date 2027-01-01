@@ -24,8 +24,6 @@ final class SyncSettings: Identifiable {
         var entry: GraphConfiguration?
         /// The bucket that the configuration names, or the one that the graph remembers.
         var remote: RemoteOptions?
-        /// What `ge sync status` says and no other section shows.
-        var lines: [String]
         var keepsAllFiles: Bool
         /// Whose credentials are stored for the bucket, without the secret.
         var accessKeyID: String?
@@ -154,7 +152,6 @@ final class SyncSettings: Identifiable {
         var details = Details(
             state: state, status: status, entry: entry,
             remote: entry?.remote ?? state.remote.map { configuration.remote($0) },
-            lines: try await GraphStatus.lines(of: path, configuration, context, advice: .app, status: status),
             keepsAllFiles: try await store.keepsAllFiles())
         details.isKeyNeeded = try await store.notices()
             .contains { $0.hasPrefix(NoticeKind.keyNeeded.rawValue) }

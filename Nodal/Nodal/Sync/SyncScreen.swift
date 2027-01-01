@@ -112,7 +112,8 @@ private struct SyncStatusSection: View {
                 #if !targetEnvironment(macCatalyst)
                 BackgroundRefreshNote(state: settings.status.state)
                 #endif
-                ForEach(Array(details.lines.enumerated()), id: \.offset) { _, line in row(line) }
+                let facts = GraphStatus.facts(details.state, details.status)
+                ForEach(Array(facts.enumerated()), id: \.offset) { _, fact in row(fact) }
                 if settings.problems.contains(where: { $0.code == "sync-notice" }) {
                     Button("Dismiss notices") { settings.dismissNotices() }
                 }
@@ -121,16 +122,14 @@ private struct SyncStatusSection: View {
         }
     }
 
-    /// Such as "log: 2 changes, 4 kB".
-    @ViewBuilder private func row(_ line: String) -> some View {
-        let parts = line.split(separator: ": ", maxSplits: 1).map(String.init)
-        if parts.count == 2 {
+    @ViewBuilder private func row(_ fact: GraphStatus.Fact) -> some View {
+        if let name = fact.name {
             VStack(alignment: .leading, spacing: 2) {
-                Text(parts[0].capitalizedFirst).font(.caption).foregroundStyle(.secondary)
-                Text(parts[1])
+                Text(name.capitalizedFirst).font(.caption).foregroundStyle(.secondary)
+                Text(fact.value)
             }
         } else {
-            Text(line.capitalizedFirst)
+            Text(fact.value.capitalizedFirst)
         }
     }
 }

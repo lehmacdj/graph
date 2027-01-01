@@ -565,25 +565,25 @@ extension LogStore {
     @Test func statusForTheApp() async throws {
         let mac = Mac()
         let store = try await mac.create("g")
-        func lines(_ advice: SyncAdvice) async throws -> [String] {
-            try await GraphStatus.lines(
-                of: mac.path("g"), mac.configuration.load(), mac.context, advice: advice)
+        func lines() async throws -> [String] {
+            try await GraphStatus.lines(of: mac.path("g"), mac.configuration.load(), mac.context)
         }
-        #expect(try await lines(.ge).contains("not sent: 1 change"))
-        let local = try await lines(.app)
-        #expect(local.count == 2 && local[0] == "local, not synced", "\(local)")
+        func facts() async throws -> [GraphStatus.Fact] {
+            try await GraphStatus.facts(store.syncState(), store.syncStatus())
+        }
+        #expect(try await lines().contains("not sent: 1 change"))
+        #expect(try await facts().map(\.name) == ["log"])
         try await Dialog().actions(store, on: mac).configure(remote(mac))
-        #expect(try await lines(.ge).contains("engine: not running" + SyncAdvice.ge.serviceStart))
-        let synced = try await lines(.app)
-        #expect(synced.map { $0.prefix { $0 != ":" } } == ["repair", "log"], "\(synced)")
+        #expect(try await lines().contains("engine: not running" + SyncAdvice.ge.serviceStart))
+        #expect(try await facts().map(\.name) == ["repair", "log"])
 
         // The app shows the problems by themselves.
         try await store.run("DELETE FROM change WHERE n = (SELECT max(n) FROM change)")
         let isLoss = { (line: String) in line.hasSuffix("(log-incomplete)") }
-        let losses = try await lines(.ge).filter(isLoss)
+        let losses = try await lines().filter(isLoss)
         #expect(losses.count == 1)
         #expect(losses[0].hasPrefix("problem: damage took changes out of the log. `ge sync rebuild "))
-        #expect(try await !lines(.app).contains(where: isLoss))
+        #expect(try await !facts().map(\.description).contains(where: isLoss))
     }
 
     // MARK: Credentials
