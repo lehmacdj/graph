@@ -154,16 +154,15 @@ app = [
 
 [[rule]]
 section = "invalid-operations"
-text = "an own change that waits for an update"
+text = "A change that waits for an update is sent too"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#whichInvalidChangesAreSent",
 ]
-gap = "One whose row names this device, as a newer program leaves it that applied it, is held back. Nothing checks or decides that case."
 
 [[rule]]
 section = "invalid-operations"
-text = "It keeps back only the one that fails, and sends the others"
+text = "The engine keeps back only the one that fails, and sends the others"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#holdsBackInvalidChanges",
