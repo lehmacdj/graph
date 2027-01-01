@@ -286,13 +286,24 @@ import Testing
     // MARK: A lost status
 
     /// Somebody without the key deletes the status, and plants a name with the
-    /// last position that there is. It doesn't count.
-    @Test func plantedPosition() async throws {
+    /// last position that there is. It doesn't count, nor does a segment there that only a
+    /// newer program can read.
+    @Test(arguments: [false, true]) func plantedPosition(isNewer: Bool) async throws {
         let device = try await TestDevice(front, clock)
         try await device.addNode()
         _ = await device.engine.cycle(.now)
         let id = try await device.store.deviceID()
-        try await bucket.put(segmentKey(id, UInt64(Int64.max)), Self.junk)
+        let position = UInt64(Int64.max)
+        if isNewer {
+            let content = Data([0x81]) + CBOR.unsigned(2).encoded()
+            var tagger = testKeys().segmentTagger
+            tagger.update(content)
+            let name = ObjectName.segment(
+                device: id, positions: position...position, tag: tagger.tagPrefix)
+            try await bucket.put(remote.key(name), .data(testKeys().seal(content, as: name)))
+        } else {
+            try await bucket.put(segmentKey(id, position), Self.junk)
+        }
         try await bucket.delete(remote.key(.status(id)))
         try await device.addNode()
         for _ in 0..<2 {

@@ -129,6 +129,15 @@ import Testing
                 try $0.insertEdge(from: SystemNodes.plainLabels, .text("x"), to: node(1))
             }
         }
+        let withData = SystemNodes.all.map(\.id) + SystemNodes.all.compactMap(\.description?.id)
+        #expect(withData.contains(NodeID("kRexjxFKjOSg")!))
+        for node in withData {
+            for content in [.inline(Data("x".utf8)), .deleted] as [DataContent] {
+                await #expect(throws: GraphEditError.systemNodeData(node)) {
+                    try await store.edit { try $0.setData(content, of: node) }
+                }
+            }
+        }
         // Without that edge, it would be no label any more.
         let label = SystemNodes.hierarchyLabels["tags"]!
         let identity = try await store.label(label).identity
@@ -310,6 +319,13 @@ import Testing
             try graph.insertEdge(from: node(1), .text("cafe\u{301}"), to: node(2))
             try graph.insertEdge(from: node(1), .text("caf\u{e9}"), to: node(3))
         }
+        // after that of the system nodes, one with the label, its text and the edges
+        #expect(try await store.ownChanges().count == 2)
+        // and for a label that is there, only the edge
+        let (edges, data) = (try await store.count("edge"), try await store.count("data"))
+        try await store.edit { try $0.insertEdge(from: node(3), .text("caf\u{e9}"), to: node(2)) }
+        #expect(try await store.count("edge") == edges + 1)
+        #expect(try await store.count("data") == data)
         #expect(try await plainLabels("caf\u{e9}").count == 1)
         #expect(
             try await outgoing(node(1)) == ["caf\u{e9} \(node(2))", "caf\u{e9} \(node(3))"])
@@ -612,6 +628,40 @@ import Testing
         }
     }
 
+    /// Another device can have written it. The text goes on meaning the plain label.
+    @Test func indexEntryForAPlainLabel() async throws {
+        try await store.edit { graph in
+            for text in ["by", "other"] {
+                try graph.insertEdge(from: node(1), .text(text), to: node(2))
+            }
+        }
+        let (key, other) = (try await plainLabels("by")[0], try await plainLabels("other")[0])
+        try await store.write {
+            try $0.insertEdge(LogEdge(source: SystemNodes.labels, label: key, sink: other))
+        }
+        try await store.edit { try $0.insertEdge(from: node(3), .text("by"), to: node(4)) }
+        #expect(try await store.edges(.source, node(3)).map(\.label) == [key])
+        #expect(try await store.label(other).kind == .plain([.known("other")]))
+    }
+
+    /// In code point order, which isn't that of UTF-16. The second is a system label whose key the
+    /// user has changed.
+    @Test func showsTheFirstNameOrKey() async throws {
+        let (first, second) = ("\u{fffd}", "\u{1f600}")
+        try await store.edit { graph in
+            for (number, text) in [(6, second), (7, first)] {
+                try graph.insertEdge(from: node(5), .node(SystemNodes.name), to: node(number))
+                try graph.setData(.inline(Data(text.utf8)), of: node(number))
+                try graph.insertEdge(
+                    from: SystemNodes.labels, .text(text), to: SystemNodes.descriptionLabel)
+            }
+            try graph.setData(
+                .inline(Data("\u{1f601}".utf8)), of: SystemNodes.hierarchyLabels["description"]!)
+        }
+        #expect(try await store.label(node(5)).shownText == first)
+        #expect(try await store.label(SystemNodes.descriptionLabel).shownText == first)
+    }
+
     /// The new nodes would stay without the edge that they were made for.
     @Test func ambiguousTextsCreateNothing() async throws {
         try await store.edit { graph in
@@ -750,6 +800,18 @@ import Testing
         try await store.write { change in
             for edge in try change.edges(.sink, node(5)) { try change.removeEdge(edge) }
         }
+        #expect(try await !store.view(of: node(5)).isReappearedStub)
+    }
+
+    /// Only the system label redirects, and no typed text finds that one.
+    @Test func typedMergedIntoIsNoRedirect() async throws {
+        try await store.edit { graph in
+            try graph.insertEdge(from: node(5), .text("merged-into"), to: node(6))
+            try graph.insertEdge(from: node(1), .node(node(5)), to: node(2))
+            try graph.insertEdge(from: SystemNodes.labels, .text("by"), to: node(5))
+            try graph.insertEdge(from: node(3), .text("by"), to: node(4))
+        }
+        #expect(try await store.edges(.source, node(3)).map(\.label) == [node(5)])
         #expect(try await !store.view(of: node(5)).isReappearedStub)
     }
 
@@ -1056,11 +1118,15 @@ import Testing
         try await store.edit { graph in
             try graph.addTag(" t\n", to: node(1))
             try graph.addTag("t", to: node(2))
+            try graph.addTag("caf\u{e9}", to: node(1))
+            try graph.addTag("cafe\u{301}", to: node(2))
         }
         let tags = try await store.view(of: SystemNodes.tags).outgoing
-        #expect(tags.map(\.label.shownText) == ["t"])
-        #expect(
-            try await outgoing(tags.first!.node) == [". \(node(1))", ". \(node(2))"])
+        #expect(Set(tags.map(\.label.shownText)) == ["t", "caf\u{e9}"])
+        #expect(tags.count == 2)
+        for tag in tags {
+            #expect(try await outgoing(tag.node) == [". \(node(1))", ". \(node(2))"])
+        }
     }
 
     @Test func lists() async throws {

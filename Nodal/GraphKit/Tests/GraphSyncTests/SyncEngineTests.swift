@@ -442,6 +442,27 @@ extension LogStore {
         #expect(gaps == [30, 60, 120, 240, 300, 300, 0, 30].map { .seconds($0) })
     }
 
+    /// The user is probably at the other device, so more changes are to be expected.
+    @Test func looksAgainSoonAfterAChangeOfAnotherDevice() async throws {
+        let device = try await TestDevice(front, clock), other = try await TestDevice(front, clock)
+        func gap() async throws -> Duration {
+            let cycle = await device.engine.cycle(.due)
+            #expect(cycle.hasDiscovered && cycle.error == nil)
+            let gap = try #require(cycle.next) - clock.now
+            clock.advance(by: gap)
+            return gap
+        }
+        var gaps: [Duration] = []
+        for number in 0..<6 {
+            if number == 3 {
+                try await other.addNode()
+                #expect(await other.engine.cycle(.now).sent == 1)
+            }
+            gaps.append(try await gap())
+        }
+        #expect(gaps == [30, 60, 120, 30, 60, 120].map { .seconds($0) })
+    }
+
     /// Changes are uploaded when no more have come for 3 seconds, when the
     /// oldest is 45 seconds old, when they are large, or when asked to.
     @Test func uploadTimes() async throws {
@@ -1366,7 +1387,7 @@ extension LogStore {
         #expect(try await second.store.syncState().lastListing != nil)
     }
 
-    /// Failures are retried less and less often, until the bucket answers
+    /// Failures are retried less and less often, but each hour, until the bucket answers
     /// again.
     @Test func backoff() async throws {
         let device = try await TestDevice(front, clock)
@@ -1377,7 +1398,7 @@ extension LogStore {
         front.before { request, _ in if request != .get { throw error } }
         var times: [Duration] = []
         let start = clock.now
-        while times.count < 5 {
+        while times.count < 10 {
             let puts = Shared(0)
             front.before { request, _ in
                 if request != .get { puts.change { $0 += 1 }; throw error }
@@ -1390,7 +1411,9 @@ extension LogStore {
             }
             clock.advance(by: max(.zero, try #require(cycle.next) - clock.now))
         }
-        #expect(times == [3, 33, 93, 213, 453].map { .seconds($0) })
+        #expect(times == [3, 33, 93, 213, 453, 933, 1_893, 3_813, 7_413, 11_013].map {
+            .seconds($0)
+        })
         front.before(nil)
         let cycle = await device.engine.cycle(.now)
         #expect(cycle.sent == 1)

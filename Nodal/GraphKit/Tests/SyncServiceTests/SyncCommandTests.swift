@@ -1293,6 +1293,19 @@ func eventually(
         #expect(status.contains("not sent: 1 file that the bucket lacked\n"), "\(status)")
     }
 
+    /// The file isn't here, so its change waits and the others go.
+    @Test func statusOfAChangeThatWaitsForItsFile() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        let content = try store.content(Data(repeating: 7, count: 60_000))
+        try await store.write { _ = try $0.setData(content, of: try $0.createNode()) }
+        _ = try await mac.run(["add", "g"] + mac.remote)
+        let status = try await mac.run(["status", "g"]).text
+        #expect(
+            status.contains("not sent: 2 changes, of which 1 with files to send first\n"),
+            "\(status)")
+    }
+
     private func pauseAndRebuild(_ mac: Mac, _ store: LogStore) async throws {
         let pause = try await mac.run(["pause", "g"])
         #expect(pause.status == 0)

@@ -84,6 +84,11 @@ import Testing
         #expect(first.lastIDs == Array(testStatus(1).lastIDs))
         #expect(first.retired == nil)
         #expect(try await record(2)?.retired == .init(wall: 5, by: testDevice(1)))
+        guard case .found(let object) = try await remote.status(of: testDevice(1)) else {
+            throw Stopped()
+        }
+        #expect(
+            first.seen == Int64((object.lastModified.timeIntervalSince1970 * 1_000).rounded()))
         // This device is listed too.
         let own = try await store.deviceID()
         guard case .found(let version) = try await remote.directory(),
@@ -954,6 +959,61 @@ import Testing
         #expect(try await notices(.upgradeNeeded).count == 1)
     }
 
+    static let newerSegment = Data([0x81]) + CBOR.unsigned(2).encoded()
+
+    /// It holds up neither the log nor the listing. The program that can read it begins without
+    /// what this one remembers, and has to fetch it again.
+    @Test func newerSegmentIsFetchedAfterAnUpdate() async throws {
+        try await put(Self.newerSegment, asSegmentAt: 1)
+        try await announce(testStatus(1, count: 1))
+        #expect(try await discovery.run() == .init())
+        #expect(try await readTo(1) == 1)
+        #expect(try await store.syncState().lastListing == clock.wall)
+        func fetches() -> [Int] { front.gets.filter { $0.key.hasSuffix(".seg") }.map(\.value) }
+        #expect(fetches() == [1])
+
+        clock.advance(by: .seconds(86_400))
+        #expect(try await discovery.run() == .init())
+        #expect(fetches() == [1])
+        try await store.run("DROP TABLE temp.listed")
+        let updated = Discovery(remote: remote, store: store, options: testOptions(clock))
+        // Its log has nothing new, so the next listing is what finds it.
+        _ = try await updated.run()
+        #expect(fetches() == [1])
+        clock.advance(by: .seconds(86_400))
+        #expect(try await updated.run() == .init())
+        #expect(fetches() == [2])
+    }
+
+    /// One listing after the other finds one cause less.
+    @Test func upgradeNoticeGoesWithItsLastCause() async throws {
+        let newerStatus = Data([0x82]) + CBOR.unsigned(2).encoded() + Data([0xff])
+        try await announce(testStatus(1))
+        try await announce(testStatus(2))
+        try await put(Self.newerSegment, asSegmentAt: 1)
+        try await put(newerStatus, as: .status(testDevice(2)))
+        try await bucket.put(remote.root + "ops/v2/a", .data(Data()))
+        _ = try await discovery.run()
+        #expect(try await notices(.upgradeNeeded).count == 3)
+        #expect(try await notices(.upgradeNeeded).contains {
+            $0.contains("Until this one is updated, it can't tell whether something is missing")
+        })
+
+        let segment = try #require(await bucket.keys.first { $0.hasSuffix(".seg") })
+        let removals: [() async throws -> Void] = [
+            { [bucket, remote] in try await bucket.delete(remote.root + "ops/v2/a") },
+            { [bucket] in try await bucket.delete(segment) },
+            { try await put(testStatus(2).encoded(), as: .status(testDevice(2))) },
+        ]
+        for (index, remove) in removals.enumerated() {
+            try await remove()
+            clock.advance(by: .seconds(86_400))
+            _ = try await discovery.run()
+            let isLast = index == removals.count - 1
+            #expect(try await notices(.upgradeNeeded).isEmpty == isLast, "\(index)")
+        }
+    }
+
     @Test func completesTheDirectory() async throws {
         _ = try await remote.addToDirectory([testDevice(1)])
         _ = try await remote.write(testStatus(2, count: 0), over: nil)
@@ -978,7 +1038,8 @@ import Testing
         #expect(front.gets[remote.root + "ops/v1/x"] == nil)
     }
 
-    @Test(arguments: ["keys/v1/a", "ops/v2/a", "devices/v2/a", "snapshots/v9/a", "merged/v1/a"])
+    @Test(arguments: ["keys/v1/a", "ops/v2/a", "devices/v2/a", "snapshots/v9/a", "merged/v1/a",
+        "blobs/v2/a"])
     func newerFormats(name: String) async throws {
         try await remote.putSegment(1, from: 1, try changes(1, 1...1))
         try await announce(testStatus(1, count: 1))
@@ -1018,6 +1079,7 @@ import Testing
         #expect(try await notices(.changesMissing).count == 1)
         #expect(try await notices(.changesMissing)[0].contains("lacks 2 changes (Mac: 2)"))
         #expect(try await notices(.changesMissing)[0].contains("holds 2 of them"))
+        #expect(try await notices(.changesMissing)[0].contains("ge sync repair"))
         #expect(try await store.syncText("missing_changes") == "[[1,2]]")
 
         // Dismissed, it comes back only for something else.
@@ -1035,6 +1097,8 @@ import Testing
         _ = try await discovery.run()
         #expect(try await notices(.changesMissing)[0].contains("lacks 3 changes"))
         #expect(try await notices(.changesMissing)[0].contains("not sent yet"))
+        #expect(try await notices(.changesMissing)[0].contains(
+            "a device that holds a change back shows why"))
         #expect(try await store.syncText("missing_dismissed") == "[[1,2]]")
 
         // It is back.
@@ -1089,7 +1153,8 @@ import Testing
         try await announce(status)
         #expect(try await discovery.run() == .init())
         #expect(try await store.syncStatus().missing.count == 2)
-        #expect(try await notices(.changesMissing)[0].contains("lacks 2 changes"))
+        #expect(try await notices(.changesMissing)[0].contains(
+            "lacks 2 changes (a device that isn't known: 2)"))
         if isDismissed { _ = try await store.dismissNotices() }
 
         try await remote.putSegment(1, from: 1, [all[0]])

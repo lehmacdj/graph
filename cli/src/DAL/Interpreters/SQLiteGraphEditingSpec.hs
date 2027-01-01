@@ -25,8 +25,7 @@ import Graph.Import.FileSystem (ImportTree (..), addDirectories)
 import Graph.Labels
 import Graph.PathPattern.Execution
 import Graph.PathPattern.ForOne (expandedForOne)
-import Graph.SystemNodes (memberLabelNID, tagsNID)
-import Graph.SystemNodes.Shared (hierarchyLabels, labelsNID, plainLabelsNID)
+import Graph.SystemNodes.Shared (SystemNode (..), hierarchyLabels, labelsNID, plainLabelsNID, systemNodes)
 import Graph.Types (withTypeTree)
 import Graph.Versions
 import Models.Connect
@@ -501,7 +500,7 @@ spec_refusedOnSQLite :: Spec
 spec_refusedOnSQLite = do
   it "refuses to change the data of system nodes, the origin included" $ withGraph \g -> do
     runOnSQLite g (touchNode @LabelRef n1)
-    for_ [nilNID, tagsNID, memberLabelNID] \n -> do
+    for_ (ordNub (map (.nid) systemNodes <> map fst (mapMaybe (.description) systemNodes))) \n -> do
       refusedWith g (writeRawData n "x") "system-node-data"
       refusedWith g (deleteRawData n) "system-node-data"
       refusedWith g (copyRawData n1 n) "system-node-data"

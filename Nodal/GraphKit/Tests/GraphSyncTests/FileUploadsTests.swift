@@ -954,6 +954,29 @@ import Testing
         #expect(sent.value == [small, small, large])
     }
 
+    /// A file that nobody seemed to have is here again before its change is sent. It goes first,
+    /// like any other, as the change would lead other devices to a file that the bucket lacks.
+    @Test func fileThatTurnsUpBeforeItsSegment() async throws {
+        let device = try await TestDevice(front, clock)
+        let hash = try await addFile(device)
+        let path = device.store.blobs.url(for: hash)
+        let data = try Data(contentsOf: path)
+        try FileManager.default.removeItem(at: path)
+        _ = await device.engine.cycle(.now)
+        _ = try await device.engine.serveFiles()
+        #expect(try await unsent(device) == 1)
+
+        try data.write(to: path)
+        #expect(await device.engine.cycle(.now).sent == 0)
+        _ = try await device.engine.serveFiles()
+        #expect(await device.engine.cycle(.now).sent == 1)
+        let order = await bucket.writeLog.compactMap { key in
+            ["/blobs/", "/ops/"].first { key.contains($0) }
+        }
+        #expect(order == ["/blobs/", "/ops/"])
+        #expect(try await device.store.missingFiles() == [])
+    }
+
     /// If the segment isn't sent, its files are looked for again.
     @Test func looksForFilesAgainAfterARefusal() async throws {
         let device = try await TestDevice(front, clock)

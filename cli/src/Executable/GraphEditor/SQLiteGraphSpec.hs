@@ -186,6 +186,15 @@ spec_sqliteGraph = againIfGeIsKilled do
       (code, err) `shouldBe` (0, "")
       out `shouldSatisfy` ("b" `B.isInfixOf`)
       (== before) <$> rows `shouldReturn` True
+  it "adds the system nodes to a graph that lacks them, and says so once" $
+    inScratch \scratch -> do
+      let dir = scratch </> "g"
+      createLogGraph dir
+      reading dir (lacksSystemNodes . connection) `shouldReturn` True
+      ge dir ["-e", "nid"]
+        `shouldReturn` (0, encodeUtf8 (tshow nilNID) <> "\n", "warning: added system nodes that the graph lacked\n")
+      reading dir (lacksSystemNodes . connection) `shouldReturn` False
+      ge dir ["-e", "nid"] `shouldReturn` (0, encodeUtf8 (tshow nilNID) <> "\n", "")
   it "writes its version and the time zone into every change" $
     inScratch \scratch -> do
       -- what the system says of these zones now, some with daylight saving
@@ -2872,6 +2881,14 @@ spec_labelsInCommands = do
               then pure "long"
               else labelAsTyped . Label e.transition <$> labelInfo tx e.transition
           pure (e.source, text, justIfTrue (e.sink `elem` map smallNID [0 .. 99]) e.sink)
+  it "creates nothing for a text that several indexed labels have" $ withAuthors \dir plain -> do
+    changing dir \tx -> for_ [semantic, smallNID 51] \l -> Store.insertEdge tx (Edge labelsNID plain l)
+    before <- sqliteContents dir
+    (code, out, err) <- ge dir "mk new/author"
+    (code, out) `shouldBe` (1, "")
+    for_ ["(AmbiguousLabel)", tshow semantic, tshow (smallNID 51)] \part ->
+      (decodeUtf8 err :: Text) `shouldSatisfy` isInfixOf part
+    (== before) <$> sqliteContents dir `shouldReturn` True
   it "says how many plain labels a command created" $ withAuthors \dir _ -> do
     ge dir "mk x/y & x/author"
       `shouldReturn` (0, "created 3 new nodes and 3 new edges\ncreated 2 plain labels\n", "")
@@ -3883,6 +3900,22 @@ spec_mergingInCommands = do
     printed
       <$> ge dir ("rmnf " <> show key)
         `shouldReturn` (0, "un-indexed " <> tshow (n 3) <> " from author\ndeleted 1 node and 2 edges\n", "")
+  it "moves no entry of the index to the twin of a deleted label" $ inGraph \dir -> do
+    let (key, twin) = (n 20, n 21)
+        found = reading dir \tx -> labelsWithText (connection tx) "author"
+    changing dir \tx -> do
+      for_ [key, twin] \l -> do
+        Store.insertEdge tx (Edge plainLabelsNID l l)
+        Store.setBytes tx l "author"
+      Store.insertEdge tx (Edge labelsNID key (n 3))
+    found `shouldReturn` LabelsFound [key, twin] [n 3]
+    (code, _, _) <- ge dir ("rmnf " <> show key)
+    code `shouldBe` 0
+    found `shouldReturn` LabelsFound [twin] []
+  it "takes an edge that is typed merged-into for no redirect" $ inGraph \dir -> do
+    (code, _, _) <- ge dir "mk b/merged-into/@1"
+    code `shouldBe` 0
+    printed <$> ge dir "cd @2; nid" `shouldReturn` (0, tshow (n 2) <> "\n", "")
   it "asks before it merges a node with very many edges, unless told not to" $ inGraph \dir -> do
     changing dir \tx -> for_ [1 .. 10001] \i -> Store.insertEdge tx (Edge (n 2) (n 9) (n (100 + i)))
     (code, out, err) <- printed <$> ge dir "mg a b"

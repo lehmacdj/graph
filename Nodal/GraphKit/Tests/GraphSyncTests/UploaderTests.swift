@@ -478,6 +478,41 @@ import Testing
         #expect(try await notices(store, .uploadBlocked)[0].contains("damaged-change"))
     }
 
+    /// The store keeps 50 notices of all kinds, which these must not fill.
+    @Test func manyChangesThatCannotBeSent() async throws {
+        let store = try makeStore()
+        for _ in 0..<23 { try await addNode(store) }
+        try await store.run("UPDATE change SET bytes = zeroblob(length) WHERE n <= 22")
+        #expect(try await uploader(store).send() == .init(sent: 1, heldBack: 22))
+        let notices = try await notices(store, .uploadBlocked)
+        #expect(notices.count == 21)
+        #expect(notices.filter { $0.contains("2 more changes aren't syncing") }.count == 1)
+        var ids: [String] = []
+        for n in 1...22 as ClosedRange<Int64> { ids.append(try await store.changeID(n).hex) }
+        let named = ids.filter { id in notices.contains { $0.contains("the change \(id) ") } }
+        #expect(named.count == 20)
+    }
+
+    /// 30 seconds, doubling up to an hour.
+    @Test func waitsOfARefusedChange() async throws {
+        let store = try makeStore()
+        try await addNode(store)
+        front.before { request, key in
+            if request == .put, key.contains("/ops/") { throw Self.tooLarge }
+        }
+        let uploader = uploader(store)
+        var waits: [Duration] = []
+        for _ in 0..<10 {
+            #expect(try await uploader.send() == .init(heldBack: 1))
+            let wait = try #require(await uploader.nextRetry) - clock.now
+            waits.append(wait)
+            clock.advance(by: wait)
+        }
+        #expect(waits == [30, 60, 120, 240, 480, 960, 1_920, 3_600, 3_600, 3_600].map {
+            .seconds($0)
+        })
+    }
+
     /// The bucket refuses one blob and one large change, for good.
     @Test func refusedObjects() async throws {
         let refusals = Shared(0)

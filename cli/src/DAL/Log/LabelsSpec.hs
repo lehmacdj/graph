@@ -210,6 +210,21 @@ spec_logLabels = do
         }
     shownText (Label n1 known) `shouldBe` Just "Author"
 
+  it "shows a label by its first name, or a renamed system label by its first key" $ inSystemGraph \g -> do
+    own <- maybe (fail "no label") pure (lookup "description" hierarchyLabels)
+    -- in code point order, which isn't that of UTF-16
+    let (lower, higher) = ("\xfffd", "\x1f600")
+        shown n = shownText . Label n <$> info g n
+    writing g \tx -> do
+      for_ [(n2, higher), (n3, lower)] \(n, t) -> do
+        insertEdge tx (Edge n1 nameLabelNID n)
+        setData tx n (inlineContent (encodeUtf8 t))
+        key <- labelFor tx t
+        insertEdge tx (Edge labelsNID key descriptionLabelNID)
+      setData tx own (inlineContent (encodeUtf8 "\x1f601"))
+    shown n1 `shouldReturn` Just lower
+    shown descriptionLabelNID `shouldReturn` Just lower
+
   it "finds the system labels that are indexed" $ inSystemGraph \g -> do
     found <- reading g (`labelsWithText` "description")
     found.indexed `shouldBe` [descriptionLabelNID]
