@@ -112,7 +112,7 @@ A **stub** is the node `a` that a merge leaves, with its edge `a -merged-into-> 
 
 The same goes for the node that `back` returns to, and for the one where a prompt of `ge` stands when it is merged away. Otherwise the next command would write to a stub that nothing leads to. What was typed for the merged node doesn't run at the survivor, since `rmnf @` would then delete that: a line ends at such a `back`, and a line that was typed before `ge` said that the prompt has moved isn't run. A prompt that walked to a stub stays there. [AGENT CHOICE: merged-current-node]
 
-If it meets a cycle or a fork, it refuses and lists the candidates: `@a was merged into @b and @c; name one`. A fork comes from merges of one node into two. No rule picks one of them, since nobody said that the two belong together. `mg` never makes a cycle, but edges written by hand can, or programs that know different system nodes.
+If it meets a cycle or a fork, it refuses and lists the candidates: `@a was merged into @b and @c; name one, or finish the merge with mg`. In a cycle, the stub itself is one of them. A fork comes from merges of one node into two. No rule picks one of them, since nobody said that the two belong together. `mg` never makes a cycle, but edges written by hand can, or programs that know different system nodes.
 
 There are three exceptions:
 
