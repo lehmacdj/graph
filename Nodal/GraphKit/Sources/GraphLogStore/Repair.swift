@@ -12,9 +12,9 @@ public enum RepairStage: Int64, Sendable {
 }
 
 /// What shows that a repair is getting on.
-struct RepairProgress: Equatable {
+package struct RepairProgress: Equatable, Sendable {
     var stage: RepairStage
-    var segmentsRead: Int64
+    package var segmentsRead: Int64
     var unsent: Int64
 }
 
@@ -143,7 +143,7 @@ extension LogStore {
     }
 
     /// Nil if no repair is asked for or going on.
-    func repairProgress() throws -> RepairProgress? {
+    package func repairProgress() throws -> RepairProgress? {
         try read {
             guard let stage = try tables.repairStage() else { return nil }
             let row = try db.row(

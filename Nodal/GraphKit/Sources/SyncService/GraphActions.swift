@@ -859,8 +859,8 @@ public struct GraphActions: Sendable {
     private func repairProgress(_ state: SyncState) async throws -> String? {
         switch state.repair {
         case .reading:
-            let read = try await store.syncStatus().segmentsRead
-            return "Reading what the bucket holds: \(shownNumber(read)) segments"
+            guard let read = try await store.repairProgress()?.segmentsRead else { return nil }
+            return "Reading what the bucket holds: \(shownNumber(Int(read))) segments"
         case .sending:
             let unsent = try await store.unsentChanges().count
             return unsent == 0 ? "Looking for files that the bucket lacks"
