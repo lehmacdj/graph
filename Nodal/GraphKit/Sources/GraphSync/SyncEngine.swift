@@ -355,13 +355,15 @@ public actor SyncEngine {
         }
         // What runs beside this ends too.
         if wrongKey != nil || !state.maySync { wants?.cancel() }
-        if wrongKey != nil || !state.mayUpload { await parts?.files.cancelAll() }
         if state.isRetired {
+            // A try that ends now would begin the next one, which could mark its file.
+            await parts?.files.stop()
             cycle.state = .retired
             problems = [.upload: [DeviceIsRetired()], .rejoining: problems[.rejoining] ?? []]
             try await store.endRetirement(of: nil, error: "\(DeviceIsRetired())")
             return
         }
+        if wrongKey != nil || !state.mayUpload { await parts?.files.cancelAll() }
         if state.repair != .sending { problems[.repair] = nil }
         guard state.maySync else {
             // Nothing is tried now that could fail.
@@ -859,7 +861,7 @@ public actor SyncEngine {
                 if deviceWithoutMarks != state.device {
                     // What was under way when that was recorded can have marked files since. No
                     // download is any more, as this runs after the call before it.
-                    await parts?.files.cancelAll()
+                    await parts?.files.stop()
                     try store.blobs.markNoneAsInBucket()
                     deviceWithoutMarks = state.device
                 }
@@ -1133,8 +1135,8 @@ public actor SyncEngine {
         for await _ in wantSignals.stream {
             timer?.cancel()
             // What went wrong with a file is recorded with its want, and a cycle says why
-            // pinned files don't come. Only the database can fail here, and it is asked
-            // again when it changes.
+            // pinned files don't come. So only the database can fail here, and on a retired device
+            // a file that can't be taken into the backup. Both are tried again after each cycle.
             timer = alarm(try? await serveWants(), wantSignals.continuation)
             activity.filesChanged()
         }

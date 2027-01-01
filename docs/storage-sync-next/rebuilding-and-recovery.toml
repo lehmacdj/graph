@@ -1829,6 +1829,7 @@ text = "What is under way at that moment follows right after."
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#retiredMeanwhile",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#retiredDuringALook",
 ]
 
 [[rule]]
@@ -1837,6 +1838,17 @@ text = "After a rejoin, a repair that the user starts leaves them out again."
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#rejoins",
+]
+
+[[rule]]
+section = "backups"
+text = "the user moves the graph to another bucket, or retires the iPhone and lets it sync once more, until the iPhone itself shows that it is retired."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#leavesTheBucket",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#retires",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#retiredMeanwhile",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#retiredDuringALook",
 ]
 
 [[rule]]

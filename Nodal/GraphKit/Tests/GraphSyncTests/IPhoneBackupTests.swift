@@ -336,6 +336,44 @@ import Testing
         #expect(try await leftOut(phone) == [])
     }
 
+    /// A person's look begins with a file although it isn't due, and with the next one if the bucket
+    /// has that. Once the device is retired, none follows, whichever finds that first.
+    @Test(arguments: [false, true]) func retiredDuringALook(isFoundByACycle: Bool) async throws {
+        let other = try await world.synced(testGraph, oldOptions)
+        let phone = try await world.joined(testGraph, oldOptions)
+        let engine = try #require(try await phone.device()).engine
+        world.old.before { request, key in
+            if request == .put, key.contains("/blobs/") { throw InMemoryObjectStore.Fault(.put).error }
+        }
+        for byte in 9...12 { try await phone.addFile(UInt8(byte)) }
+        _ = try await phone.cycle()
+        world.old.before(nil)
+        for byte in 9...12 { try await other.addFile(UInt8(byte)) }
+        try await other.cycle()
+
+        let heads = Shared(0)
+        world.old.before { request, key in
+            guard request == .head, key.contains("/blobs/") else { return }
+            heads.change { $0 += 1 }
+            // The answer is there when the engine stops this.
+            for _ in 0..<1_000 where !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(2))
+            }
+        }
+        try await phone.store.requestLook()
+        _ = await engine.cycle(.due)
+        for _ in 0..<1_000 where heads.value == 0 { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(heads.value == 1)
+        let id = try await phone.store.deviceID()
+        var record = try #require(try await phone.store.devices().first { $0.device == id })
+        record.retired = .init(wall: world.clock.wall, by: testDevice(1))
+        try await phone.store.record(record)
+        if isFoundByACycle { #expect(await engine.cycle(.due).state == .retired) }
+        _ = try await engine.serveWants()
+        #expect(heads.value == 1)
+        #expect(try await leftOut(phone) == [])
+    }
+
     /// After it has rejoined, the next repair leaves out what the bucket has.
     @Test func rejoins() async throws {
         let machine = try await world.synced(testGraph, oldOptions)
