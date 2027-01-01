@@ -1270,7 +1270,9 @@ gap = "The app settings action is unchecked."
 [[rule]]
 section = "moving-a-graph"
 text = "A device that was retired before the move has none there, and neither has an id that a device gave up when it rejoined."
-gap = "No test looks for the statuses of retired devices in the new bucket."
+app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#bucketIsReadWithoutOurPrograms"]
+ge = "-"
+gap = "The id that a device gave up is unchecked."
 
 [[rule]]
 section = "moving-a-graph"

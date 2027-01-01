@@ -986,8 +986,10 @@ private func syncing(nodes: Int = 1) async throws -> (Device, LogStore, service:
     }
 
     /// The names of the files that hold the objects, where `%2F` stands for a slash.
-    private func objects(in bucket: URL, of graph: String? = nil) throws -> [String] {
-        try FileManager.default.contentsOfDirectory(atPath: bucket.appending(path: "b").path)
+    private func objects(
+        in root: URL, _ bucket: String = "b", of graph: String? = nil
+    ) throws -> [String] {
+        try FileManager.default.contentsOfDirectory(atPath: root.appending(path: bucket).path)
             .filter { !$0.hasPrefix(".") && (graph.map($0.contains) ?? true) }
     }
 
@@ -1068,6 +1070,176 @@ private func syncing(nodes: Int = 1) async throws -> (Device, LogStore, service:
         try await store.want(hash)
         try await eventually("the file is there again") { store.blobs.contains(hash) }
         #expect(try await store.notices().isEmpty)
+    }
+
+    /// The reader in formalization/reader, which knows only the specification, finds the same in
+    /// a bucket as the devices: after a conflict, a retirement and a move to another bucket.
+    @Test func bucketIsReadWithoutOurPrograms() async throws {
+        let (first, second, _) = try await twoDevices(), third = try Device(sharing: first)
+        let one = try first.open(), two = try second.open()
+        let id = try await one.graphID().hex
+        _ = try third.start(["run"])
+        #expect(try await third.run(["join", "g", id] + first.remote).status == 0)
+        let three = try third.open(), retired = try await three.deviceID()
+
+        // The device that is retired writes a node that the others then edit at once.
+        let contents = (1...4).map { Data(repeating: $0, count: 50_000) } + [Data("short".utf8)]
+        let files = try contents.map(three.content)
+        let (node, deleted) = try await three.edit {
+            let nodes = (try $0.createNode(), try $0.createNode())
+            for (node, file) in [(nodes.0, files[0]), (nodes.1, files[4])] {
+                try $0.setData(file, of: node)
+                try $0.insertEdge(from: .origin, .text("a\tlabel"), to: node)
+            }
+            return nodes
+        }
+        for store in [one, two] {
+            try await eventually("the edits arrive") {
+                try await store.nodes().isSuperset(of: [node, deleted])
+            }
+        }
+        try await eventually("the first knows the third") {
+            try await one.devices().contains { $0.device == retired }
+        }
+        let retire = try await first.run(["retire", "g", retired.hex, "--yes"])
+        #expect(retire.status == 0, "\(retire.text)")
+        for device in [first, second] {
+            #expect(try await device.run(["pause", "g"]).status == 0)
+        }
+        for (store, content) in [(one, contents[1]), (two, contents[2])] {
+            let file = try store.content(content)
+            try await store.edit { try $0.setData(file, of: node) }
+        }
+        for device in [first, second] {
+            #expect(try await device.run(["resume", "g"]).status == 0)
+        }
+        for store in [one, two] {
+            try await eventually("the conflict is there") {
+                try await store.dataVersions(of: node).count == 2
+            }
+        }
+        let new = ["--endpoint", first.bucket.absoluteString, "--bucket", "new", "--prefix", "a/b"]
+        for device in [first, second] {
+            let move = try await device.run(["repair", "g", "--yes"] + new)
+            #expect(move.status == 0, "\(move.text)")
+        }
+        try await two.write { try $0.deleteNode(deleted) }
+        let last = try two.content(contents[3]), added = try await addNode(two, last)
+        try await eventually("they sync in the new bucket") {
+            let (here, there) = (try await one.nodes(), try await two.nodes())
+            return here == there && here.contains(added) && !here.contains(deleted)
+        }
+        for device in [first, second] {
+            #expect(try await device.run(["pause", "g"]).status == 0)
+        }
+
+        let found = try await read(bucket: "new", of: first, graph: id)
+        #expect(found.status == 1)
+        #expect(
+            found.text.contains("Problems: 1\n- The data of \(node) is in conflict."),
+            "\(found.text)")
+        // The other id is that of the first device from before its graph was synced.
+        #expect(found.text.contains("2 device ids that wrote changes have no name here."))
+        #expect(Set(found.nodes.keys) == Set(try await one.nodes().map(\.description)))
+        #expect(found.edges == Set(try await one.edges().map {
+            [$0.source, $0.label, $0.sink].map(\.description)
+        }))
+        #expect(found.labels.contains("a\\tlabel"))
+        for node in try await one.nodes() {
+            let read = try #require(found.nodes[node.description])
+            let times = try await one.times(of: node)
+            let versions = try await one.dataVersions(of: node)
+            #expect(read.created.flatMap(wall) == times.created?.wall)
+            #expect(read.modified.flatMap(wall) == times.modified?.wall)
+            #expect(read.data.map(\.sha256) == versions.map { $0.content.hash?.hex })
+            #expect(read.data.map(\.device) == versions.map(\.device.hex))
+            #expect(read.data.map { wall($0.written) } == versions.map(\.timestamp.wall))
+        }
+        #expect(found.nodes[node.description]?.earlier.map(\.sha256) == [files[0].hash?.hex])
+        #expect(found.deleted[deleted.description]?.earlier.map(\.text) == ["short"])
+        #expect(Set(contents).isSubset(of: found.files.values))
+        for (name, content) in found.files { #expect(ContentHash(of: content).hex == name) }
+
+        // Only the old bucket has the name of the retired device.
+        #expect(try objects(in: first.bucket, "new").allSatisfy {
+            !$0.hasSuffix("devices%2Fv1%2F\(retired.hex)")
+        })
+        #expect(found.devices[retired.hex]?.name == nil)
+        let old = try await read(bucket: "b", of: first, graph: id)
+        #expect(old.text.contains("Problems: 1\n"), "\(old.text)")
+        #expect(old.devices[retired.hex]?.name?.isEmpty == false)
+        #expect(old.devices[retired.hex]?.retired != nil)
+    }
+
+    /// What the reader writes, as its instructions in cli/docs/sqlite-graphs.md say.
+    private struct ReadBucket {
+        struct Version: Decodable {
+            let written: String, device: String, sha256: String?, text: String?
+        }
+        struct Node: Decodable { let created: String?, modified: String?, data, earlier: [Version] }
+        struct Device: Decodable { let name: String?, retired: String? }
+        let status: Int32, text: String
+        let nodes: [String: Node], deleted: [String: Node], devices: [String: Device]
+        let edges: Set<[String]>, labels: Set<String>
+        /// By their names
+        let files: [String: Data]
+    }
+
+    private func wall(_ date: String) -> Int64? {
+        let style = Date.ISO8601FormatStyle(includingFractionalSeconds: true)
+        return (try? Date(date, strategy: style)).map {
+            Int64(($0.timeIntervalSince1970 * 1000).rounded())
+        }
+    }
+
+    /// Copies the bucket as a provider's tool does, and runs the reader on the copy.
+    private func read(bucket: String, of device: Device, graph: String) async throws -> ReadBucket {
+        let root = try newDirectory()
+        for name in try objects(in: device.bucket, bucket) {
+            let copy = root.appending(path: "copy/" + name.replacing("%2F", with: "/"))
+            try FileManager.default.createDirectory(
+                at: copy.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.copyItem(
+                at: device.bucket.appending(path: bucket).appending(path: name), to: copy)
+        }
+        let keys = try JSONDecoder().decode(
+            [String: [String: Data]].self, from: Data(contentsOf: device.keys))
+        let key = try #require(keys[graph]?.values.first.flatMap { GraphKey(bytes: $0) })
+
+        var repository = URL(filePath: #filePath)
+        for _ in 0..<5 { repository.deleteLastPathComponent() }
+        let log = root.appending(path: "log"), out = root.appending(path: "out"), code = Pipe()
+        FileManager.default.createFile(atPath: log.path, contents: nil)
+        let process = Process(), output = try FileHandle(forWritingTo: log)
+        process.executableURL = URL(filePath: "/usr/bin/env")
+        process.arguments = [
+            "python3", "-B", repository.appending(path: "formalization/reader/read_bucket.py").path,
+            root.appending(path: "copy").path, out.path,
+        ]
+        process.standardInput = code
+        (process.standardOutput, process.standardError) = (output, output)
+        try process.run()
+        try code.fileHandleForWriting.write(contentsOf: Data((key.code + "\n").utf8))
+        try code.fileHandleForWriting.close()
+        try await end(of: process)
+        let text = try String(contentsOf: log, encoding: .utf8)
+        try #require(process.terminationStatus != 127, "This test needs python3: \(text)")
+        try #require(FileManager.default.fileExists(atPath: out.path), "\(text)")
+
+        func json<T: Decodable>(_ name: String) throws -> T {
+            try JSONDecoder().decode(T.self, from: Data(contentsOf: out.appending(path: name)))
+        }
+        let edges = try String(contentsOf: out.appending(path: "edges.tsv"), encoding: .utf8)
+            .split(separator: "\n").dropFirst()
+            .map { $0.split(separator: "\t", omittingEmptySubsequences: false).map(String.init) }
+        let data = out.appending(path: "data")
+        let files = try FileManager.default.contentsOfDirectory(atPath: data.path)
+            .map { ($0, try Data(contentsOf: data.appending(path: $0))) }
+        return ReadBucket(
+            status: process.terminationStatus, text: text, nodes: try json("nodes.json"),
+            deleted: try json("deleted-nodes.json"), devices: try json("devices.json"),
+            edges: Set(edges.map { Array($0.prefix(3)) }), labels: Set(edges.map { $0[3] }),
+            files: Dictionary(uniqueKeysWithValues: files))
     }
 
     /// The key reaches a device late, and nothing tells its service.
