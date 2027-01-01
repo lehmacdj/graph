@@ -297,6 +297,62 @@ func eventually(
         #expect(!FileManager.default.fileExists(atPath: mac.configuration.url.path))
     }
 
+    /// Each way to give a graph a new place.
+    @Test func refusesAPrefix() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        func expectRefusal(_ words: [String]) async throws {
+            let (status, text) = try await mac.run(words + mac.remote.dropLast() + ["my graphs"])
+            #expect(status == 1)
+            #expect(text.contains("its part \"my graphs\" has a space"), "\(words): \(text)")
+            #expect(text.hasSuffix("(invalid-prefix)\n"), "\(words): \(text)")
+        }
+        try await expectRefusal(["add", "g"])
+        #expect(try await store.mode() == .local)
+        #expect(!FileManager.default.fileExists(atPath: mac.configuration.url.path))
+
+        #expect(try await mac.run(["add", "g"] + mac.remote).status == 0)
+        let configured = try Data(contentsOf: mac.configuration.url)
+        try await expectRefusal(["add", "g"])
+        try await expectRefusal(["repair", "g", "--yes"])
+        #expect(try await store.syncState().remote == mac.place)
+        #expect(try Data(contentsOf: mac.configuration.url) == configured)
+    }
+
+    /// A graph that has such a prefix syncs there, can be given it again, and can leave it.
+    @Test func goesOnUnderAnOldPrefix() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        #expect(try await mac.run(["add", "g"] + mac.remote).status == 0)
+        let state = try await store.syncState()
+        let old = SyncRemote(
+            endpoint: mac.bucketURL.absoluteString, bucket: "b", prefix: "my graphs")
+        try await store.go(to: old, of: state.graph, key: nil, from: state.place, as: state.device)
+        try mac.configuration.change { $0.graphs[0].prefix = old.prefix }
+        let words = mac.remote.dropLast() + [old.prefix]
+        try await mac.whileServing {
+            try await eventually("everything is sent") {
+                let state = try await store.syncState()
+                let unsent = try await store.unsentChanges().count
+                return state.repair == nil && unsent == 0
+            }
+            for command in [["add", "g"], ["repair", "g"], ["join", "g", state.graph.hex]] {
+                let (status, text) = try await mac.run(command + words)
+                #expect(status == 0, "\(text)")
+            }
+        }
+        // Only the database names it.
+        try mac.configuration.change { $0.graphs = [] }
+        #expect(try await mac.run(["add", "g"] + words).status == 0)
+        #expect(try await store.syncState().remote == old)
+        try await mac.whileServing {
+            let (status, text) = try await mac.run(
+                ["repair", "g", "--yes"] + mac.remote.dropLast() + ["new"])
+            #expect(status == 0, "\(text)")
+        }
+        #expect(try await store.syncState().remote?.prefix == "new")
+    }
+
     @Test func refusesAGraphWithoutItsDatabase() async throws {
         let mac = Mac()
         _ = try await mac.create("g")

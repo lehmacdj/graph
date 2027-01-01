@@ -206,6 +206,56 @@ import Testing
         #expect(try await copy.nodes() == store.nodes())
     }
 
+    /// The bucket can hold the only copy of a graph, so a prefix that no new place can have is no
+    /// obstacle.
+    @Test func joinsAndMergesUnderAnyPrefix() async throws {
+        let mac = Mac(), other = Mac(bucketOf: mac)
+        let graph = try await sync(["g"], mac)[0].graphID()
+        let bucket = mac.bucketURL.appending(path: "b"), files = FileManager.default
+        for name in try files.contentsOfDirectory(atPath: bucket.path) where name.hasPrefix("p%2F") {
+            try files.moveItem(
+                at: bucket.appending(path: name),
+                to: bucket.appending(path: "my graphs" + name.dropFirst()))
+        }
+        let place = mac.remote.dropLast() + ["my graphs"]
+        _ = try await other.create("h")
+        try await other.whileServing {
+            for command in [["join", "new"], ["join", "--merge", "--yes", "h", graph.hex]] {
+                let (status, text) = try await other.run(command + place)
+                #expect(status == 0, "\(text)")
+            }
+        }
+        for name in ["new", "h"] {
+            let entry = try other.configuration.load().graph(directory: other.path(name))
+            #expect(entry?.graphID == graph && entry?.prefix == "my graphs")
+        }
+    }
+
+    /// Only if the prefix can be why.
+    @Test func saysWhyNothingIsFound() async throws {
+        let mac = Mac(), id = testGraph.hex
+        try await mac.context.openBucket(remote(mac)).create()
+        _ = try await mac.create("h")
+        for (prefix, advice) in [
+            ("a./b", "Perhaps it is the prefix: its part \"a.\" ends with a dot, which some object "
+                + "storage leaves out. Check in the bucket how it is spelled there"),
+            ("\u{fc}", "Perhaps it is the prefix: its part \"\u{fc}\" has \"\u{fc}\". Check in the "
+                + "bucket how it is spelled there"),
+            ("p", nil),
+        ] {
+            for (command, code) in [
+                (["join", "new", id], "(graph-not-found)"), (["join", "new"], "(which-graph)"),
+                (["join", "--merge", "--yes", "h", id], "(graph-not-found)"),
+            ] {
+                let (status, text) = try await mac.run(command + mac.remote.dropLast() + [prefix])
+                #expect(status == 1)
+                #expect(text.contains(code), "\(text)")
+                #expect(text.contains(advice ?? "Perhaps") == (advice != nil), "\(text)")
+            }
+        }
+        expectNothing("new", mac)
+    }
+
     // MARK: Interruptions
 
     /// Stopped after the entry was written. An older entry can't stay beside the new graph.

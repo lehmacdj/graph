@@ -282,6 +282,24 @@ import Testing
         #expect(joining.path == [])
     }
 
+    @Test func saysWhyNothingIsFound() async throws {
+        try await FileSystemObjectStore(directory: root.appending(path: "remote/b")).create()
+        let joining = GraphJoining(context: context("here")) { nil }
+        for (prefix, text) in [
+            ("p", "There are no graphs here. Check the bucket and the prefix."),
+            ("a.", "There are no graphs here. Perhaps it is the prefix: its part \"a.\" ends with a dot, "
+                + "which some object storage leaves out. Check in the bucket how it is spelled there."),
+        ] {
+            var place = remote
+            place.prefix = prefix
+            joining.look(in: place, CredentialsEntry())
+            await joining.task?.value
+            #expect(joining.path == [.graphs] && joining.found == [] && joining.problem == nil)
+            #expect(joining.nothingFound == text)
+            joining.path = []
+        }
+    }
+
     @Test func canBeStopped() async throws {
         let (store, code) = try await syncedGraph("one")
         let joining = GraphJoining(context: context("here")) { nil }

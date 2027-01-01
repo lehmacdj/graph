@@ -1,4 +1,5 @@
 import Foundation
+import GraphLogStore
 import GraphStore
 import GraphSync
 import Security
@@ -13,6 +14,7 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     /// Of R2 or S3.
     case endpointWithPath(String)
     case invalidContainerName
+    case invalidPrefix(String, fault: String)
     /// It isn't shown.
     case secretAsAccessKeyID
     /// The configuration, or a file of keys or credentials.
@@ -88,6 +90,10 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
         case .invalidContainerName:
             return "The bucket is the name of the container on Azure, which has 3 to 63 lowercase "
                 + "letters, digits and single hyphens (invalid-container-name)"
+        case .invalidPrefix(let prefix, let fault):
+            return "The prefix \"\(SyncRemote.shown(prefix))\" can't be used: \(fault). Between the "
+                + "\"/\", a prefix can have the letters a to z and A to Z, digits, \"-\", \"_\" and "
+                + "\".\", but no part can be empty or end with a dot (invalid-prefix)"
         case .secretAsAccessKeyID:
             return "The access key id looks like a shared access signature (SAS) of Azure. Leave it "
                 + "out, and give the SAS to ge sync set-credentials when it asks for it. Remove it "
@@ -175,7 +181,8 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
                 let places = place.map { "\($0.remote), and one level below," }
                     ?? (unasked.isEmpty ? "The buckets" : "The other buckets")
                         + " whose credentials are on this Mac"
-                lines.append("\(places) have no such graph. ge sync status on a device that syncs it "
+                let advice = place?.remote.prefixAdvice.map { "\($0). " } ?? ""
+                lines.append("\(places) have no such graph. \(advice)ge sync status on a device that syncs it "
                     + "shows its id, endpoint, bucket and prefix, which this then needs (which-graph)")
             } else {
                 lines.append(found.count > 1

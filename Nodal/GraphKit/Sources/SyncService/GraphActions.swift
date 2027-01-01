@@ -115,6 +115,20 @@ public struct GraphActions: Sendable {
         }
     }
 
+    /// Refuses the prefix of a place that somebody gives for the graph, if it is a new one for it.
+    public func checkPrefix(of given: RemoteOptions) async throws {
+        try checkPrefix(
+            of: given, context.configuration.load().graph(directory: path)?.remote,
+            await store.syncState())
+    }
+
+    private func checkPrefix(
+        of given: RemoteOptions, _ configured: RemoteOptions?, _ state: SyncState
+    ) throws {
+        if [configured?.remote, state.remote].contains(given.remote) { return }
+        try given.checkPrefix()
+    }
+
     /// Stores credentials that were entered for an action, once the bucket has accepted them.
     public func saveCredentials(
         for remote: RemoteOptions, accessKeyID: String?, secret: String
@@ -257,6 +271,7 @@ public struct GraphActions: Sendable {
             ?? entry?.remote
         else { throw configuration.needsRemote(path) }
         try remote.checkEndpoint()
+        if let given { try checkPrefix(of: given, entry?.remote, state) }
         if state.mode == .local, let maintenance = state.maintenance {
             throw GraphStoreError.inMaintenance(maintenance)
         }
@@ -462,6 +477,7 @@ public struct GraphActions: Sendable {
         to new: RemoteOptions, warning: String? = nil, isAgreed: Bool
     ) async throws {
         try new.checkEndpoint()
+        try await checkPrefix(of: new)
         try await requireCredentials(new)
         let graph = try await store.syncState().graph
         let origin = try await leave(

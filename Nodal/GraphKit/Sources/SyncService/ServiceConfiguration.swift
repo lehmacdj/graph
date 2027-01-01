@@ -255,6 +255,14 @@ extension RemoteOptions {
         else { throw ServiceError.endpointWithPath(endpoint) }
     }
 
+    /// Refuses a prefix that a new place can't have. A graph that has one goes on there, so
+    /// `checkEndpoint` doesn't call this.
+    func checkPrefix() throws {
+        // First, since the error shows the prefix.
+        try checkForSecrets()
+        if let fault = remote.prefixFault { throw ServiceError.invalidPrefix(prefix, fault: fault) }
+    }
+
     /// The bucket that this names. `credentials` is called only if it needs them.
     public func objectStore(
         credentials: () throws -> S3Credentials

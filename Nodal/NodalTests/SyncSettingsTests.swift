@@ -319,6 +319,20 @@ struct SlowBucket: ObjectStore {
         #expect(starts == 1)
     }
 
+    /// Before it tries the credentials, which that bucket could accept.
+    @Test func refusesAPrefix() async throws {
+        let settings = await settings(try await graph("g"))
+        let remote = RemoteOptions(endpoint: "https://localhost:1", bucket: "b", prefix: "a.")
+        let entry = CredentialsEntry(accessKeyID: "id", secret: "hush")
+        settings.configure(remote, entry)
+        guard case .failed(let text) = try await end(settings) else {
+            Issue.record("it went on")
+            return
+        }
+        #expect(text.contains("its part \"a.\" ends with a dot"), "\(text)")
+        #expect(text.hasSuffix("(invalid-prefix)"), "\(text)")
+    }
+
     @Test func asksBeforeItGoesOn() async throws {
         let settings = await settings(try await graph("g"))
         settings.configure(remote)

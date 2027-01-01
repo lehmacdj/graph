@@ -53,6 +53,11 @@ final class GraphJoining {
     private(set) var found: [FoundGraph] = []
     /// Where `found` was found.
     private(set) var remote = RemoteOptions.empty
+    /// What the list says if it is empty.
+    var nothingFound: String {
+        "There are no graphs here. "
+            + (remote.remote.prefixAdvice.map { "\($0)." } ?? "Check the bucket and the prefix.")
+    }
     private(set) var isWorking = false
     private(set) var problem: String?
     /// Whether this device lacks the graph's key, so that its code is asked for.

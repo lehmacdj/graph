@@ -35,6 +35,31 @@ ge = "-"
 
 [[rule]]
 section = "layout"
+text = "can give it only a prefix whose parts between the `/` have the letters a to z and A to Z, digits, `-`, `_` and `.`, and of which none is empty or ends with a dot"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#prefixes",
+  "Nodal/NodalTests/SyncSettingsTests.swift#refusesAPrefix",
+]
+ge = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#refusesAPrefix"]
+
+[[rule]]
+section = "layout"
+text = "A graph that has another prefix already goes on under it"
+ge = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#goesOnUnderAnOldPrefix"]
+
+[[rule]]
+section = "layout"
+text = "so they look under any prefix"
+ge = ["Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#joinsAndMergesUnderAnyPrefix"]
+
+[[rule]]
+section = "layout"
+text = "If they find nothing under a prefix that a new place can't have, they say what is wrong with it"
+app = ["Nodal/NodalTests/GraphJoiningTests.swift#saysWhyNothingIsFound"]
+ge = ["Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#saysWhyNothingIsFound"]
+
+[[rule]]
+section = "layout"
 text = "All hex is lowercase."
 formal = [
   "encryption.json#device-uppercase",

@@ -525,6 +525,40 @@ func temporaryDirectory() -> URL {
             _ = try graph.objectStore { throw ServiceError.accessKeyIDNeeded }
         }
     }
+
+    /// On every provider. One that is used already still opens.
+    @Test(arguments: [
+        "file:///tmp/remote", "https://acct.r2.cloudflarestorage.com", "https://a.blob.core.windows.net",
+    ]) func prefixes(endpoint: String) throws {
+        func remote(_ prefix: String) -> RemoteOptions {
+            RemoteOptions(endpoint: endpoint, bucket: "b-1", prefix: prefix)
+        }
+        for prefix in ["", "p", "Graphs/my-graphs_2/v1.0", ".a/..b", "-"] {
+            try remote(prefix).checkPrefix()
+        }
+        let (dot, empty) = ("ends with a dot, which some object storage leaves out",
+            "it has an empty part, since two \"/\" follow each other")
+        for (prefix, fault) in [
+            ("a.", "its part \"a.\" \(dot)"), ("a./b", "its part \"a.\" \(dot)"),
+            (".", "its part \".\" \(dot)"), ("a/../b", "its part \"..\" \(dot)"), ("a//b", empty),
+            ("my graphs", "its part \"my graphs\" has a space"),
+            ("a/\u{fc}ber/c d", "its part \"\u{fc}ber\" has \"\u{fc}\""),
+            ("u\u{308}ber", "its part \"u\u{308}ber\" has \"u\u{308}\""),
+            ("a/\u{308}", "its part \"\u{308}\" has \"\u{308}\""),
+            ("a\\b", "its part \"a\\b\" has \"\\\""), ("50%", "its part \"50%\" has \"%\""),
+            ("a\u{1}b", "its part \"a?b\" has a character that can't be shown, U+0001"),
+            ("a\r\nb", "its part \"a??b\" has a character that can't be shown, U+000D"),
+            ("a\u{a0}b", "its part \"a?b\" has a character that can't be shown, U+00A0"),
+        ] {
+            let error = #expect(throws: ServiceError.self) { try remote(prefix).checkPrefix() }
+            let text = try #require(error).description
+            #expect(text.contains("can't be used: \(fault). Between"), "\(text)")
+            #expect(text.hasSuffix("end with a dot (invalid-prefix)"), "\(text)")
+            #expect(!text.unicodeScalars.contains { $0.value < 32 })
+            try remote(prefix).checkEndpoint()
+        }
+        #expect(throws: ServiceError.endpointWithQuery) { try remote("sv=1&sig=x").checkPrefix() }
+    }
 }
 
 @Suite struct KeychainErrorTests {

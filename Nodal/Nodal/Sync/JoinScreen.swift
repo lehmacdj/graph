@@ -177,7 +177,7 @@ private struct FoundGraphs: View {
             Section {
                 GraphLinks(graphs: joining.found)
                 if joining.found.isEmpty {
-                    Text("There are no graphs here. Check the bucket and the prefix.")
+                    Text(joining.nothingFound)
                 }
             } header: {
                 Text("Graphs in the storage")

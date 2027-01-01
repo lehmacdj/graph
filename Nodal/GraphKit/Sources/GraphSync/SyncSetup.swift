@@ -295,6 +295,7 @@ public enum SyncSetupError: Error, Equatable, CustomStringConvertible, Localized
             "Graph \(graph.hex) has nothing at \(remote) (graph-not-found): check the id (ge sync "
                 + "status on a device that syncs it shows it), or wait for a syncing device to "
                 + "repair a temporarily missing directory"
+                + (remote.prefixAdvice.map { ". \($0)" } ?? "")
         case .invalidDirectory(let graph, let object, let reason):
             "The list of the devices of graph \(graph.hex) in the bucket (\(object)) is damaged or "
                 + "invalid; wait for a syncing device to repair it (invalid-directory): \(reason)"

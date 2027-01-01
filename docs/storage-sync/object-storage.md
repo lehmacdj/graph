@@ -6,6 +6,10 @@ A synced graph lives in an object storage bucket that all of the owner's devices
 
 Everything for a graph lives under `<prefix>/<graph id hex>/`. The prefix is chosen in the sync configuration, has no leading or trailing `/`, and may be empty (then keys start with the graph id). All hex is lowercase.
 
+Whoever adds or moves a graph can give it only a prefix whose parts between the `/` have the letters a to z and A to Z, digits, `-`, `_` and `.`, and of which none is empty or ends with a dot. [AGENT CHOICE: new-prefixes] Azure leaves out a dot at the end of a name, so the objects would be elsewhere than the configuration says. A `file:` bucket lists "ü" in another form than it was given, so nothing would be found there. Spaces work, but without them the rule is short. A graph that has another prefix already goes on under it, since a changed one would lead it to another place. [AGENT CHOICE: new-prefixes]
+
+A join and a merge go where a graph is already, so they look under any prefix. [AGENT CHOICE: new-prefixes] The bucket can hold the only copy of the graph, and then no device is left that could move it. If they find nothing under a prefix that a new place can't have, they say what is wrong with it, since that can be why. [AGENT CHOICE: new-prefixes]
+
 The object names below are **(permanent)**. "Kind" is the envelope kind (see Encryption: Object kinds).
 
 | Object | Name under `<prefix>/<graph id hex>/` | Kind |

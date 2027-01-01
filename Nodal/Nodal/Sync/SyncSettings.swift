@@ -262,6 +262,7 @@ final class SyncSettings: Identifiable {
             .init(
                 label: "",
                 work: {
+                    try await $0.checkPrefix(of: remote)
                     try await $0.save(entry, for: remote)
                     try await $0.configure(remote)
                 },
