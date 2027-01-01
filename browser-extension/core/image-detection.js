@@ -59,11 +59,6 @@ window.ImageExtension.imageDetection = {
       })
     );
 
-    images = images.filter(
-      (img) =>
-        img.url && window.ImageExtension.domUtils.isElementVisible(img.element)
-    );
-
     if (point) {
       images = images.filter((img) => {
         return (
@@ -74,6 +69,13 @@ window.ImageExtension.imageDetection = {
         );
       });
     }
+
+    // Last, since it asks for the style of every ancestor, and each movement of
+    // the mouse comes here for all images of the page.
+    images = images.filter(
+      (img) =>
+        img.url && window.ImageExtension.domUtils.isElementVisible(img.element)
+    );
 
     return this.removeDuplicateUrls(images);
   },
