@@ -112,7 +112,7 @@
 <b>The engine changes the database whenever it changes something that a client may be waiting for, such as an applied change, a stored blob or a recorded error.</b>
 
 - app: [downloads what is wanted](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L46)
-- app: [retries later](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L284)
+- app: [retries later](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L306)
 - app: [reads all of a log with news](../../Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#L159) – A log is listed only when its status shows something new. Then everything in it is read, also what isn't announced yet.
 - app: [announces a change that turns out invalid](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1140) – Its state and the notice about it are news too.
 
@@ -483,22 +483,22 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 <b>When the app goes to the background, the engine cuts a segment and finishes uploading it under `beginBackgroundTask`.</b>
 
 - app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L174)
-- app: [stop waits for the last upload](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L195) – Nothing is cut short unless the system says that the time is up.
+- app: [stop waits for the last upload](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L212) – Nothing is cut short unless the system says that the time is up.
 - Not checked: The final upload is checked without the UIKit background task.
 
 <b>Later, a `BGAppRefreshTask` uploads anything still pending and looks for remote changes.</b>
 
-- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L424) – In the background, the app sends what waits and looks for what others have sent, and ends.
+- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L441) – In the background, the app sends what waits and looks for what others have sent, and ends.
 - Not checked: Task scheduling by iOS is unchecked.
 
 <b>Each such upload must end with the status write.</b>
 
-- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L424)
+- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L441)
 - Not checked: For a refresh, not for an upload in the background.
 
 <b>What isn't sent when the time runs out stays marked as not sent.</b>
 
-- app: [hurries](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L345) – The system gives less time than the last upload takes.
+- app: [hurries](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L362) – The system gives less time than the last upload takes.
 
 <b>If the first-sync check hasn't ended yet, nothing is sent in the background, and the check goes on at the next start or refresh.</b>
 

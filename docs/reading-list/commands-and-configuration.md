@@ -401,7 +401,7 @@ An entry that can't be read <b>doesn't affect the others</b>.
 
 So a mark that is there when the app starts belongs to a recovery that was interrupted: <b>the app removes the marks by itself, and a pause of the user's stays</b>.
 
-- app: [finishes interrupted recoveries](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L480) – Whatever has a mark when the app starts was interrupted. The user's pause stays.
+- app: [finishes interrupted recoveries](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L497) – Whatever has a mark when the app starts was interrupted. The user's pause stays.
 
 A program that changes the file <b>holds a lock on it from reading to saving, so that no change is lost between two programs</b>.
 
@@ -541,13 +541,13 @@ After a day of failures <b>it is red for whatever reason, since a mistyped addre
 On a Mac, <b>neither does a time of more than half an hour in which the service tried nothing</b>, since the Mac slept or the service didn't run.
 
 - app: [failures of a sleeping mac](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#L875) – Time in which nothing was tried doesn't count for a failure: a Mac slept, also if it woke for a try now and then, or no service ran.
-- app: [failures of a stopped service](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L302) – The service of a Mac leaves out all of the time in which it didn't run, and that of a pause once.
+- app: [failures of a stopped service](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L319) – The service of a Mac leaves out all of the time in which it didn't run, and that of a pause once.
 
 <b>Of each time in which the iOS app wasn't open, background refreshes included, only the first six hours count.</b>
 
-- app: [failures of a closed app](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L238) – Of a time in which the app isn't open, only the first hours count for a failure, however long it is, also if the app has ended meanwhile, and if the system lets it refresh more often than that.
-- app: [failures of an app that is hardly open](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L284) – A failure that lasts shows also in an app that is open for only a few minutes each day.
-- app: [pause of a closed app](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L329) – The end of the pause leaves out all of its time, and nothing is left out twice.
+- app: [failures of a closed app](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L255) – Of a time in which the app isn't open, only the first hours count for a failure, however long it is, also if the app has ended meanwhile, and if the system lets it refresh more often than that.
+- app: [failures of an app that is hardly open](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L301) – A failure that lasts shows also in an app that is open for only a few minutes each day.
+- app: [pause of a closed app](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L346) – The end of the pause leaves out all of its time, and nothing is left out twice.
 
 Files that alone get no answer, <b>while discovery works, stay grey</b>.
 
@@ -578,5 +578,5 @@ Files that alone get no answer, <b>while discovery works, stay grey</b>.
 
 <b>It covers replaced versions too</b>, so that a backup made on this device is complete.
 
-- app: [keeps all files](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L83) – A device that keeps every file has those of replaced versions too, and of the changes that come later.
+- app: [keeps all files](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L105) – A device that keeps every file has those of replaced versions too, and of the changes that come later.
 - app: [all files](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1968)

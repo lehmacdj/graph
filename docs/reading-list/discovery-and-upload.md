@@ -531,7 +531,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>On iOS, a background upload must include the status write too.</b>
 
-- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L424) – In the background, the app sends what waits and looks for what others have sent, and ends.
+- app: [refreshes](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L441) – In the background, the app sends what waits and looks for what others have sent, and ends.
 - Not checked: Another device finds the change at its next look, which could also list the log.
 
 <b>After a crash, a refusal or an unknown outcome, the changes are still marked as not sent.</b>
