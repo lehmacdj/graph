@@ -153,10 +153,11 @@ extension LogStore {
             // changes name are there by now, if they ever were.
             let copies = ContentStore(root: building.appending(path: "blobs"))
             (new.files, new.lostFiles) = try copies.takeFiles(of: blobs)
+            let said = Set(new.lostFiles.map(\.path))
             for (file, isOnlyHere) in found.files where !copies.contains(file) {
                 let path = blobs.url(for: file)
                 let isSaid = [path, path.deletingLastPathComponent(), blobs.root]
-                    .contains { place in new.lostFiles.contains { $0.path == place.path } }
+                    .contains { said.contains($0.path) }
                 if isSaid { continue }
                 let isMissing = log.missingFiles.contains(file)
                 if !isOnlyHere, !isMissing {
