@@ -6,7 +6,7 @@ import DAL.Log.Backup (copyDatabase)
 import DAL.Log.Blobs
 import DAL.Log.Database
 import DAL.Log.Labels (ensureSystemNodes)
-import DAL.Log.Operation (contentHash)
+import DAL.Log.Operation (checkOperation, contentHash, verdictId)
 import DAL.Log.ReplaySpec (logGivesTables)
 import DAL.Log.Store qualified as Store
 import DAL.Log.Wants (asEngine)
@@ -227,6 +227,7 @@ spec_backup = do
     length (filter ("(file-not-copied)" `isInfixOf`) (lines err)) `shouldBe` 3
     for_ [1, 2, 3] \i -> err `shouldSatisfy` (pack (pathOf graph i) `isInfixOf`)
     for_ ["blob-damaged", "blob-missing"] (`says` err)
+    take 1 (lines err) `shouldBe` ["the backup was made, but it is incomplete, so ge backup counts as failed"]
     saysNothingOf "files-not-on-device" out
     out `shouldSatisfy` ("with 3 files" `isInfixOf`)
     for_ [1 .. 6] \i ->
@@ -249,7 +250,7 @@ spec_backup = do
       setFileMode blobs 0o444
       (code, out, err) <- backup graph copy
       code `shouldBe` 1
-      map ((pack blobs <> " couldn't be read") `isPrefixOf`) (lines err) `shouldBe` [True]
+      map ((pack blobs <> " couldn't be read") `isPrefixOf`) (lines err) `shouldBe` [False, True]
       out `shouldSatisfy` ("with 0 files" `isInfixOf`)
       out `shouldNotSatisfy` ("isn't on this device" `isInfixOf`)
       out `shouldNotSatisfy` ("aren't on this device" `isInfixOf`)
@@ -271,6 +272,17 @@ spec_backup = do
           (code, out, err) <- backup graph (dir </> name)
           (code, err) `shouldBe` (0, "")
           pure out
+        incomplete = "the backup was made, but it is incomplete, so ge backup counts as failed"
+        -- the backup is there, but doesn't count as one
+        lacking = lackingIn []
+        lackingIn environment name = do
+          (code, out, err) <- backupAt environment graph (dir </> name)
+          code `shouldBe` 1
+          out `shouldSatisfy` ("copied the graph to " `isPrefixOf`)
+          err `shouldSatisfy` ((incomplete <> "\n") `isPrefixOf`)
+          says "files-not-on-device" err
+          doesDirectoryExist (dir </> name) `shouldReturn` True
+          pure (out <> err)
     graphWith 2 graph
     local <- run "local"
     for_ ["files-not-on-device", "graph-in-maintenance", "key", "--bucket"] (`saysNothingOf` local)
@@ -280,17 +292,17 @@ spec_backup = do
     setMeta graph "mode" "synced"
     opened graph \g -> execute g.database "UPDATE change SET not_sent = 0" []
     for_ [1, 2] (removeFile . pathOf graph)
-    synced <- run "synced"
+    synced <- lacking "synced"
     synced `shouldSatisfy` ("2 files of the graph aren't on this device" `isInfixOf`)
     synced `shouldSatisfy` (("`ge sync all-files " <> pack graph <> " on`") `isInfixOf`)
     saysNothingOf "replaced versions" synced
     -- a file that only a replaced version has
     opened graph \g -> withTransaction g Writing id \tx -> Store.setBytes tx (smallNID 1) "small"
-    replaced <- run "replaced"
+    replaced <- lacking "replaced"
     replaced `shouldSatisfy` ("2 files of the graph aren't on this device" `isInfixOf`)
     replaced `shouldSatisfy` ("1 of them only for replaced versions" `isInfixOf`)
     opened graph \g -> execute g.database "UPDATE meta SET value = 1 WHERE key = 'pin_all'" []
-    kept <- run "kept"
+    kept <- lacking "kept"
     saysNothingOf "all-files" kept
     kept `shouldSatisfy` (("haven't arrived yet. `ge sync status " <> pack graph <> "`") `isInfixOf`)
     -- what the device had, which the sync service doesn't notice while it runs
@@ -299,11 +311,11 @@ spec_backup = do
         keeping = "`ge sync all-files " <> pack graph <> " on`"
     wants 1 SQLNull
     wants 2 (SQLInteger 1)
-    gone <- run "one-gone"
+    gone <- lacking "one-gone"
     gone `shouldSatisfy` (("1 of them were here and have disappeared (blob-disappeared). " <> keeping) `isInfixOf`)
     gone `shouldSatisfy` ("The others haven't arrived yet. `ge sync status " `isInfixOf`)
     opened graph \g -> execute g.database "UPDATE blob_want SET present_at = 1" []
-    allGone <- run "all-gone"
+    allGone <- lacking "all-gone"
     allGone `shouldSatisfy` (("all files, but these were here and have disappeared (blob-disappeared). " <> keeping) `isInfixOf`)
     saysNothingOf "arrived yet" allGone
     synced `shouldSatisfy` ("key isn't in the backup" `isInfixOf`)
@@ -320,16 +332,16 @@ spec_backup = do
     (unsentCode, _, unsentErr) <- backup graph (dir </> "unsent")
     unsentCode `shouldBe` 1
     says "blob-missing" unsentErr
-    length (lines unsentErr) `shouldBe` 2
+    (take 1 (lines unsentErr), length (lines unsentErr)) `shouldBe` ([incomplete], 3)
     -- (a move and a merge mark every change so until the repair has read the bucket)
     opened graph \g -> execute g.database "INSERT INTO sync_state (key, value) VALUES ('repair', 1)" []
-    unknown <- run "unknown"
+    unknown <- lacking "unknown"
     unknown `shouldSatisfy` ("Whether the bucket has 2 of them isn't known yet" `isInfixOf`)
     unknown `shouldSatisfy` (("`ge sync status " <> pack graph <> "` no longer shows a repair") `isInfixOf`)
     -- then the marks are right again
     opened graph \g -> execute g.database "UPDATE sync_state SET value = 2 WHERE key = 'repair'" []
     (sendingCode, _, sendingErr) <- backup graph (dir </> "sending")
-    (sendingCode, length (lines sendingErr)) `shouldBe` (1, 2)
+    (sendingCode, length (lines sendingErr)) `shouldBe` (1, 3)
     opened graph \g -> do
       execute g.database "DELETE FROM sync_state" []
       execute g.database "UPDATE change SET not_sent = 0" []
@@ -337,7 +349,7 @@ spec_backup = do
           execute g.database "INSERT INTO sync_state (key, value) VALUES (?, ?)" [SQLText key, SQLText value]
     -- each directory goes on with its own bucket
     setState "remote" "{\"bucket\":\"b\",\"endpoint\":\"https://x.example\",\"prefix\":\"\"}"
-    placed <- run "placed"
+    placed <- lacking "placed"
     saysNothingOf "x.example" placed
     -- what waits is in the configuration, and names the path that the backup is to take
     let place id' prefix = "{\"graph\": \"" <> replicate 32 id' <> "\", \"endpoint\": \"https://e\", \"bucket\": \"b\", \"prefix\": \"" <> prefix <> "\"}" :: String
@@ -357,16 +369,71 @@ spec_backup = do
         <> ", \"to\": "
         <> place 'b' "q"
         <> "}}]}"
-    (0, waiting, "") <- backupAt [("HOME", dir)] graph (dir </> "waiting")
+    waiting <- lackingIn [("HOME", dir)] "waiting"
     says "move-pending" waiting
     waiting `shouldSatisfy` ("let this end: a merge of this graph, aaaa" `isInfixOf`)
     waiting `shouldSatisfy` ("isn't finished yet. The sync service finishes it" `isInfixOf`)
     waiting `shouldSatisfy` (("`ge sync add " <> pack graph <> "`") `isInfixOf`)
     for_ [("joining", "goes on syncing"), ("rebuilding", "`ge sync rebuild " <> pack graph <> "`"), ("migrating", "may be")] \(what, hint) -> do
       setMeta graph "maintenance" what
-      out <- run (unpack what)
+      out <- lacking (unpack what)
       says ("graph-in-maintenance: " <> what) out
       out `shouldSatisfy` (hint `isInfixOf`)
+  it "fails until it has every file that the log names, and names 20 that it lacks" $ inScratch \dir -> do
+    let graph = dir </> "g"
+        missing err = filter ("  missing: " `isPrefixOf`) (lines err)
+        arrive numbers = opened graph \g -> storeBlobsFor g (map dataOf numbers)
+    graphWith 26 graph
+    setMeta graph "mode" "synced"
+    opened graph \g -> do
+      withTransaction g Writing id \tx -> Store.setBytes tx (smallNID 1) "small"
+      execute g.database "UPDATE change SET not_sent = 0" []
+    for_ [1 .. 25] (removeFile . pathOf graph)
+    (first', _, firstErr) <- backup graph (dir </> "first")
+    first' `shouldBe` 1
+    missing firstErr
+      `shouldBe` ["  missing: the data of " <> tshow (smallNID i) <> ", " <> pack (pathOf graph i) | i <- [2 .. 21]]
+    lines firstErr `shouldSatisfy` elem "  and 5 other files"
+    -- replaced versions count too
+    arrive [2 .. 25]
+    (old, _, oldErr) <- backup graph (dir </> "old")
+    (old, missing oldErr) `shouldBe` (1, ["  missing: replaced data, " <> pack (pathOf graph 1)])
+    arrive [1]
+    (whole, _, wholeErr) <- backup graph (dir </> "whole")
+    (whole, wholeErr) `shouldBe` (0, "")
+  it "fails if there may be files that it can't know of, also if all that it knows are here" $ inScratch \dir -> do
+    let graph = dir </> "g"
+        change sql = opened graph \g -> execute g.database sql []
+        backedUp name = do
+          (code, _, err) <- backup graph (dir </> name)
+          doesDirectoryExist (dir </> name) `shouldReturn` True
+          pure (code, drop 1 (lines err))
+        -- of format version 2
+        newer = "\xa3\x00\x02\x05\x80\x07\x48\&12345678" :: LByteString
+    graphWith 3 graph
+    setMeta graph "mode" "synced"
+    change "UPDATE change SET not_sent = 0"
+    -- this ge can read what an older program left waiting
+    change "UPDATE change SET state = 2 WHERE n = 2"
+    backedUp "readable" `shouldReturn` (0, [])
+    opened graph \g ->
+      execute
+        g.database
+        "INSERT INTO change (id, state, not_sent, length, bytes) VALUES (?, 2, 0, ?, ?)"
+        [ maybe SQLNull SQLBlob (verdictId (checkOperation newer)),
+          SQLInteger (fromIntegral (length (toStrict newer))),
+          SQLBlob (toStrict newer)
+        ]
+    backedUp "waiting"
+      `shouldReturn` (1, ["1 change waits for an update of this program, which can't tell yet which files it names (upgrade-needed)"])
+    change "DELETE FROM change WHERE n = (SELECT max(n) FROM change)"
+    setMeta graph "maintenance" "joining"
+    (joining, why) <- backedUp "joining"
+    (joining, length why) `shouldBe` (1, 1)
+    says "graph-in-maintenance: joining" (unlines why)
+    -- the whole log is there
+    setMeta graph "maintenance" "rebuilding"
+    backedUp "rebuilding" `shouldReturn` (0, [])
   it "takes a file that the bucket is known to lack for lost" $ inScratch \dir -> do
     let graph = dir </> "g"
         hashOf = hashHex . contentHash . dataOf
@@ -380,13 +447,12 @@ spec_backup = do
         "INSERT INTO sync_state (key, value) VALUES ('missing_files', json_array(?, ?))"
         [SQLText (hashOf 1), SQLText (hashOf 3)]
     for_ [1, 2] (removeFile . pathOf graph)
-    (code, out, err) <- backup graph (dir </> "copy")
+    (code, _, err) <- backup graph (dir </> "copy")
     code `shouldBe` 1
-    [line] <- pure (lines err)
-    says "blob-missing" line
+    [line] <- pure (filter ("(blob-missing)" `isInfixOf`) (lines err))
     for_ [pack (pathOf graph 1), "the bucket lacked it too"] \part ->
       line `shouldSatisfy` (part `isInfixOf`)
-    out `shouldSatisfy` ("1 file of the graph isn't on this device" `isInfixOf`)
+    err `shouldSatisfy` ("1 file of the graph isn't on this device" `isInfixOf`)
   it "copies a graph that the app removes, without the mark that says so" $ inScratch \dir -> do
     let (graph, copy) = (dir </> "g", dir </> "copy")
     graphWith 2 graph

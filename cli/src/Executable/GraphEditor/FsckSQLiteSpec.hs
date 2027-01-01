@@ -721,9 +721,14 @@ spec_fsckSQLite = do
       tryRebuild Rebuilding [] dir
     it "a rebuild of a synced graph, which keeps what wasn't sent" $ inGraph \dir -> do
       sql dir (synced <> "UPDATE change SET not_sent = 0 WHERE n < 4; DELETE FROM edge; DELETE FROM data")
-      isDamaged Rebuilding ["That keeps every change that the log holds, also those that aren't uploaded yet. But something can come back whose removal the log has lost", "make a backup of the graph with ge backup first, and then run `ge sync rebuild "] dir
+      isDamaged Rebuilding ["That keeps every change that the log holds, also those that aren't uploaded yet. But something can come back whose removal the log has lost", "make a backup of the graph with ge backup first, and then run `ge sync rebuild ", "A backup that lacks only files is enough for this"] dir
       tryRebuild Rebuilding [] dir
       select dir "SELECT count(*) FROM change WHERE not_sent = 1" `shouldReturn` [[SQLInteger 2]]
+
+    it "a rebuild of a graph that isn't synced and has lost a file" $ inGraph \dir -> do
+      removeFile (file dir)
+      sql dir "DELETE FROM edge"
+      isDamaged Rebuilding ["(blob-missing)", "make a backup of the graph with ge backup first", "A backup that lacks only files is enough for this, since a rebuild changes none"] dir
 
   describe "is not misled by what the database holds:" do
     it "control characters, invalid UTF-8 and a maintenance that there isn't" $ inGraph \dir -> do

@@ -1576,6 +1576,66 @@ app = "-"
 
 [[rule]]
 section = "backups"
+text = "**A backup that lacks a file counts as failed,** with exit status 1, whatever the reason: the file never came to this device, has disappeared or can't be read, or nobody knows yet whether the bucket has it."
+ge = [
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks",
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#leaves out damaged and unreadable files, and copies the rest",
+]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "The status is 0 only if the backup has every file that its log names."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#fails until it has every file that the log names, and names 20 that it lacks"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "An incomplete backup is kept all the same, and the command says that it was made."
+ge = [
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks",
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#leaves out damaged and unreadable files, and copies the rest",
+]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "Files that only replaced versions have count like the others."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#fails until it has every file that the log names, and names 20 that it lacks"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "A change that waits for an update of `ge` makes the backup count as failed too, since `ge` can't tell which files it names."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#fails if there may be files that it can't know of, also if all that it knows are here"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "It says how many such changes there are (`upgrade-needed`)."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#fails if there may be files that it can't know of, also if all that it knows are here"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "One that this `ge` can read doesn't count, even if the sync service still has to apply it."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#fails if there may be files that it can't know of, also if all that it knows are here"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "So does a join that isn't finished, even if every file that the log names is here"
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#fails if there may be files that it can't know of, also if all that it knows are here"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "A rebuild doesn't, since the log is whole while it runs."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#fails if there may be files that it can't know of, also if all that it knows are here"]
+app = "-"
+
+[[rule]]
+section = "backups"
 text = "the graph is built in a hidden directory beside the target and moved there once it is complete and flushed"
 formal = ["flushes/check.py#test_import_and_backup"]
 ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#leaves nothing when it is interrupted, and names what a killed one left"]
@@ -1597,6 +1657,12 @@ app = "-"
 section = "backups"
 text = "how many files the log names that this device doesn't have, so that they aren't in the backup either, and how many of them belong only to replaced versions"
 ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks"]
+app = "-"
+
+[[rule]]
+section = "backups"
+text = "It names 20 of them, those of current data first and with a node, and counts the others, so that the log of a script stays readable."
+ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#fails until it has every file that the log names, and names 20 that it lacks"]
 app = "-"
 
 [[rule]]

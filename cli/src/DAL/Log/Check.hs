@@ -285,7 +285,8 @@ advice dir outcome problems =
                <> "So"
                <> " make a backup of the graph with ge backup first, and then run "
                <> shellCommand ("ge sync rebuild " <> shellWord dir)
-               <> ". It needs the sync service of the Nodal app, also for a graph that isn't synced"
+               <> ". It needs the sync service of the Nodal app, also for a graph that isn't synced."
+               <> " A backup that lacks only files is enough for this, since a rebuild changes none"
            else "The tables could be made again from the log, but " <> refusal
        | helps Rebuild
        ]

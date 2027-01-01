@@ -43,15 +43,14 @@ data Copied = Copied
     -- | the files that couldn't be read, and directories of them, with the
     -- reasons
     unreadable :: [(FilePath, Text)],
-    -- | how many files the graph names that aren't on this device, but are on
-    -- others or in the bucket
-    absent :: Int,
-    -- | those of them that only replaced versions have
-    absentReplaced :: Int,
-    -- | those of them that were here, on a device that keeps every file
+    -- | the files that the graph names that aren't on this device, but are on
+    -- others or in the bucket, each with a node whose data it is now, unless only
+    -- replaced versions have it
+    absent :: [(FilePath, Maybe NID)],
+    -- | how many of them were here, on a device that keeps every file
     disappeared :: Int,
-    -- | those of them of which only the sync service will know whether the bucket
-    -- has them
+    -- | of how many of them only the sync service will know whether the bucket has
+    -- them
     absentUnknown :: Int
   }
 
@@ -63,8 +62,8 @@ data Facts = Facts
     keepsAll :: Bool,
     -- | those that were here since it is so
     hadArrived :: Set ByteString,
-    -- | the files that current versions need
-    current :: Set ByteString,
+    -- | the files that current versions need, each with a node
+    current :: Map ByteString NID,
     -- | those that the log names, replaced versions included
     named :: Set ByteString,
     -- | those that changes name which this device hasn't sent
@@ -75,12 +74,21 @@ data Facts = Facts
     -- | those that the bucket lacked when this device last looked, in hex
     notInBucket :: Set Text,
     -- | how many changes of the log can't be read
-    unreadChanges :: Int
+    unreadChanges :: Int,
+    -- | how many wait for an update of this program, which can't tell what they name
+    waitingChanges :: Int
   }
+
+-- | Whether files of the graph aren't in the backup, or may not be. A rebuild has
+-- the whole log, so it knows them all. A device that joins gets more changes.
+lacksFiles :: Copied -> Bool
+lacksFiles copied =
+  not (null copied.unreadable && null copied.absent)
+    || any (\known -> known.waitingChanges > 0 || known.maintenance == Just "joining") copied.facts
 
 -- | Copy the graph in the first directory to the second, where nothing may be,
 -- and say what the copy has. Whether it is whole: its database isn't damaged, and
--- every file could be read.
+-- it has every file of the graph, as far as this can know them all.
 --
 -- This takes none of the locks of a graph's directory. The database is copied in
 -- one read transaction, which sees one state and holds up no writer. A blob is
@@ -118,7 +126,7 @@ backUpGraph source' target' = readably Backup do
           describe given old target copied case entry of
             Configured found -> (isJust found.pausedSince || not (null found.recoveries),) <$> found.origin
             _ -> Nothing
-  pure (null copied.unreadable && null copied.damage)
+  pure (null copied.damage && not (lacksFiles copied))
   where
     absolute = fmap dropTrailingPathSeparator . makeAbsolute
     refuseOther source = do
@@ -215,9 +223,11 @@ copyGraph source conn staysThere new = noticingFullDisk new do
                | digest <- missing,
                  Just why <- [whyLost digest]
                ],
-        absent = length elsewhere,
-        absentReplaced =
-          length [() | Just known <- [facts], digest <- elsewhere, digest `notMember` known.current],
+        -- current data first
+        absent =
+          sortOn
+            (\(_, node) -> (isNothing node, node))
+            [(blobPath source digest, facts >>= lookup digest . (.current)) | digest <- elsewhere],
         disappeared =
           length [() | Just known <- [facts], digest <- elsewhere, digest `member` known.hadArrived],
         absentUnknown = length (filter isUnsent elsewhere),
@@ -244,20 +254,24 @@ factsOf copy = do
     query copy "SELECT f.value FROM sync_state s, json_each(s.value) f WHERE s.key = 'missing_files'" []
       <&> \found -> setFromList [digits | [SQLText digits] <- found]
   isComparing <- (== [[SQLInteger 1]]) <$> query copy "SELECT value FROM sync_state WHERE key = 'repair'" []
-  rows <- query copy "SELECT DISTINCT hash FROM data WHERE hash IS NOT NULL AND inline IS NULL" []
+  rows <- query copy "SELECT hash, min(n) FROM data WHERE hash IS NOT NULL AND inline IS NULL GROUP BY hash" []
   changes <- query copy "SELECT n, id, state, not_sent FROM change WHERE state IN (1, 2, 3) ORDER BY n" []
-  let current = setFromList [digest | [SQLBlob digest] <- rows]
-      add (!names, !unsent', !unread) (n, name, state', notSent) =
+  let current = mapFromList [(digest, nid) | [SQLBlob digest, SQLText n] <- rows, Just nid <- [readMay ("@" <> n)]]
+      add (!names, !unsent', !unread, !waiting) (n, name, state', notSent) =
         tryAny (filesOf copy n) <&> \case
           Right (found, verdict)
             | isIntact name state' verdict ->
-                (names <> found, if notSent == 1 then unsent' <> found else unsent', unread)
+                ( names <> found,
+                  if notSent == 1 then unsent' <> found else unsent',
+                  unread,
+                  case verdict of Valid _ _ -> waiting; _ -> waiting + 1
+                )
           -- the tables know the files of current versions
-          _ -> (names, unsent', unread + 1)
-  (named, unsent, unreadChanges) <-
+          _ -> (names, unsent', unread + 1, waiting)
+  (named, unsent, unreadChanges, waitingChanges) <-
     foldM
       add
-      (current, mempty, 0)
+      (setFromList [digest | [SQLBlob digest, _] <- rows], mempty, 0, 0)
       [(n, name, s, notSent) | [SQLInteger n, name, SQLInteger s, SQLInteger notSent] <- changes]
   pure Facts {..}
   where
@@ -318,24 +332,23 @@ describe source old' target copied request = do
         <> shellCommand ("ge " <> shellWord (pack source) <> " -e fsck")
         <> " says what helps. The copy is kept, but keep older backups too: "
         <> intercalate "; " copied.damage
+  when (lacksFiles copied) $
+    sayErr "the backup was made, but it is incomplete, so ge backup counts as failed"
   for_ copied.unreadable \(path, why) ->
     sayErr $
       pack path <> " couldn't be read, so it isn't in the backup (file-not-copied): " <> why
-  when (copied.absent > 0) . say $
-    counted copied.absent "file"
+  unless (null copied.absent) . sayErr $
+    counted absent "file"
       <> " of the graph "
-      <> (if copied.absent == 1 then "isn't" else "aren't")
-      <> " on this device, and so not in the backup either (files-not-on-device). "
-      <> ( if copied.absentReplaced == 0
-             then ""
-             else tshow copied.absentReplaced <> " of them only for replaced versions. "
-         )
+      <> (if absent == 1 then "isn't" else "aren't")
+      <> " on this device (files-not-on-device). "
+      <> (if replaced == 0 then "" else tshow replaced <> " of them only for replaced versions. ")
       <> if maybe False (.keepsAll) copied.facts
         then
           "This device is set to keep all files, but "
             <> intercalate
               ". "
-              ( [ (if copied.disappeared == copied.absent then "these" else tshow copied.disappeared <> " of them")
+              ( [ (if copied.disappeared == absent then "these" else tshow copied.disappeared <> " of them")
                     <> " were here and have disappeared (blob-disappeared). "
                     <> keepingAll
                     <> " has the sync service download them again"
@@ -345,24 +358,35 @@ describe source old' target copied request = do
                          <> " haven't arrived yet. "
                          <> shellCommand ("ge sync status " <> shellWord (pack source))
                          <> " shows whether the bucket lacks them"
-                     | copied.disappeared < copied.absent
+                     | copied.disappeared < absent
                      ]
               )
-        else keepingAll <> " keeps all of them on this device"
-  when (copied.absentUnknown > 0) . say $
+        else keepingAll <> " keeps all of them on this device. Make another backup once they are here"
+  let (shown, others) = splitAt 20 copied.absent
+  for_ shown \(path, node) ->
+    sayErr $ "  missing: " <> maybe "replaced data" (("the data of " <>) . tshow) node <> ", " <> pack path
+  unless (null others) . sayErr $ "  and " <> counted (length others) "other file"
+  when (copied.absentUnknown > 0) . sayErr $
     "Whether the bucket has "
       <> tshow copied.absentUnknown
       <> " of them isn't known yet, since the graph is still being compared with it, as after a move"
       <> " or a merge. Make another backup once "
       <> shellCommand ("ge sync status " <> shellWord (pack source))
       <> " no longer shows a repair"
+  for_ copied.facts \known ->
+    when (known.waitingChanges > 0) . sayErr $
+      counted known.waitingChanges "change"
+        <> (if known.waitingChanges == 1 then " waits" else " wait")
+        <> " for an update of this program, which can't tell yet which files "
+        <> (if known.waitingChanges == 1 then "it names" else "they name")
+        <> " (upgrade-needed)"
   for_ (copied.facts >>= (.maintenance)) \what ->
-    say $ case what of
+    (if what == "joining" then sayErr else say) $ case what of
       "joining" ->
-        "The graph is still being read from its bucket, so the backup is incomplete until it goes on\
-        \ syncing (graph-in-maintenance: joining)"
+        "The graph is still being read from its bucket, so the backup lacks what hasn't arrived, until\
+        \ it goes on syncing (graph-in-maintenance: joining)"
       "rebuilding" ->
-        "The graph is being rebuilt, so the backup is incomplete. Once it is put back, "
+        "The graph is being rebuilt, so the backup's tables are incomplete. Once it is put back, "
           <> shellCommand ("ge sync rebuild " <> shellWord (pack source))
           <> " completes it (graph-in-maintenance: rebuilding)"
       _ ->
@@ -386,6 +410,8 @@ describe source old' target copied request = do
   say "To put the backup back:"
   for_ (zip [1 :: Int ..] steps) \(n, step) -> say $ "  " <> tshow n <> ". " <> step
   where
+    absent = length copied.absent
+    replaced = length (filter (isNothing . snd) copied.absent)
     keepingAll = shellCommand ("ge sync all-files " <> shellWord (pack source) <> " on")
     isSynced = maybe False ((== Synced) . (.mode)) copied.facts
     old = pack old'
