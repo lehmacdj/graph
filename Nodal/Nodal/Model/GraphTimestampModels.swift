@@ -8,7 +8,7 @@
 import Foundation
 import AsyncAlgorithms
 
-private struct GraphYearComponent: Codable, CustomDebugStringConvertible {
+private struct GraphYearComponent {
     let year: Int
 
     init(yearString: String) throws {
@@ -17,24 +17,9 @@ private struct GraphYearComponent: Codable, CustomDebugStringConvertible {
         }
         self.year = year
     }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        let yearString = try container.decode(String.self)
-        try self.init(yearString: yearString)
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(String(format: "%04d", year))
-    }
-
-    var debugDescription: String {
-        "\(year)"
-    }
 }
 
-private struct GraphMonthComponent: Codable, CustomDebugStringConvertible {
+private struct GraphMonthComponent {
     let month: Int
 
     init(monthString: String) throws {
@@ -43,24 +28,9 @@ private struct GraphMonthComponent: Codable, CustomDebugStringConvertible {
         }
         self.month = month
     }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        let monthString = try container.decode(String.self)
-        try self.init(monthString: monthString)
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(String(format: "%02d", month))
-    }
-
-    var debugDescription: String {
-        "\(month)"
-    }
 }
 
-private struct GraphDayComponent: Codable, CustomDebugStringConvertible {
+private struct GraphDayComponent {
     let day: Int
 
     init(dayString: String) throws {
@@ -69,52 +39,16 @@ private struct GraphDayComponent: Codable, CustomDebugStringConvertible {
         }
         self.day = day
     }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        let dayString = try container.decode(String.self)
-        try self.init(dayString: dayString)
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        try container.encode(String(format: "%02d", day))
-    }
-
-    var debugDescription: String {
-        "\(day)"
-    }
 }
 
-private struct GraphTimeComponent: Codable, CustomDebugStringConvertible {
+private struct GraphTimeComponent {
     let time: Date
 
-    // Custom initializer accepting a string
     init(timeString: String) throws {
         guard let parsedTime = parseTime(string: timeString) else {
             throw NSError(domain: "GraphTimeComponent", code: 1, userInfo: [NSLocalizedDescriptionKey: "Time string is not in the expected format"])
         }
         self.time = parsedTime
-    }
-
-    // Decode using the single value container
-    init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        let timeString = try container.decode(String.self)
-        try self.init(timeString: timeString)
-    }
-
-    // Encode using the single value container
-    func encode(to encoder: Encoder) throws {
-        var container = encoder.singleValueContainer()
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "HH:mm:ss.SSSSSSSSS"
-        let dateString = dateFormatter.string(from: time)
-        try container.encode(dateString)
-    }
-
-    var debugDescription: String {
-        "\(time.formatted(date: .omitted, time: .complete))"
     }
 }
 
