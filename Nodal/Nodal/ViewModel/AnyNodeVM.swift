@@ -41,6 +41,12 @@ import GraphLogStore
         try await underlying.addTag(tag)
     }
 
+    func tagUpdates(
+        where isWanted: @escaping @Sendable (EdgeLabel) -> Bool
+    ) async -> any AsyncSequence<FoundTags, Error> {
+        await underlying.tagUpdates(where: isWanted)
+    }
+
     func retryData(at url: URL) async {
         await underlying.retryData(at: url)
     }

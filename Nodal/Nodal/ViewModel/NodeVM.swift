@@ -128,6 +128,11 @@ protocol NodeVM: Observable {
     /// Tags the node, as the CLI's `tag #tag node` does. Throws if the graph refused it or it failed.
     func addTag(_ tag: String) async throws
 
+    /// See ``GraphRepository/tagUpdates(where:)``.
+    func tagUpdates(
+        where isWanted: @escaping @Sendable (EdgeLabel) -> Bool
+    ) async -> any AsyncSequence<FoundTags, Error>
+
     /// Asks for the node's data that is offered, or again after it was unavailable
     /// (``GraphRepository/retryData(of:at:)``).
     func retryData(at url: URL) async

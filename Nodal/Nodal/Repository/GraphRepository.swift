@@ -133,6 +133,35 @@ extension GraphRepository {
         }
     }
 
+    /// Of every node that has a tag which `isWanted`, those tags, whenever that changes. It reads only
+    /// these tags with their members, so for many nodes it takes far fewer reads than asking each node.
+    func tagUpdates(
+        where isWanted: @escaping @Sendable (EdgeLabel) -> Bool
+    ) -> sending any AsyncSequence<FoundTags, Error> {
+        updates { dependencyManager in
+            var tags: [NID: Set<EdgeLabel>] = [:]
+            var (isComplete, isWaiting) = (true, false)
+            for (name, tagNodes) in try dependencyManager.fetch(nid: .tags, dataNeed: .dataNotNeeded).outgoing
+            where isWanted(name) {
+                for tagNode in tagNodes {
+                    do {
+                        let members = try dependencyManager.fetch(nid: tagNode, dataNeed: .dataNotNeeded)
+                            .outgoing.filter(\.key.isMembership).values.joined()
+                        for member in members { tags[member, default: []].insert(name) }
+                    } catch FetchDependencyError.unavailable {
+                        // no update will come for it
+                        isComplete = false
+                    } catch {
+                        // all are asked for at once
+                        isWaiting = true
+                    }
+                }
+            }
+            if isWaiting { throw FetchDependencyError.missingDependencies }
+            return FoundTags(tags: tags, isComplete: isComplete)
+        }
+    }
+
     func dataUpdates(for nid: NID, _ need: DataNeed) -> sending any AsyncSequence<UntypedDataValue, Error> {
         updates { try $0.fetch(nid: nid, untypedDataNeed: need).data }
     }
@@ -150,6 +179,13 @@ extension GraphRepository {
     func dataUpdates(
         of version: DataConflict.Version, downloading: Bool
     ) async -> AsyncStream<Loading<LocalData>> { .noVersions }
+}
+
+/// See ``GraphRepository/tagUpdates(where:)``.
+struct FoundTags: Sendable {
+    let tags: [NID: Set<EdgeLabel>]
+    /// Whether every tag could be read.
+    let isComplete: Bool
 }
 
 /// A list that sets some of a node's children apart. The node links to a list node with the

@@ -42,6 +42,8 @@ struct NodeScreen: View {
     /// What deleting the node would delete too, while the user is asked.
     @State var deletion: DeletedEdges?
     @State var addingTag = false
+    @State private var search = RowSearch()
+    @State private var isSearching = false
     /// Of data that isn't shown, if the graph says anything of it.
     @State var dataDescription: DataDescription?
 
@@ -93,24 +95,51 @@ struct NodeScreen: View {
 
     @ViewBuilder
     func links(_ state: NodeState) -> some View {
+        let isFiltering = !search.filter.isEmpty
+        let result = isFiltering ? search.result : nil
         List {
-            if let conflict = state.conflict {
-                ConflictSection("Conflicting versions", vm: vm, conflict: conflict)
-            } else {
-                dataStatus(state.data)
-            }
-            ForEach(state.nameConflicts, id: \.node) { conflict in
-                ConflictSection("Conflicting names", vm: vm, conflict: conflict)
+            if !isFiltering {
+                if let conflict = state.conflict {
+                    ConflictSection("Conflicting versions", vm: vm, conflict: conflict)
+                } else {
+                    dataStatus(state.data)
+                }
+                ForEach(state.nameConflicts, id: \.node) { conflict in
+                    ConflictSection("Conflicting names", vm: vm, conflict: conflict)
+                }
             }
 
-            ForEach(state.sections) { section in
+            ForEach(result?.sections ?? state.sections) { section in
                 Section {
                     ForEach(section.rows) { TransitionCell($0) }
                 } header: {
                     if let title = section.title { Text(title) }
                 }
             }
+
+            switch result?.tagReading {
+            case .slow: Text("Still looking through the tags…").foregroundStyle(.secondary)
+            case .incomplete: Text("Some tags can't be read, so links may be missing here.").foregroundStyle(.secondary)
+            case .begun, .done, nil: EmptyView()
+            }
         }
+        .overlay {
+            if let result, result.sections.isEmpty, result.tagReading == .done {
+                ContentUnavailableView.search(text: search.typed)
+            }
+        }
+        .searchable(text: $search.typed, isPresented: $isSearching, prompt: "Filter links and tags")
+        .textInputAutocapitalization(.never)
+        .autocorrectionDisabled()
+        .background {
+            Button("Filter links and tags") { isSearching = true }
+                .keyboardShortcut("f")
+                .hidden()
+        }
+        // the node's data can arrive meanwhile, and would take the place of the list
+        .onChange(of: isSearching || isFiltering) { if $1 { showingLinks = true } }
+        .task { await search.followRows(of: vm) }
+        .task(id: search.tagReadings) { await search.readTags(of: vm) }
     }
 
     @State var navigationVisible = true

@@ -145,6 +145,12 @@ final class GraphRepositoryNodeVM: NodeVM {
         // maybe I can let this reload even failed nodes?
     }
 
+    func tagUpdates(
+        where isWanted: @escaping @Sendable (EdgeLabel) -> Bool
+    ) async -> any AsyncSequence<FoundTags, Error> {
+        await graphRepository.tagUpdates(where: isWanted)
+    }
+
     func retryData(at url: URL) async {
         await graphRepository.retryData(of: nid, at: url)
     }

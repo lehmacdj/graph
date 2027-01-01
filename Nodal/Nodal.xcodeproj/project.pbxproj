@@ -95,6 +95,8 @@
 		03F38392308A00000000B9F1 /* GraphJoiningTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000B9F0 /* GraphJoiningTests.swift */; };
 		03F38392308A00000000AAF1 /* GraphSyncStatusTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000AAF0 /* GraphSyncStatusTests.swift */; };
 		03F38392308A00000000E7F1 /* LocalDataTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000E7F0 /* LocalDataTests.swift */; };
+		03F38392308A00000000F1A1 /* RowSearch.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000F1A0 /* RowSearch.swift */; };
+		03F38392308A00000000F1B1 /* RowSearchTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000F1B0 /* RowSearchTests.swift */; };
 		03F38392308A00000000E8A1 /* ThumbnailOrderTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000E8A0 /* ThumbnailOrderTests.swift */; };
 		03F38392308A00000000ACF1 /* EmbeddedServiceTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F38392308A00000000ACF0 /* EmbeddedServiceTests.swift */; };
 		03F383963088A6F600DBCBA9 /* GraphSessions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 03F383953088A6F600DBCBA9 /* GraphSessions.swift */; };
@@ -255,6 +257,8 @@
 		03F38392308A00000000B9F0 /* GraphJoiningTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphJoiningTests.swift; sourceTree = "<group>"; };
 		03F38392308A00000000AAF0 /* GraphSyncStatusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GraphSyncStatusTests.swift; sourceTree = "<group>"; };
 		03F38392308A00000000E7F0 /* LocalDataTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalDataTests.swift; sourceTree = "<group>"; };
+		03F38392308A00000000F1A0 /* RowSearch.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RowSearch.swift; sourceTree = "<group>"; };
+		03F38392308A00000000F1B0 /* RowSearchTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RowSearchTests.swift; sourceTree = "<group>"; };
 		03F38392308A00000000E8A0 /* ThumbnailOrderTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ThumbnailOrderTests.swift; sourceTree = "<group>"; };
 		03F38392308A00000000ACF0 /* EmbeddedServiceTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = EmbeddedServiceTests.swift; sourceTree = "<group>"; };
 		03F38390308900000000C003 /* io.github.lehmacdj.graph-syncd.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = "io.github.lehmacdj.graph-syncd.plist"; sourceTree = "<group>"; };
@@ -443,6 +447,7 @@
 				03F38392308A00000000ACF0 /* EmbeddedServiceTests.swift */,
 				03F38392308A00000000E7F0 /* LocalDataTests.swift */,
 				03F38392308A00000000E8A0 /* ThumbnailOrderTests.swift */,
+				03F38392308A00000000F1B0 /* RowSearchTests.swift */,
 				03F383A13088A9AB00DBCBA9 /* LaunchAgentPlistTests.swift */,
 			);
 			path = NodalTests;
@@ -570,6 +575,7 @@
 			children = (
 				039438FC2D0FB3620078EE32 /* GraphRepositoryNodeVM.swift */,
 				039438FA2D0FB34C0078EE32 /* GraphRepositoryTransitionVM.swift */,
+				03F38392308A00000000F1A0 /* RowSearch.swift */,
 				03DD60D329D105C1005EC4A5 /* TransitionVM.swift */,
 				03DD60D729D15891005EC4A5 /* NodeVM.swift */,
 				03C9CB3E2A7765BF007F29E7 /* AnyNodeVM.swift */,
@@ -889,6 +895,7 @@
 				0310B0A62D473879003D9F28 /* Dictionary+Frequencies.swift in Sources */,
 				03ABF7992CD9B6A600738F76 /* Node.swift in Sources */,
 				03ABF7902CD6D16A00738F76 /* SystemNodes.swift in Sources */,
+				03F38392308A00000000F1A1 /* RowSearch.swift in Sources */,
 				03DD60D429D105C1005EC4A5 /* TransitionVM.swift in Sources */,
 				0310B0A42D472C75003D9F28 /* NID+ComputeNodeWithTags.swift in Sources */,
 				039438FD2D0FB3670078EE32 /* GraphRepositoryNodeVM.swift in Sources */,
@@ -941,6 +948,7 @@
 				03F38392308A00000000ACF1 /* EmbeddedServiceTests.swift in Sources */,
 				03F38392308A00000000E7F1 /* LocalDataTests.swift in Sources */,
 				03F38392308A00000000E8A1 /* ThumbnailOrderTests.swift in Sources */,
+				03F38392308A00000000F1B1 /* RowSearchTests.swift in Sources */,
 				0341B1A32EB8500000B22C42 /* TransitionVMTests.swift in Sources */,
 				0341B1A12EB8500000B22C42 /* MockGraphRepository.swift in Sources */,
 				031367F72713FCF400E69F83 /* LegacyTests.swift in Sources */,

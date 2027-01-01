@@ -46,6 +46,11 @@ class MockNodeVM: NodeVM {
     func subscribe() async {}
     func reload() async {}
     func addTag(_ tag: String) async throws {}
+    func tagUpdates(
+        where isWanted: @escaping @Sendable (EdgeLabel) -> Bool
+    ) async -> any AsyncSequence<FoundTags, Error> {
+        AsyncThrowingStream<FoundTags, Error> { $0.yield(FoundTags(tags: [:], isComplete: true)) }
+    }
     func retryData(at url: URL) async {}
     let isEditable = true
     func dataFile() async throws -> URL { URL(filePath: nid.dataPath) }

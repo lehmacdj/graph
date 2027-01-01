@@ -81,4 +81,7 @@ extension EdgeLabel {
     var shownName: String {
         identity == .node(GraphLogStore.SystemNodes.member) && text == "." ? "member" : text
     }
+
+    /// An id has no `#`, as in `ge`.
+    var shownAsTag: String { (isTextKnown ? "#" : "") + shownName }
 }

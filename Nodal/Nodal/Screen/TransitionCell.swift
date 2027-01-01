@@ -64,7 +64,7 @@ struct RemoveTagButtons: View {
 
     var body: some View {
         ForEach(tags, id: \.self) { tag in
-            Button((tag.isTextKnown ? "#" : "") + tag.shownName, role: .destructive) {
+            Button(tag.shownAsTag, role: .destructive) {
                 Removal(what: "tag") { try await remove(tag, $0) }
                     .begin(asking: question)
             }
