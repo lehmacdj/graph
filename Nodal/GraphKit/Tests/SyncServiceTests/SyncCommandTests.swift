@@ -153,6 +153,36 @@ private final class LockableCredentialStore: CredentialStore {
     }
 }
 
+/// Holds whoever reads from it next, once.
+private final class HoldingCredentialStore: CredentialStore {
+    private let stored = InMemoryCredentialStore()
+    private let isAsked = Mutex(false)
+    private let isHolding = Mutex(false)
+    private let goOn = DispatchSemaphore(value: 0)
+
+    func load(for bucket: BucketID) -> S3Credentials? {
+        let holds = isAsked.withLock { asked in
+            defer { asked = false }
+            return asked
+        }
+        if holds {
+            isHolding.withLock { $0 = true }
+            _ = goOn.wait(timeout: .now() + 60)
+        }
+        return stored.load(for: bucket)
+    }
+    func buckets() -> [BucketID] { stored.buckets() }
+    func accessKeyID(for bucket: BucketID) -> String? { stored.accessKeyID(for: bucket) }
+    func save(_ credentials: S3Credentials, for bucket: BucketID) { stored.save(credentials, for: bucket) }
+
+    func whileHolding(_ body: () async throws -> Void) async throws {
+        defer { goOn.signal() }
+        isAsked.withLock { $0 = true }
+        try await eventually { isHolding.withLock { $0 } }
+        try await body()
+    }
+}
+
 /// Waits until this holds. The engines look for changes of others when the configuration
 /// changes, so this says that it did.
 func eventually(
@@ -3833,9 +3863,10 @@ func eventually(
     }
 
     /// The file can't be written when the step is done. The service removes the request while its
-    /// engine runs, and goes on with that one.
-    @Test func serviceRemovesTheRequestLater() async throws {
-        let (mac, store) = try await configured()
+    /// engine runs, and goes on with that one, also if it has read the file just before that.
+    @Test(arguments: [false, true]) func serviceRemovesTheRequestLater(hasReadIt: Bool) async throws {
+        let credentials = HoldingCredentialStore()
+        let (mac, store) = try await configured { $0.credentials = credentials }
         // This also makes what the service needs beside the file.
         try await mac.whileServing {
             try await eventually { try await store.unsentChanges().count == 0 }
@@ -3852,6 +3883,13 @@ func eventually(
         try text.replacing("\"origin\" :", with: "\"future\" : 1, \"origin\" :")
             .write(to: mac.configuration.url, atomically: true, encoding: .utf8)
         let entry = try mac.configuration.load().graphs[0]
+        // The service reads the credentials for this one after the file, and before it looks at its engines.
+        try mac.configuration.change {
+            $0.set(GraphConfiguration(
+                directory: mac.path("missing"),
+                ConfiguredGraph(
+                    testGraph, remote: RemoteOptions(endpoint: "https://e.example", bucket: "b", prefix: "p"))))
+        }
         let support = mac.configuration.url.deletingLastPathComponent().path
         let starts = mac.log.components(separatedBy: "Syncing \(mac.path("g"))\n").count
         #expect(chmod(support, 0o500) == 0)
@@ -3861,19 +3899,28 @@ func eventually(
                 let now = try await store.syncState()
                 return now.place == entry.graph.place && now.repair == nil
             }
-            #expect(try mac.configuration.load().graphs == [entry])
+            #expect(try mac.configuration.load().graphs[0] == entry)
             #expect(mac.log.contains("couldn't be removed from the configuration"), "\(mac.log)")
             #expect(try EngineLock.isHeld(graph: store.directory))
             #expect(try await mac.run(["status", "g"]).text.contains("(move-pending)"))
-            #expect(chmod(support, 0o700) == 0)
-            // Everything is looked at again, as after any change that is posted.
-            try await eventually {
-                DarwinNotification.post(ConfigurationFile.changedNotification)
-                return try mac.configuration.load().graphs[0].origin == nil
+            if hasReadIt {
+                try await credentials.whileHolding {
+                    #expect(chmod(support, 0o700) == 0)
+                    // The engine has a cycle for this.
+                    try await store.write { _ = try $0.createNode() }
+                    try await eventually { mac.log.contains("Removed the request") }
+                }
+            } else {
+                #expect(chmod(support, 0o700) == 0)
+                // Everything is looked at again, as after any change that is posted.
+                try await eventually {
+                    DarwinNotification.post(ConfigurationFile.changedNotification)
+                    return try mac.configuration.load().graphs[0].origin == nil
+                }
             }
             var after = entry
             after.origin = nil
-            #expect(try mac.configuration.load().graphs == [after])
+            #expect(try mac.configuration.load().graphs[0] == after)
             // The engine of this one says when the service has read the file again.
             _ = try await mac.create("h")
             _ = try await mac.run(["add", "h"] + mac.remote)

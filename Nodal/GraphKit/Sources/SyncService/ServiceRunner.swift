@@ -260,7 +260,13 @@ private actor EntryRunner {
 
     func waitForEnd() async { await task?.value }
 
-    func goesOn(with entry: GraphConfiguration) -> Bool { own.contains(entry) }
+    /// - Parameter entry: as the service has read it, which can be before this runner removed a request
+    ///   from it. That is no change by someone else, so what the file says now counts too.
+    func goesOn(with entry: GraphConfiguration) -> Bool {
+        if own.contains(entry) { return true }
+        let now = try? context.configuration.load().graph(directory: entry.directory)
+        return now.map(own.contains) == true
+    }
 
     /// Something of the configuration has changed, and what failed can work now.
     /// - Returns: false if another directory is at the path now, which takes another runner.
