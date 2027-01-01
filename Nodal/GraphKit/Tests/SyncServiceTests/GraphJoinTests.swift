@@ -44,6 +44,7 @@ import Testing
 
     @Test func findsTheGraphsUnderThePrefix() async throws {
         let mac = Mac(), other = Mac(bucketOf: mac)
+        try await other.context.openBucket(remote(mac)).create()
         #expect(try await GraphJoin(from: remote(mac), other.context).graphs() == [])
         let stores = try await sync(["g", "h"], mac)
         var ids: [String] = []

@@ -171,7 +171,7 @@ public struct GraphActions: Sendable {
                 if let agreed, agreed.graph != state.graph {
                     throw RecoveryError.placeChanged(store.directory)
                 }
-                if state.mode == .local { try await switchToSynced(graph.remote) }
+                if state.mode == .local { try await switchToSynced(graph.remote, configuration) }
                 losses = configuration.losses(path, replacedBy: graph.remote)
                 ended = graph.origin == nil ? configuration.graph(directory: path)?.origin : nil
                 configuration.set(GraphConfiguration(directory: path, graph))
@@ -303,7 +303,20 @@ public struct GraphActions: Sendable {
         }
     }
 
-    private func switchToSynced(_ remote: RemoteOptions) async throws {
+    /// Whether something syncs with this directory of a `file:` endpoint already. If it isn't
+    /// there then, its drive is away, and nothing may take its place.
+    private func isBegun(
+        _ remote: RemoteOptions, _ configuration: ServiceConfiguration
+    ) async throws -> Bool {
+        let own = try await store.syncState().remote.map { configuration.remote($0) }
+        return (configuration.graphs.map(\.remote) + [own].compactMap(\.self))
+            .contains { $0.localBucket == remote.localBucket }
+    }
+
+    private func switchToSynced(
+        _ remote: RemoteOptions, _ configuration: ServiceConfiguration
+    ) async throws {
+        let isBegun = try await isBegun(remote, configuration)
         let setup = SyncSetup(remote: remote.remote, keys: context.keys)
         var bucket: (any ObjectStore)?
         var problem: String?
@@ -315,7 +328,7 @@ public struct GraphActions: Sendable {
             problem = describe(error)
         }
         let added = try await context.interruptible("Nothing was changed") { [store, bucket] in
-            try await setup.add(store, to: bucket)
+            try await setup.add(store, to: bucket, isBegun: isBegun)
         }
         guard case .switched(let couldNotLook) = added else {
             return  // another program was faster
@@ -473,7 +486,9 @@ public struct GraphActions: Sendable {
             },
             plan: { recovery in
                 do {
-                    return try await recovery.planMove(to: new, in: try context.openBucket(new))
+                    return try await recovery.planMove(
+                        to: new, in: try context.openBucket(new),
+                        isBegun: try await isBegun(new, context.configuration.load()))
                 } catch RecoveryError.alreadySyncs {
                     // Its entry was changed, and nothing has moved.
                     try await checkEntry(leadsTo: GraphPlace(graph, new.remote))

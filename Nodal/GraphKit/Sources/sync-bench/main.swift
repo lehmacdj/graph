@@ -93,6 +93,8 @@ final class Bucket: ObjectStore {
         }
     }
 
+    func create() async throws { try await objects.create() }
+
     func put(
         _ key: String, _ content: ObjectContent, if condition: WriteCondition,
         onProgress: @escaping @Sendable (Int64) -> Void

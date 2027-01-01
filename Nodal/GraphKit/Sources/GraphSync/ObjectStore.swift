@@ -103,6 +103,9 @@ public enum RangeResult: Sendable, Equatable {
 
 /// The operations the sync engine needs from object storage.
 public protocol ObjectStore: Sendable {
+    /// Makes the bucket if it is a directory that isn't there. Only for a person's step that begins
+    /// one, since later the directory's drive may just not be connected.
+    func create() async throws
     /// Writes an object if `condition` holds, checked atomically with the
     /// write.
     /// - Parameter onProgress: called when a part of the content has been sent, by a
@@ -133,6 +136,9 @@ public protocol ObjectStore: Sendable {
 }
 
 extension ObjectStore {
+    /// The user makes the bucket of a service.
+    public func create() async throws {}
+
     /// No clock to compare with (a local directory, for example).
     public func clockOffset() async -> Int64? { nil }
 
@@ -298,6 +304,9 @@ public enum ObjectStoreError: Error, Equatable, CustomStringConvertible, Localiz
     case invalidResponse(String)
     /// The bucket can't hold a graph, and the text says why.
     case unsuitable(String)
+    /// The directory of a `file:` bucket isn't there.
+    case folderMissing(String)
+    case folderNotPermitted(String, errno: Int32)
 
     /// Whether a write that failed with this may have taken effect all the
     /// same, or may still: the response was lost, or the service answered
@@ -311,6 +320,8 @@ public enum ObjectStoreError: Error, Equatable, CustomStringConvertible, Localiz
                 || code.map(Self.codesOfACutRequest.contains) == true
         case .transport, .invalidResponse:
             return true
+        case .folderMissing, .folderNotPermitted:  // it can be so since the write
+            return true
         case .unsuitable:
             return false
         }
@@ -319,6 +330,16 @@ public enum ObjectStoreError: Error, Equatable, CustomStringConvertible, Localiz
     /// What services answer with status 400, as if the request were wrong, when the connection was
     /// too slow or lost: the first one S3, the others R2.
     static let codesOfACutRequest: Set = ["RequestTimeout", "IncompleteBody", "ClientDisconnect"]
+
+    /// Whether the bucket gave no answer, so that the error says nothing of the object.
+    var isUnreachable: Bool {
+        switch self {
+        case .transport, .folderMissing: true
+        default: false
+        }
+    }
+
+    static let folderMissingCode = "(bucket-folder-missing)"
 
     /// Whether other credentials can help. Services also answer 400 to some that they don't know,
     /// for example to an access key id of a wrong length.
@@ -346,6 +367,17 @@ public enum ObjectStoreError: Error, Equatable, CustomStringConvertible, Localiz
             return "Unexpected response from object storage: \(message)"
         case .unsuitable(let message):
             return "This bucket can't hold a graph: \(message)"
+        case .folderMissing(let path):
+            return "Could not reach the bucket in \(path): its folder, or the drive that it is on, "
+                + "isn't there, or the folder lacks the file .lock. A graph that syncs with it goes "
+                + "on by itself once it is back. If you moved the folder, move it back. Only if its "
+                + "drive is connected, and the folder is a copy without .lock or the bucket is lost "
+                + "for good, make the empty file "
+                + "\(path)/.lock, with its folder, and then run ge sync repair "
+                + Self.folderMissingCode
+        case .folderNotPermitted(let path, let code):
+            return "Could not use the bucket in \(path): its permissions are wrong, or the drive "
+                + "that it is on isn't connected (errno \(code))"
         }
     }
 

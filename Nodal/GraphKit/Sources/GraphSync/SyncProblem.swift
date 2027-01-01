@@ -314,6 +314,7 @@ extension GraphSyncState {
     /// too. Others, such as a certificate that isn't trusted, need someone.
     public static func isPassing(_ error: String) -> Bool {
         if NotAllSent.isOne(error) { return true }
+        if error.hasSuffix(ObjectStoreError.folderMissingCode) { return true }
         guard let code = error.firstMatch(of: /\((NSURLErrorDomain|HTTP) (-?\d+)(?:, ([^()]*))?\)$/),
             let number = Int(code.2)
         else { return false }

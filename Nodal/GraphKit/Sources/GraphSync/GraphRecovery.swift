@@ -10,7 +10,7 @@ import GraphStore
 /// write of the configuration entry, and what the next engine does: it takes the database
 /// to the new place (`GraphEntry.finishRequest`) and repairs the bucket there.
 ///
-/// 1. `planMerge` or `planMove` checks everything, and changes nothing.
+/// 1. `planMerge` or `planMove` checks everything, and changes nothing in the graph.
 /// 2. If `Plan.needsLook`, the caller lets `LastLook` run, shows what it says,
 ///    and asks the user whether to go on.
 /// 3. `carryOut` takes the graph from its engine, looks again, writes the request into
@@ -81,9 +81,10 @@ public struct GraphRecovery: Sendable {
 
     /// Checks whether this graph can move to another bucket. It keeps its id, its key
     /// and its device.
-    /// - Parameter bucket: the one that `remote` names.
+    /// - Parameter bucket: the one that `remote` names, which is made if it is a directory.
+    /// - Parameter isBegun: whether something syncs with it already, so that it isn't made.
     public func planMove(
-        to remote: RemoteOptions, in bucket: any ObjectStore
+        to remote: RemoteOptions, in bucket: any ObjectStore, isBegun: Bool = false
     ) async throws -> Plan {
         let (source, configured) = try await checkSource()
         guard source.mode == .synced else { throw LogStoreError.notSynced }
@@ -91,6 +92,7 @@ public struct GraphRecovery: Sendable {
         if source.remote == remote.remote {
             throw RecoveryError.alreadySyncs(store.directory, source.graph, remote.remote)
         }
+        if !isBegun { try await bucket.create() }
         try await checkListing(of: source.graph, at: remote, in: bucket)
         return Plan(
             source: source, configured: configured, kind: .move, graph: source.graph,

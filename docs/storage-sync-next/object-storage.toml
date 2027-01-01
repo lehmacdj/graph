@@ -573,6 +573,45 @@ app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#usedWithGe"]
 gap = "The key there is made for the graph, as elsewhere."
 
 [[rule]]
+section = "what-a-provider-must-offer"
+text = "Only a step of a person that begins a bucket makes it"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addAndMoveMakeTheBucketsFolder",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#commandsWithoutTheBucketsFolder",
+]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "Neither makes it if the configuration, or the graph, names that bucket already"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#anotherGraphMakesNoStandIn"]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "the error says to move back a directory that was moved, and only in these two cases to make `.lock` and then repair the bucket"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#bucketsFolderThatNeverComesBack"]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "If `.lock` isn't there, or disappears during a request, the request fails with `bucket-folder-missing` and makes no directory."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileSystemObjectStoreTests.swift#bucketThatIsGone",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileSystemObjectStoreTests.swift#bucketThatGoesDuringAPut",
+]
+ge = "-"
+
+[[rule]]
+section = "what-a-provider-must-offer"
+text = "The error counts as a lack of connection, so edits stay unsent and the engine tries again."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileSystemObjectStoreTests.swift#driveThatIsAway",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases",
+]
+ge = "-"
+
+[[rule]]
 section = "conditional-writes"
 text = "Every write of a status or of the directory is conditional."
 app = [

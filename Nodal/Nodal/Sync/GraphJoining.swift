@@ -170,6 +170,14 @@ final class GraphJoining {
                 if !Task.isCancelled {
                     if case SyncSetupError.keyNotHere = error { isKeyMissing = true }
                     problem = SyncAdvice.app.adapted(describe(error), of: directory)
+                    // That text helps a graph that has synced there.
+                    if case ObjectStoreError.folderMissing(let path) = error {
+                        problem = """
+                            There is no bucket in \(path), or it is a copy without the file .lock. Check the \
+                            endpoint and the bucket, or connect the drive that it is on, and try again \
+                            (bucket-folder-missing)
+                            """
+                    }
                 }
             }
             isWorking = false

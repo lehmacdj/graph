@@ -7,6 +7,7 @@ package protocol PassingObjectStore: ObjectStore {
 }
 
 extension PassingObjectStore {
+    package func create() async throws { try await base.create() }
     package func put(
         _ key: String, _ content: ObjectContent, if condition: WriteCondition,
         onProgress: @escaping @Sendable (Int64) -> Void

@@ -398,5 +398,7 @@ extension String {
 
 extension [String] {
     /// Errors as whoever reads them sees them.
-    public var asOneText: String? { isEmpty ? nil : joined(separator: "; ") }
+    public var asOneText: String? {
+        isEmpty ? nil : reduce(into: []) { if !$0.contains($1) { $0.append($1) } }.joined(separator: "; ")
+    }
 }

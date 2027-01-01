@@ -37,12 +37,16 @@ public struct SyncSetup: Sendable {
     /// Makes a local graph synced, unless the bucket holds it already.
     /// - Parameter bucket: the one that `remote` names, or nil if there are no
     ///   credentials for it yet.
-    public func add(_ store: LogStore, to bucket: (any ObjectStore)?) async throws -> Added {
+    /// - Parameter isBegun: whether something syncs with it already, so that it isn't made.
+    public func add(
+        _ store: LogStore, to bucket: (any ObjectStore)?, isBegun: Bool = false
+    ) async throws -> Added {
         let state = try await store.syncState()
         if state.mode == .synced { return .alreadySynced }
         if let maintenance = state.maintenance { throw GraphStoreError.inMaintenance(maintenance) }
         var failure: String?
         if let bucket {
+            if !isBegun { try await bucket.create() }
             var found: GraphAlreadyExists.Found?
             do {
                 found = try await look(for: state.graph, in: bucket)

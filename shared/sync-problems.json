@@ -543,6 +543,25 @@
       ]
     },
     {
+      "name": "the folder of the bucket is gone",
+      "state": {
+        "runs": true,
+        "lastErrors": [
+          "Could not reach the bucket in /Volumes/Backup/b: its folder, or the drive that it is on, isn't there, or the folder lacks the file .lock. A graph that syncs with it goes on by itself once it is back. If you moved the folder, move it back. Only if its drive is connected, and the folder is a copy without .lock or the bucket is lost for good, make the empty file /Volumes/Backup/b/.lock, with its folder, and then run ge sync repair (bucket-folder-missing)",
+          "Could not reach the bucket in /Volumes/Backup/b: its folder, or the drive that it is on, isn't there, or the folder lacks the file .lock. A graph that syncs with it goes on by itself once it is back. If you moved the folder, move it back. Only if its drive is connected, and the folder is a copy without .lock or the bucket is lost for good, make the empty file /Volumes/Backup/b/.lock, with its folder, and then run ge sync repair (bucket-folder-missing)"
+        ],
+        "unsent": 4
+      },
+      "warnings": [
+        {
+          "code": "sync-error",
+          "kind": "waits",
+          "ge": "syncing the graph failed: Could not reach the bucket in /Volumes/Backup/b: its folder, or the drive that it is on, isn't there, or the folder lacks the file .lock. A graph that syncs with it goes on by itself once it is back. If you moved the folder, move it back. Only if its drive is connected, and the folder is a copy without .lock or the bucket is lost for good, make the empty file /Volumes/Backup/b/.lock, with its folder, and then run ge sync repair (bucket-folder-missing) (sync-error)",
+          "app": "syncing the graph failed: Could not reach the bucket in /Volumes/Backup/b: its folder, or the drive that it is on, isn't there, or the folder lacks the file .lock. A graph that syncs with it goes on by itself once it is back. If you moved the folder, move it back. Only if its drive is connected, and the folder is a copy without .lock or the bucket is lost for good, make the empty file /Volumes/Backup/b/.lock, with its folder, and then run “Repair the bucket” in the sync settings (bucket-folder-missing) (sync-error)"
+        }
+      ]
+    },
+    {
       "name": "no connection for almost a day",
       "state": {
         "runs": true,

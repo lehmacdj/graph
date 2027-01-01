@@ -1079,6 +1079,7 @@ func eventually(
         let mac = Mac(), other = Mac(bucketOf: mac, keys: InMemoryGraphKeyStore())
         let store = try await mac.create("g")
         let graph = try await store.graphID().hex
+        try await FileSystemObjectStore(directory: mac.bucketURL.appending(path: "b")).create()
         let nothing = try await other.run(["join", "new", graph] + mac.remote)
         #expect(nothing.status == 1)
         #expect(nothing.text.contains("(graph-not-found)"))
@@ -2322,6 +2323,167 @@ func eventually(
             #expect(failed.text.contains("Couldn't look into the bucket of \(mac.path("g")): "), "\(failed.text)")
             #expect(try await store.syncState().lookRequested == nil)
         }
+    }
+
+    /// The drive of a `file:` bucket isn't connected. What the user asks for then waits.
+    @Test(.timeLimit(.minutes(5))) func commandsWithoutTheBucketsFolder() async throws {
+        let (mac, store) = try await synced(patience: .seconds(3))
+        let files = FileManager.default, aside = mac.root.appending(path: "aside")
+        let graph = try await store.graphID().hex
+        try files.moveItem(at: mac.bucketURL, to: aside)
+        try await mac.whileServing {
+            try await store.write { _ = try $0.createNode() }
+            func expect(_ words: [String], _ status: Int32, _ part: String) async throws {
+                let result = try await mac.run(words)
+                #expect(result.status == status && result.text.contains(part), "\(words): \(result.text)")
+                #expect(!files.fileExists(atPath: mac.bucketURL.path), "\(words)")
+                #expect(!files.fileExists(atPath: mac.path("new")), "\(words)")
+            }
+            let missing = "(bucket-folder-missing)"
+            try await eventually {
+                try await mac.run(["status", "g"]).text.contains("Bucket offline. 1 unsynced change")
+            }
+            try await expect(["now", "g"], 1, missing)
+            try await expect(["join", "new", graph] + mac.remote, 1, missing)
+            try await expect(["join", "new"] + mac.remote, 1, missing)
+            try await expect(["add", "g"] + mac.remote, 0, "Syncing ")
+            try await expect(["repair", "g"], 1, "(stopped-waiting)")
+            try await expect(["retire", "g"], 1, "(changes-not-sent)")
+            #expect(try await store.notices() == [])
+            #expect(try await store.unsentChanges().count == 1)
+
+            try files.moveItem(at: aside, to: mac.bucketURL)
+            _ = try await mac.run(["now", "g"])
+            try await eventually {
+                let isSent = try await store.unsentChanges().count == 0
+                let state = try await store.syncState()
+                return isSent && state.repair == nil && state.lastErrors == []
+            }
+            #expect(try await store.notices() == [])
+        }
+    }
+
+    /// Only these make the folder of a `file:` bucket.
+    @Test(.timeLimit(.minutes(5))) func addAndMoveMakeTheBucketsFolder() async throws {
+        let mac = Mac(), files = FileManager.default
+        let store = try await mac.create("g")
+        func place(_ name: String) -> (arguments: [String], lock: String) {
+            let endpoint = mac.root.appending(path: name, directoryHint: .isDirectory)
+            return (
+                ["--endpoint", endpoint.absoluteString, "--bucket", "b", "--prefix", "p"],
+                endpoint.appending(path: "b/.lock").path
+            )
+        }
+        let closed = mac.root.appending(path: "closed")
+        try files.createDirectory(at: closed, withIntermediateDirectories: false)
+        #expect(chmod(closed.path, 0o555) == 0)
+        let refused = try await mac.run(["add", "g"] + place("closed/c").arguments)
+        #expect(refused.status == 1 && refused.text.contains("(errno 13)"), "\(refused.text)")
+        #expect(try await store.syncState().mode == .local)
+
+        let first = place("one/a"), second = place("two/a")
+        #expect(try await mac.run(["add", "g"] + first.arguments).status == 0)
+        #expect(files.fileExists(atPath: first.lock))
+        try await mac.whileServing {
+            try await eventually { try await !store.syncState().isFirstSyncPending }
+            let moved = try await mac.run(["repair", "g", "--yes"] + second.arguments)
+            #expect(moved.status == 0, "\(moved.text)")
+        }
+        #expect(files.fileExists(atPath: second.lock))
+    }
+
+    /// The folder is a copy without hidden files, or there is none any more. The error says what
+    /// helps.
+    @Test(.timeLimit(.minutes(5)), arguments: [false, true])
+    func bucketsFolderThatNeverComesBack(isCopy: Bool) async throws {
+        let (mac, store) = try await synced(patience: .seconds(100))
+        let files = FileManager.default, bucket = mac.bucketURL.appending(path: "b")
+        let lock = bucket.appending(path: ".lock")
+        try files.removeItem(at: isCopy ? lock : bucket)
+        try await mac.whileServing {
+            try await store.write { _ = try $0.createNode() }
+            let now = try await mac.run(["now", "g"])
+            #expect(now.status == 1)
+            #expect(now.text.contains("If you moved the folder, move it back. Only if its drive"))
+            #expect(now.text.contains("make the empty file \(lock.path), with its folder, and then run "
+                + "ge sync repair (bucket-folder-missing)"), "\(now.text)")
+            try files.createDirectory(at: bucket, withIntermediateDirectories: true)
+            try Data().write(to: lock)
+            let repaired = try await mac.run(["repair", "g"])
+            #expect(repaired.status == 0, "\(repaired.text)")
+            #expect(try await store.unsentChanges().count == 0)
+            let other = Mac(bucketOf: mac)
+            try await other.whileServing {
+                let graph = try await store.graphID().hex
+                let joined = try await other.run(["join", "g", graph] + mac.remote)
+                #expect(joined.status == 0, "\(joined.text)")
+                #expect(try await other.store("g").nodes() == store.nodes())
+            }
+        }
+    }
+
+    /// Made for another graph, it would take the edits of the first.
+    @Test(.timeLimit(.minutes(5))) func anotherGraphMakesNoStandIn() async throws {
+        let (mac, store) = try await synced(patience: .seconds(100))
+        let files = FileManager.default, aside = mac.root.appending(path: "aside")
+        let added = try await mac.create("added"), moved = try await mac.create("moved")
+        let elsewhere = mac.root.appending(path: "elsewhere").absoluteString
+        #expect(try await mac.run(
+            ["add", "moved", "--endpoint", elsewhere, "--bucket", "b", "--prefix", "p"]).status == 0)
+        try files.moveItem(at: mac.bucketURL, to: aside)
+        try await store.write { _ = try $0.createNode() }
+        // The same directory in other words.
+        let place = ["--endpoint", String(mac.bucketURL.absoluteString.dropLast())]
+            + mac.remote.dropFirst(2)
+        try await mac.whileServing {
+            let add = try await mac.run(["add", "added"] + place)
+            #expect(add.status == 0 && add.text.contains("(bucket-folder-missing)"), "\(add.text)")
+            for bucket in ["b", "b/"] {
+                let move = try await mac.run(
+                    ["repair", "moved", "--yes"] + place.map { $0 == "b" ? bucket : $0 })
+                #expect(move.status == 1 && move.text.contains("(bucket-folder-missing)"),
+                    "\(move.text)")
+            }
+            // The graph's own bucket, also with another prefix.
+            let own = try await mac.run(["repair", "g", "--yes"] + mac.remote.dropLast() + ["q"])
+            #expect(own.status == 1 && own.text.contains("(bucket-folder-missing)"), "\(own.text)")
+            _ = try await mac.run(["now", "g"])
+            #expect(!files.fileExists(atPath: mac.bucketURL.path))
+            #expect(try await store.unsentChanges().count == 1)
+
+            try files.moveItem(at: aside, to: mac.bucketURL)
+            for (name, graph) in [("g", store), ("added", added)] {
+                _ = try await mac.run(["now", name])
+                try await eventually { try await graph.unsentChanges().count == 0 }
+            }
+            #expect(try await moved.syncState().remote?.endpoint == elsewhere)
+        }
+    }
+
+    /// The configuration was changed by `add`. What that says leads to a bucket that is new, while
+    /// a repair alone can't know whether the bucket's drive is away.
+    @Test(.timeLimit(.minutes(5))) func repairMakesNoFolderForAChangedEntry() async throws {
+        let (mac, store) = try await synced(patience: .seconds(100))
+        let new = mac.root.appending(path: "new", directoryHint: .isDirectory)
+        let place = ["--endpoint", new.absoluteString, "--bucket", "b", "--prefix", "p"]
+        let add = try await mac.run(["add", "g"] + place)
+        let word = shellQuoted(mac.path("g"))
+        for command in [
+            "`ge sync add \(word) \(mac.remote.joined(separator: " "))`\n",
+            "`ge sync repair \(word) \(place.joined(separator: " "))`\n",
+        ] { #expect(add.text.contains(command), "\(add.text)") }
+        try await mac.whileServing {
+            let refused = try await mac.run(["repair", "g", "--yes"])
+            #expect(refused.status == 1 && refused.text.contains("(bucket-folder-missing)"),
+                "\(refused.text)")
+            #expect(!FileManager.default.fileExists(atPath: new.path))
+            #expect(try await store.syncState().remote == mac.place)
+
+            #expect(try await mac.run(["add", "g"] + mac.remote).status == 0)
+            let moved = try await mac.run(["repair", "g", "--yes"] + place)
+            #expect(moved.status == 0, "\(moved.text)")
+        }
+        #expect(try await store.syncState().remote?.endpoint == new.absoluteString)
     }
 
     /// Two ask, and each gets the answer to its own request.

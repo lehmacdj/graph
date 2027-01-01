@@ -1044,7 +1044,7 @@ struct SlowBucket: ObjectStore {
 
         // the list of a graph's devices, sealed with a key that nobody has
         let (bucket, graph) = (root.appending(path: "sealed/b"), GraphID.random())
-        try FileManager.default.createDirectory(at: bucket, withIntermediateDirectories: true)
+        try await FileSystemObjectStore(directory: bucket).create()
         try (Data("gso".utf8) + [1, 6] + Data(repeating: 7, count: 112))
             .write(to: bucket.appending(path: "\(graph.hex)%2Fdevices%2Fv1%2Fdirectory"))
         let joining = GraphJoining(context: context) { nil }

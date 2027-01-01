@@ -236,6 +236,12 @@ app = [
 
 [[rule]]
 section = "ge-sync"
+text = "It refuses if it can't make the directory of a `file:` bucket."
+ge = "-"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addAndMoveMakeTheBucketsFolder"]
+
+[[rule]]
+section = "ge-sync"
 text = "If it can't look, it goes on and prints the reason"
 ge = "-"
 app = [

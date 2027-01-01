@@ -41,6 +41,7 @@ class NodalUITests: XCTestCase {
         let graph = String(repeating: "0a", count: 16)
         try FileManager.default.createDirectory(at: bucket, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: root) }
+        try Data().write(to: bucket.appending(path: ".lock"))
         try (Data("gso".utf8) + [1, 6] + Data(repeating: 7, count: 112))
             .write(to: bucket.appending(path: "\(graph)%2Fdevices%2Fv1%2Fdirectory"))
 

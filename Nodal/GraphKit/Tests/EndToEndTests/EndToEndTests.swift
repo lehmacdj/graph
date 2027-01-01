@@ -860,6 +860,9 @@ private func syncing(nodes: Int = 1) async throws -> (Device, LogStore, service:
         #expect(try await device.run(["status"]).text.contains("No graphs are configured"))
         #expect(try await device.run(["repair", "g"]).status == 1)
 
+        let bucket = device.bucket.appending(path: "b")
+        try FileManager.default.createDirectory(at: bucket, withIntermediateDirectories: true)
+        try Data().write(to: bucket.appending(path: ".lock"))
         let set = try await device.run(
             ["set-credentials", "--access-key-id", "AK"] + device.remote.prefix(4),
             input: "s3cr3t\n")

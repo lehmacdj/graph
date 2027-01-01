@@ -183,7 +183,7 @@ warningsOf dir now s
           ("syncing the graph has failed for more than a day, since " <>)
           failingForADay
           <> ": "
-          <> intercalate "; " errors
+          <> intercalate "; " (ordNub errors)
           <> " (sync-error)"
       | not (null errors)
       ]

@@ -490,7 +490,7 @@ public actor BlobTransfers {
             failures[hash] = nil
         }
         var uncounted = 0
-        if case ObjectStoreError.transport = error {
+        if (error as? ObjectStoreError)?.isUnreachable == true {
             let last = unanswered[hash]
             if last == nil || last?.answers == answers {
                 uncounted = 1 + (want?.error == nil ? 0 : last?.uncounted ?? 0)

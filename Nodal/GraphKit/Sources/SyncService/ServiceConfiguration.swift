@@ -203,6 +203,11 @@ extension RemoteOptions {
     /// Whether the endpoint needs credentials (it is not a local directory).
     public var needsCredentials: Bool { !(URL(string: endpoint)?.isFileURL ?? false) }
 
+    /// The directory of the bucket, if the endpoint is a local one.
+    var localBucket: String? {
+        needsCredentials ? nil : URL(string: endpoint)?.appending(path: bucket).standardizedFileURL.path
+    }
+
     /// The storage account that the endpoint is, if it is Azure's. The scheme `azure+http` means
     /// a server on this machine that stands in for it. It is for tests, and in no help.
     var azureEndpoint: URL? {

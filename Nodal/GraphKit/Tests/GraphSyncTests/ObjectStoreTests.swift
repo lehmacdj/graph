@@ -47,7 +47,9 @@ import Testing
         switch kind {
         case .memory: try await test(InMemoryObjectStore())
         case .files:
-            try await test(FileSystemObjectStore(directory: temporaryGraphDirectory("bucket")))
+            let store = FileSystemObjectStore(directory: temporaryGraphDirectory("bucket"))
+            try await store.create()
+            try await test(store)
         case .s3:
             let server = try await LocalS3Server()
             try await test(server.client())

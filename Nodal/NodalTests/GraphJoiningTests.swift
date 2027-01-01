@@ -246,7 +246,27 @@ import Testing
         #expect(joining.joined?.note?.contains("(stop-lost)") == true)
     }
 
+    /// The form with the address stays, so that it can be corrected.
+    @Test func looksAgainAfterAWrongAddress() async throws {
+        try await FileSystemObjectStore(directory: root.appending(path: "remote/b")).create()
+        let joining = GraphJoining(context: context("here")) { nil }
+        var wrong = remote
+        wrong.bucket = "c"
+        joining.look(in: wrong, CredentialsEntry())
+        await joining.task?.value
+        #expect(joining.path == [])
+        #expect(joining.problem == """
+            There is no bucket in \(root.path)/remote/c, or it is a copy without the file .lock. Check the \
+            endpoint and the bucket, or connect the drive that it is on, and try again (bucket-folder-missing)
+            """)
+        #expect(!FileManager.default.fileExists(atPath: root.appending(path: "remote/c").path))
+        joining.look(in: remote, CredentialsEntry())
+        await joining.task?.value
+        #expect(joining.path == [.graphs] && joining.problem == nil)
+    }
+
     @Test func forgetsAProblemInAnotherStep() async throws {
+        try await FileSystemObjectStore(directory: root.appending(path: "remote/b")).create()
         let joining = GraphJoining(context: context("here")) { nil }
         joining.look(in: remote, CredentialsEntry())
         await joining.task?.value
