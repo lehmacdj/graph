@@ -103,6 +103,20 @@ import Testing
         #expect(try await device.store.unsentChanges().count == 0)
     }
 
+    /// Another program can write short content without putting it into the change. Nobody could
+    /// read it if its file didn't come first.
+    @Test func shortFilesComeFirstToo() async throws {
+        let device = try await TestDevice(front, clock)
+        let content = try device.store.blobs.store(Data("short".utf8))
+        try await device.store.write { try $0.setData(content, of: try $0.createNode()) }
+        #expect(await device.engine.cycle(.now).sent == 0)
+        #expect(try await device.engine.serveFiles() == nil)
+        clock.advance(by: .seconds(3))
+        #expect(await device.engine.cycle(.now).sent == 1)
+        let log = await bucket.writeLog.filter { !$0.contains("/devices/") }
+        #expect(log.map { isBlob($0) } == [true, false])
+    }
+
     /// All that is there to do, in an order that is always the same.
     @Test func completeCycles() async throws {
         var logs: [[String]] = []

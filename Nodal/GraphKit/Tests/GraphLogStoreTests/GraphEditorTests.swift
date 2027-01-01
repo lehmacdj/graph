@@ -815,6 +815,32 @@ import Testing
         #expect(try await !store.view(of: node(5)).isReappearedStub)
     }
 
+    /// The owner has to hear of each, since what is new there shows under none of the node's names.
+    @Test func stubsWithSomethingNew() async throws {
+        let (stub, survivor) = (node(1), node(2))
+        func redirect(_ source: NodeID, _ sink: NodeID) -> LogEdge {
+            LogEdge(source: source, label: SystemNodes.mergedInto, sink: sink)
+        }
+        let news: [LogAction] = [
+            .setData(stub, .inline(Data("new".utf8)), replaces: []),
+            .addEdge(redirect(stub, node(3))), .addEdge(redirect(survivor, stub)),
+        ]
+        for (n, new) in news.enumerated() {
+            let store = try scratch.store("g\(n)")
+            // A creation that arrives late and a deletion are nothing new.
+            try await store.receive([
+                try operation([
+                    .addEdge(redirect(stub, survivor)), .addNode(stub, created: nil),
+                    .setData(stub, .deleted, replaces: []),
+                ])
+            ])
+            #expect(try await !store.view(of: stub).isReappearedStub)
+            try await store.receive([try operation(counter: 1, [new])], at: 2)
+            #expect(try await store.view(of: stub).isReappearedStub, "\(new)")
+            #expect(try await store.summary(of: stub).isReappearedStub, "\(new)")
+        }
+    }
+
     @Test func listingOrder() {
         func label(_ n: Int, _ text: String?) -> GraphLabel {
             GraphLabel(id: node(n), kind: .plain(text.map { [.known($0)] } ?? []))

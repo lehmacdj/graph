@@ -2759,6 +2759,19 @@ spec_changesOfCommands = do
     actions <- actionsOf dir "mv (m | o)/n o"
     actions `shouldBe` [Removed (Edge m "n" n), Added (Edge o "n" n)]
 
+  it "adds the edges of cl, cp and dd also where they are, so that they outlive a concurrent removal" $
+    inScratch \scratch -> do
+      dir <- graphWith scratch [] "mk t; cl t u; mk m; cp t m; mk d; mk e; mk f; cl e d; cl f d; dd d; cl d1 d; cl d2 d"
+      t <- childOf dir nilNID "t"
+      m <- childOf dir nilNID "m"
+      actionsOf dir "cl t u" `shouldReturn` [Added (Edge nilNID "u" t)]
+      actionsOf dir "cp t m" `shouldReturn` [Added (Edge m "t" t)]
+      before <- edgesIn dir
+      let numbered = filter (\e -> e.transition `elem` ["d1", "d2", "d3"]) before
+      length numbered `shouldBe` 3
+      actions <- actionsOf dir "dd d"
+      set [e | Added e <- actions] `shouldBe` set [e | e <- numbered, e.transition /= "d3"]
+
 -- | What can be wrong with the file of a label's text
 data Fault = Fault
   { name :: Text,
@@ -3822,6 +3835,24 @@ spec_mergingInCommands = do
     printed <$> ge dir "mg @000000000002 @000000000001" `shouldReturn` (0, "", "")
     printed <$> ge dir backlinks >>= (`shouldNotSatisfy` includes marker)
     printed <$> ge dir "ls @1/new" >>= (`shouldSatisfy` includes (tshow (n 4)))
+  it "asks which node a stub at a fork or in a circle means, and finishes its merge by its id" $
+    for_
+      [ ([(4, 1), (4, 3)], 1, tshow (n 4) <> " no longer leads to " <> tshow (n 3) <> "\n"),
+        ([(4, 3), (3, 4)], 3, "")
+      ]
+      \(redirects, into, said) -> inGraph \dir -> do
+        let edges = changing dir (Store.allEdges . connection)
+        changing dir \tx ->
+          for_ redirects \(s, o) -> Store.insertEdge tx (Edge (n s) mergedIntoNID (n o))
+        before <- edges
+        for_ ["cd @4", "mk @4/new", "mg @4 b"] \line -> do
+          (code, _, err) <- printed <$> ge dir line
+          (line, code, err) `shouldSatisfy` \(_, c, e) ->
+            c == 1 && all (`isInfixOf` e) [tshow (n into), tshow (n 3), "(merged-into-several)"]
+        edges `shouldReturn` before
+        printed <$> ge dir ("mg @4 @" <> show into) `shouldReturn` (0, said, "")
+        for_ [(4, [n into]), (into, [])] \(node, survivors) ->
+          changing dir (\tx -> redirectsOf (connection tx) (n node)) `shouldReturn` survivors
   it "deletes a stub by its id, with what is new on it, and nothing else" $ inGraph \dir -> do
     let stateOf node = reading dir \tx -> do
           let conn = connection tx
@@ -3955,6 +3986,7 @@ spec_versionsInCommands = do
         logGivesTables dir
       one = inlineContent "one"
       two = inlineContent "two"
+      three = inlineContent "three"
       -- of the hashes of one and two
       (v1, v2) = ("^7692c3", "^3fc4cc")
       versionsIn dir = reading dir \tx -> map (.content) <$> Store.dataVersions (connection tx) n1
@@ -4298,6 +4330,45 @@ spec_versionsInCommands = do
     length (lines listed) `shouldBe` 2
     sort . map snd . filter ((/= "a") . snd) <$> dataIn dir
       >>= (`shouldContain` ["one", "two"])
+  it "keeps the version that split names, or the oldest, and gives each other content a whole copy" $
+    for_ [(v2, two, [one, three]), ("", one, [two, three])] \(version, kept, others) ->
+      withVersions [one, two, three] \dir -> do
+        (loop, entered) <- changing dir \tx -> do
+          (loop, _) <- plainLabelFor tx (getStdRandom uniform) "loop"
+          (entered, _) <- plainLabelFor tx (getStdRandom uniform) "a"
+          for_ [Edge n1 loop n1, Edge (smallNID 3) mergedIntoNID n1] (Store.insertEdge tx)
+          pure (loop, entered)
+        ge dir ["-e", "at a {split " <> unpack version <> "}"]
+          >>= (`shouldSatisfy` \(code, _, _) -> code == 0)
+        (edges, contents) <- reading dir \tx -> do
+          edges <- toList <$> Store.allEdges (connection tx)
+          let copies = [e.sink | e <- edges, e.source == nilNID, e.transition == entered, e.sink /= n1]
+          contents <- for copies \copy ->
+            (copy,) . map (.content) <$> Store.dataVersions (connection tx) copy
+          pure (edges, contents)
+        versionsIn dir `shouldReturn` [kept]
+        map snd contents `shouldMatchList` map pure others
+        [(e.source, e.sink) | e <- edges, e.transition == loop, e.source /= plainLabelsNID]
+          `shouldMatchList` [(n, n) | n <- n1 : map fst contents]
+        -- an id leads to one node still
+        [e.sink | e <- edges, e.transition == mergedIntoNID] `shouldBe` [n1]
+  it "copies data whose file isn't on this device, and short data inline" $
+    for_ ["at a split", "at b {sd " <> show n1 <> "}", "at b {swd " <> show n1 <> "}", "at a {swd " <> show (smallNID 3) <> "}"] \command -> do
+      let file = Content (contentHash "remote") 2000 Nothing
+          b = smallNID 3
+      for_ [one, file] \content -> withVersions [content] \dir -> do
+        changing dir \tx -> link tx nilNID "b" b
+        (code, _, err) <- printed <$> ge dir ["-e", command]
+        (command, code, err) `shouldBe` (command, 0, "")
+        -- as they are stored, inline or not
+        stored <- reading dir \tx ->
+          query (connection tx) "SELECT inline FROM data WHERE hash = ?" . pure . SQLBlob $
+            case content of Content digest _ _ -> digest; Deleted -> ""
+        (command, stored)
+          `shouldBe` ( command,
+                       (if "swd" `isInfixOf` command then take 1 else id) . replicate 2 $
+                         [if content == one then SQLBlob "one" else SQLNull]
+                     )
   it "leaves the edges that a node labels to it when it is split" $
     for_ [[one], [one, two]] \versions -> withVersions versions \dir -> do
       let labelled = Edge (smallNID 3) n1 (smallNID 4)
@@ -4312,6 +4383,8 @@ spec_versionsInCommands = do
     ge dir ["-e", "at a {sd " <> unpack v1 <> "; split}; ls a/x"]
       >>= (`shouldSatisfy` \(code, out, _) -> code == 0 && " is a copy of " `isInfixOf` (decodeUtf8 out :: Text))
     (label, _) <- changing dir \tx -> plainLabelFor tx (getStdRandom uniform) "a"
+    ge dir ["-e", "at " <> show label <> " split"] >>= (`shouldSatisfy` refusedWithCode "split-plain-label")
+    changing dir \tx -> Store.setDataReplacing tx label [] two
     ge dir ["-e", "at " <> show label <> " split"] >>= (`shouldSatisfy` refusedWithCode "split-plain-label")
   it "copies a node without a conflict, and takes only the name of its value" $ withVersions [one] \dir -> do
     for_ [v2, "^deleted"] \version ->
@@ -4513,6 +4586,30 @@ spec_factsOfOtherDevices = do
       exchange
       for_ [one, two] \dir ->
         numbered dir `shouldReturn` [("d" <> tshow k, smallNID k) | k <- [1, 2, 3]]
+  it "loses no edge that one device moves while another one edits the same nodes" $
+    for_
+      [ ("rn a/x a/y", "rm a/y", [(1, "y", 5)], [(1, "x", 5)]),
+        ("mv a/x b", "rm b/x", [(2, "x", 5)], [(1, "x", 5)]),
+        ("mg a b", "rm a/x", [(1, "x", 5)], [(2, "x", 5)]),
+        ("mg a b", "rmnf a", [(0, "b", 1), (1, "x", 5), (2, "merged-into", 1)], [(0, "a", 1), (1, "y", 5)]),
+        -- what is new stays on the stub
+        ("mg a b", "cl b/x b/new", [(1, "x", 5), (2, "new", 5)], [(1, "new", 5)])
+      ]
+      \(line, other, there, gone) -> inGraph \one' -> inGraph \two -> do
+        let exchange = sync one' two >> sync two one'
+            edgesOn dir = (.edges) <$> sqliteContents dir
+            edgesOf' = map \(s, l, o) -> Edge (smallNID s) l (smallNID o)
+        changing one' \tx ->
+          for_ [(0, "b", 2), (1, "x", 5), (1, "y", 5), (2, "x", 5)] \(s, l, o) ->
+            link tx (smallNID s) l (smallNID o)
+        exchange
+        _ <- ls one' line
+        _ <- ls two other
+        exchange
+        edges <- edgesOn one'
+        edgesOn two `shouldReturn` edges
+        (line, other, filter (`notMember` edges) (edgesOf' there), filter (`member` edges) (edgesOf' gone))
+          `shouldBe` (line, other, [], [])
   it "marks a stub when the creation of its label arrives after the merge" $ inGraph \dir -> do
     let (label, stub) = (smallNID 40, smallNID 41)
         backlinks = ls dir ("ls " <> show label <> "/~*" <> show mergedIntoNID)

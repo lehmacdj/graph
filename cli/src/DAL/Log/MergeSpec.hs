@@ -29,6 +29,8 @@ spec_merge = do
         `shouldReturn` set [Edge a l c, Edge c l a, Edge c a c, Edge a l a, Edge a a a, redirect b a]
       -- so nothing is left of b but the stub
       reading g (`isReappeared` b) `shouldReturn` False
+      -- capitals come before small letters: 35 ends in Z, and 36 in a
+      (.survivor) <$> planned g [smallNID 36, smallNID 35] `shouldReturn` smallNID 35
 
   it "finds nothing new on a stub in a deletion of its data or a node tag" $ inGraph \g -> do
     writing g \tx -> setData tx b (inlineContent "b")
@@ -38,12 +40,25 @@ spec_merge = do
     writing g \tx -> addNode tx b Nothing
     reading g (`isReappeared` b) `shouldReturn` False
 
+  it "finds new data on a stub, a second redirect and a circle" $
+    for_
+      [ \tx -> setData tx b (inlineContent "new"),
+        \tx -> insertEdge tx (redirect b c),
+        \tx -> insertEdge tx (redirect a b)
+      ]
+      \edit' -> inGraph \g -> do
+        merge g [a, b]
+        reading g (`isReappeared` b) `shouldReturn` False
+        writing g edit'
+        reading g (`isReappeared` b) `shouldReturn` True
+
   it "makes a system node the survivor, and refuses two" $ inGraph \g -> do
     writing g \tx -> insertEdge tx (Edge nilNID l a)
     (.survivor) <$> planned g [a, mergedIntoNID] `shouldReturn` mergedIntoNID
     planned g [nilNID, labelsNID, a] `refusedAs` "(system-node)"
     writing g \tx -> setData tx a (inlineContent "x")
     planned g [nilNID, a] `refusedAs` "(system-node-data)"
+    planning g (\m -> m {kept = Just a}) [nilNID, a] `refusedAs` "(system-node-data)"
 
   it "gives the survivor the data, or that of the node to keep" $ inGraph \g -> do
     writing g \tx -> do
@@ -54,6 +69,9 @@ spec_merge = do
     reading g (`nodeData` b) `shouldReturn` NoData
     writing g \tx -> setData tx d (inlineContent "d")
     planned g [a, d] `refusedAs` "(merge-discards-data)"
+    planning g (\m -> m {kept = Just c}) [a, c] `refusedAs` "(keep-without-data)"
+    writing g \tx -> setData tx c (inlineContent "")
+    writing g \tx -> setData tx c Deleted
     planning g (\m -> m {kept = Just c}) [a, c] `refusedAs` "(keep-without-data)"
     writing g \tx -> setData tx c (inlineContent "")
     empty <- planning g (\m -> m {kept = Just c}) [a, c]
@@ -81,6 +99,7 @@ spec_merge = do
       setDataReplacing tx a [] (inlineContent "2")
       insertEdge tx (Edge b l b)
     planned g [a, b] `refusedAs` "(data-conflict)"
+    for_ [a, b] \n -> planning g (\m -> m {kept = Just n}) [a, b] `refusedAs` "(data-conflict)"
 
   it "merges a plain label only into one with the same text" $ inGraph \g -> do
     label <- writing g \tx -> do
@@ -154,6 +173,16 @@ spec_merge = do
     edgesNow g `shouldReturn` set [Edge l l a, Edge a l l, redirect c a, redirect b a]
     for_ [b, c] \n -> reading g (`isReappeared` n) `shouldReturn` False
 
+  it "gives up a redirect of the survivor to a node outside the merge" $
+    -- also where that leads back into the merge
+    for_ [[], [redirect d b]] \more -> inGraph \g -> do
+      writing g \tx -> traverse_ (insertEdge tx) ([redirect a b, redirect a d, Edge b l b] <> more)
+      plan <- planned g [a, b]
+      (plan.survivor, plan.dropped) `shouldBe` (a, [(a, d)])
+      merge g [a, b]
+      reading g (`redirectsOf` a) `shouldReturn` []
+      reading g (`redirectsOf` b) `shouldReturn` [a]
+
   it "ends a circle at the node that survives" $ inGraph \g -> do
     writing g \tx -> traverse_ (insertEdge tx) [redirect a b, redirect b a, Edge b l b]
     merge g [a, b]
@@ -165,6 +194,26 @@ spec_merge = do
     merge g [a, b]
     times <- reading g (`nodeTimes` a)
     (times >>= (.created)) `shouldBe` Just long
+
+  it "takes the earliest time of several nodes, whether or not all have one" $ inGraph \g -> do
+    withTransaction g Importing id \tx -> for_ [d, l] \n -> addNode tx n Nothing
+    let createdOf n = (>>= (.created)) <$> reading g (`nodeTimes` n)
+    merge g [d, l]
+    createdOf d `shouldReturn` Nothing
+    writing g \tx ->
+      for_ [(a, 3000), (b, 2000), (c, 1000)] \(n, wall) -> addNode tx n (Just (Hlc wall 0))
+    merge g [a, b, c, d]
+    createdOf a `shouldReturn` Just (Hlc 1000 0)
+
+  it "takes away every tag of an edge and of a node, as after the same edit on two devices" $
+    inGraph \g -> do
+      for_ [1, 2 :: Int] \_ -> writing g \tx -> do
+        for_ [Edge b l c, Edge c b d] (insertEdge tx)
+        addNode tx b Nothing
+      merge g [a, b]
+      edgesNow g `shouldReturn` set [Edge a l c, Edge c a d, redirect b a]
+      reading g (\conn -> query conn "SELECT change FROM node WHERE n = ?" [nidValue b])
+        `shouldReturn` []
 
   it "writes again what the survivor has, so that what another device does to it takes nothing away" $
     inGraph \g -> do
