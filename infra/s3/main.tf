@@ -64,8 +64,8 @@ resource "aws_s3_bucket" "graphs" {
   }
 }
 
-# What is overwritten or deleted stays as an older version. No lifecycle rule
-# ever removes one.
+# What is overwritten or deleted stays as an older version. The only lifecycle
+# rule, below, removes no object and no version.
 resource "aws_s3_bucket_versioning" "graphs" {
   bucket = aws_s3_bucket.graphs.id
 
@@ -96,6 +96,30 @@ resource "aws_s3_bucket_public_access_block" "private" {
   block_public_policy     = true
   ignore_public_acls      = true
   restrict_public_buckets = true
+}
+
+# Parts of an upload that was never finished show in no listing of objects, and
+# cost storage until somebody ends the upload. The devices may not, and whoever
+# has one of their credentials could begin many.
+resource "aws_s3_bucket_lifecycle_configuration" "unfinished" {
+  for_each = merge(
+    { graphs = aws_s3_bucket.graphs.id },
+    { for bucket in aws_s3_bucket.test : "test" => bucket.id },
+  )
+
+  bucket = each.value
+
+  rule {
+    id     = "end-unfinished-uploads"
+    status = "Enabled"
+
+    # all names
+    filter {}
+
+    abort_incomplete_multipart_upload {
+      days_after_initiation = 7
+    }
+  }
 }
 
 # An earlier version made the credentials of the devices here. Now ../buckets

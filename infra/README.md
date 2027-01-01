@@ -114,7 +114,7 @@ The credentials work for about ten years. Changing the key of the storage accoun
 - R2 has no permission between "read only" and "read, write and delete", and keeps no old versions. Until you revoke it, a stolen credential can empty the bucket. `ge sync repair` then puts back what your devices hold.
 - R2 has bucket locks, which could stop this for some names. They aren't used, since they also refuse to write an object again that is there already, and `ge sync` does that when it tries an upload again.
 - On Azure, blobs have no soft delete, since versions protect them already. It would only help against an administrator who deletes single versions.
-- No setting here deletes or expires data. So old versions stay on S3 and Azure, and cost storage. They are mostly the small status objects of the devices.
+- No setting here deletes or expires an object or an old version. Only the parts of an upload that was never finished go after 7 days: on S3 by a rule here, on R2 and Azure by the provider's own. So old versions stay on S3 and Azure, and cost storage. They are mostly the small status objects of the devices.
 - A device may still overwrite on S3 and Azure. The old version stays, and an administrator can restore it.
 
 **To delete a bucket on purpose,** first make sure that nothing syncs with it. Then delete it in the browser. On R2 and S3, empty it first. On Azure, remove the lock `holds-graphs` of the storage account, and then delete the resource group `graph-sync`. Then move `terraform.tfstate` away.
