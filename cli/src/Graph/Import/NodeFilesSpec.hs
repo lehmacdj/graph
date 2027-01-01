@@ -1121,13 +1121,13 @@ spec_importNodeFiles = do
   it "says that the new graph failed, not the data, when that can't be written" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         files = [(n i, B.replicate 5000 (fromIntegral i)) | i <- [1 .. 20]]
-        -- as when the target's disk is gone
-        stage = \case
-          DataRead _ ->
+        -- As when the target's disk is gone. Renamed, and only once, since the
+        -- other threads of the import still write there, and can make it anew.
+        stage s =
+          when (s == DataRead (n 1)) $
             listDirectory dir >>= traverse_ \name ->
               when (".new.g.importing" `isPrefixOf` name) $
-                removePathForcibly (dir </> name </> "graph" </> "blobs")
-          _ -> pure ()
+                renameDirectory (dir </> name </> "graph" </> "blobs") (dir </> name </> "gone")
     write source [Edge nilNID (tshow i) i | (i, _) <- files] files
     importNodeFilesWith theSystem stage Nothing "ge test" False source target
       `shouldThrow` \e -> says ["import-failed", ".new.g.importing"] e && not (says ["data-not-imported"] e)
