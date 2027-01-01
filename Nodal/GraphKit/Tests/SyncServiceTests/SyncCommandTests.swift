@@ -2259,8 +2259,11 @@ func eventually(
     }
 
     /// A graph that has sent everything, without a service.
-    private func synced(patience: Duration) async throws -> (Mac, LogStore) {
-        let mac = Mac { $0.patience = patience }
+    /// - Parameter patience: is asked for again for each command.
+    private func synced(
+        patience: @autoclosure @escaping @Sendable () -> Duration
+    ) async throws -> (Mac, LogStore) {
+        let mac = Mac { $0.patience = patience() }
         let store = try await mac.create("g")
         _ = try await mac.run(["add", "g"] + mac.remote)
         try await mac.whileServing {
@@ -2327,7 +2330,9 @@ func eventually(
 
     /// The drive of a `file:` bucket isn't connected. What the user asks for then waits.
     @Test(.timeLimit(.minutes(5))) func commandsWithoutTheBucketsFolder() async throws {
-        let (mac, store) = try await synced(patience: .seconds(3))
+        let isImpatient = Atomic(false)
+        let (mac, store) = try await synced(
+            patience: isImpatient.load(ordering: .relaxed) ? .seconds(3) : .seconds(100))
         let files = FileManager.default, aside = mac.root.appending(path: "aside")
         let graph = try await store.graphID().hex
         try files.moveItem(at: mac.bucketURL, to: aside)
@@ -2347,12 +2352,16 @@ func eventually(
             try await expect(["join", "new", graph] + mac.remote, 1, missing)
             try await expect(["join", "new"] + mac.remote, 1, missing)
             try await expect(["add", "g"] + mac.remote, 0, "Syncing ")
+            // These two end only when they give up.
+            isImpatient.store(true, ordering: .relaxed)
             try await expect(["repair", "g"], 1, "(stopped-waiting)")
             try await expect(["retire", "g"], 1, "(changes-not-sent)")
+            isImpatient.store(false, ordering: .relaxed)
             #expect(try await store.notices() == [])
             #expect(try await store.unsentChanges().count == 1)
 
             try files.moveItem(at: aside, to: mac.bucketURL)
+            try await eventually { try EngineLock.isHeld(graph: store.directory) }
             _ = try await mac.run(["now", "g"])
             try await eventually {
                 let isSent = try await store.unsentChanges().count == 0
@@ -2402,6 +2411,7 @@ func eventually(
         try files.removeItem(at: isCopy ? lock : bucket)
         try await mac.whileServing {
             try await store.write { _ = try $0.createNode() }
+            try await eventually { try EngineLock.isHeld(graph: store.directory) }
             let now = try await mac.run(["now", "g"])
             #expect(now.status == 1)
             #expect(now.text.contains("If you moved the folder, move it back. Only if its drive"))
@@ -2447,12 +2457,14 @@ func eventually(
             // The graph's own bucket, also with another prefix.
             let own = try await mac.run(["repair", "g", "--yes"] + mac.remote.dropLast() + ["q"])
             #expect(own.status == 1 && own.text.contains("(bucket-folder-missing)"), "\(own.text)")
+            try await eventually { try EngineLock.isHeld(graph: store.directory) }
             _ = try await mac.run(["now", "g"])
             #expect(!files.fileExists(atPath: mac.bucketURL.path))
             #expect(try await store.unsentChanges().count == 1)
 
             try files.moveItem(at: aside, to: mac.bucketURL)
             for (name, graph) in [("g", store), ("added", added)] {
+                try await eventually { try EngineLock.isHeld(graph: graph.directory) }
                 _ = try await mac.run(["now", name])
                 try await eventually { try await graph.unsentChanges().count == 0 }
             }
