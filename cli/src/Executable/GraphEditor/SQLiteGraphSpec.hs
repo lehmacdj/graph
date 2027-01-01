@@ -42,7 +42,8 @@ import Graph.AppInterpreters
 import Graph.Command (interpretCommand)
 import Graph.SystemNodes (fileExtensionsNID, fileHashesNID, importUrlsNID, memberLabelNID, mimeTypesNID, tagsNID)
 import Graph.SystemNodes.Shared
-  ( hierarchyLabels,
+  ( descriptionLabelNID,
+    hierarchyLabels,
     labelsNID,
     mergedIntoNID,
     nameLabelNID,
@@ -4037,6 +4038,78 @@ spec_versionsInCommands = do
     versionsIn dir `shouldReturn` [one]
     -- there is nothing to choose any more
     vi "printf two > $0" `shouldReturn` (0, [], "")
+  it "starts empty with vi ^deleted, and settles the conflict when that is saved" $ withVersions [one, Deleted] \dir -> do
+    ge dir ["-e", "at a {cat ^deleted}"] >>= (`shouldSatisfy` refusedWithCode "deleted-version")
+    let vi script = geWith (editor script) dir ["-e", "at a {vi ^deleted}"]
+    (left, _, _) <- vi "true"
+    left `shouldBe` 0
+    versionsIn dir `shouldReturn` [one, Deleted]
+    (code, _, err) <- printed <$> vi "test ! -s $0 && printf mine > $0"
+    (code, err) `shouldBe` (0, "")
+    versionsIn dir `shouldReturn` [inlineContent "mine"]
+  it "writes nothing when the editor saves the data that the node has" $ withVersions [one] \dir -> do
+    let changes = withLogGraph "ge test" (pure ()) dir \g -> query g.database "SELECT count(*) FROM change" []
+    before <- changes
+    (code, _, _) <- geWith (editor "printf one > $0") dir ["-e", "at a vi"]
+    code `shouldBe` 0
+    changes `shouldReturn` before
+  it "refuses to swap or merge data that is in conflict, whichever of the nodes has it" $ withVersions [one, two] \dir -> do
+    let n2 = smallNID 2
+        everyVersion = reading dir \tx -> for [n1, n2] \n -> map (.content) <$> Store.dataVersions (connection tx) n
+    changing dir \tx -> Store.setData tx n2 (inlineContent "three")
+    before <- everyVersion
+    for_ ["at a {swd x}", "at a/x {swd " <> show n1 <> "}", "mg a a/x", "mg --keep a a/x", "mg a --keep a/x"] \line -> do
+      result <- ge dir ["-e", line]
+      (line, result) `shouldSatisfy` (refusedWithCode "data-conflict" . snd)
+      everyVersion `shouldReturn` before
+  it "lists a content by its earliest version that counts, and the time of an import" $ withVersions [] \dir -> do
+    let receive op = withLogGraph "ge test" (pure ()) dir \g -> do
+          (name, number') <- storeReceived g.database op
+          applyStored g.database number'
+          pure name
+        -- minutes after 2025-07-01 12:00 UTC
+        written device minute content replaced =
+          operationBy (replicate 16 device) (Hlc (1751371200000 + minute * 60000) 0) [SetData n1 (inlineContent content) replaced]
+    old <- receive (written 1 0 "one" [])
+    for_
+      [ written 2 1 "two" [],
+        written 3 2 "three" [] & #isImport .~ True,
+        -- as for a version that is kept, which another device restates
+        written 4 3 "one" [TagOf old 0]
+      ]
+      receive
+    (_, _, err) <- printed <$> geWith [("TZ", "UTC")] dir ["-e", "at a cat"]
+    map (drop 3 . words) (take 3 (drop 1 (lines err)))
+      `shouldBe` [ ["020202", "Jul", "1", "2025", "12:01", "\"two\""],
+                   ["030303", "Jul", "1", "2025", "12:02", "\"three\""],
+                   ["040404", "Jul", "1", "2025", "12:03", "\"one\""]
+                 ]
+  it "asks for no file to list versions, only to show one" $ do
+    let bytes = big "text"
+        digest = contentHash bytes
+        v = "^" <> take 6 (hashHex digest)
+    withVersions [Content digest (fromIntegral (length bytes)) Nothing, two] \dir -> do
+      withLogGraph "ge test" (pure ()) dir \g ->
+        execute g.database "UPDATE meta SET value = 'synced' WHERE key = 'mode'" []
+      let wanted = withLogGraph "ge test" (pure ()) dir \g -> query g.database "SELECT hash FROM blob_want" []
+      for_ ["at a cat", "at a vi", "ls"] \line -> do
+        (_, out, err) <- printed <$> ge dir ["-e", line]
+        (line, out <> err) `shouldSatisfy` \(_, said) -> any (`isInfixOf` said) [v, "(data in conflict)"]
+        (line,) <$> wanted `shouldReturn` (line, [])
+      -- the line of the one that isn't here quotes nothing
+      (_, _, listed) <- printed <$> ge dir ["-e", "at a cat"]
+      ["\"" `isSuffixOf` l | l <- lines listed, ("  " <> v) `isPrefixOf` l] `shouldBe` [False]
+      (code, _, _) <- ge dir ["-e", "at a {cat " <> unpack v <> "}"]
+      code `shouldBe` 1
+      wanted `shouldReturn` [[SQLBlob digest]]
+  it "marks data in conflict after the tags of its node" $ withVersions [one, two] \dir -> do
+    (code, _, _) <- ge dir ["-e", "tag #t a"]
+    code `shouldBe` 0
+    (_, out, _) <- printed <$> ge dir ["-e", "ls a"]
+    map (T.stripEnd . withoutColors) (lines out)
+      `shouldSatisfy` \case
+        [l] | (_, rest) <- T.breakOn " #t " l -> " (data in conflict)" `isSuffixOf` rest
+        _ -> False
   it "keeps the versions if vi's editor removes the file" $ withVersions [one, two] \dir -> do
     (code, _, err) <- printed <$> geWith (editor "rm $0") dir ["-e", "at a {vi " <> unpack v1 <> "}"]
     code `shouldBe` 1
@@ -4510,7 +4583,41 @@ spec_unreachedNodes = do
     changing dir \tx ->
       link tx (n 0) "my tags" (system "tags")
     listed <$> ge dir ["-e", "gc --tagged"] `shouldReturn` (0, cutOff <> indexed <> tagged, "")
+  it "leaves out what a long path reaches, and every node of the trees and of labels" $ inGraph \dir -> do
+    changing dir \tx -> do
+      link tx (n 1) "b" (n 11)
+      link tx (n 11) "c" (n 12)
+      (label, _) <- plainLabelFor tx (getStdRandom uniform) "a"
+      Store.insertEdge tx (Edge label descriptionLabelNID (n 13))
+      Store.setData tx (n 13) (inlineContent "what it means")
+      link tx (system "file-extensions") "jpg" (n 14)
+      Store.insertEdge tx (Edge (n 14) memberLabelNID (n 15))
+      link tx (system "https") "example.com" (n 16)
+      link tx (n 16) "page" (n 17)
+      for_ [11 .. 17] (Store.ensureNode tx . n)
+      -- deleted on another device, which saw neither type nor tag
+      for_ [5, 8] (Store.removeNodeTags tx . n)
+    let changes = withLogGraph "ge test" (pure ()) dir \g -> query g.database "SELECT count(*) FROM change" []
+    before <- changes
+    listed
+      <$> ge dir ["-e", "gc --tagged"]
+        `shouldReturn` ( 0,
+                         cutOff
+                           <> [ "2 nodes that only types, import URLs and the like lead to:",
+                                tshow (n 15),
+                                tshow (n 17),
+                                "1 node that only types, import URLs and the like lead to, deleted or merged but still in use:",
+                                tshow (n 8),
+                                "1 node that only tags, or tags and the like, lead to, deleted or merged but still in use:",
+                                tshow (n 5)
+                              ],
+                         ""
+                       )
+    -- it only lists them
+    changes `shouldReturn` before
   it "leaves out stubs" $ inGraph \dir -> do
+    -- mg leaves a deletion on the stub
+    changing dir \tx -> Store.setData tx (n 3) (inlineContent "data")
     (code, _, _) <- printed <$> ge dir ["-e", "mg @000000000002 @000000000003; rmnf @000000000009"]
     code `shouldBe` 0
     listed

@@ -107,7 +107,9 @@ import Testing
         let notices = try await device.store.notices().filter { $0.hasPrefix("upload blocked") }
         for change in [ofACopy, written] {
             let name = try id(change).hex
-            #expect(notices.contains { $0.contains(name) && $0.contains("Update") })
+            #expect(notices.contains {
+                $0.contains("\(name) isn't syncing: ") && $0.contains("Update the program")
+            })
         }
 
         try await device.leave(into: targetGraph)

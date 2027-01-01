@@ -1292,6 +1292,9 @@ extension LogStore {
         let notices = try await device.store.notices().filter { $0.hasPrefix("applied after update") }
         #expect(notices.count == 1)
         #expect(notices.first?.contains("this device") == true)
+        _ = try await device.store.dismissNotices()
+        _ = await device.engine.cycle(.now)
+        #expect(try await device.store.notices() == [])
     }
 
     /// A status that no reader would take: it isn't uploaded, and the user learns why.
@@ -1822,6 +1825,55 @@ extension LogStore {
         #expect(try await restored.store.nodes().count == 6)
         #expect(try await b.store.contents() == restored.store.contents())
         #expect(try await restored.store.notices() == [])
+    }
+
+    /// Two copies go on at once under one id. Both make the same edit at the same time, both
+    /// send what neither had sent, and one writes their status while the other is about to.
+    @Test func copiesThatGoOn() async throws {
+        let a = try await TestDevice(front, clock), b = try await TestDevice(front, clock)
+        try await a.addNode()
+        for device in [a, b] { _ = await device.engine.cycle(.now) }
+        try await a.addNode()
+        let copy = try await TestDevice(
+            front, clock, at: try a.copy(), change: { $0.deviceName = { "Copy" } })
+        let edge = LogEdge(
+            source: .origin, label: NodeID("000000000001")!, sink: NodeID("000000000002")!)
+        for device in [a, copy] { try await device.store.write { try $0.insertEdge(edge) } }
+        let edits = try await a.store.unsentIDs().union(copy.store.unsentIDs())
+        #expect(edits.count == 3)
+        // It can't take away what the other one added.
+        try await a.store.write { _ = try $0.removeEdge(edge) }
+
+        let id = try await a.store.deviceID()
+        let status = "\(testGraph.hex)/devices/v1/\(id.hex)"
+        let isFirst = Shared(true)
+        front.before { request, key in
+            guard request == .put, key == status,
+                isFirst.change({ let was = $0; $0 = false; return was })
+            else { return }
+            #expect(await copy.engine.cycle(.now).error == nil)
+        }
+        #expect(await a.engine.cycle(.now).error == nil)
+        #expect(!isFirst.value)
+        front.before(nil)
+
+        /// The name that the other device shows for both, after this one has written.
+        func name(after device: TestDevice) async throws -> String? {
+            try await device.addNode()
+            for device in [device, b] { #expect(await device.engine.cycle(.now).error == nil) }
+            return try await b.store.devices().first { $0.device == id }?.name
+        }
+        #expect(try await name(after: copy) == "Copy")
+        #expect(try await name(after: a) == "Mac")
+        for device in [copy, a, b] { #expect(await device.engine.cycle(.now).error == nil) }
+        for device in [a, copy, b] {
+            #expect(try await device.store.changeIDs().isSuperset(of: edits))
+            #expect(try await device.store.contents() == a.store.contents())
+            #expect(try await device.store.edges().contains(edge))
+            #expect(try await device.store.unsentIDs() == [])
+            #expect(try await device.store.notices() == [])
+        }
+        #expect(try await b.store.devices().count == 2)
     }
 
     // MARK: Many devices, at random

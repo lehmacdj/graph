@@ -237,8 +237,11 @@ spec_versions = do
   it "finds a content by any digits that only it begins with" do
     named [a, b] (VersionPrefix "3") `shouldBe` Right "^3fa2c1"
     named [a, b] (VersionPrefix "9B07") `shouldBe` Right "^9b07e2"
-    named [a, almostA] (VersionPrefix "3f") `shouldSatisfy` either (isInfixOf "(ambiguous-version)") (const False)
-    named [a, b] DeletedVersion `shouldSatisfy` either (isInfixOf "(no-such-version)") (const False)
+    let refusedListing parts = either (\e -> all (`isInfixOf` e) parts) (const False)
+    named [a, almostA] (VersionPrefix "3f")
+      `shouldSatisfy` refusedListing ["(ambiguous-version)", "^3fa2c111 ", "^3fa2c112 "]
+    for_ [DeletedVersion, VersionPrefix "4"] \name ->
+      named [a, b] name `shouldSatisfy` refusedListing ["(no-such-version)", "^3fa2c1 ", "^9b07e2 "]
   it "lists the contents in columns" $
     lines (tshow (conflictError now (smallNID 1) (map quoted [a, deleted, b, almostA {hash = Just "x"}])))
       `shouldBe` [ "the data of @000000000001 is in conflict between 4 versions (data-conflict):",

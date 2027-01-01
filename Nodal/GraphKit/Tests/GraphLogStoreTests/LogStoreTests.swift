@@ -1109,7 +1109,7 @@ import Testing
         #expect(try await store.count(
             "change WHERE state = 2 AND device IS NULL AND hlc_wall IS NULL") == 2)
         #expect(try await store.change(id(newer[0])) == newer[0])
-        #expect(try await store.notices().count == 1)
+        #expect(try await store.notices().map { $0.hasPrefix("upgrade needed: ") } == [true])
         // This program doesn't know more.
         #expect(await store.applyChangesThatWaitedForAnUpdate().devices == [])
         #expect(try await store.states() == [2, 2, 3])
@@ -1327,7 +1327,7 @@ import Testing
         #expect(try await store.clock() == HLC(wall: 1_760_000_000_000, counter: 1))
         #expect(try await store.change(id(invalid)) == invalid)
         #expect(try await store.count("tombstone") == 0)
-        #expect(try await store.notices().count == 2)
+        #expect(try await store.notices().map { $0.hasPrefix("invalid change: ") } == [true, true])
         try await store.expectRebuilds()
         // Nor does a tombstone come once it is there.
         try await store.receive(
