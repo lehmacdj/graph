@@ -710,7 +710,10 @@ gap = "The test checks deferral, not the displayed wording."
 section = "wants-and-pins"
 text = "A client asks the engine for it with a row in `blob_want`."
 ge = ["cli/src/DAL/Log/Wants.hs#waits until the engine has stored the blob"]
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#downloadsWhatIsWanted"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#downloadsWhatIsWanted",
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#dataThatReplacesAMissingFileIsAskedFor",
+]
 
 [[rule]]
 section = "wants-and-pins"
@@ -784,7 +787,8 @@ ge = [
   "cli/src/DAL/Log/Wants.hs#waits until the engine has stored the blob",
   "cli/src/DAL/Log/Wants.hs#gives up after a while, but leaves the want",
 ]
-gap = "Neither the initial check nor the default thirty seconds is isolated."
+app = ["Nodal/NodalTests/EmbeddedServiceTests.swift#saysWhatADownloadWaitsFor"]
+gap = "The initial check isn't isolated, and the tests have times shorter than thirty seconds."
 
 [[rule]]
 section = "wants-and-pins"
@@ -825,7 +829,8 @@ ge = ["cli/src/DAL/Log/Wants.hs#notices that the engine stops, and goes on with 
 section = "wants-and-pins"
 text = "The app waits 2 seconds instead, since its own engine may just be starting"
 ge = "-"
-gap = "No test looks at how long, or at the text."
+app = ["Nodal/NodalTests/EmbeddedServiceTests.swift#saysWhatADownloadWaitsFor"]
+gap = "The test has a shorter time. Nothing checks that it is 2 seconds."
 
 [[rule]]
 section = "wants-and-pins"
@@ -834,13 +839,20 @@ ge = [
   "cli/src/DAL/Log/Wants.hs#fails with what the engine recorded, and asks again",
   "cli/src/DAL/Log/Wants.hs#gives up after a while, but leaves the want",
 ]
+app = [
+  "Nodal/NodalTests/EmbeddedServiceTests.swift#saysWhatADownloadWaitsFor",
+  "Nodal/NodalTests/EmbeddedServiceTests.swift#aFailedDownloadNamesWhatTheAppHas",
+]
 
 [[rule]]
 section = "wants-and-pins"
 text = "Wanting is a write, so clients can't want blobs while `maintenance` is set."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#expectNoWrites"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#expectNoWrites",
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#aDownloadThatCannotBeAskedForSaysWhy",
+]
 ge = ["cli/src/DAL/Log/Wants.hs#wants nothing while the graph is maintained"]
-gap = "The app's test is only for joining, that of ge for rebuilding."
+gap = "In ge, only rebuilding is tried."
 
 [[rule]]
 section = "wants-and-pins"

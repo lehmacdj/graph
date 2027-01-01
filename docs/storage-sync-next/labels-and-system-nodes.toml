@@ -831,6 +831,7 @@ ge = [
 app = [
   "Nodal/NodalTests/LogGraphRepositoryTests.swift#aTagWhoseTextIsNotHere",
   "Nodal/NodalTests/EmbeddedServiceTests.swift#downloadsWhatTheUserLooksAt",
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#theTextsOfAllLabelsThatShowAreAskedFor",
 ]
 
 [[rule]]
@@ -839,6 +840,7 @@ text = "During maintenance, the program only notes that the text is missing."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says how many labels have a text that isn't on this device",
 ]
+app = ["Nodal/NodalTests/LogGraphRepositoryTests.swift#theTextsOfAllLabelsThatShowAreAskedFor"]
 
 [[rule]]
 section = "label-texts-on-a-device"

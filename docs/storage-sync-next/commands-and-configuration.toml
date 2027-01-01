@@ -130,7 +130,7 @@ formal = ["import/check.py#check_reading"]
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lists when nodes were last changed, and with --created when they were created",
 ]
-app = "-"
+app = ["Nodal/NodalTests/LogGraphRepositoryTests.swift#timesFollowTheNodes"]
 
 [[rule]]
 section = "what-ge-and-the-app-show"
@@ -528,6 +528,7 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#unreadableEntries",
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#replacesAnEntryThatCantBeRead",
+  "Nodal/NodalTests/GraphJoiningTests.swift#saysWhatAnUnreadableEntryHad",
 ]
 
 [[rule]]
@@ -612,8 +613,8 @@ text = '"Rejoin as a new device" is offered on a retired device too.'
 ge = "-"
 app = [
   "Nodal/NodalTests/SyncSettingsTests.swift#offersToRejoinWhereAnErrorNamesIt",
+  "Nodal/NodalTests/SyncSettingsTests.swift#doesNotRetireWhileTheBucketLacksChanges",
 ]
-gap = "The retired device is not tried."
 
 [[rule]]
 section = "settings-in-the-app"
@@ -622,8 +623,9 @@ ge = "-"
 app = [
   "Nodal/NodalTests/SyncSettingsTests.swift#explainsFirst",
   "Nodal/NodalTests/SyncSettingsTests.swift#mergesAndOpensAgain",
+  "Nodal/NodalTests/SyncSettingsTests.swift#rebuildsAGraphThatDamageKeepsFromOpening",
 ]
-gap = "Only the repair and the merge are tried."
+gap = "What the explanations say isn't checked."
 
 [[rule]]
 section = "settings-in-the-app"
@@ -642,6 +644,13 @@ app = [
   "Nodal/NodalTests/GraphJoiningTests.swift#storesOnlyAcceptedCredentials",
   "Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#keepsStoredCredentialsUntilTheBucketAcceptsOthers",
 ]
+
+[[rule]]
+section = "settings-in-the-app"
+text = "The graph's id can also be entered."
+ge = "-"
+app = ["Nodal/NodalTests/SyncSettingsTests.swift#takesACopiedGraphID"]
+gap = "The test has no field."
 
 [[rule]]
 section = "settings-in-the-app"
@@ -721,8 +730,10 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases",
   "Nodal/NodalTests/GraphSyncStatusTests.swift#noticesThatTheEngineStops",
+  "Nodal/NodalTests/GraphSyncStatusTests.swift#anEngineThatIsStartingIsNotMissing",
+  "Nodal/NodalTests/GraphSyncStatusTests.swift#anAppInTheBackgroundMissesNoEngine",
 ]
-gap = "The colour itself and the few seconds are not checked."
+gap = "The colour itself isn't checked, nor how long the few seconds are."
 
 [[rule]]
 section = "settings-in-the-app"

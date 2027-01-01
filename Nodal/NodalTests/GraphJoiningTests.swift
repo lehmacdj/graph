@@ -228,6 +228,24 @@ import Testing
         #expect(note?.hasSuffix("\n\nTurned it on") == true)
     }
 
+    /// The directory was configured before, in a way that this version can't read, and paused.
+    @Test func saysWhatAnUnreadableEntryHad() async throws {
+        let (store, code) = try await syncedGraph("one")
+        let context = context("here")
+        let directory = AppGraphs.url(named: "x", in: parent)
+        let file = context.configuration.url
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        let entry = ["directory": directory.path, "pausedSince": "2026-12-01T00:00:00Z"]
+        try JSONSerialization.data(withJSONObject: ["graphs": [entry]]).write(to: file)
+        let joining = GraphJoining(context: context) { nil }
+        joining.join(
+            FoundGraph(try await store.graphID(), at: remote), as: "x", in: parent, code: code)
+        await joining.task?.value
+        #expect(joining.problem == nil)
+        #expect(joining.joined?.note?.contains("(stop-lost)") == true)
+    }
+
     @Test func forgetsAProblemInAnotherStep() async throws {
         let joining = GraphJoining(context: context("here")) { nil }
         joining.look(in: remote, CredentialsEntry())
@@ -269,5 +287,14 @@ import Testing
         #expect(AppGraphs.list(in: parent) == [])
         _ = try await LogGraphRepository.createGraph(at: left, options: .app)
         #expect(AppGraphs.list(in: parent).map(\.lastPathComponent) == ["left"])
+    }
+
+    /// One whose name begins with a dot would be there, and in no list.
+    @Test func refusesANameThatNoListShows() throws {
+        #expect(throws: AppGraphs.InvalidName.self) {
+            try AppGraphs.validated(" .notes", in: parent)
+        }
+        #expect(try AppGraphs.validated(" my.notes ", in: parent)
+            == AppGraphs.url(named: "my.notes", in: parent))
     }
 }

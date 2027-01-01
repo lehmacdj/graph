@@ -750,7 +750,8 @@ gap = "Only the start of the message is checked in ge, and nothing in the app."
 section = "waiting-writers"
 text = "The app adds that it has to stay open, since the latest edits may otherwise be lost: nothing keeps an edit on disk that isn't written yet."
 ge = "-"
-gap = "No test reads this text."
+app = ["Nodal/NodalTests/LogGraphRepositoryTests.swift#notices"]
+gap = "The test sees how long the message shows, not what it says."
 
 [[rule]]
 section = "waiting-writers"

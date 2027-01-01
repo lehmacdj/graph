@@ -412,6 +412,11 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         notices.receive(.waitEnded(for: .largeChange))
         await settle { notices.wait == .otherChanges }
         #expect(notices.wait == .otherChanges)
+        // as long as one of several waits
+        notices.receive(.waits(for: .otherChanges))
+        notices.receive(.waitEnded(for: .otherChanges))
+        for _ in 0..<100 { await Task.yield() }
+        #expect(notices.wait == .otherChanges)
         notices.receive(.waitEnded(for: .otherChanges))
         notices.receive(.changeIsLarge)
         await settle { notices.hasLargeChange && notices.wait == nil }
@@ -533,6 +538,74 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
             vm.state.loaded?.favoriteLinks?.isEmpty != false
                 && vm.state.loaded?.links.contains { $0.destinationNid == b } == true
         }
+    }
+
+    /// Each link shows the time of its node, also while its row stays.
+    @MainActor @Test func timesFollowTheNodes() async throws {
+        try await insertEdge(from: a, to: b, via: "child")
+        let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)
+        let subscription = Task { await vm.subscribe() }
+        defer { subscription.cancel() }
+        func time() -> Date? { (vm.state.loaded?.links.first?.timestamp.loaded ?? nil) }
+        try await eventually("the child") { time() != nil }
+        let before = try #require(time())
+        try await Task.sleep(for: .milliseconds(10))
+        try await write("new", b)
+        try await eventually("the time of the edit") { time().map { $0 > before } == true }
+    }
+
+    /// The order that the user has chosen stays when the node changes.
+    @MainActor @Test func theChosenOrderStays() async throws {
+        for label in ["z", "a"] {
+            try await insertEdge(from: a, to: .random(), via: label)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)
+        let subscription = Task { await vm.subscribe() }
+        defer { subscription.cancel() }
+        func labels() -> [String]? { vm.state.loaded?.links.map(\.transition.text) }
+        try await eventually("the links") { labels() == ["a", "z"] }
+        vm.sortOrder = .timestampThenTransition(timestampOrder: .olderFirst)
+        #expect(labels() == ["z", "a"])
+        try await insertEdge(from: a, to: .random(), via: "b")
+        try await eventually("the new link") { labels()?.count == 3 }
+        #expect(labels() == ["z", "a", "b"])
+    }
+
+    /// Otherwise the data would look as if it only couldn't be read.
+    @MainActor @Test func anotherOrderHidesNoConflict() async throws {
+        let nameLabel = SystemNodes.all.first { $0.name == "name" }!.id
+        try await store.edit { [label = node(b), name = node(a)] in
+            try $0.insertEdge(from: label, .node(nameLabel), to: name)
+        }
+        for text in ["one", "two"] { try await write(text, a) }
+        for nid in [a, b] {
+            let vm = GraphRepositoryNodeVM(nid: nid, graphRepository: repository)
+            let subscription = Task { await vm.subscribe() }
+            defer { subscription.cancel() }
+            func conflicts() -> [DataConflict] {
+                guard let state = vm.state.loaded else { return [] }
+                return [state.conflict].compactMap(\.self) + state.nameConflicts
+            }
+            try await eventually("the conflict") { conflicts().count == 1 }
+            vm.sortOrder = vm.sortOrder.next
+            #expect(conflicts().map(\.node) == [a])
+        }
+    }
+
+    /// As when the user goes on to another node and comes back.
+    @MainActor @Test func aScreenThatComesBackFollowsItsNodeAgain() async throws {
+        let vm = GraphRepositoryNodeVM(nid: a, graphRepository: repository)
+        let first = Task { await vm.subscribe() }
+        try await eventually("the node") { vm.state.loaded != nil }
+        first.cancel()
+        await first.value
+        try await insertEdge(from: a, to: b, via: "child")
+        let second = Task { await vm.subscribe() }
+        defer { second.cancel() }
+        try await eventually("the child") { vm.state.loaded?.links.count == 1 }
+        try await insertEdge(from: a, to: b, via: "other")
+        try await eventually("the other link") { vm.state.loaded?.links.count == 2 }
     }
 
     /// Whatever ends the app, and on every other device, an action is there whole or not at all.
@@ -780,6 +853,45 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         #expect(shown.loaded == nil)
     }
 
+    /// Where the data is and what it is come separately, in any order.
+    private actor Updates: NodeUpdatesSource {
+        let places = AsyncThrowingStream.makeStream(of: DataAvailability.self)
+        let contents = AsyncThrowingStream.makeStream(of: DataUpdate.self)
+
+        func metadataUpdates(for nid: NID) -> sending NodeUpdates<Node<NoAugmentation>> {
+            let (values, continuation) = AsyncThrowingStream.makeStream(
+                of: Node<NoAugmentation>.self)
+            continuation.yield(Node(id: nid, outgoing: [:], incoming: [:]))
+            return NodeUpdates(keepAlive: nil, values: values)
+        }
+
+        func dataAvailabilityUpdates(for nid: NID) -> sending NodeUpdates<DataAvailability> {
+            NodeUpdates(keepAlive: nil, values: places.stream)
+        }
+
+        func dataUpdates(for nid: NID) -> sending NodeUpdates<DataUpdate> {
+            NodeUpdates(keepAlive: nil, values: contents.stream)
+        }
+    }
+
+    @Test func aNewPlaceIsNotShownWithTheOldContent() async throws {
+        let source = Updates()
+        let data = ["old", "new"].map {
+            DataWithURL(data: LocalData(Data($0.utf8)), url: URL(filePath: "/\($0)"))
+        }
+        let shown = DependencyTrackingUpdates(source: source) { [a] in
+            try $0.fetch(nid: a, dataNeed: .needDataEvenIfRemote).data
+        }.makeAsyncIterator()
+        source.places.continuation.yield(.availableLocally(data[0].url))
+        source.contents.continuation.yield(.content(data[0].data, url: data[0].url))
+        #expect(try await shown.next()?.loaded == data[0])
+        async let next = shown.next()
+        source.places.continuation.yield(.availableLocally(data[1].url))
+        try await Task.sleep(for: .milliseconds(200))
+        source.contents.continuation.yield(.content(data[1].data, url: data[1].url))
+        #expect(try await next?.loaded == data[1])
+    }
+
     /// The node's edges show, and the data once its file is back and the user retries.
     @MainActor @Test func theNodeShowsWithoutItsData() async throws {
         let data = Data(repeating: 1, count: 2_000)
@@ -810,6 +922,95 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
         try await eventually("the node without its data") {
             if case .unavailable? = vm.state.loaded?.data { true } else { false }
         }
+    }
+
+    /// As `SyncSetup` does, without a bucket.
+    private func beginToSync() async throws {
+        let key = GraphKeys(graph: try await store.graphID(), key: try .random())
+        _ = try await store.switchToSynced(
+            with: SyncRemote(endpoint: "https://e.example", bucket: "b", prefix: "p"), key: key.id)
+    }
+
+    /// The node gets other data that isn't here either, from another device.
+    @Test func dataThatReplacesAMissingFileIsAskedFor() async throws {
+        try await beginToSync()
+        let data = await Recorder(repository) { [a] in
+            try $0.fetch(nid: a, dataNeed: .needDataEvenIfRemote).data
+        }
+        for text in ["old", "new"] {
+            let hash = ContentHash(of: Data(text.utf8)), url = store.blobs.url(for: hash)
+            try await store.write { [node = node(a)] in
+                _ = try $0.setData(.content(hash: hash, size: 2_000, inline: nil), of: node)
+            }
+            _ = try await data.value("the \(text) data") { $0.url == url }
+            try await eventually("the \(text) file is asked for") {
+                try await store.want(for: hash)?.reasons == .client
+            }
+        }
+    }
+
+    /// Nothing can be asked for while the graph is rebuilt, and a tap that did nothing would leave
+    /// the user waiting.
+    @Test func aDownloadThatCannotBeAskedForSaysWhy() async throws {
+        let url = try await setBlob(Data(repeating: 1, count: 2_000))
+        try FileManager.default.removeItem(at: url)
+        try await beginToSync()
+        let repository = await LogGraphRepository(store: store, automaticDownloadLimit: 1)
+        let data = await Recorder(repository) { [a] in
+            try $0.fetch(nid: a, dataNeed: .needDataEvenIfRemote).data
+        }
+        _ = try await data.value("the offer") { if case .offered = $0 { true } else { false } }
+        try execute("INSERT INTO meta VALUES ('maintenance', 'rebuilding')")
+        await repository.retryData(of: a, at: url)
+        _ = try await data.value("the reason") {
+            if case .unavailable(_, let problem) = $0 {
+                problem.description.contains("(graph-in-maintenance: rebuilding)")
+            } else {
+                false
+            }
+        }
+    }
+
+    /// Those of edges in both directions, and those of the tags in a row, which reads no edges.
+    /// What couldn't be asked for is asked for later.
+    @MainActor @Test func theTextsOfAllLabelsThatShowAreAskedFor() async throws {
+        let texts = ["from", "to", "tag"].map { String(repeating: $0, count: 1_000) }
+        try await insertEdge(from: a, to: .random(), via: texts[0])
+        try await insertEdge(from: .random(), to: a, via: texts[1])
+        try await repository.addTag(texts[2], to: b)
+        let hashes = texts.map { ContentHash(of: Data($0.utf8)) }
+        for hash in hashes { try FileManager.default.removeItem(at: store.blobs.url(for: hash)) }
+        try await beginToSync()
+        func areAskedFor(_ hashes: [ContentHash]) async throws -> Bool {
+            for hash in hashes {
+                guard try await store.want(for: hash)?.reasons == .client else { return false }
+            }
+            return true
+        }
+        let again = await LogGraphRepository(
+            store: try LogStore(at: store.directory, options: options))
+        try execute("INSERT INTO meta VALUES ('maintenance', 'rebuilding')")
+        let edges = await Recorder(again) { [a] in
+            try $0.fetch(nid: a, dataNeed: .dataNotNeeded).withoutAugmentation()
+        }
+        _ = try await edges.value("the edges") { $0.outgoing.count == 1 && $0.incoming.count == 1 }
+        // until it was refused
+        try await Task.sleep(for: .milliseconds(200))
+        try execute("DELETE FROM meta WHERE key = 'maintenance'")
+        #expect(try await store.want(for: hashes[0]) == nil)
+        try await insertEdge(from: b, to: b, via: "any change")
+        try await eventually("the texts of the edges") {
+            try await areAskedFor([hashes[0], hashes[1]])
+        }
+
+        #expect(try await store.want(for: hashes[2]) == nil)
+        let row = GraphRepositoryTransitionVM(
+            graphRepository: again, sourceNid: a,
+            transition: NodeTransition(transition: "row", nid: b), timestamp: .loaded(nil),
+            configuredForSection: .other)
+        let subscription = Task { await row.subscribe() }
+        defer { subscription.cancel() }
+        try await eventually("the text of the tag") { try await areAskedFor([hashes[2]]) }
     }
 
     // MARK: Damage
@@ -919,6 +1120,32 @@ private func libraries(of header: UnsafePointer<mach_header>) -> [String] {
             await subscription.value
         }
         #expect(images[0] === images[1])
+    }
+
+    /// What another device changes shows in the row, and what is copied there is its node's data.
+    @MainActor @Test func aRowFollowsTheDataOfItsNode() async throws {
+        let pictures = [40, 50].map { side in
+            UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).pngData {
+                $0.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            }
+        }
+        let row = row(to: a)
+        let subscription = Task { await row.subscribe() }
+        defer { subscription.cancel() }
+        var image: UIImage? {
+            if case .loaded(.thumbnail(.loaded(let image))) = row.thumbnail { image } else { nil }
+        }
+        var last: UIImage?
+        for picture in pictures {
+            _ = try await setBlob(picture)
+            try await eventually("the image") { image != nil && image !== last }
+            last = image
+            #expect(row.hasData)
+            #expect(try Data(contentsOf: await row.dataFile()) == picture)
+        }
+        try await store.edit { [node = node(a)] in try $0.setData(.deleted, of: node) }
+        try await eventually("no image") { row.thumbnail.loaded == .noThumbnail }
+        #expect(!row.hasData)
     }
 
     /// The store was open already when the removal began. Other maintenance only keeps from writing.

@@ -76,8 +76,8 @@ import UIKit
         try await eventually("the error") { status.revision == 3 }
     }
 
-    /// An engine that stops writes nothing.
-    @Test func noticesThatTheEngineStops() async throws {
+    /// A graph that syncs, without an engine.
+    private func configure() async throws {
         let remote = RemoteOptions(endpoint: "file:///b", bucket: "b", prefix: "p")
         _ = try await SyncSetup(remote: remote.remote, keys: InMemoryGraphKeyStore())
             .add(store, to: InMemoryObjectStore())
@@ -86,6 +86,11 @@ import UIKit
             $0.set(GraphConfiguration(
                 directory: store.directory.path, ConfiguredGraph(graph, remote: remote)))
         }
+    }
+
+    /// An engine that stops writes nothing.
+    @Test func noticesThatTheEngineStops() async throws {
+        try await configure()
         var engine: EngineLock? = try await .acquire(graph: store.directory)
         let status = GraphSyncStatus(
             store: store, context: context, patience: .milliseconds(50))
@@ -96,6 +101,34 @@ import UIKit
         try await eventually("it stopped") { status.state?.isRunning == false }
         #expect(status.state?.problems(of: store.directory, advice: .app).map(\.code)
             == ["sync-service-not-running"])
+    }
+
+    /// As when the app was just opened.
+    @Test func anEngineThatIsStartingIsNotMissing() async throws {
+        try await configure()
+        let status = GraphSyncStatus(store: store, context: context, patience: .seconds(3))
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(status.state == nil)
+        let engine = try await EngineLock.acquire(graph: store.directory)
+        try await eventually("the first state") { status.state != nil }
+        #expect(status.state?.isRunning == true)
+        withExtendedLifetime(engine) {}
+    }
+
+    /// iOS lets no engine run then. The app would come back with a warning that is over at once.
+    @Test func anAppInTheBackgroundMissesNoEngine() async throws {
+        try await configure()
+        var engine: EngineLock? = try await .acquire(graph: store.directory)
+        let status = GraphSyncStatus(
+            store: store, context: context, patience: .milliseconds(50))
+        try await eventually("it runs") { status.state?.isRunning == true }
+        status.isInBackground = true
+        withExtendedLifetime(engine) {}
+        engine = nil
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(status.state?.isRunning == true)
+        status.isInBackground = false
+        try await eventually("it is missing") { status.state?.isRunning == false }
     }
 
     /// An engine that starts writes nothing if it gets no further than the one before.
@@ -195,5 +228,9 @@ import UIKit
         try await store.setLastErrors(["something"])
         try await eventually("the problem") { status.problem?.contains("(unusable-file)") == true }
         #expect(status.state?.lastError == nil)
+        try FileManager.default.removeItem(at: configuration.url)
+        DarwinNotification.post(ConfigurationFile.changedNotification)
+        try await eventually("no problem") { status.problem == nil }
+        #expect(status.state?.lastError == "something")
     }
 }

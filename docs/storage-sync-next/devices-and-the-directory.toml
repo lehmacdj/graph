@@ -612,13 +612,15 @@ gap = "It depends on what Apple grants. No test runs with the entitlement."
 section = "device-names"
 text = "Otherwise the user sets a name on the sync page, which defaults to the model (`UIDevice.current.model`: \"iPhone\" or \"iPad\")."
 ge = "-"
-gap = "No test opens the field for the name."
+app = ["Nodal/NodalTests/EmbeddedServiceTests.swift#theChosenNameOfThisDevice"]
+gap = "Neither the field nor the default is looked at."
 
 [[rule]]
 section = "device-names"
 text = "It is kept in the app's defaults, one per device and not per graph."
 ge = "-"
-gap = "No test opens the field for the name."
+app = ["Nodal/NodalTests/EmbeddedServiceTests.swift#theChosenNameOfThisDevice"]
+gap = "The test reads the name again, and not where it is kept."
 
 [[rule]]
 section = "device-names"

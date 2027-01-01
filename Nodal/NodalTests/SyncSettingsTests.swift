@@ -15,6 +15,7 @@ import LocalAuthentication
 @testable import Nodal
 import SwiftUI
 import SyncService
+import Synchronization
 import Testing
 
 /// A bucket that lists its objects only once its gate is open, also for a request that was cancelled.
@@ -170,6 +171,71 @@ struct SlowBucket: ObjectStore {
         await look.value
         #expect(settings.lookProblem == nil && !settings.isLooking)
         withExtendedLifetime(lock) {}
+    }
+
+    /// The app can be in the background while a merge ends.
+    @Test func goesOnWithTheGraphThatWasOpenedAgain() async throws {
+        let store = try await graph("g")
+        let settings = await settings(store)
+        settings.configure(remote)
+        #expect(try await end(settings) == .done)
+        settings.status.isInBackground = true
+        let id = try await store.graphID()
+        try context.configuration.change { [remote] in
+            $0.set(GraphConfiguration(
+                directory: store.directory.path,
+                ConfiguredGraph(id, remote: remote, pausedSince: .now)))
+        }
+        settings.use(try LogStore(at: store.directory, options: .app))
+        #expect(settings.status.isInBackground)
+        try await eventually("what is stored now") { settings.details.loaded?.isStopped == true }
+    }
+
+    /// Holds up the first reading of a graph's settings until `goOn`.
+    private final class SlowCredentials: CredentialStore {
+        let (reads, read) = AsyncStream.makeStream(of: Void.self)
+        private let gate = DispatchSemaphore(value: 0)
+        private let isFirst = Mutex(true)
+
+        func goOn() { gate.signal() }
+        func accessKeyID(for bucket: BucketID) throws -> String? {
+            let isHeldUp = isFirst.withLock { isFirst in
+                defer { isFirst = false }
+                return isFirst
+            }
+            if isHeldUp {
+                read.yield()
+                gate.wait()
+            }
+            return nil
+        }
+        func load(for bucket: BucketID) throws -> S3Credentials? { nil }
+        func save(_ credentials: S3Credentials, for bucket: BucketID) throws {}
+        func buckets() throws -> [BucketID] { [] }
+    }
+
+    /// What was read before the change doesn't stay on the screen.
+    @Test func readsAgainWhatChangesMeanwhile() async throws {
+        let far = RemoteOptions(endpoint: "https://localhost:1", bucket: "b", prefix: "p")
+        let store = try await graph("g"), id = try await store.graphID(), slow = SlowCredentials()
+        var context = context
+        context.credentials = slow
+        func configure(pausedSince: Date?) throws {
+            try context.configuration.change {
+                $0.set(GraphConfiguration(
+                    directory: store.directory.path,
+                    ConfiguredGraph(id, remote: far, pausedSince: pausedSince)))
+            }
+        }
+        try configure(pausedSince: nil)
+        let settings = SyncSettings(store: store, context: context, onNewGraph: { _ in })
+        let reading = settings.load()
+        for await _ in slow.reads { break }
+        try configure(pausedSince: .now)
+        settings.load()
+        slow.goOn()
+        await reading.value
+        #expect(settings.details.loaded?.isStopped == true)
     }
 
     /// Another window that comes to the front is none of its business.
@@ -343,6 +409,15 @@ struct SlowBucket: ObjectStore {
                 + "holds, maybe as the only one. “Repair the bucket” in the sync settings sends what the "
                 + "bucket lacks. With “Retire without sending” it is retired without that (changes-missing)")
             #expect(try await !store.syncState().isRetired)
+            #expect(!settings.offersRejoining)
+
+            settings.retireThisDevice()
+            let forced = try #require(settings.action)
+            forced.start(
+                try #require(forced.choices.first { $0.label == "Retire without sending" }))
+            #expect(try await end(settings) == .done, "\(forced.lines)")
+            #expect(try await store.syncState().isRetired)
+            #expect(settings.offersRejoining)
         }
     }
 
@@ -500,6 +575,30 @@ struct SlowBucket: ObjectStore {
         #expect(try await end(settings) == .done)
     }
 
+    /// Nobody waits for it any more, so nobody would answer.
+    @Test func asksNothingAfterItWasStopped() async throws {
+        let store = try await graph("g"), remote = remote
+        try context.configuration.change {
+            $0.set(GraphConfiguration(
+                directory: store.directory.path, ConfiguredGraph(.random(), remote: remote)))
+        }
+        func action() async -> SyncAction {
+            SyncAction("Enable sync", in: await settings(store), choices: [
+                .init(label: "") { try await $0.add(remote) },
+            ])
+        }
+        let asking = await action()
+        asking.start(asking.choices[0])
+        try await eventually("the question") {
+            if case .asking = asking.phase { true } else { false }
+        }
+        asking.reply(false)
+        let stopped = await action()
+        stopped.start(stopped.choices[0])
+        stopped.stop()
+        try await eventually("the end") { stopped.phase == .declined }
+    }
+
     @Test func saysThatItWaitsForTheConfiguration() async throws {
         let settings = await settings(try await graph("g"))
         settings.configure(remote)
@@ -528,6 +627,11 @@ struct SlowBucket: ObjectStore {
         let sessions = GraphSessions()
         let first = try await sessions.repository(for: store.directory)
         #expect(try await sessions.repository(for: store.directory) === first)
+        // two windows at once
+        let others = GraphSessions()
+        async let one = others.repository(for: store.directory)
+        async let two = others.repository(for: store.directory)
+        #expect(try await one === two)
         let opening = sessions.opening(of: store.directory)
         sessions.reopen(store.directory)
         #expect(sessions.opening(of: store.directory) != opening)
@@ -631,6 +735,10 @@ struct SlowBucket: ObjectStore {
         settings.configure(bucket)
         #expect(try await end(settings) == .done)
         #expect(settings.details.loaded?.accessKeyID == "me")
+        // what was entered is in them
+        #expect(settings.action?.choices.isEmpty == true)
+        settings.save(CredentialsEntry(accessKeyID: "another", secret: "hush"), for: bucket)
+        try await eventually("the new id") { settings.details.loaded?.accessKeyID == "another" }
         var shown = ""
         dump(settings.details, to: &shown)
         dump(settings.action?.lines, to: &shown)
@@ -746,10 +854,16 @@ struct SlowBucket: ObjectStore {
         }
         var context = context
         context.credentials = Store()
-        let settings = SyncSettings(store: try await graph("g"), context: context)
-        #expect(throws: Locked.self) {
-            try settings.accessKeyID(for: RemoteOptions(endpoint: "https://e", bucket: "b", prefix: ""))
+        let store = try await graph("g"), id = try await store.graphID()
+        let remote = RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "")
+        try context.configuration.change {
+            $0.set(GraphConfiguration(
+                directory: store.directory.path, ConfiguredGraph(id, remote: remote)))
         }
+        let settings = SyncSettings(store: store, context: context)
+        #expect(throws: Locked.self) { try settings.accessKeyID(for: remote) }
+        await settings.load().value
+        #expect(settings.details.loaded?.credentialsProblem?.contains("Locked") == true)
     }
 
     @Test func showsTheKeyCodeOnlyToTheOwner() async {
@@ -1049,5 +1163,11 @@ struct SlowBucket: ObjectStore {
     @Test func cleansWhatIsEntered() {
         let cleaned = RemoteOptions(endpoint: " https://e\n", bucket: "b ", prefix: "/a/b/", region: " ").cleaned
         #expect(cleaned == RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "a/b", region: "auto"))
+    }
+
+    @Test func takesACopiedGraphID() throws {
+        let id = GraphID.random()
+        #expect(try GraphID(entered: " \(id.hex)\n") == id)
+        #expect(throws: GraphID.Invalid.self) { try GraphID(entered: String(id.hex.dropLast())) }
     }
 }

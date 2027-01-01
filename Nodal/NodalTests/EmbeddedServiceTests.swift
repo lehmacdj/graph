@@ -8,7 +8,7 @@
 import Foundation
 import GraphEncryption
 import GraphLog
-import GraphLogStore
+@testable import GraphLogStore
 import GraphStore
 import GraphSync
 @testable import Nodal
@@ -272,6 +272,78 @@ import Testing
         #expect(restricted.contains("Screen Time") && !restricted.contains("turn on"))
     }
 
+    /// A field that was emptied goes back to the name that iOS says.
+    @Test func theChosenNameOfThisDevice() {
+        let before = DeviceName.chosen
+        defer { DeviceName.chosen = before }
+        DeviceName.chosen = " Phone of a test\n"
+        #expect(DeviceName.chosen == "Phone of a test")
+        DeviceName.chosen = " "
+        #expect(DeviceName.chosen == nil)
+    }
+
+    /// A graph that syncs, the hash of a file that it lacks, and how the download of that stands.
+    /// Each time is short.
+    private func missingFile(
+        recoveries: [RecoveryMark] = []
+    ) async throws -> (LogStore, ContentHash, AsyncStream<DataDownload>) {
+        let (_, file, directory) = service("only")
+        let store = try await LogGraphRepository.createGraph(at: directory, options: .app)
+        _ = try await SyncSetup(remote: remote.remote, keys: keys)
+            .add(store, to: try remote.objectStore { throw CancellationError() })
+        let graph = try await store.graphID()
+        try file.change { [remote] in
+            $0.set(GraphConfiguration(
+                directory: directory.path,
+                ConfiguredGraph(graph, remote: remote, recoveries: recoveries)))
+        }
+        let content = try store.content(Data(repeating: 1, count: 3_000))
+        try await store.edit { _ = try $0.setData(content, of: $0.createNode()) }
+        let hash = try #require(content.hash)
+        // as after all files were kept and this one was there
+        try await store.keepAllFiles(true)
+        _ = try await store.pinArrivals(since: PinnedFiles())
+        try FileManager.default.removeItem(at: store.blobs.url(for: hash))
+        let downloads = DataDownloads(
+            store: store, configuration: file, patience: .milliseconds(500),
+            handOver: .milliseconds(100))
+        return (store, hash, downloads.follow(hash))
+    }
+
+    /// The engine is only its lock here, so that the file comes when the test says so.
+    @Test(.timeLimit(.minutes(1))) func saysWhatADownloadWaitsFor() async throws {
+        let (store, hash, states) = try await missingFile()
+        var engine: EngineLock? = try await .acquire(graph: store.directory)
+        var problems: [String] = []
+        for await state in states {
+            switch state {
+            case .coming: continue
+            case .arrived: problems.append("arrived")
+            case .failed(let problem):
+                #expect(problem.kind == .waits)
+                problems.append(String(problem.description.split(separator: " ").last ?? ""))
+                if engine != nil {
+                    engine = nil
+                } else {
+                    // the file stays pinned
+                    try await store.fulfil([hash])
+                }
+            }
+        }
+        #expect(problems == ["(blob-download-timeout)", "(sync-service-not-running)", "arrived"])
+    }
+
+    /// No engine may sync the graph then, so that one is missing isn't the reason.
+    @Test(.timeLimit(.minutes(1))) func aDownloadDuringARecovery() async throws {
+        let (_, _, states) = try await missingFile(recoveries: [RecoveryMark(.rebuild)])
+        for await state in states {
+            guard case .failed(let problem) = state else { continue }
+            #expect(problem.kind == .notSyncing)
+            #expect(problem.description.hasSuffix("(recovery-unfinished)"), "\(problem)")
+            break
+        }
+    }
+
     /// Of a graph that only this device has, no file can come.
     @Test(.timeLimit(.minutes(1))) func localGraphHasNothingToDownload() async throws {
         let (_, file, graph) = service("only")
@@ -292,7 +364,7 @@ import Testing
         _ = try await SyncSetup(remote: remote.remote, keys: keys)
             .add(store, to: try remote.objectStore { throw CancellationError() })
         let hash = try #require(try store.content(Data(repeating: 1, count: 3_000)).hash)
-        var isRecorded = false
+        var isRecorded = false, isOffline = false
         for await state in DataDownloads(store: store, configuration: file).follow(hash) {
             guard case .failed(let problem) = state else { continue }
             if !isRecorded {
@@ -302,12 +374,18 @@ import Testing
                 isRecorded = true
                 continue
             }
+            if isOffline {
+                #expect(problem.kind == .waits, "\(problem)")
+                break
+            }
+            #expect(problem.kind == .broken)
             #expect(problem.description
                 == "The data can't be downloaded now. The stored copy, o, can't be used: it is "
                 + "too short. If the file still opens on another device, delete the object in the bucket, "
                 + "then run “Repair the bucket” in the sync settings on that device. Otherwise delete "
                 + "nothing (blob-damaged)")
-            break
+            isOffline = true
+            try await store.recordFailure(of: hash, "No connection (NSURLErrorDomain -1009)")
         }
     }
 }

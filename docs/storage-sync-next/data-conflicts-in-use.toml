@@ -38,6 +38,7 @@ ge = [
 app = [
   "Nodal/NodalTests/LogGraphRepositoryTests.swift#dataInConflict",
   "Nodal/NodalTests/LogGraphRepositoryTests.swift#keepingAllVersions",
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#anotherOrderHidesNoConflict",
 ]
 
 [[rule]]

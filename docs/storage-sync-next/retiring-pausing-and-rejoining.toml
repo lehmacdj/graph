@@ -243,8 +243,10 @@ ge = "-"
 [[rule]]
 section = "retiring-this-device"
 text = "`ge sync retire <dir>` without a device, or \"Retire this device\" on the sync page, takes the device out of the graph for good."
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#retiresThisDevice"]
-gap = "The sync page action is unchecked."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#retiresThisDevice",
+  "Nodal/NodalTests/SyncSettingsTests.swift#doesNotRetireWhileTheBucketLacksChanges",
+]
 
 [[rule]]
 section = "retiring-this-device"
@@ -493,8 +495,11 @@ app = "-"
 [[rule]]
 section = "rejoining"
 text = "A retired device rejoins only when the user asks: `ge sync rejoin <dir>`, or \"Rejoin as a new device\" on its sync page."
-app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#retireAndRejoin"]
-gap = "The sync page action is unchecked."
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#retireAndRejoin",
+  "Nodal/NodalTests/SyncSettingsTests.swift#doesNotRetireWhileTheBucketLacksChanges",
+]
+gap = "The test of the app sees that the sync page offers it, and does not rejoin."
 
 [[rule]]
 section = "rejoining"
