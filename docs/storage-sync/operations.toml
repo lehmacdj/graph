@@ -552,7 +552,8 @@ formal = [
   "operations.json#add-edge",
 ]
 app = ["formalization/stores/compare.py#receive_run"]
-gap = "The generated writes check the supplied flag, not which commands request it."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#flags no change of a command as an import of node files, such as one of mg or :import"]
+gap = "Of the commands, :import, mk, mg and split are tried."
 
 [[rule]]
 section = "the-operation-map"
@@ -675,9 +676,10 @@ text = "Only the import of node files sets it."
 ge = [
   "formalization/import/result.py#read",
   "cli/src/Graph/Import/NodeFilesSpec.hs#carries over nodes, edges, data, times, types and URLs",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#flags no change of a command as an import of node files, such as one of mg or :import",
 ]
 app = "-"
-gap = "Node times expose missing import treatment, but other commands could set the flag."
+gap = "Of the commands, :import, mk, mg and split are tried."
 
 [[rule]]
 section = "the-import-flag"
@@ -1012,9 +1014,11 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#preparingSeg
 [[rule]]
 section = "set-data"
 text = "uploads the blob first, whatever its size"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#otherChangesGoOn"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#otherChangesGoOn",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#shortFilesComeFirstToo",
+]
 ge = "-"
-gap = "The upload order is exercised with a large value only."
 
 [[rule]]
 section = "set-data"
@@ -1030,9 +1034,9 @@ section = "set-data"
 text = "copies by hash: `mg`, `sd p`, `swd p` and `split` take the content from the source's `data.inline` column"
 ge = [
   "cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#copies and swaps data without reading blobs",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#copies data whose file isn't on this device, and short data inline",
 ]
 app = "-"
-gap = "`split` is unchecked."
 
 [[rule]]
 section = "set-data"
