@@ -540,6 +540,78 @@ extension LogStore {
         #expect(try await b.store.notices() == [])
     }
 
+    /// The report counts what somebody misses now, and `missingFiles` has the others too.
+    @Test func missingFilesOfReplacedVersions() async throws {
+        let device = try await device()
+        try await device.addNode()
+        let node = try #require(try await device.store.nodes().first { $0 != .origin })
+        let replaced = try await addFile(device, 1, of: node)
+        let current = try await addFile(device, 2, of: node)
+        _ = try await device.engine.completeCycle()
+        for hash in [replaced, current] {
+            try await bucket.delete(blobKey(hash))
+            try FileManager.default.removeItem(at: file(hash, of: device))
+        }
+        #expect(try await repair(device).missingFiles == 1)
+        #expect(try await device.store.missingFiles() == [replaced, current])
+    }
+
+    /// Whoever reads a segment looks for its files. The bucket loses one after the repair has
+    /// uploaded it, and refuses the segment.
+    @Test func filesBeforeTheirSegments() async throws {
+        let device = try await device()
+        let hashes = [try await addFile(device, 1), try await addFile(device, 2)]
+        _ = try await device.engine.completeCycle()
+        try await empty(bucket)
+        let files = hashes.map(blobKey), lacking = Shared<[Int]>([])
+        front.before { [bucket] request, key in
+            guard request == .put, key.contains("/ops/v1/") else { return }
+            let objects = await bucket.keys
+            let isFirst = lacking.change {
+                $0.append(files.count { !objects.contains($0) })
+                return $0.count == 1
+            }
+            guard isFirst else { return }
+            try await bucket.delete(files[0])
+            throw UploaderTests.tooLarge
+        }
+        try await repair(device)
+        try await settle([device])
+        front.before(nil)
+        #expect(lacking.value.count > 1)
+        #expect(lacking.value.allSatisfy { $0 == 0 })
+        try await expectWhole([device])
+    }
+
+    /// Neither device nor bucket loses a file that no node has any more, and small data is in no
+    /// file (blobs.md, Collection and eviction).
+    @Test func keepsWhatNoNodeHas() async throws {
+        let a = try await device(), b = try await device()
+        for _ in 0..<2 { try await a.addNode() }
+        let nodes = Array(try await a.store.nodes().filter { $0 != .origin })
+        let hashes = [
+            try await addFile(a, 1, of: nodes[0]), try await addFile(a, 2, of: nodes[0]),
+            try await addFile(a, 3, of: nodes[1]),
+        ]
+        try await a.store.write { try $0.setData(.inline(Data("small".utf8)), of: $0.createNode()) }
+        try await b.store.keepAllFiles(true)
+        try await settle([a, b])
+        #expect(try await b.engine.serveWants() == nil)
+        try await b.store.write { _ = try $0.deleteNode(nodes[1]) }
+        try await settle([a, b])
+        for device in [a, b] {
+            try await repair(device)
+            #expect(try await device.engine.serveWants() == nil)
+        }
+        try await settle([a, b])
+        for device in [a, b] {
+            #expect(try await !device.store.nodes().contains(nodes[1]))
+            #expect(hashes.allSatisfy(device.store.blobs.contains))
+        }
+        let files = await bucket.keys.filter { $0.contains("/blobs/") }
+        #expect(Set(files) == Set(hashes.map(blobKey)))
+    }
+
     /// A file is lost after the engine had found it in the bucket.
     @Test func fileThatWasThere() async throws {
         let device = try await device()
@@ -868,6 +940,37 @@ extension LogStore {
         #expect(try await repair(updated).waiting == 0)
         #expect(try await !updated.store.notices().contains { $0.contains("(repair-again)") })
         #expect(await bucket.object(blobKey(hash)) != nil)
+    }
+
+    /// Nobody is asked for another repair before it can tell the files of every change.
+    @Test func someChangesStillWait() async throws {
+        let device = try await device()
+        try await addFile(device, 1)
+        let newer = UnreadableChangesTests().change(testDevice(7), [0: .unsigned(2)])
+        let segment = LogSegment.encode(
+            graph: testGraph, device: testDevice(7), positions: 1...1, operations: [newer])
+        #expect(try await device.store.receive(
+            segment: ByteSource(segment), of: testDevice(7), positions: 1...1,
+            tag: TagPrefix(uncheckedBytes: Data(count: 16))) == .valid)
+        _ = try await device.engine.completeCycle()
+        try await device.store.run(
+            """
+            UPDATE change SET state = 2; DELETE FROM node; DELETE FROM node_time;
+            DELETE FROM data;
+            """)
+        #expect(try await repair(device).waiting == 2)
+
+        // An update knows one of the two, and a later one both.
+        let updated = try await self.device(at: try device.copy())
+        _ = try await updated.engine.completeCycle()
+        #expect(try await updated.store.count("change WHERE state = 2") == 1)
+        #expect(try await !updated.store.notices().contains { $0.contains("(repair-again)") })
+        #expect(try await updated.store.count("sync_state WHERE key = 'repair_unread'") == 1)
+        try await updated.store.run("UPDATE change SET state = 3 WHERE state = 2")
+        let last = try await self.device(at: try updated.copy())
+        _ = try await last.engine.completeCycle()
+        #expect(try await last.store.notices().contains { $0.contains("(repair-again)") })
+        #expect(try await last.store.count("sync_state WHERE key = 'repair_unread'") == 0)
     }
 
     /// The report says so from the end of the first stage on, also of a change that comes later.

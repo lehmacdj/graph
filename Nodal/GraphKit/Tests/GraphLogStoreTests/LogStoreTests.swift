@@ -1411,6 +1411,30 @@ import Testing
         try await b.expectRebuilds()
     }
 
+    /// A change is large from one byte above the item cap on, for who writes it and for who
+    /// receives it.
+    @Test func changesAtTheItemCap() async throws {
+        let data = DataContent.inline(Data(count: 400))
+        let probe = try scratch.store("probe")
+        try await probe.write { try $0.setData(data, of: node(1)) }
+        let length = try #require(try await probe.ownChanges().first).count
+        for cap in [length - 1, length, length + 1] {
+            let a = try scratch.store("a\(cap)", itemCap: cap)
+            let b = try scratch.store("b\(cap)", mode: .synced, itemCap: cap)
+            try await a.write { try $0.setData(data, of: node(1)) }
+            try await b.receiveAll(from: a)
+            let isLarge = cap < length
+            for store in [a, b] {
+                #expect(try await store.count("change WHERE length = \(length)") == 1)
+                #expect(try await store.count("change WHERE bytes IS NULL") == (isLarge ? 1 : 0))
+                #expect(try await (store.count("change_part") > 0) == isLarge)
+            }
+            #expect(try await b.state() == a.state())
+            try await a.expectRebuilds()
+            try await b.expectRebuilds()
+        }
+    }
+
     /// A program may divide a change into rows as it likes.
     @Test func rowsOfAnySize() async throws {
         let store = try scratch.store("g")

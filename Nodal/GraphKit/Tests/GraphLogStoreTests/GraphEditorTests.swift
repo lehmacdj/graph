@@ -257,6 +257,20 @@ import Testing
         #expect(try store.blobs.read(hash) == Data(text.utf8))
     }
 
+    /// The check at the start of an edit wouldn't see it.
+    @Test func directoryMovedAwayDuringTheEdit() async throws {
+        let (old, away) = (store.directory, scratch.root.appending(path: "away"))
+        await #expect {
+            try await store.edit {
+                try $0.write("a", to: node(1))
+                try FileManager.default.moveItem(at: old, to: away)
+            }
+        } throws: { "\($0)".contains("(graph-moved)") }
+        try FileManager.default.moveItem(at: away, to: old)
+        #expect(try await store.view(of: node(1)).versions.isEmpty)
+        try await store.edit { try $0.write("a", to: node(1)) }
+    }
+
     @Test func labelsAndTypedNodesGetNoType() async throws {
         let own = SystemNodes.hierarchyLabels["tags"]!
         try await store.edit { graph in

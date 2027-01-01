@@ -796,6 +796,21 @@ import VectorBytes
             == (partsHere == 0 ? Array(Self.wholeParts.prefix(2)) : goingOn) + goingOn)
     }
 
+    /// All of the content is right, and only the last chunk, which has none of it, is wrong.
+    @Test func wrongPaddingOfALargeObject() async throws {
+        let store = try makeStore()
+        let hash = try await pin([Self.large], in: store)[0]
+        let object = try sealWithoutCheck(
+            Self.large, as: .blob(testKeys().blobTag(hash)), keys: testKeys(), lastByte: 1)
+        #expect(object.count == Self.sealedLarge)
+        try await bucket.put(key(hash), .data(object))
+        #expect(try await transfers(store, bucket).serveWants() != nil)
+        let error = try #require(try await store.want(for: hash)?.error)
+        #expect(error.contains(JunkObject.paddingNotZero.reason), "\(error)")
+        #expect(!store.blobs.contains(hash))
+        #expect(temporaryFiles(of: store) == [])
+    }
+
     /// What is here goes on in the new envelope, whenever the object is replaced.
     @Test(arguments: [false, true], [false, true])
     func replacedMeanwhile(isOfClient: Bool, afterTheSize: Bool) async throws {
@@ -1849,6 +1864,51 @@ import VectorBytes
         #expect(try await store.want(for: hash)?.error != nil)
     }
 
+    /// A power loss could take the name of a file that the database calls here.
+    @Test func flushesTheNameOfADownload() async throws {
+        let store = try makeStore()
+        let hash = try await upload(Data(repeating: 1, count: 2_000))
+        let folder = store.blobs.url(for: hash).deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try await store.want(hash)
+        let transfers = transfers(store, bucket)
+        // Files can be made in it, and it can't be opened for a flush.
+        #expect(chmod(folder.path, 0o300) == 0)
+        defer { chmod(folder.path, 0o755) }
+        #expect(try await transfers.serveWants() != nil)
+        #expect(await bucket.requestCounts[.get] == 1)
+        #expect(try await store.want(for: hash)?.error != nil)
+        #expect(chmod(folder.path, 0o755) == 0)
+        try await store.want(hash)
+        #expect(try await transfers.serveWants() == nil)
+        #expect(try await store.want(for: hash) == nil)
+    }
+
+    /// Another graph has taken the place of this one. A file that comes is in that one then, so
+    /// this one must go on wanting it.
+    @Test func graphMovedBeforeADownload() async throws {
+        let store = try makeStore(), other = try makeStore().directory
+        let content = Data(repeating: 1, count: 2_000)
+        let hash = try await upload(content)
+        try await store.want(hash)
+        let place = store.directory, away = temporaryGraphDirectory("away")
+        try FileManager.default.createDirectory(
+            at: away.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.moveItem(at: place, to: away)
+        try FileManager.default.moveItem(at: other, to: place)
+        await #expect {
+            try await transfers(store, bucket).serveWants()
+        } throws: { "\($0)".contains("(graph-moved)") }
+        #expect(store.blobs.contains(hash))
+        #expect(try await store.want(for: hash)?.reasons == .client)
+
+        try FileManager.default.moveItem(at: place, to: other)
+        try FileManager.default.moveItem(at: away, to: place)
+        #expect(!store.blobs.contains(hash))
+        #expect(try await transfers(store, bucket).serveWants() == nil)
+        #expect(try store.blobs.read(hash) == content)
+    }
+
     /// Pinning all files sets `present_at` for a file that is here only once its name is
     /// durable, and once the folder can be opened again it ends up present without a download.
     @Test(arguments: [false, true])
@@ -1866,6 +1926,8 @@ import VectorBytes
         defer { chmod(path, 0o755) }
         _ = try await store.pinArrivals(since: PinnedFiles())
         #expect(try await store.wants().map(\.hash) == [hash])
+        // Such a file waits for Wi-Fi, unless a client wants it too.
+        #expect(try await store.want(for: hash)?.reasons == .pinnedByAll)
         #expect(chmod(path, 0o755) == 0)
         let transfers = BlobTransfers(remote: remote, store: store, cache: cache)
         #expect(try await transfers.serveWants() == nil)

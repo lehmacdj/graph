@@ -2550,6 +2550,40 @@ spec_changesOfCommands = do
       (code, _, err) <- ge dir ["-e", command]
       (code, err) `shouldSatisfy` ((== 0) . fst)
       operationCount dir `shouldReturn` oneMore before
+  it "writes no change that names a blob before the directory of its name is flushed" $
+    inScratch \scratch -> do
+      dir <- graphWith scratch [] "mk a"
+      let content = replicate 1100 'x'
+          file = blobPath dir (contentHash (encodeUtf8 (pack content)))
+          folder = takeDirectory file
+      before <- operationCount dir
+      -- as another program leaves it that was killed before it flushed anything
+      createDirectory folder
+      flip finally (setFileMode folder 0o755) do
+        setFileMode folder 0o300
+        -- the second time, the file is there
+        for_ [1, 2 :: Int] \time -> do
+          (code, _, err) <- ge dir ["-e", "text b " <> content]
+          (time, code, err) `shouldSatisfy` \(_, c, _) -> c == 1
+          operationCount dir `shouldReturn` before
+          doesFileExist file `shouldReturn` True
+      (code, _, err) <- ge dir ["-e", "text b " <> content]
+      (code, err) `shouldSatisfy` ((== 0) . fst)
+      operationCount dir `shouldReturn` oneMore before
+  it "fetches no URL while the graph can't be written" $
+    inScratch \scratch -> do
+      requests <- newIORef (0 :: Int)
+      servingHttpWith (\_ -> modifyIORef' requests (+ 1) $> "fetched") \port -> do
+        dir <- graphWith scratch [] "mk a"
+        let url = "http://127.0.0.1:" <> show port <> "/data"
+            commands = ["mk a/" <> url, "ls " <> url, "at a {sd " <> url <> "}", "mg a " <> url]
+        withLogGraph "ge test" (pure ()) dir \g ->
+          executeScript g.database "INSERT INTO meta VALUES ('maintenance', 'rebuilding')"
+        for_ commands \command -> do
+          (code, _, err) <- ge dir ["-e", command]
+          (command, code, decodeUtf8 err :: Text)
+            `shouldSatisfy` \(_, c, e) -> c == 1 && "graph-in-maintenance" `isInfixOf` e
+        readIORef requests `shouldReturn` 0
   it "stores a URL by its domain, and refuses one with a user name" $
     inScratch \scratch -> servingHttp "fetched" \port -> do
       dir <- graphWith scratch [] "mk a"

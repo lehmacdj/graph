@@ -97,9 +97,10 @@ public struct VectorEnvelope: Decodable, Sendable {
 }
 
 /// Seals content also under a name that it doesn't fit, which `EnvelopeSealer` refuses.
+/// - Parameter lastByte: of the padding, which has to be 0.
 public func sealWithoutCheck(
     _ content: Data, as name: ObjectName, keys: GraphKeys,
-    salt: Data = Data(repeating: 7, count: 32)
+    salt: Data = Data(repeating: 7, count: 32), lastByte: UInt8 = 0
 ) throws -> Data {
     let kind = name.kind.rawValue
     let header = Data("gso".utf8) + [1, kind] + keys.id.bytes + salt
@@ -114,6 +115,7 @@ public func sealWithoutCheck(
     let chunks = (body - 1) / (chunkLength + tagLength) + 1
     var framed = withUnsafeBytes(of: UInt64(content.count).bigEndian) { Data($0) } + content
     framed.append(Data(count: body - chunks * tagLength - framed.count))
+    if lastByte != 0 { framed[framed.count - 1] = lastByte }
 
     var sealed = header
     for index in 0..<chunks {

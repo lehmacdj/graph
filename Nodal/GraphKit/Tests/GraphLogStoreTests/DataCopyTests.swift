@@ -1,5 +1,6 @@
 import Foundation
 import GraphEncryption
+import GraphLog
 import GraphStore
 import Testing
 @testable import GraphLogStore
@@ -60,6 +61,28 @@ import Testing
         await #expect(throws: LogStoreError.inlineDataDamaged(hash)) { try await copy(1) }
         try await store.damageData(hash, Data("right".utf8))
         #expect(try await copy(1) != nil)
+    }
+
+    /// Another version has the same content without its bytes. Its file may be missing, and a
+    /// rebuild would bring the bytes back, unless a copy without them has replaced them.
+    @Test(arguments: [false, true])
+    func aFileIsNotTakenForDamagedData(isFirst: Bool) async throws {
+        let right = Data("right".utf8), hash = ContentHash(of: right)
+        let versions = [DataContent.inline(right), .content(hash: hash, size: 5, inline: nil)]
+        try await store.receive(
+            try (isFirst ? versions.reversed() : versions).enumerated().map { index, content in
+                try operation(
+                    wall: 1_760_000_000_000 + Int64(index),
+                    [.setData(node(1), content, replaces: [])])
+            })
+        _ = try store.blobs.store(right)
+        #expect(try await copy(1) != nil)
+        try await store.run(
+            """
+            UPDATE data SET inline = x'00'
+            WHERE hash = x'\(hash.hex)' AND inline IS NOT NULL
+            """)
+        await #expect(throws: LogStoreError.inlineDataDamaged(hash)) { try await copy(1) }
     }
 
     @Test func namesHaveTheExtensionOfTheType() async throws {

@@ -103,6 +103,24 @@ def faults_in_place(events, top):
     return found
 
 
+def faults_of_edit(events, graph):
+    """What wasn't stored when a file of data got its name, when the change
+    that refers to it was written, and when the program ended"""
+    disk, found, names = Disk(), [], 0
+    for kind, path, new in events:
+        if kind == "rename" and below(new, graph + "/blobs"):
+            names += 1
+            found += ["before its name: " + p for p in disk.missing(path)]
+        if kind == "write" and path.endswith("-wal") and names:
+            found += ["before the change: " + p
+                      for p in disk.missing(graph + "/blobs")]
+        disk.take(kind, path, new)
+    if not names:
+        found.append("no file")
+    return found + ["at the end: " + p for p in disk.missing(graph)
+                    if not p.endswith("-shm")]
+
+
 class Flushes(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -178,6 +196,30 @@ class Flushes(unittest.TestCase):
             self.look(events, new)
             self.look(self.events("backup", new, copy), copy)
         self.each_graph("import", look)
+
+    def test_edit(self):
+        """One that stores data in files, in a graph that is there"""
+        graph, source = self.root + "/edited", self.root + "/source"
+        os.mkdir(source)
+        for i in range(3):
+            pathlib.Path(source, "file%d" % i).write_bytes(b"%d" % i * 3000)
+        self.events("--new", "--sqlite", graph, "-e", "nid")
+        events = self.events(graph, "-e", ":import " + source)
+        self.assertEqual([], faults_of_edit(events, graph))
+        files = [e[2] for e in events
+                 if e[0] == "rename" and below(e[2], graph + "/blobs")]
+        self.assertEqual(3, len(files))
+        # Each of these needs its flush
+        for path in {graph + "/blobs", graph + "/graph.sqlite3", *(
+                os.path.dirname(f) for f in files), *(
+                e[1] for e in events if e[2] in files)}:
+            self.assertNotEqual([], faults_of_edit([
+                e for e in events
+                if e[0] not in ("hand", "full") or e[1] != path], graph), path)
+        # Data that was only given to the drive isn't stored
+        self.assertNotEqual([], faults_of_edit([
+            ["hand", *e[1:]] if e[0] == "full" else e
+            for e in events], graph))
 
     def test_rebuild_into(self):
         def look(old, _):

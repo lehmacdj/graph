@@ -2,6 +2,7 @@ import Foundation
 import GraphEncryption
 import GraphLog
 import GraphStore
+import Synchronization
 import Testing
 @testable import GraphLogStore
 @testable import GraphSync
@@ -1104,6 +1105,41 @@ extension LogStore {
         #expect(try await device.engine.serveWants() == nil)
         #expect(try await device.store.wants() == [])
         #expect(requests.value == before + 40)
+    }
+
+    /// Another program writes for longer than the engine waits, just as changes have arrived.
+    /// However often that happens, they count neither as read nor as damaged.
+    @Test func databaseThatStaysBusy() async throws {
+        let a = try await TestDevice(front, clock)
+        let b = try await TestDevice(front, clock, ofStore: { $0.betweenTries = {} })
+        #expect(try await b.engine.completeCycle().error == nil)
+        for _ in 0..<2 {
+            try await a.addNode()
+            #expect(try await a.engine.completeCycle().error == nil)
+        }
+        let holder = Mutex(try SQLiteConnection(
+            path: b.store.directory.appending(path: LogStore.databaseFileName).path,
+            create: false))
+        let fetched = Shared(0)
+        front.after { request, key in
+            guard request == .get, key.contains("/ops/v1/") else { return }
+            if fetched.change({ $0 += 1; return $0 }) == 1 {
+                try holder.withLock { try $0.execute("BEGIN IMMEDIATE") }
+            }
+        }
+        for _ in 0..<3 {
+            fetched.change { $0 = 0 }
+            let error = try #require(try await b.engine.completeCycle().error)
+            #expect("\(error)".contains("locked"), "\(error)")
+            #expect(fetched.value > 0)
+            try holder.withLock { try $0.execute("ROLLBACK") }
+            #expect(try await b.store.changeIDs() == [])
+            clock.advance(by: .seconds(60))
+        }
+        front.after(nil)
+        #expect(try await b.engine.completeCycle().error == nil)
+        #expect(try await b.store.notices() == [])
+        #expect(try await b.store.contents() == a.store.contents())
     }
 
     /// An engine says what is wrong now, and not also what was wrong before with the same work.
