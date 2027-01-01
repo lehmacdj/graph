@@ -419,7 +419,7 @@ contentsOf source noted files nodeFiles = do
   forbidden <- filterM (\path -> not <$> fileAccess path True False False) (toList dataFiles)
   hasFileProgram <- isJust <$> findExecutable "file"
   random <- newStdGen
-  pure
+  pure . withMissingData $
     Contents
       { outgoing = map (.outgoing) nodes,
         dataFiles = dataFiles `Map.intersection` nodes,

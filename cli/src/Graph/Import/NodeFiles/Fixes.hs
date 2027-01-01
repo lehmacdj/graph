@@ -12,6 +12,7 @@ module Graph.Import.NodeFiles.Fixes
     topicOf,
     isSmall,
     casesIn,
+    withMissingData,
     settle,
     nameOf,
     called,
@@ -74,6 +75,9 @@ data Case
   | Forbidden NID FilePath
   | -- | what has the name of a data file, and what it is
     NoFile NID Text
+  | -- | The data file of this node isn't there, but the graph has a hash of its
+    -- data. With the latest time of the node, in milliseconds.
+    DataMissing NID (Maybe Int64)
   | NoFileProgram
   | -- | with the times
     LaterThanNow NID (Set Int64)
@@ -102,6 +106,7 @@ data Topic
   = FilesNotDownloaded
   | FilesForbidden
   | NoFiles
+  | DataFilesMissing
   | FileProgramMissing
   | FutureTimes
   | DataTooLarge
@@ -128,6 +133,7 @@ topicOf = \case
   NotDownloaded {} -> FilesNotDownloaded
   Forbidden {} -> FilesForbidden
   NoFile {} -> NoFiles
+  DataMissing {} -> DataFilesMissing
   NoFileProgram -> FileProgramMissing
   LaterThanNow {} -> FutureTimes
   TooLarge _ -> DataTooLarge
@@ -171,7 +177,33 @@ casesIn c =
     -- the nodes that have data, which iCloud hasn't downloaded
     awaited = setFromList [n | NotDownloaded n False _ _ <- c.found] :: Set NID
     byName = Map.fromListWith (flip (<>)) [(ignoringCapitals s, [s]) | s <- keys c.strays]
-    ignoringCapitals = toLower . nidRepresentation
+
+ignoringCapitals :: NID -> Text
+ignoringCapitals = toLower . nidRepresentation
+
+-- | With the nodes of which the graph has a hash of their data but no data file,
+-- and for which there is no other case. Given is what was read, before anything
+-- is settled. The file may still be on its way from another device. But what
+-- removes data leaves the hash too, and so may an import that was stopped. So
+-- the newest come first: among many whose data was removed long ago, those are
+-- the ones that may be missing.
+withMissingData :: Contents -> Contents
+withMissingData c = c {found = c.found <> map (uncurry DataMissing) (sortOn (Down . snd) missing)}
+  where
+    missing =
+      [ (n, maximumMay =<< lookup n plan.times)
+      | n <- toList plan.hashed,
+        n `notMember` c.dataFiles,
+        n `notMember` others,
+        ignoringCapitals n `notMember` strays
+      ]
+    (_, plan) = planOf c
+    others = setFromList (concatMap about' c.found) :: Set NID
+    about' = \case
+      NotDownloaded n False _ _ -> [n]
+      NoFile n _ -> [n]
+      _ -> []
+    strays = setFromList (map ignoringCapitals (keys c.strays)) :: Set Text
 
 data Decision
   = -- | keep all that the case is about, in the way that there is for it
@@ -195,6 +227,7 @@ settle decided start =
     one c (x, decision) = case x of
       NotDownloaded {} -> accepted
       NoFile {} -> accepted
+      DataMissing {} -> accepted
       UnknownField _ -> accepted
       NoSuchDate {} -> accepted
       NoFileProgram -> c

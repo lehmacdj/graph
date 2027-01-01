@@ -491,6 +491,7 @@ unreadable-files wrong-graph-key
 # what stops the import and is for the user to change
 REFUSALS = {
     'blob-too-large': 'data files that are too large',
+    'data-file-missing': 'nodes with a hash but no data file',
     'data-not-imported': 'data that can not be read',
     'data-without-node': 'data files whose name differs in capitals from their node',
     'fixed-ids-in-use': 'nodes with an id of a system node',

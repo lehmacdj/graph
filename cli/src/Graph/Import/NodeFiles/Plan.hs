@@ -66,6 +66,9 @@ data Plan = Plan
     types :: TypeTree,
     -- | the nodes that have a type already, maybe one without a MIME type
     typed :: Set NID,
+    -- | the nodes for whose data @file-hashes@ has a hash. It may be that of older
+    -- data, or of data that was removed.
+    hashed :: Set NID,
     -- | the tags without a name, if @tags@ is also a tag, a type or a list: the
     -- edges to them get the member label then
     namelessTags :: Set NID,
@@ -355,6 +358,7 @@ planImport graph withData
           emptyDates = (Map.keysSet dates `Set.intersection` gone) `difference` (usedDays <> usedMonths <> usedYears),
           types,
           typed = setFromList [e.sink | e <- others, e.transition == "", e.source `member` allTypes types],
+          hashed = setFromList [e.sink | e <- allEdges, e.source == fileHashesNID, isHash e.transition] `difference` gone,
           namelessTags = setFromList [e.sink | e <- others, e.source == tagsNID, e.transition == "", planned e == SystemLabel memberLabelNID],
           timesLeftOut = Set.size (setFromList [(e.sink, t) | (e, t) <- moments, e.sink `member` gone]),
           linksInOne = length kept - length carriedOver - length urls,

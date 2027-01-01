@@ -462,6 +462,13 @@ class Expected:
                   for f in src.unreadable]
         # These stop nothing, so no code may go with them
         beside += [Case("", ((f, quoted(f)[1:-1]),)) for f in src.copies]
+        # ge has a hash of each file that it imported
+        here = {o.lower() for o in src.orphans} | {
+            f[:12].lower() for f in src.unreadable if f.endswith(".data")}
+        cases += [Case("data-file-missing", (node_part(n),)) for n in {
+            o for s, t, o in src.edges
+            if s == HASHES and re.match(r"[0-9a-fA-F]{128}\Z", t)}
+            - self.gone - has_data - src.awaited() if n.lower() not in here]
         cases += [Case("unknown-fields", (node_part(n), (f, quoted(f))))
                   for n, f in src.unknown_fields]
         if src.damage:

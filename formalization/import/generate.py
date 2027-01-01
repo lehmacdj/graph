@@ -540,6 +540,9 @@ def generate(seed, size=None):
     if not size and names.random() < .25:
         for _ in range(names.choice([1, 1, 2, 3])):
             not_known(names, spec, users)
+    if not size and names.random() < .08:    # data that is not there
+        for n in names.sample(users, min(len(users), names.choice([1, 2]))):
+            spec.edge(HASHES, "%0128x" % names.randrange(16 ** 128), n)
     if size:
         spec.edges = {(s, t, o): None for s, t, o in spec.edges
                       if s != ROOT or UNDER_ROOT.get(t, o) == o}

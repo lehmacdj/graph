@@ -629,6 +629,27 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
+text = "**A node without a data file is asked about if `file-hashes` has a hash for it.**"
+formal = [
+  "import/check.py#check_refusal",
+  "import/check.py#check_settled",
+]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#asks about nodes whose data file is gone, the newest first",
+  "cli/src/Graph/Import/NodeFilesSpec.hs#asks once about data that isn't usable, also if the node has a hash",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
+text = "The newest nodes come first"
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#asks about nodes whose data file is gone, the newest first",
+]
+app = "-"
+
+[[rule]]
+section = "importing-node-files"
 text = "If a file with a problem was changed on several devices at once, the question says so"
 ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#says beside damage how many of its files have other versions or conflict copies",

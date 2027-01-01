@@ -199,6 +199,7 @@ choicesOf = \case
   FilesNotDownloaded -> [lookAgain, ("w", "import without them", All LeaveOut)]
   FilesForbidden -> [lookAgain, withoutData]
   NoFiles -> [lookAgain, withoutData]
+  DataFilesMissing -> [lookAgain, withoutData]
   FileProgramMissing -> [lookAgain]
   FutureTimes -> [lookAgain, ("c", "the clock is right: these nodes show the moment of the import", All LeaveOut)]
   DataTooLarge -> [stop, withoutData]
@@ -225,6 +226,10 @@ advice source clock topic cases = case topic of
          | or [kind == Outdated | NotDownloaded _ _ kind _ <- cases]
          ]
   FilesForbidden -> ["To allow it: " <> shellCommand allowing]
+  DataFilesMissing ->
+    [ "If another device added them, the files may still be on their way: let it finish uploading, then look again.\
+      \ A node whose data you removed, such as with sd ^deleted, is here too, and can go without. The newest are first."
+    ]
   FileProgramMissing
     | os == "darwin" -> ["It is in /usr/bin, which isn't in your PATH."]
     | otherwise -> ["To install it: " <> shellCommand "sudo apt install file"]
@@ -238,6 +243,9 @@ advice source clock topic cases = case topic of
 
 reason :: Topic -> Maybe Text
 reason = \case
+  DataFilesMissing ->
+    Just
+      "file-hashes has a hash of each file that ge imported. It stays if the data is removed or moved to another node, or if that import was stopped before it wrote the file. So ge can't tell which of these nodes should have data."
   FutureTimes -> Just "No node can show a time later than the change that wrote it, here the import."
   FieldsUnknown -> Just "The new graph holds only what ge knows. The fields stay in your graph."
   Capitals -> Just capitals
@@ -255,6 +263,7 @@ code = \case
   FilesNotDownloaded -> "unreadable-files"
   FilesForbidden -> "data-not-imported"
   NoFiles -> "unreadable-files"
+  DataFilesMissing -> "data-file-missing"
   FileProgramMissing -> "no-file-type"
   FutureTimes -> "times-in-the-future"
   DataTooLarge -> "blob-too-large"
@@ -279,6 +288,7 @@ things t n = case t of
   FilesNotDownloaded -> counted n "file" <> " whose newest version isn't downloaded from iCloud or another service"
   FilesForbidden -> counted n "data file" <> " without permission to read"
   NoFiles -> counted n "data file" <> (if n == 1 then " that is no file" else "s that are no files")
+  DataFilesMissing -> counted n "node" <> " for which ge recorded data, but whose data " <> (if n == 1 then "file isn't here" else "files aren't here")
   FileProgramMissing -> "the program file, which finds the types of data, isn't there"
   FutureTimes -> counted n "node" <> " with times later than now"
   DataTooLarge -> counted n "data file" <> " larger than 4 GiB, the most that a node can hold"
@@ -301,6 +311,7 @@ doneWith t decision n =
     (Capitals, Keep) -> "used"
     (CapitalsInDoubt, Keep) -> "used"
     (LeftOutInUse, Keep) -> "kept in new nodes"
+    (DataFilesMissing, _) -> "imported without data"
     (FutureTimes, _) -> "show the moment of the import"
     (DatesWithTimesOfSystemNodes, _) -> "these times are left out"
     (SystemNodeData, _) -> "moved to new nodes"
@@ -317,6 +328,9 @@ describeCase name = \case
   LaterThanNow n times -> do
     shown <- traverse (shownTime . (/ 1000) . fromIntegral) (toList times)
     pure (name n <> ": " <> intercalate ", " (ordNub shown))
+  x@(DataMissing _ (Just time)) -> do
+    shown <- shownTime (fromIntegral time / 1000)
+    pure (describe name x <> " (" <> shown <> ")")
   x -> pure (describe name x)
 
 -- | Without the times, which are shown in local time
@@ -325,6 +339,7 @@ describe name = \case
   NotDownloaded n isNode _ _ -> (if isNode then "the node file of " else "the data of ") <> name n
   Forbidden n _ -> "the data of " <> name n
   NoFile n what -> "the data of " <> name n <> " is " <> what
+  DataMissing n _ -> "the data of " <> name n
   NoFileProgram -> "file"
   LaterThanNow n _ -> name n
   TooLarge n -> "the data of " <> name n

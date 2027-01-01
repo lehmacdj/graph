@@ -845,6 +845,71 @@ spec_importNodeFiles = do
         ["- 1 file whose newest version isn't downloaded from iCloud or another service: left out", "  the data of @aBcDeFgHiJkL"]
       ]
       \part -> written `shouldSatisfy` isInfixOf (unlines part :: Text)
+  it "asks about nodes whose data file is gone, the newest first" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+        hashed i = Edge fileHashesNID (replicate 127 'a' <> tshow i) (n i)
+        about = "3 nodes for which ge recorded data, but whose data files aren't here"
+        time seconds = utcToLocalZonedTime (UTCTime (fromGregorian 2025 3 2) seconds) <&> pack . formatTime defaultTimeLocale "%Y-%m-%d %H:%M"
+    write
+      source
+      ( [hashed i | i <- [1, 2, 3, 5]]
+          <> day
+          <> [Edge (n 13) "00:00:01.000000000000" (n 2), Edge (n 13) "00:05:00.000000000000" (n 3)]
+          -- without a hash, nothing tells that it had data
+          <> [Edge nilNID "a" (n 4)]
+      )
+      [(n 1, "text")]
+    importing source target `shouldThrow` \e ->
+      length (lines (tshow e)) == 2 && says ["- " <> unpack about <> " (data-file-missing), such as the data of " <> show (n 3)] e
+    listDirectory dir `shouldReturn` ["source.g"]
+    older <- time 1
+    newer <- time 300
+    let cases = ["  the data of " <> tshow (n 3) <> " (" <> newer <> ")", "  the data of " <> tshow (n 2) <> " (" <> older <> ")", "  the data of " <> tshow (n 5)]
+        importing' ask = do
+          (out, said) <- saying
+          void (importNodeFilesWith theSystem {say = out} (\_ -> pure ()) (Just ask) "ge test" False source target)
+          dropWhile (/= "please look at:") <$> said
+    asked <- newIORef []
+    said <- importing' \text -> do
+      modifyIORef' asked (<> [text])
+      count <- length <$> readIORef asked
+      pure (headMay (drop (count - 1) ["a", "w", ""]))
+    take 5 said `shouldBe` ["please look at:", "- " <> about <> ": imported without data"] <> cases
+    [_, listed, _] <- readIORef asked
+    take 3 (lines listed) `shouldBe` cases
+    contents <- sqliteContents target
+    contents.nodeData `shouldBe` singletonMap (n 1) "text"
+    -- once the files have arrived, there is nothing to ask
+    removePathForcibly target
+    writeIORef asked []
+    _ <- importing' \text -> do
+      modifyIORef' asked (<> [text])
+      for_ [2, 3, 5] \i -> writeFile (legacyNodeDataFile source (n i)) "late"
+      pure (Just "")
+    length <$> readIORef asked `shouldReturn` 1
+    contents' <- sqliteContents target
+    contents'.nodeData `shouldBe` mapFromList ((n 1, "text") : [(n i, "late") | i <- [2, 3, 5]])
+  it "asks once about data that isn't usable, also if the node has a hash" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+        node = unsafeNID "aBcDeFgHiJkL"
+        dataFile = legacyNodeDataFile source node
+        cases =
+          [ (writeFile (source </> ".aBcDeFgHiJkL.data.icloud") "x", "w"),
+            (createDirectory dataFile, "w"),
+            (writeFile dataFile "x" *> setFileMode dataFile 0, "w"),
+            (writeFile dataFile "" *> setFileSize dataFile 4294967297, "w"),
+            (writeFile (source </> "AbCdEfGhIjKl.data") "x", "l"),
+            (writeFile (source </> "AbCdEfGhIjKl.data") "x", "")
+          ] ::
+            [(IO (), Text)]
+    for_ cases \(make, answer) -> do
+      removePathForcibly source
+      removePathForcibly target
+      write source [Edge fileHashesNID (replicate 128 'a') node, Edge nilNID "a" node] []
+      make
+      importing source target `shouldThrow` (not . says ["data-file-missing"])
+      (result, asked) <- answering source target [answer, ""]
+      (result, length asked) `shouldBe` (Right (), 2)
   it "calls a new node by what it stands for while it asks" $ inDirectory \dir -> do
     let source = dir </> "source.g"
         later = [Edge importDatesNID "2999" (n 21), Edge (n 21) "03" (n 22), Edge (n 22) "02" (n 23), Edge (n 23) "12:00:00.000000000000" (n 13)]

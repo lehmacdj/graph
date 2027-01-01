@@ -187,7 +187,8 @@ def check_refusal(want, said, src):
     for code in codes - {c.code for c in want.refusals + want.beside}:
         yield "REFUSED WRONGLY %s: %s" % (code, said)
     for code in ("system-node-data", "times-in-the-future",
-                 "system-name-in-use", "fixed-ids-in-use"):
+                 "system-name-in-use", "fixed-ids-in-use",
+                 "data-file-missing"):
         n = len({c for c in want.refusals if c.code == code})
         if code in found and found[code][0] != n:
             yield "NUMBER of %s: %d, not %d" % (code, found[code][0], n)
@@ -266,6 +267,8 @@ def check_settled(spec, want, folder):
     if any(int(n) != len(rebuilt) for n, _ in lines) or rebuilt - set(
             re.findall(r"^  @(\w{12})", "".join(c for _, c in lines), re.M)):
         yield "REBUILT %s: %s" % (sorted(rebuilt), said)
+    yield from check_named(said, [c for c in want.refusals
+                                  if c.code == "data-file-missing"])
     made = settle.Made(out, known)
     found = ["PLACES: %s" % made.places] if len(made.places) > 1 else []
 
