@@ -1929,10 +1929,10 @@ app = [
 
 [[rule]]
 section = "what-encryption-protects-against"
-text = "nobody can learn a label, node id, edge, data content, blob content hash, change id, device name or retirement from the bucket"
+text = "nobody can learn a label, node id, edge, data content, blob content hash, change id or device name from the bucket"
 ge = "-"
 app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#usedWithGe"]
-gap = "Not for change ids and retirements."
+gap = "Not for change ids."
 
 [[rule]]
 section = "what-encryption-protects-against"

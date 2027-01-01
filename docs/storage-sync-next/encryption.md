@@ -199,11 +199,12 @@ Every copy may be lost: iCloud Keychain was reset everywhere, and no code was sa
 - anyone who holds a bucket credential. They can also write and delete;
 - someone with a lost or stolen device. It holds the key, the bucket's credential and the graph in plaintext, with its full history.
 
-**Without the graph's key,** nobody can learn a label, node id, edge, data content, blob content hash, change id, device name or retirement from the bucket. Nobody can forge, alter, truncate or splice an object, or move it to another name or graph, without every reader rejecting it. There are two limits. A status or the directory can be replaced by another authentic version of itself: an older one, or the one from a copy of the graph's folder under another prefix. And any object can be deleted.
+**Without the graph's key,** nobody can learn a label, node id, edge, data content, blob content hash, change id or device name from the bucket. Nobody can forge, alter, truncate or splice an object, or move it to another name or graph, without every reader rejecting it. There are two limits. A status or the directory can be replaced by another authentic version of itself: an older one, or the one from a copy of the graph's folder under another prefix. And any object can be deleted.
 
 **The provider sees:**
 
 - the graph id and the device ids; the positions and upload times of segments, so how many changes each device sent and when; and when each status changes;
+- most likely that a device was retired, and when: its status grows by a few bytes, which can pass a step of the padding, the device stops making requests, and the others then read that status only in a complete listing. Padding every status to one size, and going on reading those of retired devices, would hide it. That isn't worth the requests, since it says nothing of the graph's content or of the device's name;
 - object sizes rounded up by Padmé, which can still identify a known collection of files by its sizes, and the number of blobs;
 - which objects are fetched when, from which address and with which credential; and the order of blob and segment uploads, and so which blobs a segment's upload needed;
 - when a change reuses a blob that is already in the bucket, because the upload's `HEAD` succeeds. From this it learns which stored object was reused and when it was first uploaded, but not its content, hash or node;
