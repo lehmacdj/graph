@@ -275,7 +275,7 @@ test_copies() {
   say "suites to run:${missing:- none}"
 
   if has "$missing" formalization; then
-    needs lean java timeout
+    needs lean java timeout uv
     export TLA2TOOLS=${TLA2TOOLS:-$HOME/.local/share/tla/tla2tools-1.7.4.jar}
     [[ -e $TLA2TOOLS ]] || stop "TLA2TOOLS must be the path of tla2tools.jar"
   fi

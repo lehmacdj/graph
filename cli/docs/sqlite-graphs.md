@@ -96,6 +96,22 @@ An import of a generated graph of 25,000 nodes, 75,000 edges and 12,000 files of
 - **A backup of a synced graph is no undo.** Once it syncs, it gets everything newer from the bucket, deletions included, so what was deleted by mistake goes from it too. To take something out of it, leave it where it is, don't run `ge sync add` on it, and open it with `ge <backup>`. No command copies nodes from one graph to another: `ge <backup> -e 'cd p; cat' > file` saves the data of a node, and edges have to be made again by hand.
 - A graph of node files is refused (`backup-on-node-files`): copy its directory while nothing edits or syncs it. A graph directory that is called `backup` is written `./backup` (`graph-named-backup`).
 
+## Getting a graph out of its bucket without `ge`
+
+If no device and no backup is left, or none of our programs runs any more, a small Python program still gets the nodes, edges and files of a synced graph out of its bucket: [`read_bucket.py`](../../formalization/reader/read_bucket.py), which was written from [the specification](../../docs/storage-sync.md) alone. It needs this repository and the graph's key code (`gk1-…`), which the app shows in the sync settings of a graph. Without the key, nobody can read the bucket.
+
+1. Copy the bucket, or the prefix of the graph in it, to a folder, with your provider's own tool or `rclone copy`. Keep the names as they are: the files have to be in a folder whose name is the graph's id (32 digits and letters), with `ops`, `blobs` and `devices` in it. If the bucket has several graphs, give the program the folder of one.
+2. Run `uv run --script formalization/reader/read_bucket.py ~/bucket-copy ~/graph-out`, with the names of the copy and of a new folder, and type the key code when it asks. Without `uv`, `python3 formalization/reader/read_bucket.py ~/bucket-copy ~/graph-out` does the same, but takes more than a second for each megabyte.
+
+It reads only the copy and changes nothing in it. The new folder then has
+
+- `report.txt`, which is also printed: what is missing, damaged, in conflict or can't be understood. The exit status is 0 only if there is nothing of that kind. Look here first. The program can't know of a change that no device has sent, nor of one that is gone from the bucket if nothing there names it any more;
+- `nodes.json`: each node by its id, with its times and the versions of its data. `data` has the current version, or several if they are in conflict, and `earlier` those that were replaced. `file` is the place of the content, and a short text is also there as `text`;
+- `deleted-nodes.json`: the same for deleted nodes that once had data;
+- `edges.tsv`: the source, label and sink of each edge, and the text of the label;
+- `data/`: the contents, each named by its SHA-256 hash;
+- `devices.json`: the devices that wrote the changes, and when one was retired.
+
 ## Merged nodes
 
 [commands-that-rearrange-facts.md](../../docs/storage-sync/commands-that-rearrange-facts.md) has the rules.

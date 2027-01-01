@@ -17,7 +17,7 @@ Both programs refuse databases of the prototype that came before this design. It
 
 A marker covers the sentence or bullet it ends. A reference such as "see Encryption: Names" means the section Names in the chapter Encryption.
 
-**What checks each rule.** The `.toml` file beside each chapter that states behavior names the proofs, models and tests for its rules, and `python3 formalization/check_rules.py --gaps` lists what nothing checks, or only in part. The [formalization tracker](storage-sync-formalization.md) has the results, their assumptions and the work still to do.
+**What checks each rule.** The `.toml` file beside each chapter that states behavior names the proofs, models and tests for its rules, and `python3 formalization/check_rules.py --gaps` lists what nothing checks, or only in part. [read_bucket.py](../formalization/reader/read_bucket.py) is a reader of a bucket that was written from the chapters alone, so it shows that they suffice for that. The [formalization tracker](storage-sync-formalization.md) has the results, their assumptions and the work still to do.
 
 ## Chapters
 

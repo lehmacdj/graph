@@ -19,5 +19,7 @@ done
 if [[ $# == 0 ]]; then
   timeout --kill-after=3s 600s python3 -B -m unittest discover \
     -s "$here" -p 'test_*.py'
+  timeout --kill-after=3s 600s uv run --script \
+    "$here/reader/test_read_bucket.py"
   exec bash "$here/tla/check.sh"
 fi
