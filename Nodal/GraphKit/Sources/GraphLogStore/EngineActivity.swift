@@ -41,13 +41,19 @@ public struct EngineActivity: Codable, Sendable, Equatable {
     public var nextTry: Int64?
     /// How many files aren't downloaded before the device is on Wi-Fi. Nil if none.
     public var waitingForWiFi: Int?
+    /// How many aren't before Low Power Mode is off or the device is plugged in. If both is in their
+    /// way, they are the same ones, and not to be added up.
+    public var waitingForPower: Int?
 
     public init(
-        sending: Files? = nil, receiving: Files? = nil, nextTry: Int64? = nil, waitingForWiFi: Int? = nil
+        sending: Files? = nil, receiving: Files? = nil, nextTry: Int64? = nil,
+        waitingForWiFi: Int? = nil, waitingForPower: Int? = nil
     ) {
         (self.sending, self.receiving, self.nextTry) = (sending, receiving, nextTry)
-        self.waitingForWiFi = waitingForWiFi
+        (self.waitingForWiFi, self.waitingForPower) = (waitingForWiFi, waitingForPower)
     }
+
+    public var waiting: Int? { waitingForWiFi ?? waitingForPower }
 
     public var isEmpty: Bool { self == EngineActivity() }
 }

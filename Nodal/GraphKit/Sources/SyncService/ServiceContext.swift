@@ -61,8 +61,8 @@ public struct ServiceContext: Sendable {
     /// What the service calls this device in the bucket, and itself.
     var deviceName: @Sendable () -> String = hostName
     var program = ServiceContext.serviceProgram
-    /// See `EngineOptions`. Nil for tests, which must not depend on how the machine is connected.
-    public var connections: (@Sendable () -> AsyncStream<Bool?>)?
+    /// See `EngineOptions`. Nil for tests, which must not depend on the machine.
+    public var conditions: (@Sendable () -> AsyncStream<DeviceConditions>)?
     /// How the service and the commands open graphs.
     var storeOptions = LogStore.Options.service
     /// See `EngineOptions`.
@@ -151,9 +151,9 @@ public struct ServiceContext: Sendable {
             open: { [bucket] credentials in try bucket(remote) { credentials } })
     }
 
-    /// See `EngineOptions`. A bucket in a directory needs no connection.
-    func connections(to remote: RemoteOptions) -> (@Sendable () -> AsyncStream<Bool?>)? {
-        remote.localBucket == nil ? connections : nil
+    /// See `EngineOptions`. A bucket in a directory needs no connection, and little power.
+    func conditions(for remote: RemoteOptions) -> (@Sendable () -> AsyncStream<DeviceConditions>)? {
+        remote.localBucket == nil ? conditions : nil
     }
 
     /// Where the engine of a graph puts what it doesn't keep.

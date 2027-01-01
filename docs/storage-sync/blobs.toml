@@ -1056,6 +1056,25 @@ ge = "-"
 
 [[rule]]
 section = "wants-and-pins"
+text = "**In Low Power Mode on battery they wait too,** also on Wi-Fi, until the mode is off or the device is plugged in."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#waitsForPower",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#goesOnByItself",
+]
+ge = "-"
+gap = "The tests say whether the device saves power. What the system says of a real one is unchecked."
+
+[[rule]]
+section = "wants-and-pins"
+text = "One permission holds for both reasons, so the app says that it also covers mobile data if only Low Power Mode is in the way."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#loadsInLowPowerModeIfAllowed",
+  "Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#allFilesThatWait",
+]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
 text = "That lasts until this loading is done or the setting is turned off."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#loadsAnywhereUntilAllIsThere",
@@ -1068,7 +1087,7 @@ section = "wants-and-pins"
 text = "A client writes it together with `pin_all`, and the engine deletes it once it has asked for every pinned file, none of those left failed in a way that can pass by itself, and the device has read the whole history."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#loadsAnywhereUntilAllIsThere",
-  "Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#allFilesOnAMeteredConnection",
+  "Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#allFilesThatWait",
 ]
 ge = "-"
 
@@ -1108,10 +1127,19 @@ ge = "-"
 
 [[rule]]
 section = "wants-and-pins"
-text = "The graph's status says how many files wait, and not as an error."
+text = "The graph's status says how many files wait and for what, and not as an error."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#goesOnByItself",
   "Nodal/NodalTests/SyncSettingsTests.swift#asksOnMobileData",
+]
+ge = "-"
+
+[[rule]]
+section = "wants-and-pins"
+text = "Those that wait for both reasons are counted once."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#waitsForPower",
+  "Nodal/NodalTests/GraphSyncStatusTests.swift#listsTheFilesOnTheirWay",
 ]
 ge = "-"
 

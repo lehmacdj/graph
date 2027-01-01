@@ -143,8 +143,8 @@ public actor BlobTransfers {
         didSet { pinnedFiles[store] = pinned }
     }
     private let pinnedFiles: PinnedFilesMemory
-    /// See `EngineOptions.connections`. Nil also until it is known.
-    private var isMetered: Bool?
+    /// See `EngineOptions.conditions`.
+    private var conditions: DeviceConditions
 
     /// - Parameter requestsInFlight: how many requests are made at once, or twice as many while
     ///   clients ask for files.
@@ -152,7 +152,7 @@ public actor BlobTransfers {
     ///   files that go on failing would keep each other's pass from ending.
     /// - Parameter problem: what the engine before this one said. It stands until a file is
     ///   stored, or all have been tried.
-    /// - Parameter isMetered: see `connectionChanged`.
+    /// - Parameter conditions: see `conditionsChanged`.
     public init(
         remote: RemoteGraph, store: LogStore, cache: URL,
         requestsInFlight: Int = RemoteGraph.fetchesInFlight,
@@ -161,7 +161,7 @@ public actor BlobTransfers {
             try await Task.sleep(for: $0)
         },
         pinnedFiles: PinnedFilesMemory = PinnedFilesMemory(),
-        isMetered: Bool? = false, problem: (any Error)? = nil,
+        conditions: DeviceConditions = DeviceConditions(isMetered: false), problem: (any Error)? = nil,
         problemBeganOrEnded: @escaping @Sendable () -> Void = {},
         filesBegan: @escaping @Sendable () -> Void = {}
     ) {
@@ -172,30 +172,34 @@ public actor BlobTransfers {
         (self.now, self.sleep) = (now, sleep)
         (self.pinnedFiles, pinned) = (pinnedFiles, pinnedFiles[store])
         (self.problem, self.problemBeganOrEnded) = (problem, problemBeganOrEnded)
-        (self.filesBegan, self.isMetered) = (filesBegan, isMetered)
+        (self.filesBegan, self.conditions) = (filesBegan, conditions)
     }
 
-    /// The pinned files wait while `isMetered` isn't false, unless the user lets them load anywhere.
-    /// The next `serveWants` goes on with them. One that runs stops before its next request for one.
-    func connectionChanged(isMetered: Bool?) { self.isMetered = isMetered }
+    /// The pinned files wait while these hold them, unless the user lets them load anywhere. The next
+    /// `serveWants` goes on with them. One that runs stops before its next request for one.
+    func conditionsChanged(_ conditions: DeviceConditions) { self.conditions = conditions }
 
     private func holdsPinnedFiles() async throws -> Bool {
-        if isMetered == false { return false }
+        if !conditions.holdPinnedFiles { return false }
         return try await store.loadingAnywhere() == nil
     }
 
-    /// How many files wait for a connection that isn't metered. Nil if none does.
-    var waitingForWiFi: Int? {
+    /// How many files wait for a connection that isn't metered, and how many for power: the same ones
+    /// if both is in their way. Nil if none does.
+    var waiting: (forWiFi: Int?, forPower: Int?) {
         get async throws {
-            guard isMetered == true, try await holdsPinnedFiles(),
+            let (isMetered, savesPower) = (conditions.isMetered, conditions.savesPower)
+            guard isMetered == true || isMetered != nil && savesPower, try await holdsPinnedFiles(),
                 try await !store.syncState().isRetired
-            else { return nil }
+            else { return (nil, nil) }
             let count = try await store.pinnedFilesToDownload()
-            return count == 0 ? nil : count
+            if count == 0 { return (nil, nil) }
+            return (isMetered == true ? count : nil, savesPower ? count : nil)
         }
     }
 
-    /// On the next connection, what failed is tried at once, unless it is of no use in the bucket.
+    /// Once the files may load again, what failed is tried at once, unless it is of no use in the
+    /// bucket.
     private func forgetFailures() async throws {
         let ofClients = Set(try await store.wants(ofClients: true).map(\.hash))
         retries = retries.filter {
@@ -410,7 +414,7 @@ public actor BlobTransfers {
                     }
                 }
                 while requestLarge(isOfClient: true) {}
-                // The connection can change after each request.
+                // The conditions can change after each request.
                 while try await !holds(), ofClients.isEmpty, requested.count < requestsInFlight, !isFull,
                     arrived.count < Self.mostWaiting, failuresInARow < Discovery.failuresInARow
                 {
@@ -435,7 +439,7 @@ public actor BlobTransfers {
                     group.cancelAll()
                     if isHeld {
                         try await forgetFailures()
-                        if isMetered == true {
+                        if conditions.isMetered != nil {
                             say(nil)
                             pinned = try await store.pinArrivals(since: pinned)
                         }

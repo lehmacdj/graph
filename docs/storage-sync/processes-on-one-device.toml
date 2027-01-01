@@ -668,3 +668,9 @@ text = "A segment of a large change is sent in one request, and sent again whole
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#stopsAnywhere"]
 ge = "-"
 gap = "Every upload is interrupted there, but no segment is large."
+
+[[rule]]
+section = "the-ios-app"
+text = "While those wait for power, what else arrives doesn't count as one of them."
+app = ["Nodal/NodalTests/GraphSyncStatusTests.swift#whetherAllFilesAreAwaited"]
+ge = "-"

@@ -348,7 +348,7 @@ struct SlowBucket: ObjectStore {
         try await store.edit { _ = try $0.setData(content, of: $0.createNode()) }
         let hash = try #require(content.hash)
         var context = context
-        context.connections = { AsyncStream { $0.yield(true) } }
+        context.conditions = { AsyncStream { $0.yield(.init(isMetered: true)) } }
         // A directory needs no connection, so it stands in for a bucket that does.
         context.bucket = { [remote] in try remote.objectStore(credentials: $1) }
         let settings = SyncSettings(store: store, context: context) { _ in }

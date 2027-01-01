@@ -22,7 +22,7 @@ public final class EmbeddedService {
     public convenience init(
         configuration: ConfigurationFile, keys: any GraphKeyStore, credentials: any CredentialStore,
         options: LogStore.Options, deviceName: @escaping @Sendable () -> String, program: String,
-        connections: (@Sendable () -> AsyncStream<Bool?>)? = nil
+        conditions: (@Sendable () -> AsyncStream<DeviceConditions>)? = nil
     ) {
         var context = ServiceContext(
             configuration: configuration, workingDirectory: configuration.url, keys: keys,
@@ -30,7 +30,7 @@ public final class EmbeddedService {
         context.storeOptions = options
         context.deviceName = deviceName
         context.program = program
-        context.connections = connections
+        context.conditions = conditions
         self.init(context: context)
     }
 

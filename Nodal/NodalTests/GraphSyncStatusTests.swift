@@ -199,6 +199,18 @@ import UIKit
         }
     }
 
+    /// What the user opens in Low Power Mode doesn't keep the screen on for all files.
+    @Test func whetherAllFilesAreAwaited() {
+        var state = GraphSyncState(nil)
+        #expect(!state.isWaitingForAllFiles)
+        state.keepsAllFiles = true
+        #expect(state.isWaitingForAllFiles)
+        state.activity.waitingForWiFi = 1
+        #expect(state.isWaitingForAllFiles)
+        state.activity.waitingForPower = 1
+        #expect(!state.isWaitingForAllFiles)
+    }
+
     @Test func listsTheFilesOnTheirWay() {
         typealias Row = EngineActivity.Row
         func file(_ hash: String) -> EngineActivity.File {
@@ -211,6 +223,10 @@ import UIKit
         #expect(rows(.init(sending: .init(done: 0, all: 1, large: [file("a")]))) == [video])
         #expect(rows(.init(waitingForWiFi: 12))
             == [Row(id: "Waiting", title: "Waiting for Wi-Fi", progress: "12 files")])
+        #expect(rows(.init(waitingForPower: 1))
+            == [Row(id: "Waiting", title: "Waiting in Low Power Mode", progress: "1 file")])
+        #expect(rows(.init(waitingForWiFi: 12, waitingForPower: 12))
+            == [Row(id: "Waiting", title: "Waiting for Wi-Fi, in Low Power Mode", progress: "12 files")])
         #expect(
             rows(
                 .init(

@@ -53,11 +53,11 @@ extension LogStore {
         }
     }
 
-    /// A device that is connected like this, with a bucket that isn't in a directory.
-    private func mac(isMetered: Bool?) -> (Mac, RemoteOptions) {
+    /// A device of which the system says this, with a bucket that isn't in a directory.
+    private func mac(_ conditions: DeviceConditions) -> (Mac, RemoteOptions) {
         let bucket = InMemoryObjectStore()
         let mac = Mac {
-            $0.connections = { AsyncStream { $0.yield(isMetered) } }
+            $0.conditions = { AsyncStream { $0.yield(conditions) } }
             $0.bucket = { _, _ in bucket }
         }
         return (mac, RemoteOptions(endpoint: "https://e.example", bucket: "b", prefix: "p"))
@@ -181,21 +181,41 @@ extension LogStore {
         #expect(try await store.keepsAllFiles())
     }
 
-    /// On a metered connection, the user chooses whether the files wait. `ge` only says that they do.
-    @Test func allFilesOnAMeteredConnection() async throws {
-        let (mac, remote) = mac(isMetered: true)
+    /// On a metered connection and in Low Power Mode, the user chooses whether the files wait. `ge` only
+    /// says that they do.
+    @Test(arguments: [
+        (
+            DeviceConditions(isMetered: true),
+            "This device is on mobile data, a hotspot or in Low Data Mode, so they wait for Wi-Fi",
+            ["Wait for Wi-Fi", "Load over mobile data now"]
+        ),
+        (
+            DeviceConditions(isMetered: false, savesPower: true),
+            "Low Power Mode is on, so they wait until it is off or this device is plugged in",
+            ["Wait", "Load now, also over mobile data"]
+        ),
+        (
+            DeviceConditions(isMetered: true, savesPower: true),
+            "This device is on mobile data, a hotspot or in Low Data Mode, and in Low Power Mode, so they "
+                + "wait until it is on Wi-Fi, and plugged in or out of Low Power Mode",
+            ["Wait", "Load over mobile data now"]
+        ),
+    ])
+    func allFilesThatWait(
+        conditions: DeviceConditions, reason: String, choices: [String]
+    ) async throws {
+        let (mac, remote) = mac(conditions)
         let store = try await mac.create("g")
         let content = try store.content(Data(repeating: 1, count: 1_500_000))
         try await store.write { try $0.setData(content, of: try $0.createNode()) }
         try await Dialog().actions(store, on: mac).configure(remote)
         try FileManager.default.removeItem(at: store.blobs.url(for: content.hash!))
-        let text = "To be downloaded: 1 file (1.5 MB)\nThis device is on mobile data, a hotspot or in "
-            + "Low Data Mode, so they wait for Wi-Fi. Files that you open still load"
+        let text = "To be downloaded: 1 file (1.5 MB)\n\(reason). Files that you open still load"
         for choice in [nil, 0, 1] as [Int?] {
             let dialog = Dialog(choice: choice)
             try? await dialog.actions(store, on: mac).keepAllFiles(true)
             #expect(dialog.asked.withLock { $0 } == [text])
-            #expect(dialog.choices.withLock { $0 } == ["Wait for Wi-Fi", "Load over mobile data now"])
+            #expect(dialog.choices.withLock { $0 } == choices)
             #expect(try await store.keepsAllFiles() == (choice != nil))
             #expect(try await (store.loadingAnywhere() != nil) == (choice == 1))
         }
@@ -208,7 +228,7 @@ extension LogStore {
     /// a directory needs none.
     @Test(arguments: [(nil, false), (true, true)])
     func allFilesWithoutAConnection(isMetered: Bool?, isDirectory: Bool) async throws {
-        let (mac, far) = mac(isMetered: isMetered)
+        let (mac, far) = mac(DeviceConditions(isMetered: isMetered, savesPower: true))
         let store = try await mac.create("g")
         let content = try store.content(Data(repeating: 1, count: 1_500_000))
         try await store.write { try $0.setData(content, of: try $0.createNode()) }
@@ -220,7 +240,7 @@ extension LogStore {
         #expect(dialog.choices.withLock { $0 } == ["Go on"])
         #expect(try await store.keepsAllFiles())
         #expect(try await store.loadingAnywhere() == nil)
-        #expect(try await !mac.run(["all-files", "g", "on"]).text.contains("Wi-Fi"))
+        #expect(try await !mac.run(["all-files", "g", "on"]).text.contains("so they wait"))
     }
 
     @Test func allFilesThatDoNotFit() async throws {

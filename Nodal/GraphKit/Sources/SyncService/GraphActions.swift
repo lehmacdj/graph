@@ -755,12 +755,12 @@ public struct GraphActions: Sendable {
             try await store.filesToDownload()
         }
         var lines: [String] = []
-        var (choices, isMetered) = (["Go on"], false)
+        var (choices, conditions) = (["Go on"], DeviceConditions(isMetered: nil))
         let remote = state.remote.map {
             RemoteOptions(endpoint: $0.endpoint, bucket: $0.bucket, prefix: $0.prefix)
         }
-        if files.all.files > 0, let connections = remote.flatMap(context.connections) {
-            for await now in connections() { isMetered = now == true; break }
+        if files.all.files > 0, let changes = remote.flatMap(context.conditions) {
+            for await now in changes() { conditions = now; break }
         }
         if files.all.files == 0 {
             lines.append("This device has every file of \(path)")
@@ -768,10 +768,22 @@ public struct GraphActions: Sendable {
             lines.append("To be downloaded: \(shown(files.all))"
                 + (files.replaced.files == 0
                     ? "" : ", of which \(shown(files.replaced)) only for replaced versions"))
-            if isMetered {
-                lines.append("This device is on mobile data, a hotspot or in Low Data Mode, so they wait "
-                    + "for Wi-Fi. Files that you open still load")
+            let stillLoad = ". Files that you open still load"
+            let metered = "This device is on mobile data, a hotspot or in Low Data Mode"
+            switch (conditions.isMetered, conditions.savesPower) {
+            case (true, false):
+                lines.append("\(metered), so they wait for Wi-Fi\(stillLoad)")
                 choices = ["Wait for Wi-Fi", "Load over mobile data now"]
+            case (true, true):
+                lines.append("\(metered), and in Low Power Mode, so they wait until it is on Wi-Fi, and "
+                    + "plugged in or out of Low Power Mode\(stillLoad)")
+                choices = ["Wait", "Load over mobile data now"]
+            case (false, true):
+                lines.append("Low Power Mode is on, so they wait until it is off or this device is "
+                    + "plugged in\(stillLoad)")
+                // The device can lose its Wi-Fi before all of them are here.
+                choices = ["Wait", "Load now, also over mobile data"]
+            default: break
             }
             let left = shownSize(UInt64(LogStore.spaceLeftFree))
             if let free = store.freeSpace(),

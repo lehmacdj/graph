@@ -7,8 +7,13 @@ import Testing
 @testable import GraphLogStore
 @testable import GraphSync
 
-/// Files that only the setting "keep all files" wants wait for a connection that isn't metered
-/// (docs/storage-sync/blobs.md, Wants and pins).
+private extension BlobTransfers {
+    func connectionChanged(isMetered: Bool?) { conditionsChanged(.init(isMetered: isMetered)) }
+    var waitingForWiFi: Int? { get async throws { try await waiting.forWiFi } }
+}
+
+/// Files that only the setting "keep all files" wants wait for a connection that isn't metered, and in
+/// Low Power Mode on battery also for power (docs/storage-sync/blobs.md, Wants and pins).
 @Suite struct MeteredConnectionTests {
     let bucket = InMemoryObjectStore(), clock = TimeBox()
     let front: HookedStore
@@ -28,12 +33,13 @@ import Testing
     }
 
     private func transfers(
-        _ device: TestDevice, isMetered: Bool? = true,
+        _ device: TestDevice, isMetered: Bool? = true, savesPower: Bool = false,
         goingOnFrom pinnedFiles: PinnedFilesMemory = PinnedFilesMemory()
     ) -> BlobTransfers {
         BlobTransfers(
             remote: remote(), store: device.store, cache: device.cache, requestsInFlight: 1,
-            pinnedFiles: pinnedFiles, isMetered: isMetered)
+            pinnedFiles: pinnedFiles,
+            conditions: DeviceConditions(isMetered: isMetered, savesPower: savesPower))
     }
 
     private func key(_ hash: ContentHash) -> String { remote().key(.blob(testKeys().blobTag(hash))) }
@@ -91,6 +97,54 @@ import Testing
         #expect(try await transfers.serveWants() == nil)
         #expect(asked.value.sorted() == hashes.map(key).sorted())
         #expect(try await transfers.waitingForWiFi == nil)
+    }
+
+    /// Each reason alone is enough, and what waits for both is counted once.
+    @Test func waitsForPower() async throws {
+        let (_, b, hashes) = try await devices(Self.small(1...5))
+        try await b.store.keepAllFiles(true)
+        let transfers = transfers(b, isMetered: false, savesPower: true)
+        #expect(try await transfers.serveWants() == nil)
+        #expect(asked.value == [])
+        #expect(try await transfers.waiting == (nil, 5))
+        #expect(await transfers.problem == nil)
+        try await b.store.want(hashes[3])
+        #expect(try await transfers.serveWants() == nil)
+        #expect(asked.value == [key(hashes[3])])
+
+        for (isMetered, savesPower, waiting) in [
+            (true, true, (4, 4)), (true, false, (4, nil)), (nil, true, (nil, nil)), (false, true, (nil, 4)),
+        ] as [(Bool?, Bool, (Int?, Int?))] {
+            await transfers.conditionsChanged(.init(isMetered: isMetered, savesPower: savesPower))
+            #expect(try await transfers.serveWants() == nil)
+            #expect(try await transfers.waiting == waiting)
+        }
+        #expect(asked.value.count == 1)
+        await transfers.conditionsChanged(.init(isMetered: false))
+        #expect(try await transfers.serveWants() == nil)
+        #expect(asked.value.sorted() == hashes.map(key).sorted())
+        #expect(try await transfers.waiting == (nil, nil))
+    }
+
+    /// Low Power Mode is turned on during a large file, and what the user allows then holds for it too.
+    @Test func loadsInLowPowerModeIfAllowed() async throws {
+        let (_, b, hashes) = try await devices([BlobTransfersTests.large] + Self.small(1...2))
+        try await b.store.keepAllFiles(true)
+        let transfers = transfers(b, isMetered: false)
+        front.before { [asked] request, key in
+            guard request == .get, key.contains("/blobs/") else { return }
+            asked.change { $0.append(key) }
+            await transfers.conditionsChanged(.init(isMetered: false, savesPower: true))
+        }
+        #expect(try await transfers.serveWants() == nil)
+        #expect(asked.value.count == 1)
+        #expect(try await transfers.waiting.forWiFi == nil)
+        #expect(try await transfers.waiting.forPower ?? 0 >= 2)
+        try await b.store.keepAllFiles(true, anywhere: true)
+        #expect(try await transfers.waiting == (nil, nil))
+        #expect(try await transfers.serveWants() == nil)
+        #expect(hashes.allSatisfy(b.store.blobs.contains))
+        #expect(try await b.store.loadingAnywhere() == nil)
     }
 
     /// Without a connection, or before the system has said how the device is connected, nobody is told
@@ -173,8 +227,7 @@ import Testing
         })
         try await b.store.keepAllFiles(true)
         let transfers = BlobTransfers(
-            remote: remote(), store: b.store, cache: b.cache, requestsInFlight: 40,
-            isMetered: false)
+            remote: remote(), store: b.store, cache: b.cache, requestsInFlight: 40)
         let isFirst = Shared(true)
         // Called for each file before it is asked for.
         hook.change {
@@ -435,28 +488,29 @@ import Testing
         #expect(try await b.store.loadingAnywhere() == permission)
     }
 
-    /// An app that is opened without a connection and then gets mobile data, and then Wi-Fi. That alone
-    /// wakes the engine, whose next discovery is far away.
+    /// An app that is opened without a connection, and then gets mobile data in Low Power Mode, then
+    /// Wi-Fi, and then a charger. That alone wakes the engine, whose next discovery is far away.
     @Test(.timeLimit(.minutes(5))) func goesOnByItself() async throws {
-        let (connections, connection) = AsyncStream.makeStream(of: Bool?.self)
+        let (conditions, condition) = AsyncStream.makeStream(of: DeviceConditions.self)
         let (a, b, hashes) = try await devices(Self.small(1...3)) {
             $0.now = { .now }
             $0.sleep = { try await Task.sleep(for: $0) }
-            $0.connections = { connections }
+            $0.conditions = { conditions }
         }
         let store = b.store
         try await store.keepAllFiles(true)
-        connection.yield(nil)
+        condition.yield(.init(isMetered: nil))
         let engine = Task { await b.engine.run() }
         defer { engine.cancel() }
         try await eventually { try await store.syncState().lastLook != nil }
-        #expect(try await store.activity().waitingForWiFi == nil)
+        #expect(try await store.activity().waiting == nil)
         #expect(asked.value == [])
-        connection.yield(true)
+        condition.yield(.init(isMetered: true, savesPower: true))
         try await eventually { try await store.activity().waitingForWiFi == 3 }
         #expect(asked.value == [])
         let state = try await GraphSyncState(of: store, nil)
-        #expect(state.line([]).hasSuffix(". 3 files wait for Wi-Fi"))
+        #expect(state.line([]).hasSuffix(
+            ". 3 files wait until this device is on Wi-Fi, and plugged in or out of Low Power Mode"))
         #expect(state.lastErrors == [])
 
         // What is made here goes up all the same.
@@ -467,7 +521,10 @@ import Testing
         #expect(try await remote().has(content.hash!))
         #expect(asked.value == [])
 
-        connection.yield(false)
+        condition.yield(.init(isMetered: false, savesPower: true))
+        try await eventually { try await store.activity() == EngineActivity(waitingForPower: 3) }
+        #expect(asked.value == [])
+        condition.yield(.init(isMetered: false))
         try await eventually { hashes.allSatisfy(store.blobs.contains) }
         try await eventually { try await store.activity().isEmpty }
         #expect(asked.value.sorted() == hashes.map(key).sorted())

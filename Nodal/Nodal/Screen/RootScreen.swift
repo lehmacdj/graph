@@ -107,7 +107,7 @@ struct RootScreen: View {
             if phase == .done, case .failed = graphRepository { GraphSessions.shared.reopen(location.url) }
         }
         .navigationViewStyle(StackNavigationViewStyle())
-        .preventSleepingWhileReceiving(syncSettings?.status.state?.keepsAllFiles == true)
+        .preventSleepingWhileReceiving(syncSettings?.status.state?.isWaitingForAllFiles == true)
         .environment(syncSettings?.status)
     }
 

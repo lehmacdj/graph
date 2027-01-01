@@ -34,10 +34,8 @@ public struct EngineOptions: Sendable {
     /// on iOS has a rule of its own (`EmbeddedService`).
     public var leavesOutGaps = false
     public var pinnedFiles = PinnedFilesMemory()
-    /// Whether the connection is metered, now and after each change, or nil without one: files that
-    /// only "keep all files" wants wait unless it is false. Nil for a bucket that needs no connection,
-    /// and then none waits.
-    public var connections: (@Sendable () -> AsyncStream<Bool?>)?
+    /// Now and after each change. Nil for a bucket that needs no connection, and then no file waits.
+    public var conditions: (@Sendable () -> AsyncStream<DeviceConditions>)?
     public var now: @Sendable () -> ContinuousClock.Instant = { .now }
     public var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 

@@ -1,20 +1,21 @@
 import Foundation
 import GraphStore
+import GraphSync
 
 /// The `graph-syncd` program, which `ge sync` runs
 /// (docs/storage-sync/commands-and-configuration.md, `ge sync`).
 public enum GraphSyncd {
     /// Runs a command line (`argv`, the program name first) and returns the
     /// exit status.
-    /// - Parameter connections: see `ServiceContext`.
+    /// - Parameter conditions: see `ServiceContext`.
     public static func main(
-        _ argv: [String], connections: (@Sendable () -> AsyncStream<Bool?>)? = nil
+        _ argv: [String], conditions: (@Sendable () -> AsyncStream<DeviceConditions>)? = nil
     ) async -> Int32 {
         let name = Invocation.programName(argv0: argv.first)
         do {
             let invocation = try Invocation.parse(Array(argv.dropFirst()), programName: name)
             var context = ServiceContext(for: invocation)
-            context.connections = connections
+            context.conditions = conditions
             return await execute(invocation.command, context)
         } catch {
             FileHandle.standardError.write(Data("\(name): \(error.description)\n".utf8))

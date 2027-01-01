@@ -260,6 +260,11 @@ import Testing
             == "Up to date, 1 minute ago. 1 file waits for Wi-Fi")
         #expect(line { $0.activity.waitingForWiFi = 12 }
             == "Up to date, 1 minute ago. 12 files wait for Wi-Fi")
+        #expect(line { $0.activity.waitingForPower = 1 }
+            == "Up to date, 1 minute ago. 1 file waits until Low Power Mode is off or this device is plugged in")
+        #expect(line { ($0.activity.waitingForWiFi, $0.activity.waitingForPower) = (12, 12) }
+            == "Up to date, 1 minute ago. 12 files wait until this device is on Wi-Fi, and "
+                + "plugged in or out of Low Power Mode")
         #expect(line { ($0.unsent, $0.activity) = (1, .init(sending: large, receiving: large)) }
             == "Sending 1 change, 120 of 800 MB")
         #expect(EngineActivity.Size(done: 1_250_000, all: 4_000_000).shown == "1.2 of 4.0 MB")

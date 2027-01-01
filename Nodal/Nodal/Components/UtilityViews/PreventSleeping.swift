@@ -5,6 +5,7 @@
 //  Created by Devin Lehmacher on 1/22/25.
 //
 
+import GraphSync
 import SwiftUI
 
 /// The views that prevent sleeping. The system has only one switch for all of them.
@@ -31,6 +32,12 @@ struct PreventSleeping: ViewModifier {
             }
         }
     }
+}
+
+extension GraphSyncState {
+    /// Whether the user waits for all files of the graph. Not while they wait for power themselves: what
+    /// arrives then doesn't keep the screen on.
+    var isWaitingForAllFiles: Bool { keepsAllFiles && activity.waitingForPower == nil }
 }
 
 /// The app downloads files only while it is in the foreground, which ends when the screen goes off.

@@ -315,9 +315,11 @@ private struct FilesSection: View {
             Toggle(
                 "Keep all files on this device",
                 isOn: Binding(get: { details.keepsAllFiles }, set: settings.keepAllFiles))
-            if settings.status.state?.activity.waitingForWiFi != nil {
+            if let activity = settings.status.state?.activity, activity.waiting != nil {
                 // asks as if it was turned on
-                Button("Load over mobile data…") { settings.keepAllFiles(true) }
+                Button(activity.waitingForWiFi == nil ? "Load now…" : "Load over mobile data…") {
+                    settings.keepAllFiles(true)
+                }
             }
         } footer: {
             VStack(alignment: .leading, spacing: 8) {
@@ -326,7 +328,10 @@ private struct FilesSection: View {
                     20 MB, when you ask for it there. All files include those of replaced versions, so that a \
                     backup of this device is complete. Turning it off deletes nothing.
                     """)
-                Text("On mobile data, these downloads wait for Wi-Fi. \(EngineActivity.whatIsMobileData)")
+                Text("""
+                    On mobile data, these downloads wait for Wi-Fi. \(EngineActivity.whatIsMobileData) In Low \
+                    Power Mode, they wait until it is off or this device is plugged in.
+                    """)
                 #if !targetEnvironment(macCatalyst)
                 Text("Files are downloaded only while this app is open. The screen stays on while they arrive.")
                 #endif

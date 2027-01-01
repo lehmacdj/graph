@@ -232,7 +232,7 @@ private final class HangingBucket: PassingObjectStore {
         let content = try store.content(Data(repeating: 1, count: 2_000))
         try await store.write { try $0.setData(content, of: try $0.createNode()) }
         var context = app.context()
-        context.connections = { AsyncStream { $0.yield(nil) } }
+        context.conditions = { AsyncStream { $0.yield(.init(isMetered: nil, savesPower: true)) } }
         let service = EmbeddedService(context: context)
         await service.start().value
         try await eventually("everything is sent") { try await store.unsentChanges().count == 0 }

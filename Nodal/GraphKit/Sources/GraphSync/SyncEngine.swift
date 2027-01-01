@@ -125,8 +125,8 @@ public actor SyncEngine {
     private var askedLook: Int64?
     private let activity: ActivityReport
     private var isDiskFull = false
-    /// See `BlobTransfers.connectionChanged`.
-    private var isMetered: Bool?
+    /// See `BlobTransfers.conditionsChanged`. Until the system has told, as without a connection.
+    private var conditions: DeviceConditions
 
     /// What there was to send at one moment. A file that is done can make a change
     /// ready, so it counts like a new change.
@@ -175,7 +175,7 @@ public actor SyncEngine {
             store: store, keyStore: keys, bucket: bucket, prefix: remote.prefix,
             retries: options.retries)
         self.options = options
-        isMetered = options.connections == nil ? false : nil
+        conditions = DeviceConditions(isMetered: options.conditions == nil ? false : nil)
         activity = ActivityReport(store, options)
     }
 
@@ -475,7 +475,7 @@ public actor SyncEngine {
                 transfers: BlobTransfers(
                     remote: remote, store: store, cache: options.cache,
                     requestsInFlight: options.fetchesInFlight, now: options.now,
-                    pinnedFiles: options.pinnedFiles, isMetered: isMetered,
+                    pinnedFiles: options.pinnedFiles, conditions: conditions,
                     problem: problems[.downloads]?.first
                 ) { [cycleSignals] in
                     cycleSignals.continuation.yield()
@@ -1052,16 +1052,15 @@ public actor SyncEngine {
             group.addTask { [activity] in
                 await activity.run {
                     let parts = await self.parts
+                    let waiting = try? await parts?.transfers.waiting
                     return EngineActivity(
                         sending: await parts?.files.activity, receiving: await parts?.transfers.activity,
-                        waitingForWiFi: try? await parts?.transfers.waitingForWiFi)
+                        waitingForWiFi: waiting?.forWiFi, waitingForPower: waiting?.forPower)
                 }
             }
-            if let connections = options.connections {
+            if let conditions = options.conditions {
                 group.addTask {
-                    for await isMetered in connections() {
-                        await self.connectionChanged(isMetered: isMetered)
-                    }
+                    for await now in conditions() { await self.conditionsChanged(now) }
                 }
             }
             await runCycles()
@@ -1070,9 +1069,9 @@ public actor SyncEngine {
         await parts?.files.stop()
     }
 
-    private func connectionChanged(isMetered: Bool?) async {
-        self.isMetered = isMetered
-        await parts?.transfers.connectionChanged(isMetered: isMetered)
+    private func conditionsChanged(_ conditions: DeviceConditions) async {
+        self.conditions = conditions
+        await parts?.transfers.conditionsChanged(conditions)
         activity.filesChanged()
         wantSignals.continuation.yield()
     }

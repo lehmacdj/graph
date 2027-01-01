@@ -84,7 +84,8 @@ extension LogStore {
 
     /// The engine downloads them, replaced versions included. Turning it off deletes no
     /// file.
-    /// - Parameter anywhere: whether those that are still to be downloaded don't wait for Wi-Fi.
+    /// - Parameter anywhere: whether those that are still to be downloaded wait neither for Wi-Fi nor
+    ///   for power.
     public func keepAllFiles(_ isOn: Bool, anywhere: Bool = false) async throws {
         // Before the transaction, which would keep others from writing meanwhile.
         let gone = isOn ? try disappearedFiles() : []
@@ -106,8 +107,8 @@ extension LogStore {
         announceChange()
     }
 
-    /// Since when the files that this device keeps may load over any connection. Nil if they wait for
-    /// Wi-Fi.
+    /// Since when the files that this device keeps may load over any connection, and in Low Power Mode.
+    /// Nil if they wait for Wi-Fi and for power.
     package func loadingAnywhere() throws -> Int64? {
         try read { try db.row("SELECT value FROM meta WHERE key = 'load_anywhere'")?.int(0) }
     }

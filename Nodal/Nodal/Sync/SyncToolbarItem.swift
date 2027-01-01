@@ -99,8 +99,12 @@ extension EngineActivity {
     /// The files on their way: how many, and each of the large ones.
     /// - Parameter names: by hash. A file can have none.
     func rows(names: [String: String]) -> [Row] {
-        let waiting = waitingForWiFi.map {
-            Row(id: "Waiting", title: "Waiting for Wi-Fi", progress: "\($0) file\($0 == 1 ? "" : "s")")
+        let waiting = waiting.map {
+            Row(
+                id: "Waiting",
+                title: waitingForPower == nil ? "Waiting for Wi-Fi"
+                    : waitingForWiFi == nil ? "Waiting in Low Power Mode" : "Waiting for Wi-Fi, in Low Power Mode",
+                progress: "\($0) file\($0 == 1 ? "" : "s")")
         }
         return [("Sending", sending), ("Receiving", receiving)].flatMap { verb, files -> [Row] in
             guard let files else { return [] }

@@ -30,7 +30,7 @@ actor ActivityReport {
     }
 
     /// Until the task is cancelled.
-    /// - Parameter files: what goes up and down at the moment, and what waits for Wi-Fi.
+    /// - Parameter files: what goes up and down at the moment, and what waits.
     func run(_ files: @Sendable () async -> EngineActivity) async {
         var timer: Task<Void, any Error>?
         defer { timer?.cancel() }

@@ -376,8 +376,12 @@ extension GraphSyncState {
         }
         // An older engine doesn't say when it looked.
         return work ?? "Up to date" + (lastLook.map { ", \(Self.ago($0, now: now))" } ?? "")
-            + (activity.waitingForWiFi.map {
-                ". \($0) \($0 == 1 ? "file waits" : "files wait") for Wi-Fi"
+            + (activity.waiting.map {
+                let end = activity.waitingForPower == nil ? "for Wi-Fi"
+                    : activity.waitingForWiFi == nil
+                    ? "until Low Power Mode is off or this device is plugged in"
+                    : "until this device is on Wi-Fi, and plugged in or out of Low Power Mode"
+                return ". \($0) \($0 == 1 ? "file waits" : "files wait") \(end)"
             } ?? "")
     }
 
