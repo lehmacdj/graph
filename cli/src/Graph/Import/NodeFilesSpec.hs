@@ -551,6 +551,9 @@ spec_importNodeFiles = do
     writeFile (source </> file 3) "not a node"
     for_ [1, 2, 4] \i -> removeFile (source </> file i)
     removeFile (source </> digits (n 2) <> " 2.json")
+    -- but not that of the same content
+    writeFile (source </> file 2) "not a node"
+    writeFile (source </> digits (n 2) <> " 2.json") "not a node"
     filter ("conflict-versions" `isInfixOf`)
       <$> refused
         `shouldReturn` ["1 of the files with these problems has other versions or conflict copies, " <> likely <> tshow (file 3)]

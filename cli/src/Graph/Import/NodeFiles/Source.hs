@@ -16,7 +16,7 @@ module Graph.Import.NodeFiles.Source
     isAway,
     besideMissingNodeFiles,
     copiesOfMissing,
-    withConflictCopies,
+    originalOf,
     notDownloaded,
     notFiles,
     describeConflictCopies,
@@ -199,11 +199,6 @@ originalOf name = do
   guard (not (null number) && all isDigit number)
   pure (first' <> extension)
 
--- | The names of the files that have conflict copies here
-withConflictCopies :: SourceFiles -> Set FilePath
-withConflictCopies files =
-  setFromList [original | (name, f) <- mapToList files, isNothing (insteadOfFile f.kind), Just original <- [originalOf name]]
-
 -- | Whether the newest content that this device knows of isn't on it
 isAway :: Kind -> Bool
 isAway kind = kind `elem` [Evicted, Outdated]
@@ -303,13 +298,14 @@ counted count what = tshow count <> " " <> what <> "s"
 upToThree :: [Text] -> [Text]
 upToThree ls = take 3 ls <> ["and " <> tshow (length ls - 3) <> " more" | length ls > 3]
 
--- | What each conflict copy is, with whether the original has all of it
-describeConflictCopies :: FilePath -> SourceFiles -> IO [(Bool, Text)]
+-- | What each conflict copy is, with the name of the original, and whether that
+-- has all of it
+describeConflictCopies :: FilePath -> SourceFiles -> IO [(FilePath, Bool, Text)]
 describeConflictCopies dir files =
   for
     [(name, f, original) | (name, f) <- mapToList files, isNothing (insteadOfFile f.kind), Just original <- [originalOf name]]
     \(name, f, original) ->
-      second (shownName name <>) <$> case lookup original files of
+      (\(isSame, what) -> (original, isSame, shownName name <> what)) <$> case lookup original files of
         Nothing -> pure (False, " is the only one, since there is no " <> pack original)
         Just o
           | Just what <- insteadOfFile o.kind ->
@@ -366,7 +362,7 @@ spec_sourceFiles = do
     withSystemTempDirectory "conflict-copies" \dir -> do
       let original = dir </> id' <> ".data"
           copy = id' <> " 2.data"
-          said = map snd <$> (describeConflictCopies dir =<< sourceFiles (\_ -> pure Nothing) dir)
+          said = map (\(_, _, text) -> text) <$> (describeConflictCopies dir =<< sourceFiles (\_ -> pure Nothing) dir)
           onlyOne why = [shownName copy <> " is the only one, since " <> why]
       writeFile (dir </> copy) "x"
       said `shouldReturn` onlyOne ("there is no " <> pack id' <> ".data")
@@ -408,7 +404,7 @@ spec_sourceFiles = do
       for_ [(name, kind) | name <- [original, copy], kind <- [Evicted, Outdated]] \(name, kind) -> do
         files <- sourceFiles (\file -> pure (justIfTrue (file == dir </> name) kind)) dir
         describeConflictCopies dir files
-          `shouldReturn` [(False, shownName copy <> " can't be compared with " <> pack original <> ", since not both are downloaded")]
+          `shouldReturn` [(original, False, shownName copy <> " can't be compared with " <> pack original <> ", since not both are downloaded")]
   it "counts all else but what macOS puts there, and the copies that fix kept apart" $
     withSystemTempDirectory "other-files" \dir -> do
       for_

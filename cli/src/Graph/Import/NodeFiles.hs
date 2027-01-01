@@ -247,12 +247,15 @@ importNodeFilesWith system reached ask program cutFutureTimes source' target' = 
                 if doRepair
                   then modifyIORef' session (\s -> s {toRepair = Just (damage, mended)}) *> proceed
                   else lookAgain
-      -- the node files of these nodes that several devices changed at once
+      -- The node files of these nodes that several devices changed at once. A
+      -- copy with the same content holds nothing that is missing.
       conflictsOf nodes noted = do
-        let copied = withConflictCopies noted
+        let isTheirs name = or [isNode && n `member` nodes | Just (n, isNode) <- [classifyFileName name]]
+        copies <- describeConflictCopies source (Map.filterWithKey (\name _ -> isTheirs (fromMaybe name (originalOf name))) noted)
+        let copied = setFromList [original | (original, False, _) <- copies] :: Set FilePath
         filterM
           (\name -> if name `member` copied then pure True else any (> 0) <$> system.conflictVersions (source </> name))
-          [name | name <- keys noted, Just (n, True) <- [classifyFileName name], n `member` nodes]
+          (filter isTheirs (keys noted))
       settleAndBuild now noted checkUnchanged mended found = do
         shown <- shownTime now
         before <- (.answers) <$> readIORef session
@@ -589,7 +592,7 @@ data Extent
   deriving stock (Eq)
 
 -- | What looks different in the new graph, beside what the user decided
-details :: Plan -> Map NID (NID, Maybe Text) -> [(NID, [Text])] -> Map NID FilePath -> [(Bool, Text)] -> [Line]
+details :: Plan -> Map NID (NID, Maybe Text) -> [(NID, [Text])] -> Map NID FilePath -> [(FilePath, Bool, Text)] -> [Line]
 details plan typesGiven attributes strays copies' =
   [Line extent what cases | (extent, what, cases) <- different, not (null cases)]
     <> [Line OnlyInFile (counted count what <> more) [] | (count, what, more) <- routine, count > 0]
@@ -617,7 +620,7 @@ details plan typesGiven attributes strays copies' =
         ),
         (Few, counted (length notes) "data file" <> " with an extension that several types have: the first was used (several-types)", notes)
       ]
-    (sameCopies, otherCopies) = bimap (map snd) (map snd) (partition fst copies')
+    (sameCopies, otherCopies) = partitionEithers [if isSame then Left what else Right what | (_, isSame, what) <- copies']
     (asMeant, lost) = partition ((`member` systemLabels) . (.transition)) (lostEdges plan (map fst typesGiven))
     attributed = filter (not . null . snd) attributes
     notes = [tshow n <> ": " <> note | (n, (_, Just note)) <- mapToList typesGiven]
