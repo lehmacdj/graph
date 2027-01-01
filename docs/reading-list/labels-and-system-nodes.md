@@ -293,7 +293,7 @@ When a program ensures a hierarchy label, it creates the node and its membership
 <b>If one of these nodes has data in a node-file graph, the origin included, an import moves the data to a new node (`system-node-data`, see Importing node files).</b>
 
 - ge: [lists all that stops an import at once, before it reads data](../../cli/src/Graph/Import/NodeFilesSpec.hs#L169)
-- other check: [check refusal, in formalization/import/check.py](../../formalization/import/check.py#L180) – What an import without a terminal says: each kind with its number
+- other check: [check refusal, in formalization/import/check.py](../../formalization/import/check.py#L182) – What an import without a terminal says: each kind with its number
 
 ### [System labels](../../docs/storage-sync-next/labels-and-system-nodes.md#system-labels)
 

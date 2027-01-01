@@ -957,20 +957,20 @@
 
 <details><summary>cli/src/Graph/Import/NodeFiles/Fixes.hs: 14 of 15</summary>
 
-- [moves what a day has to a new node, or leaves it out](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L430)
-- [keeps the edge that led to the old node](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L443)
-- [puts new nodes under a new node, also if its label is in use](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L448)
-- [moves both ends of an edge between two nodes that are left out](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L456)
-- [keeps an edge to an index, which the new graph doesn't have](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L476)
-- [decides on each node singly](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L482)
-- [moves only the source of an edge from import-urls that is no URL](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L496)
-- [makes no two edges one when it takes U+0000 out of labels](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L501)
-- [gives another name to an edge with the name of a system node](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L504)
-- [moves the data of system nodes](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L507)
-- [gives another id to a node with one of a SQLite graph](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L513)
-- [takes a date from a system node, with its times](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L522)
-- [uses a data file whose name differs in capitals, but only one for a node](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L530)
-- [leaves out data that can't be read or is too large, and times later than now](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L541)
+- [moves what a day has to a new node, or leaves it out](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L435)
+- [keeps the edge that led to the old node](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L448)
+- [puts new nodes under a new node, also if its label is in use](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L453)
+- [moves both ends of an edge between two nodes that are left out](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L461)
+- [keeps an edge to an index, which the new graph doesn't have](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L481)
+- [decides on each node singly](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L487)
+- [moves only the source of an edge from import-urls that is no URL](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L501)
+- [makes no two edges one when it takes U+0000 out of labels](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L506)
+- [gives another name to an edge with the name of a system node](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L509)
+- [moves the data of system nodes](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L512)
+- [gives another id to a node with one of a SQLite graph](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L518)
+- [takes a date from a system node, with its times](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L527)
+- [uses a data file whose name differs in capitals, but only one for a node](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L535)
+- [leaves out data that can't be read or is too large, and times later than now](../../cli/src/Graph/Import/NodeFiles/Fixes.hs#L546)
 
 </details>
 
@@ -998,34 +998,34 @@
 
 <details><summary>cli/src/Graph/Import/NodeFiles/Source.hs: 3 of 8</summary>
 
-- [knows node files and data files under their exact names only](../../cli/src/Graph/Import/NodeFiles/Source.hs#L345)
-- [names each file to download, or has the shell find them if they are many](../../cli/src/Graph/Import/NodeFiles/Source.hs#L385)
-- [counts all else but what macOS puts there, and the copies that fix kept apart](../../cli/src/Graph/Import/NodeFiles/Source.hs#L406)
+- [knows node files and data files under their exact names only](../../cli/src/Graph/Import/NodeFiles/Source.hs#L347)
+- [names each file to download, or has the shell find them if they are many](../../cli/src/Graph/Import/NodeFiles/Source.hs#L387)
+- [counts all else but what macOS puts there, and the copies that fix kept apart](../../cli/src/Graph/Import/NodeFiles/Source.hs#L408)
 
 </details>
 
-<details><summary>cli/src/Graph/Import/NodeFilesSpec.hs: 14 of 55</summary>
+<details><summary>cli/src/Graph/Import/NodeFilesSpec.hs: 14 of 57</summary>
 
 
 **import node files**
 
-- [takes a node file that is no file for damage](../../cli/src/Graph/Import/NodeFilesSpec.hs#L557)
-- [asks nothing about a graph that it can import as it is](../../cli/src/Graph/Import/NodeFilesSpec.hs#L569)
-- [refuses an edge from system-nodes that has the name of another system node](../../cli/src/Graph/Import/NodeFilesSpec.hs#L789)
-- [takes a URL with a domain of any length](../../cli/src/Graph/Import/NodeFilesSpec.hs#L803)
-- [refuses data whose name differs from its node's only in capitals](../../cli/src/Graph/Import/NodeFilesSpec.hs#L820)
-- [gives a node no other data while its own isn't downloaded, and names what it doesn't import](../../cli/src/Graph/Import/NodeFilesSpec.hs#L829)
-- [calls a new node by what it stands for while it asks](../../cli/src/Graph/Import/NodeFilesSpec.hs#L913)
-- [refuses times that are later than the change since the clock was set back](../../cli/src/Graph/Import/NodeFilesSpec.hs#L957)
-- [says that the new graph failed, not the data, when that can't be written](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1074)
-- [names what a killed import left, and leaves it alone](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1088)
-- [uses the types given by hand, under any of several nodes](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1095)
-- [finds the extension of a name after NFC](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1126)
+- [takes a node file that is no file for damage](../../cli/src/Graph/Import/NodeFilesSpec.hs#L560)
+- [asks nothing about a graph that it can import as it is](../../cli/src/Graph/Import/NodeFilesSpec.hs#L572)
+- [refuses an edge from system-nodes that has the name of another system node](../../cli/src/Graph/Import/NodeFilesSpec.hs#L792)
+- [takes a URL with a domain of any length](../../cli/src/Graph/Import/NodeFilesSpec.hs#L806)
+- [refuses data whose name differs from its node's only in capitals](../../cli/src/Graph/Import/NodeFilesSpec.hs#L823)
+- [gives a node no other data while its own isn't downloaded, and names what it doesn't import](../../cli/src/Graph/Import/NodeFilesSpec.hs#L832)
+- [calls a new node by what it stands for while it asks](../../cli/src/Graph/Import/NodeFilesSpec.hs#L960)
+- [refuses times that are later than the change since the clock was set back](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1004)
+- [says that the new graph failed, not the data, when that can't be written](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1121)
+- [names what a killed import left, and leaves it alone](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1135)
+- [uses the types given by hand, under any of several nodes](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1142)
+- [finds the extension of a name after NFC](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1173)
 
 **imported tags**
 
-- [keep what the type that the import gives a file keeps](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1276)
-- [are tested in all of these cases](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1281)
+- [keep what the type that the import gives a file keeps](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1323)
+- [are tested in all of these cases](../../cli/src/Graph/Import/NodeFilesSpec.hs#L1328)
 
 </details>
 
