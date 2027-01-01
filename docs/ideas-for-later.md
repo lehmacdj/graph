@@ -4,7 +4,9 @@ Features that might be built after version 1. Nothing here is a rule or a decisi
 
 ## Seeing and finding
 
-- **Edits as nodes.** A read-only view in which paths follow what an edit did, worked out from the log, so that notes, tags and links about an edit are ordinary facts. Tried and advised against: edits that write nodes about themselves (191 to 550 MB instead of 107 in a made-up graph with a year of edits), and edits that can be switched off (false conflicts). To solve: `*` leaves these edges out, notes would be cut off if the history is rewritten, and a node id worked out from a change id could be another node's, so the owner wants a check for duplicates and a way out.
+- **Operations that know the history,** with edits as nodes. A read-only view in which paths follow what an edit did, worked out from the log, as virtual nodes inside the graph, so that notes, tags and links about an edit are ordinary facts. Undoing a deletion belongs here, without an interface of its own. Worked out for it in a model: a change that adds back what a deletion removed, read from the log, needs nothing new in what is stored, and works on any device and at any later time.
+  - Tried and advised against: edits that write nodes about themselves (191 to 550 MB instead of 107 in a made-up graph with a year of edits), and edits that can be switched off (false conflicts).
+  - To solve: `*` leaves these edges out, notes would be cut off if the history is rewritten, and a node id worked out from a change id could be another node's, so the owner wants a check for duplicates and a way out.
 - **Tags below tags.** `#love-live/aqours/ruby-kurosawa` counts as one tag, and what has it counts as tagged with its parents too. A new system node marks the label of such a link, so a shortcut such as `#love-live/ruby` with a plain label isn't a second one. It needs no new index. To solve: how such a label is typed without every new edge with that word becoming a subtag.
 - **Finding nodes by date** with `%created(…)` and `%modified(…)`, ranges, and dates in natural language as in the owner's `wiki-lsp` (with Duckling). Duckling reads `march` as the next one, but computes the past ones too. It adds about 27 MB to `ge`, or 12 MB with English only (estimates).
 - **The path language in the app.**
@@ -22,7 +24,6 @@ Features that might be built after version 1. Nothing here is a rule or a decisi
 - **Trying https first, then http,** when a stored URL is downloaded again, since the graph doesn't say which of the two it was.
 - **Uploading in parts,** so that an interrupted upload goes on instead of starting again. Readers would still see one object.
 - **Fetching large segments in resumable parts.** A segment over 4 MiB, such as that of an import, is fetched from the start again after an interruption; files go on where they stopped. The same could serve both with a named file in the engine's cache, its clean-up and a rule for freeing it.
-- **Undoing a deletion.** The log keeps every change, so `rmnf` and a deletion that another device made could be taken back. Today only a backup that stays out of the sync still shows the nodes.
 - **Repair data** (parity), with which a damaged file can be mended. It could be the data of another node.
 - **Importing files, and editing data, in the app.**
 - **Apple's names of types (UTIs)** as another tree that leads to the same type nodes.
