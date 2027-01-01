@@ -467,7 +467,7 @@ public actor SyncEngine {
                 transfers: BlobTransfers(
                     remote: remote, store: store, cache: options.cache,
                     requestsInFlight: options.fetchesInFlight, now: options.now,
-                    problem: problems[.downloads]?.first
+                    pinnedFiles: options.pinnedFiles, problem: problems[.downloads]?.first
                 ) { [cycleSignals] in
                     cycleSignals.continuation.yield()
                 } filesBegan: { [activity] in activity.filesChanged() },

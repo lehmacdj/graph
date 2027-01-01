@@ -137,7 +137,10 @@ public actor BlobTransfers {
     /// What is under way.
     private(set) var activity: EngineActivity.Files?
     private let filesBegan: @Sendable () -> Void
-    private var pinned = PinnedFiles()
+    private var pinned: PinnedFiles {
+        didSet { pinnedFiles[store] = pinned }
+    }
+    private let pinnedFiles: PinnedFilesMemory
 
     /// - Parameter requestsInFlight: how many requests are made at once, or twice as many while
     ///   clients ask for files.
@@ -152,6 +155,7 @@ public actor BlobTransfers {
         sleep: @escaping @Sendable (Duration) async throws -> Void = {
             try await Task.sleep(for: $0)
         },
+        pinnedFiles: PinnedFilesMemory = PinnedFilesMemory(),
         problem: (any Error)? = nil, problemBeganOrEnded: @escaping @Sendable () -> Void = {},
         filesBegan: @escaping @Sendable () -> Void = {}
     ) {
@@ -160,6 +164,7 @@ public actor BlobTransfers {
         self.cache = cache
         self.requestsInFlight = requestsInFlight
         (self.now, self.sleep) = (now, sleep)
+        (self.pinnedFiles, pinned) = (pinnedFiles, pinnedFiles[store])
         (self.problem, self.problemBeganOrEnded) = (problem, problemBeganOrEnded)
         self.filesBegan = filesBegan
     }

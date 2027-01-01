@@ -78,6 +78,28 @@ import VectorBytes
         #expect(try await store.wants() == [])
     }
 
+    /// The next one of the same process, which can be of the same engine after a problem.
+    @Test func nextEngineReadsNoChangeAgain() async throws {
+        let store = try makeStore(), pinned = PinnedFilesMemory()
+        try await store.keepAllFiles(true)
+        for byte in 1...30 as ClosedRange<UInt8> {
+            try await store.write {
+                try $0.setData(store.content(Data(repeating: byte, count: 2_000)), of: $0.createNode())
+            }
+        }
+        func steps() async throws -> Int {
+            let before = await store.stepsRun()
+            let transfers = BlobTransfers(
+                remote: remote, store: store, cache: cache, pinnedFiles: pinned)
+            #expect(try await transfers.serveWants() == nil)
+            return await store.stepsRun() - before
+        }
+        _ = try await steps()
+        let second = try await steps()
+        pinned[store] = PinnedFiles()
+        #expect(try await steps() > second + 200)
+    }
+
     /// A device that keeps every file has those of replaced versions too, and of the
     /// changes that come later.
     @Test func keepsAllFiles() async throws {

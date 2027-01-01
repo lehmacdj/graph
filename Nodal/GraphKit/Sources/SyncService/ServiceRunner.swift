@@ -361,6 +361,7 @@ private actor EntryRunner {
             (try? configuration.load().graph(directory: entry.directory)?.graph.isStopped) ?? true
         }
         options.leavesOutGaps = context.leavesOutGaps
+        options.pinnedFiles = context.pinnedFiles
         options.didCycle = { [weak self] in
             await self?.logUnrecorded($0)
             await self?.removeRequest(of: store)

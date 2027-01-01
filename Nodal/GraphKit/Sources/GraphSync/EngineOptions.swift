@@ -33,6 +33,7 @@ public struct EngineOptions: Sendable {
     /// Whether syncing has failed only for the time in which this or an earlier engine tried. The app
     /// on iOS has a rule of its own (`EmbeddedService`).
     public var leavesOutGaps = false
+    public var pinnedFiles = PinnedFilesMemory()
     public var now: @Sendable () -> ContinuousClock.Instant = { .now }
     public var sleep: @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
 

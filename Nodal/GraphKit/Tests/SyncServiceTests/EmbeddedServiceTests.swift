@@ -1,5 +1,5 @@
 import Foundation
-import GraphLogStore
+@testable import GraphLogStore
 import GraphStore
 import GraphSync
 import ObjectStoreTesting
@@ -189,6 +189,23 @@ private final class HangingBucket: PassingObjectStore {
         await service.stop().value
         let own = try await store.syncState().device
         #expect(try await store.devices().first { $0.device == own }?.name == "phone")
+    }
+
+    /// An app that keeps all files and comes back doesn't read the whole log again.
+    @Test func remembersWhatIsPinned() async throws {
+        let app = App(), store = try await app.create("g"), context = app.context()
+        let service = EmbeddedService(context: context)
+        try await store.keepAllFiles(true)
+        for byte in 1...30 as ClosedRange<UInt8> {
+            try await store.write {
+                try $0.setData(store.content(Data(repeating: byte, count: 2_000)), of: $0.createNode())
+            }
+        }
+        await service.start().value
+        try await eventually("all are pinned") { try await store.pins() == 30 }
+        await service.stop().value
+        let again = try await store.statements(toPinSince: context.pinnedFiles[store])
+        #expect(try await store.statements(toPinSince: PinnedFiles()) > again + 30)
     }
 
     /// Nothing is cut short unless the system says that the time is up.
@@ -523,5 +540,17 @@ private final class HangingBucket: PassingObjectStore {
         await app.service.finishInterrupted().value
         #expect(try app.entry("good")?.isStopped == false)
         #expect(try app.configuration.load().graphs.first { $0.directory == gone }?.graph.isStopped == true)
+    }
+}
+
+extension LogStore {
+    fileprivate func pins() throws -> Int64 {
+        try db.row("SELECT count(*) FROM blob_want WHERE pinned & 2")!.int(0)
+    }
+
+    fileprivate func statements(toPinSince last: PinnedFiles) async throws -> Int {
+        let before = db.statementsRun
+        _ = try await pinArrivals(since: last)
+        return db.statementsRun - before
     }
 }

@@ -64,6 +64,8 @@ public struct ServiceContext: Sendable {
     var storeOptions = LogStore.Options.service
     /// See `EngineOptions`.
     var leavesOutGaps = true
+    /// Of all engines that run with this context or a copy of it.
+    let pinnedFiles = PinnedFilesMemory()
     /// Changes the options of the service's engines.
     var adjustEngine: @Sendable (inout EngineOptions) -> Void = { _ in }
     /// The service's pause before it tries again what failed.

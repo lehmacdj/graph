@@ -2,6 +2,7 @@ import Foundation
 import GraphEncryption
 import GraphLog
 import GraphStore
+import Synchronization
 
 /// The files that this device would have to download to have every one that the log
 /// names.
@@ -23,8 +24,39 @@ package struct PinnedFiles: Sendable {
     fileprivate var mark = LogMark()
     /// How many there have to be. Nil before the first.
     fileprivate var count: Int64?
+    /// Whether a change was damaged. A good copy can come later, and gets the same number.
+    fileprivate var hasDamaged = false
+    fileprivate var isOfEarlierEngine = false
 
     package init() {}
+}
+
+/// Where the last engine of each graph in this process stopped, so that the next one, such as that of
+/// an app that is open again, needn't read the whole log. It isn't kept for longer: what it can't
+/// notice, such as damage that gives numbers again, a new process corrects.
+public final class PinnedFilesMemory: Sendable {
+    private let last = Mutex<[FileID: PinnedFiles]>([:])
+
+    public init() {}
+
+    package subscript(_ store: LogStore) -> PinnedFiles {
+        get {
+            guard let file = Self.file(of: store), var pinned = last.withLock({ $0[file] }),
+                !pinned.hasDamaged
+            else { return PinnedFiles() }
+            pinned.isOfEarlierEngine = true
+            return pinned
+        }
+        set {
+            guard let file = Self.file(of: store) else { return }
+            last.withLock { $0[file] = newValue }
+        }
+    }
+
+    /// Another database at the same place, such as one from a backup, has other numbers.
+    private static func file(of store: LogStore) -> FileID? {
+        FileID(store.directory.appending(path: LogStore.databaseFileName).path)
+    }
 }
 
 /// Keeping every file on this device (docs/storage-sync-next/blobs.md, Wants and pins).
@@ -104,14 +136,20 @@ extension LogStore {
     /// name.
     /// - Returns: what to call this with next.
     package func pinArrivals(since last: PinnedFiles) async throws -> PinnedFiles {
-        if last.count == nil {
+        if last.count == nil || last.isOfEarlierEngine {
             let gone = try disappearedFiles()
             if !gone.isEmpty { try await transaction(by: .engine) { try tables.wantAgain(gone) } }
         }
         // Turned off, and maybe on again, the setting has taken wants with it.
         var result = try read {
             let count = try tables.pinnedByAll()
-            if try tables.keepsAllFiles(), let known = last.count, count >= known { return last }
+            if try tables.keepsAllFiles(), let known = last.count,
+                last.isOfEarlierEngine ? count == known : count >= known
+            {
+                var same = last
+                same.isOfEarlierEngine = false
+                return same
+            }
             var fromTheStart = PinnedFiles()
             // Those of an engine before this one can be taken away too.
             fromTheStart.count = count
@@ -122,6 +160,7 @@ extension LogStore {
         result.mark = now
         var wasOff = false
         try await forEachPage(of: spans) { page in
+            if !page.damaged.isEmpty { result.hasDamaged = true }
             if page.sizes.isEmpty { return }
             // Only rows that aren't in `blob_want` yet can get `present_at` here; make their
             // names durable first, as another program may have been killed before flushing them.
