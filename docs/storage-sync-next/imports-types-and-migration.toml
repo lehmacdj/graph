@@ -855,11 +855,12 @@ app = "-"
 
 [[rule]]
 section = "importing-node-files"
-text = "The rest is in a file beside the new graph."
+text = "The whole report is in a file beside the new graph, in the same order"
 formal = [
   "import/check.py#check_report",
 ]
 ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#writes the file with the details under the same headings as it says them",
   "cli/src/Graph/Import/NodeFilesSpec.hs#writes a long list to a file beside the new graph",
 ]
 app = "-"

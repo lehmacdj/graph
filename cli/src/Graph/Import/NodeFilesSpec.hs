@@ -728,6 +728,20 @@ spec_importNodeFiles = do
     listDirectory dir >>= (`shouldMatchList` ["source.g", "new.g", "new.g.import.txt", "new.g.import-2.txt"])
     written <- decodeUtf8 <$> readFile (target <> ".import-2.txt")
     length (filter ("\\0\"-> " `isInfixOf`) (lines written)) `shouldBe` 12
+  it "writes the file with the details under the same headings as it says them" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+        headings = (`elem` ["nothing needs you", "please look at:", "what changed:"])
+        written = filter (\l -> headings l || "- " `isPrefixOf` l) . lines . decodeUtf8 <$> readFile (target <> ".import.txt")
+        withLinks = write source (Edge nilNID "e\x301" (n 1) : Edge nilNID "\xe9" (n 1) : [Edge nilNID (tshow i <> "\0") (n 1) | i <- [1 .. 12 :: Int]]) []
+        changed = ["what changed:", "- 12 labels with the character U+0000: taken out", "- 1 link became one with another between the same nodes"]
+    withLinks
+    fst <$> answering source target ["", ""] `shouldReturn` Right ()
+    written `shouldReturn` ("nothing needs you" : changed)
+    removePathForcibly target
+    removeFile (target <> ".import.txt")
+    writeFile (source </> "zzzzzzzzzzzz.data") "x"
+    fst <$> answering source target ["", ""] `shouldReturn` Right ()
+    written `shouldReturn` (["please look at:", "- 1 data file of no node, not imported (data-without-node)"] <> changed)
   it "refuses an edge from system-nodes that has the name of another system node" $ inDirectory \dir -> do
     let (source, target) = (dir </> "source.g", dir </> "new.g")
         names = [s.name | s <- systemNodes, s.parent == Just "system-nodes"]

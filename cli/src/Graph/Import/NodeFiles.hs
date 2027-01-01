@@ -617,25 +617,29 @@ details plan typesGiven attributes strays copies' =
       ]
 
 -- | Say in short what was imported, what the user should look at, and what else
--- changed. All of it is in a file beside the new graph, if there is more.
+-- changed. If there is more, all of it is in a file beside the new graph, in the
+-- same order.
 report :: (Text -> IO ()) -> FilePath -> FilePath -> Text -> [Line] -> IO ()
 report out source target imported ls = do
-  out . intercalate "\n" $
-    [imported]
-      <> (if null toSee then ["nothing needs you"] else "please look at:" : toSee)
-      <> (if null others then [] else "what changed:" : others)
+  out (intercalate "\n" (reportOf inShort))
   when (any hasMore ls) do
     written <- tryIO do
       let names = [target <> ".import" <> number <> ".txt" | number <- "" : ["-" <> show i | i <- [2 :: Int ..]]]
       path <- firstFree names
       writeFile path . encodeUtf8 . unlines $
-        ("The import of " <> pack source <> " to " <> pack target) : imported : concat [saying what cases | Line _ what cases <- ls]
+        ("The import of " <> pack source <> " to " <> pack target) : reportOf (\(Line _ what cases) -> saying what cases)
       pure path
     out case written of
       Right path -> "details: " <> pack path
       Left e -> "the details couldn't be written: " <> tshow (exceptionAsUserError (toException e))
   where
-    (toSee, others) = bimap (concatMap inShort) (concatMap inShort) (partition (\(Line extent _ _) -> extent == ToSee) ls)
+    reportOf shown =
+      [imported]
+        <> (if null toSee then ["nothing needs you"] else "please look at:" : concatMap shown toSee)
+        <> case concatMap shown others of
+          [] -> []
+          changed -> "what changed:" : changed
+    (toSee, others) = partition (\(Line extent _ _) -> extent == ToSee) ls
     saying what cases = ("- " <> what) : map ("  " <>) cases
     inShort (Line extent what cases) = case extent of
       OnlyInFile -> []
