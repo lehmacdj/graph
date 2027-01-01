@@ -62,7 +62,6 @@ app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder",
 ]
 ge = "-"
-gap = "The older position model blocks later changes of the same device."
 
 [[rule]]
 section = "invalid-operations"
@@ -90,19 +89,21 @@ formal = ["merge.json#invalid"]
 [[rule]]
 section = "invalid-operations"
 text = "sent and merged like any other"
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#holdsBackInvalidChanges"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#holdsBackInvalidChanges",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#whichInvalidChangesAreSent",
+]
 ge = "-"
-gap = "Selection for upload does not check byte preservation after a merge."
 
 [[rule]]
 section = "invalid-operations"
 text = "Its timestamp does not move the clock"
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidChangesApplyAsNothing"]
 formal = [
   "merge.json#invalid",
   "merge.json#invalid-zone",
 ]
 ge = "-"
-gap = "The change-set model updates the clock before testing validity."
 
 [[rule]]
 section = "invalid-operations"
@@ -117,7 +118,6 @@ section = "invalid-operations"
 text = "The engine adds an `invalid change` notice."
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidChangesApplyAsNothing"]
 ge = "-"
-gap = "The count alone does not check the notice kind."
 
 [[rule]]
 section = "invalid-operations"
@@ -138,9 +138,11 @@ app = [
 [[rule]]
 section = "invalid-operations"
 text = "Invalid changes of other devices are sent as they are."
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#holdsBackInvalidChanges"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#holdsBackInvalidChanges",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#whichInvalidChangesAreSent",
+]
 ge = "-"
-gap = "Only the numbers selected for the segment are checked."
 
 [[rule]]
 section = "invalid-operations"
@@ -157,13 +159,16 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#whichInvalidChangesAreSent",
 ]
+gap = "One whose row names this device, as a newer program leaves it that applied it, is held back. Nothing checks or decides that case."
 
 [[rule]]
 section = "invalid-operations"
 text = "It keeps back only the one that fails, and sends the others"
 ge = "-"
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#holdsBackInvalidChanges"]
-gap = "Only what the next segment would hold is checked, not that it is sent."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#holdsBackInvalidChanges",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#whichInvalidChangesAreSent",
+]
 
 [[rule]]
 section = "invalid-operations"
@@ -172,7 +177,6 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/UnreadableChangesTests.swift#whichInvalidChangesAreSent",
 ]
-gap = "The wording is unchecked."
 
 [[rule]]
 section = "invalid-operations"
@@ -224,14 +228,13 @@ app = [
 section = "unknown-operations-wait"
 text = "`ge sync status` and the app show \"N changes wait for an update\", as one count"
 ge = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#changesThatWait"]
-gap = "Only command output is checked."
+gap = "The app shows the same lines, and only the command's output is checked."
 
 [[rule]]
 section = "unknown-operations-wait"
 text = "the engine records an `upgrade needed` notice"
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changesThatWaitForAnUpgrade"]
 ge = "-"
-gap = "Only the number of notices is checked for operations."
 
 [[rule]]
 section = "unknown-operations-wait"
@@ -247,7 +250,6 @@ section = "unknown-operations-wait"
 text = "It stays until the user dismisses it."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#updateDuringMaintenance"]
 ge = "-"
-gap = "One additional cycle checks persistence without dismissal."
 
 [[rule]]
 section = "changing-the-format-later"

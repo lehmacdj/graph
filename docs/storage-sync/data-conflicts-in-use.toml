@@ -62,7 +62,6 @@ ge = [
   "cli/src/Graph/Versions.hs#finds a content by any digits that only it begins with",
 ]
 app = "-"
-gap = "That the error lists the contents is checked only for a conflict."
 
 [[rule]]
 section = "naming-and-showing-a-version"
@@ -75,9 +74,12 @@ app = "-"
 [[rule]]
 section = "naming-and-showing-a-version"
 text = "the device's name, the time it was written, and its size"
-ge = ["cli/src/Graph/Versions.hs#lists the contents in columns"]
+ge = [
+  "cli/src/Graph/Versions.hs#lists the contents in columns",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lists a content by its earliest version that counts, and the time of an import",
+]
 app = ["Nodal/NodalTests/LogGraphRepositoryTests.swift#keepingAVersionLeavesWhatArrivedSince"]
-gap = "No test of the app looks at the size. The time isn't checked."
+gap = "No test of the app looks at the size."
 
 [[rule]]
 section = "naming-and-showing-a-version"
@@ -100,8 +102,10 @@ gap = "The app's test gives the zone itself."
 [[rule]]
 section = "naming-and-showing-a-version"
 text = "shows the device and time of the operation that restates it"
-ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#shows when each version was written by the offset of that time"]
-gap = "Only the time after sd is tried, not the device."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#shows when each version was written by the offset of that time",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lists a content by its earliest version that counts, and the time of an import",
+]
 
 [[rule]]
 section = "naming-and-showing-a-version"
@@ -120,15 +124,16 @@ app = "-"
 [[rule]]
 section = "naming-and-showing-a-version"
 text = "Listing never downloads anything."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#asks for no file to list versions, only to show one"]
 app = [
   "Nodal/NodalTests/EmbeddedServiceTests.swift#downloadsWhatTheUserLooksAt",
 ]
-gap = "The app's list is checked, not ge's."
 
 [[rule]]
 section = "naming-and-showing-a-version"
 text = "A version from the import shows the time of the import's operation, like any other version, although node times leave that time out."
-gap = "No test shows a conflict with a version of an import."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lists a content by its earliest version that counts, and the time of an import"]
+gap = "No test of the app shows a version of an import."
 
 [[rule]]
 section = "naming-and-showing-a-version"
@@ -144,14 +149,14 @@ app = [
 [[rule]]
 section = "naming-and-showing-a-version"
 text = "A version that another one replaced doesn't count, also if it had the same content."
-gap = "No list of a conflict has a replaced version with the same content."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lists a content by its earliest version that counts, and the time of an import"]
 formal = ["merge.json#content-written-again"]
 
 [[rule]]
 section = "naming-and-showing-a-version"
 text = "It uses the change's own timestamp even if the import flag says that its clock counts for no node's times."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lists a content by its earliest version that counts, and the time of an import"]
 formal = ["merge.json#conflict-with-an-import"]
-gap = "The vector covers merging, not the list."
 
 [[rule]]
 section = "ge"
@@ -173,27 +178,30 @@ app = "-"
 [[rule]]
 section = "ge"
 text = "The quoted text is the start of the first line, if the content is UTF-8 text on this device."
-ge = ["cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#quotes the start of a large text, which it reads to its end"]
+ge = [
+  "cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#quotes the start of a large text, which it reads to its end",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#asks for no file to list versions, only to show one",
+]
 app = "-"
-gap = "No test has a file that is missing."
 
 [[rule]]
 section = "ge"
 text = "print that version, or show it as an image. `^deleted` is refused (`deleted-version`)"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#shows and keeps a version",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#starts empty with vi ^deleted, and settles the conflict when that is saved",
 ]
 app = "-"
-gap = "No test shows a version as an image, or prints `^deleted`."
+gap = "No test shows a version as an image."
 
 [[rule]]
 section = "ge"
 text = "edits that version. `^deleted` starts empty. Saving resolves the conflict"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#settles the conflict when the editor saves a version, also unchanged",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#starts empty with vi ^deleted, and settles the conflict when that is saved",
 ]
 app = "-"
-gap = "No test edits `^deleted`."
 
 [[rule]]
 section = "ge"
@@ -209,17 +217,19 @@ section = "ge"
 text = "fails if the data of either node is in conflict"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses to choose between versions, and lists them",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses to swap or merge data that is in conflict, whichever of the nodes has it",
 ]
 app = "-"
-gap = "Only one of the two nodes has a conflict in the test."
 
 [[rule]]
 section = "ge"
 text = "fails, with or without `--keep`"
 formal = []
-ge = ["cli/src/DAL/Log/MergeSpec.hs#refuses data that is in conflict"]
+ge = [
+  "cli/src/DAL/Log/MergeSpec.hs#refuses data that is in conflict",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses to swap or merge data that is in conflict, whichever of the nodes has it",
+]
 app = "-"
-gap = "No test has `--keep` with data in conflict."
 
 [[rule]]
 section = "ge"
@@ -275,10 +285,10 @@ app = "-"
 section = "ge"
 text = "Saving data that has not changed writes nothing."
 app = "-"
-gap = "No test saves the same data on a node without a conflict and then looks at the log."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#stores no type that it finds only to show the data",
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes neither edges nor data that stay",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes nothing when the editor saves the data that the node has",
 ]
 
 [[rule]]
@@ -294,9 +304,9 @@ section = "ge"
 text = "`ls` marks each target whose data is in conflict with `(data in conflict)` at the end of its line, after its tags."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses to choose between versions, and lists them",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#marks data in conflict after the tags of its node",
 ]
 app = "-"
-gap = "No target in the tests has both the marker and tags."
 
 [[rule]]
 section = "ge"
@@ -416,9 +426,9 @@ section = "garbage-collection"
 text = "It only lists them."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lists the nodes that nothing or only system nodes lead to",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves out what a long path reaches, and every node of the trees and of labels",
 ]
 app = "-"
-gap = "No test looks whether the graph is unchanged after a list."
 
 [[rule]]
 section = "garbage-collection"
@@ -437,11 +447,12 @@ section = "garbage-collection"
 text = "A node counts as reached if a path of any length leads to it."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lists the nodes that nothing or only system nodes lead to",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves out what a long path reaches, and every node of the trees and of labels",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#unreachedNodes",
 ]
-gap = "No path in the tests is longer than one edge from the origin."
+gap = "No path in the app's test is longer than one edge from the origin."
 
 [[rule]]
 section = "garbage-collection"
@@ -464,27 +475,30 @@ section = "garbage-collection"
 text = "It leaves out system nodes, labels (every node that labels an edge) with their names and descriptions, and the nodes that make up the trees of tags, types, extensions and import URLs."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lists the nodes that nothing or only system nodes lead to",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves out what a long path reaches, and every node of the trees and of labels",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#unreachedNodes",
 ]
-gap = "No test has a description, an extension or the domain of an import URL."
+gap = "The app's test has no description, extension or domain of an import URL."
 
 [[rule]]
 section = "garbage-collection"
 text = "if they have one redirect and no other live edge or data"
-ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves out stubs"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves out stubs",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lists a stub that another device used",
+]
 app = "-"
-gap = "No stub in the tests has something else, and none has a deletion that `mg` left."
 
 [[rule]]
 section = "garbage-collection"
 text = "The list shows these nodes separately in each group, as deleted or merged but still in use."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#lists the nodes that nothing or only system nodes lead to",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#leaves out what a long path reaches, and every node of the trees and of labels",
 ]
 app = "-"
-gap = "Only the first group has such a node."
 
 [[rule]]
 section = "garbage-collection"
