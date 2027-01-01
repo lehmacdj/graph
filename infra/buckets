@@ -4,7 +4,12 @@
 #
 # OpenTofu makes the buckets. The credentials are made here, with the API of the
 # provider, and the provider's own list of them is the only one: so one can be
-# revoked from any computer, also if the state of OpenTofu is lost.
+# revoked from any computer, also if the state of OpenTofu is lost. OpenTofu
+# would also keep their secrets there, and can't make Azure's access policies.
+#
+# To update a provider of OpenTofu: buckets <provider> init -upgrade, then in its
+# directory tofu providers lock -platform=darwin_arm64 -platform=linux_amd64,
+# then ./test and buckets <provider> plan. Commit .terraform.lock.hcl.
 # shellcheck disable=SC2016 # What is in single quotes is for jq.
 set -euo pipefail
 # With these, OpenTofu would log secrets.

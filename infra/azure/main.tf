@@ -99,7 +99,8 @@ resource "azurerm_storage_account" "graphs" {
 
   blob_properties {
     # What is overwritten or deleted stays as an older version. No lifecycle
-    # rule ever removes one.
+    # rule ever removes one. So soft delete of blobs isn't needed: it would help
+    # only against an administrator who deletes single versions.
     versioning_enabled = true
     # A deleted container can be restored for this long.
     container_delete_retention_policy {

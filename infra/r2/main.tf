@@ -52,6 +52,9 @@ variable "test_bucket" {
   default     = false
 }
 
+# It has no bucket locks, which could keep a stolen credential from deleting:
+# they also refuse to write an object again that is there, and ge sync does that
+# when it tries an upload again.
 resource "cloudflare_r2_bucket" "graphs" {
   account_id = var.account_id
   name       = var.bucket
