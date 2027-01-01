@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/rebuilding-and-recovery.md) · [All documents](README.md)
 
-<details><summary>16 of 351 rules have no test</summary>
+<details><summary>16 of 366 rules have no test</summary>
 
 - Several can run at once: they may upload the same changes twice, which is harmless. [↓](#no-test-1)
 - If no engine runs, the program says that the repair starts when the sync service runs (`sync-service-not-running`). [↓](#no-test-2)
@@ -1142,6 +1142,86 @@ So <b>an interrupted backup leaves nothing at the target</b>, and an existing ta
 <b>The error says that the graph's directory has to be writable and needs some free space.</b>
 
 - ge: [says what it needs if SQLite can't make its files](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L514)
+
+The iPhone's own backup, in iCloud or on a computer, <b>has the database of a graph, and no file that the bucket has</b>: that would fill it with a second copy of them all.
+
+- app: [upload](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L114) – It is in the backup until the bucket has it, and left out before the change that names it counts as sent.
+- app: [download](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L178) – Also while it arrives.
+- app: [file that is there already](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L140) – Two changes name one file, which another device has sent already.
+- Not checked: The tests read the mark of each file. What the system leaves out of a real backup is unchecked.
+
+<b>A file that may be only on the iPhone stays in the backup.</b>
+
+- app: [upload](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L114)
+- app: [upload is stopped](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L131)
+- app: [added again](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L411) – The user adds the same content again. Until the bucket is asked, nobody knows whether it still has the file.
+
+<b>It is left out once its upload was answered, a request or a listing has found it in the bucket, or it came from there, and never because a change says that it should be there.</b>
+
+- app: [upload](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L114)
+- app: [file that is there already](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L140)
+- app: [download](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L178)
+- app: [kept download](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L213) – Also what has arrived of a large one and stays for the next download. One that an older version left has no mark, and gets it when it goes on.
+- app: [graph from before](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L499) – Files from before this version stay in the backup until the next repair, which lists the bucket's files anyway. Each start would cost too much.
+
+Before the graph relies on a place that may lack a file, the file is in the backup again: <b>all files before the commit that takes the graph to another bucket, and a single one when the bucket turns out to lack it, or when the user adds its content again</b>.
+
+- app: [leaves the bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L355) – Whatever stops the step to another bucket, no file is left out there before that has it.
+- app: [leaving fails](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L366) – The files are back in the backup when the step is done, and also if its transaction fails.
+- app: [repair finds a lost file](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L382) – The repair finds out which files the bucket has lost.
+- app: [download finds a lost file](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L442) – The file here is of no use for a program, but may be all that is left.
+- app: [added again](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L411)
+
+<b>So a crash can leave a file in the backup that could be left out, but never the other way round.</b>
+
+- app: [upload is stopped](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L131)
+- app: [download is stopped](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L202)
+- app: [leaves the bucket](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L355)
+- app: [leaving fails](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L366)
+- Not checked: A loss of power that takes back only the change of a mark is unchecked.
+
+<b>The files of a local graph all stay in it.</b>
+
+- app: [local graph](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L479)
+
+<b>A retired device takes all files into the backup again before its database says that it is retired</b>, since it no longer looks at the bucket, which the user may then delete.
+
+- app: [retires](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L261) – A retired device doesn't look at the bucket any more, which the user may delete. After each commit, as a stop there would leave the directory, no file is left out if the database says that the device is retired.
+
+<b>What is under way at that moment follows right after.</b>
+
+- app: [retired meanwhile](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L295) – Another device retires this one while it sends a file or fetches one. The request ends after the database says so, and before the engine stops what is under way.
+
+<b>After a rejoin, a repair that the user starts leaves them out again.</b>
+
+- app: [rejoins](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L340) – After it has rejoined, the next repair leaves out what the bucket has.
+
+<b>A file that the bucket has can stay in the backup until a repair finds it in its listing.</b>
+
+- app: [graph from before](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L499)
+
+<b>So for a graph that was added before the app knew of this, every file that it had then stays in the backup until the user starts a repair.</b>
+
+- app: [graph from before](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L499)
+
+<b>A Mac leaves nothing out, in the Mac app neither</b>, since the same mark would take the files out of Time Machine, whose copies are to have every file.
+
+- app: [mac](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L487)
+- Not checked: The Mac app is unchecked: the tests run as a plain program.
+
+<b>Each comes from the bucket when it is opened, or all of them if the device keeps every file.</b>
+
+- app: [restored copy](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L554) – Nothing calls the files lost or takes them for deleted, each comes when it is opened, and the one that the bucket lacked was in the backup and is sent.
+- app: [restored copy that keeps all files](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L582) – A device that keeps all files fetches them again by itself.
+- Not checked: The restored copies are made by the tests, not by the system.
+
+<b>If they are of different moments, the graph is whole, as of the moment of the WAL, unless a checkpoint ran between the two copies.</b>
+
+- app: [database and WAL of different moments](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L598) – Without a checkpoint between the two copies, the graph is as it was at the moment of the WAL. A file that was sent between them is left out, and the older one doesn't know that the bucket has it. It comes from there all the same.
+
+<b>A file that was sent between them comes from the bucket too, although the restored database doesn't know that it is there.</b>
+
+- app: [database and WAL of different moments](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L598)
 
 <b>A backup that is opened in another place syncs like the original, and both can go on at once</b> (see Copies and device identity).
 

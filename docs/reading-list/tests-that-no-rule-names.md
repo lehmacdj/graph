@@ -2,7 +2,7 @@
 
 [All chapters](README.md)
 
-1989 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
+1995 tests, by their files. “3 of 10” means that rules name the other 7. Many tests of ge get their names only while they run, so that one line here can stand for many of them.
 
 ## ge
 
@@ -2757,6 +2757,17 @@
 - [unclear answers](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L119)
 - [follows no redirect](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L156)
 - [cancellation](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L212)
+
+</details>
+
+<details><summary>Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift: 6 of 26</summary>
+
+- [added during a repair](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L155)
+- [kept download begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L245)
+- [named again](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L422)
+- [new device ID](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L456)
+- [copy for another program](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L466)
+- [database from before a move](../../Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#L626)
 
 </details>
 
