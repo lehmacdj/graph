@@ -219,6 +219,22 @@ extension ServiceContext {
 }
 
 extension ServiceContext {
+    /// Asks a question that takes a yes to go on.
+    func requireYes(_ text: String, _ prompt: String, isAgreed: Bool) async throws {
+        if !isAgreed, let confirm {
+            guard await confirm(text, ["Go on"]) != nil else { throw ServiceError.declined }
+            return
+        }
+        guard isAgreed || isInteractive else {
+            errorOutput(text)
+            throw ServiceError.needsConfirmation
+        }
+        output(text)
+        if isAgreed { return }
+        let answer = readLine(prompt).trimmingCharacters(in: .whitespaces).lowercased()
+        guard ["y", "yes"].contains(answer) else { throw ServiceError.declined }
+    }
+
     /// Runs what an interruption by the user only cuts short.
     /// - Parameter rest: a sentence about what goes on then.
     func interruptible<T: Sendable>(

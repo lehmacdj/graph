@@ -55,6 +55,12 @@ Everything that sets up syncing on a Mac is `ge sync <command>`, or the same act
 
 **`now [<dir>]`** asks the engine for a look into the bucket before the next one is due, and waits until a look has ended that began after the request, at most 100 seconds. If the look hasn't ended by then, it says so (`look-not-ended`), and sync goes on by itself. It doesn't wait for uploads. A look that was under way already doesn't count, since it can have passed what the user waits for. Without a directory it asks for all graphs at once, and one that can't be looked at, such as a paused one, doesn't keep the others from it; the exit code is 1 then. "Look now" in the app does the same. [AGENT CHOICE: look-now]
 
+**`forget <dir>`** removes the entry of a graph whose folder is gone, also one that can't be read, and nothing else: the bucket, the graph's key and the credentials stay.
+
+- **It refuses while the folder is there,** since it can hold edits that were never sent. Anything else at the path counts too, and a path where it can't look. [AGENT CHOICE: forget-a-graph]
+- **A folder that is gone can be on a drive that isn't connected.** So `forget` says how to add it again, which also sends what wasn't sent. [AGENT CHOICE: forget-a-graph]
+- **If a move or a merge waits,** it asks first, since the entry is all that says so. The default is no. [AGENT CHOICE: forget-a-graph]
+
 **The device list,** in `status` and in the app:
 
 - **A row says "behind" only if this device can prove it:** it holds every change that the other device's last ids name, and following the previous ids from them doesn't reach every last id that this device would write itself. If the way back meets a change that waits for an update, it can't tell. Otherwise the row claims nothing, since the other device can still lack an earlier change. [AGENT CHOICE: device-list-behind]
@@ -107,7 +113,7 @@ A Mac Catalyst app can use no other keychain, so this group is the only way for 
 
 **Fields that a program doesn't know** stay, in an entry and outside of them, so an older program doesn't undo what a newer one wrote. An entry that is replaced passes them on. If several entries for one directory become one, the first wins where they differ.
 
-No command removes an entry, but the user can delete it from the file, also one with an origin whose directory holds no graph any more.
+`ge sync forget`, and "Forget" in the app's list of graphs, remove the entry of a graph whose folder is gone (see [`ge sync`](#ge-sync)).
 
 **On iOS,** the app keeps the same file in its own Application Support directory. An entry there names its graph relative to that directory, since the path of the app's container can change. No other program uses these graphs. So a mark that is there when the app starts belongs to a recovery that was interrupted: the app removes the marks by itself, and a pause of the user's stays. [AGENT CHOICE: ios-configuration-file]
 

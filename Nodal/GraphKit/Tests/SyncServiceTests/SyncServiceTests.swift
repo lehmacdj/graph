@@ -78,6 +78,9 @@ func temporaryDirectory() -> URL {
             == .repair(directory: "g", remote: remote, isAgreed: true))
         #expect(try Invocation.parse(["pause", "g"]).command == .pause(directory: "g"))
         #expect(try Invocation.parse(["resume", "g"]).command == .resume(directory: "g"))
+        #expect(try Invocation.parse(["forget", "g"]).command == .forget(directory: "g"))
+        #expect(try Invocation.parse(["forget", "g", "--yes"]).command
+            == .forget(directory: "g", isAgreed: true))
         #expect(try Invocation.parse(["retire", "g"]).command
             == .retire(directory: "g", device: nil, isForced: false, isAgreed: false))
         #expect(try Invocation.parse(["retire", "g", "--force"]).command

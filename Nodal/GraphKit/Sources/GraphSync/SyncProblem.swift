@@ -94,6 +94,7 @@ extension SyncAdvice {
             "“Merge into another graph” in the sync settings")
         replace("\\buntil (ge sync resume(?: \(path))?)$", "until you choose $1")
         replace("\\bge sync retire(?: \(path))? --force\\b", "--force")
+        replace("[\"`]?\\bge sync forget\\b(?: \(path))?\(end)", "“Forget” in the list of graphs")
         for (command, name) in Self.names {
             replace("[\"`]?\\bge sync \(command)\\b(?: \(path))?(?: [0-9a-f]{6}\\b)?\(options)\(end)",
                 "“\(name)” in the sync settings")

@@ -169,7 +169,7 @@ public struct UnreadableEntry: Sendable, Equatable {
     /// Whether it seems to say that the user has paused the graph, or that a recovery stops it.
     fileprivate let isPaused: Bool, hasMarks: Bool
     /// Whether it seems to have the request of a move or a merge.
-    fileprivate let hasOrigin: Bool
+    let hasOrigin: Bool
     /// Nil if it has none that can be shown.
     fileprivate let region: String?
     fileprivate let value: JSONValue
@@ -461,10 +461,13 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
         return losses(directory, replacedBy: now.remote)
     }
 
-    /// Whether another path leads to this directory.
+    /// Whether another path leads to this directory, or did before both were gone.
     private static func isSame(_ directory: String) -> (String) -> Bool {
-        let place = FileID(directory)
-        return { $0 == directory || place != nil && FileID($0) == place }
+        guard let place = FileID(directory) else {
+            let path = realPath(directory)
+            return { $0 == directory || realPath($0) == path }
+        }
+        return { $0 == directory || FileID($0) == place }
     }
 
     /// Adds an entry, or replaces whatever there is for the same directory, but for the
@@ -478,6 +481,13 @@ public struct ServiceConfiguration: Codable, Sendable, Equatable {
         }
         let i = graphs.firstIndex { isSame($0.directory) } ?? graphs.endIndex
         graphs = graphs[..<i] + [graph] + graphs[i...].filter { !isSame($0.directory) }
+        unreadable.removeAll { $0.directory.map(isSame) == true }
+    }
+
+    /// Removes whatever there is for a directory.
+    mutating func remove(_ directory: String) {
+        let isSame = Self.isSame(directory)
+        graphs.removeAll { isSame($0.directory) }
         unreadable.removeAll { $0.directory.map(isSame) == true }
     }
 }

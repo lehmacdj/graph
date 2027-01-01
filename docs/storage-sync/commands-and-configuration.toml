@@ -659,6 +659,49 @@ app = ["Nodal/NodalTests/SyncSettingsTests.swift#takesACopiedGraphID"]
 gap = "The test has no field."
 
 [[rule]]
+section = "ge-sync"
+text = "removes the entry of a graph whose folder is gone, also one that can't be read, and nothing else"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/ForgetGraphTests.swift#forgetsADeletedGraph",
+  "Nodal/GraphKit/Tests/SyncServiceTests/ForgetGraphTests.swift#forgetsEntriesMadeByHand",
+]
+ge = "-"
+
+[[rule]]
+section = "ge-sync"
+text = "It refuses while the folder is there"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/ForgetGraphTests.swift#keepsAGraphThatIsThere",
+]
+ge = "-"
+
+[[rule]]
+section = "ge-sync"
+text = "Anything else at the path counts too, and a path where it can't look."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/ForgetGraphTests.swift#keepsAGraphThatIsThere",
+  "Nodal/GraphKit/Tests/SyncServiceTests/ForgetGraphTests.swift#keepsWhatCantBeLookedAt",
+]
+ge = "-"
+
+[[rule]]
+section = "ge-sync"
+text = "how to add it again, which also sends what wasn't sent"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/ForgetGraphTests.swift#syncsAFolderThatComesBack",
+]
+ge = "-"
+
+[[rule]]
+section = "ge-sync"
+text = "it asks first, since the entry is all that says so"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/ForgetGraphTests.swift#asksBeforeItForgetsAMove",
+  "Nodal/GraphKit/Tests/SyncServiceTests/ForgetGraphTests.swift#looksAgainAfterTheQuestion",
+]
+ge = "-"
+
+[[rule]]
 section = "settings-in-the-app"
 text = "A graph of node files has no such action"
 ge = "-"

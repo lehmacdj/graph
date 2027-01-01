@@ -35,6 +35,8 @@ public struct Invocation: Sendable, Equatable {
         case pause(directory: String)
         case resume(directory: String)
         case allFiles(directory: String, isOn: Bool)
+        /// Removes the entry of a graph whose directory is gone.
+        case forget(directory: String, isAgreed: Bool = false)
         /// For launchd and tests, not in the help.
         case run
         case printPlist(bundleProgram: String?)
@@ -124,6 +126,9 @@ public struct Invocation: Sendable, Equatable {
                   <device> is a name, or the first 6 digits of an id or more
           rejoin <dir>
                   let a retired device sync again, as a new one
+          forget <dir> [--yes]
+                  remove the configuration of a graph whose folder is gone, which deletes
+                  nothing else; --yes also if a move or a merge of it waits
           all-files <dir> on|off
                   keep every file on this device, those of replaced versions too, or
                   stop doing so
@@ -170,6 +175,7 @@ public struct Invocation: Sendable, Equatable {
         "retire": Spec(
             positionals: ["<dir>"], optionalPositionals: ["<device>"], flags: ["--force", "--yes"]),
         "rejoin": Spec(positionals: ["<dir>"]),
+        "forget": Spec(positionals: ["<dir>"], flags: ["--yes"]),
         "pause": Spec(positionals: ["<dir>"]),
         "resume": Spec(positionals: ["<dir>"]),
         "all-files": Spec(positionals: ["<dir>", "on|off"]),
@@ -279,6 +285,8 @@ public struct Invocation: Sendable, Equatable {
             } else {
                 parsed = .join(directory: positionals[0], graphID: graph, remote: remote)
             }
+        case "forget":
+            parsed = .forget(directory: positionals[0], isAgreed: flags.contains("--yes"))
         case "status": parsed = .status(directory: positionals.first)
         case "now": parsed = .now(directory: positionals.first)
         case "dismiss": parsed = .dismiss(directory: positionals[0])

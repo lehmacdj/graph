@@ -39,19 +39,7 @@ public struct GraphActions: Sendable {
     private func confirm(
         _ text: String, _ prompt: String = "Go on? [y/N] ", isAgreed: Bool
     ) async throws {
-        if !isAgreed, let confirm = context.confirm {
-            guard await confirm(text, ["Go on"]) != nil else { throw ServiceError.declined }
-            return
-        }
-        guard isAgreed || context.isInteractive else {
-            context.errorOutput(text)
-            throw ServiceError.needsConfirmation
-        }
-        say(text)
-        if isAgreed { return }
-        let answer = context.readLine(prompt)
-            .trimmingCharacters(in: .whitespaces).lowercased()
-        guard ["y", "yes"].contains(answer) else { throw ServiceError.declined }
+        try await context.requireYes(text, prompt, isAgreed: isAgreed)
     }
 
     /// The change can have waited long for another program's, and the user can have ended it.

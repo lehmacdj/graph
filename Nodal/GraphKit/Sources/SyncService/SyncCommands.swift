@@ -46,6 +46,8 @@ struct SyncCommands {
         case .retire(let directory, nil, let isForced, _):
             try await actions(directory).retireThis(isForced: isForced)
         case .rejoin(let directory): try await actions(directory).rejoin()
+        case .forget(let directory, let isAgreed):
+            try await context.forget(path(directory), isAgreed: isAgreed)
         case .allFiles(let directory, let isOn): try await actions(directory).keepAllFiles(isOn)
         }
         return 0

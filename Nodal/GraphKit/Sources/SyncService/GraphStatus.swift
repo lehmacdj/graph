@@ -50,7 +50,8 @@ public enum GraphStatus {
         {
             return [remote].compactMap(\.self) + GraphSyncState(entry?.graph, unreadableEntry: unreadable?.reason)
                 .problems(of: directory, advice: advice).map { "problem: \($0.text)" }
-                + ["the directory is gone, so there is nothing to sync"]
+                + ["the directory is gone, so there is nothing to sync"
+                    + (isWhole ? " (\(ServiceError.forget(path)) removes its configuration)" : "")]
         }
         if let entry { try checkGraph(of: entry) } else { try checkGraph(at: path) }
         let store = try LogStore(at: directory, options: .service, readOnly: true)

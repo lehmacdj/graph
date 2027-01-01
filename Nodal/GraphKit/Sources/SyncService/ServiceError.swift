@@ -38,6 +38,9 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     case noGraphDirectory(String)
     /// Nothing where the entry says that a graph is.
     case noGraphOfEntry(GraphConfiguration)
+    /// Something is at the path of an entry that is to be forgotten.
+    case directoryStillThere(String, GraphConfiguration?, holdsGraph: Bool)
+    case nothingToForget(String)
     /// The directory holds a graph that its entry doesn't name.
     case entryOfAnotherGraph(GraphConfiguration, holds: GraphID)
     /// A graph that is not configured, without remote options.
@@ -132,13 +135,27 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
             if let origin = entry.origin {
                 return "There is no graph at \(entry.directory), and its configuration asks for "
                     + "\(origin.what). If the directory was moved, move it back, or run ge sync add with "
-                    + "its new path, which says how to go on there (move-pending)"
+                    + "its new path, which says how to go on there. If the graph was deleted on purpose, "
+                    + "\(Self.forget(entry.directory)) removes its configuration (move-pending)"
             }
             return "There is no graph at \(entry.directory). If a join was interrupted, \(entry.joinCommand) "
                 + "goes on with it. If the graph was moved away, ge sync add configures it where it "
-                + "is now. After that, or if the graph was deleted on purpose, delete the entry with "
-                + "this directory from the configuration file, which ge sync status names "
-                + "(no-graph-directory)"
+                + "is now. After that, or if the graph was deleted on purpose, "
+                + "\(Self.forget(entry.directory)) removes its configuration (no-graph-directory)"
+        case .directoryStillThere(let directory, _, holdsGraph: true):
+            let word = shellQuoted(directory)
+            return "There is still a graph at \(directory), so nothing was changed. "
+                + "\(shellCommand("ge sync pause", word)) stops syncing it for a while. To give it up on "
+                + "this Mac, run \(shellCommand("ge sync retire", word)), which sends everything first, then "
+                + "delete the folder, and run this again (directory-still-there)"
+        case .directoryStillThere(let directory, let entry, holdsGraph: false):
+            return "There is still something at \(directory), but no graph, so nothing was changed. "
+                + (entry.map { "If a join was interrupted, \($0.joinCommand) goes on with it. Otherwise move" }
+                    ?? "Move")
+                + " it away or delete it, and run this again (directory-still-there)"
+        case .nothingToForget(let directory):
+            return "The sync configuration has nothing for \(directory), so there is nothing to forget. "
+                + "ge sync status shows what it has (not-configured)"
         case .entryOfAnotherGraph(let entry, let graph):
             let path = shellQuoted(entry.directory)
             return "\(entry.directory) holds graph \(graph.hex) already, but its configuration names "
@@ -203,6 +220,10 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
         case .programLink(let path, let reason):
             return "Can't update the link to the sync service \(path): \(reason)"
         }
+    }
+
+    static func forget(_ directory: String) -> String {
+        shellCommand("ge sync forget", shellQuoted(directory))
     }
 
     /// Of a command that fails with this.

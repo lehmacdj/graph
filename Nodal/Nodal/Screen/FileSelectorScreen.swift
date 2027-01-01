@@ -160,6 +160,7 @@ private struct GraphPickerView: View {
     @State private var creating = false
     /// The entries of the sync configuration whose directories hold no graph.
     @State private var unfinishedJoins = [GraphConfiguration]()
+    @State private var forgettingProblem: String?
     @State private var joining = false
     @State private var bucketToJoin = RemoteOptions.empty
 
@@ -209,12 +210,18 @@ private struct GraphPickerView: View {
         unfinishedJoins = (try? ConfigurationFile.app.load().withoutAGraph) ?? []
     }
 
-    #if targetEnvironment(macCatalyst)
-    private static let howToForget = " If you deleted a graph on purpose, delete the entry with its "
-        + "directory from the file \(ConfigurationFile.app.url.path)."
-    #else
-    private static let howToForget = ""
-    #endif
+    private func forget(_ entry: GraphConfiguration) {
+        Task {
+            do {
+                try await ServiceContext.app.forget(entry.directory)
+                forgettingProblem = nil
+            } catch {
+                forgettingProblem = SyncAdvice.app.adapted(
+                    describe(error), of: URL(filePath: entry.directory, directoryHint: .isDirectory))
+            }
+            look()
+        }
+    }
 
     /// A join that was stopped leaves its entry alone.
     private var unfinished: some View {
@@ -224,19 +231,28 @@ private struct GraphPickerView: View {
                     Text(URL(filePath: entry.directory).lastPathComponent)
                     Text("Graph \(entry.graphID.hex) in \(entry.remote.remote.description)")
                         .font(.footnote).foregroundStyle(.secondary)
-                    Button("Join it again…") {
-                        bucketToJoin = entry.remote
-                        joining = true
+                    HStack(spacing: 24) {
+                        Button("Join it again…") {
+                            bucketToJoin = entry.remote
+                            joining = true
+                        }
+                        // Whoever has something there still decides what becomes of it.
+                        if !FileManager.default.fileExists(atPath: entry.directory) {
+                            Button("Forget") { forget(entry) }
+                        }
                     }
+                    .buttonStyle(.borderless)
                 }
             }
+            if let forgettingProblem { Text(forgettingProblem).foregroundStyle(.red) }
         } header: {
             Text("Not on this device yet")
         } footer: {
             Text("""
                 The sync settings name these graphs, but there is no graph in their folders. If joining one \
-                was interrupted, join it again under the same name.
-                """ + Self.howToForget)
+                was interrupted, join it again under the same name. If you deleted one on purpose, or don't \
+                want it here, forget it: this removes only its sync settings on this device.
+                """)
         }
     }
 
