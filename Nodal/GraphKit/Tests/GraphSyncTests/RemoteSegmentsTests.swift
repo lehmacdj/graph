@@ -3,6 +3,7 @@ import GraphEncryption
 import GraphLog
 import GraphStore
 import Testing
+import VectorBytes
 @testable import GraphSync
 
 /// The operation of a device that adds a node.
@@ -120,5 +121,49 @@ extension RemoteGraph {
             Issue.record("a segment that is gone was opened")
             return
         }
+    }
+
+    /// Every chunk opens, so only the comparison with the name at the end finds it.
+    @Test(arguments: [100, RemoteGraph.partSize])
+    func contentOfAnotherName(partSize: Int64) async throws {
+        let content = LogSegment.encode(
+            graph: testGraph, device: testDevice(1), positions: 1...40,
+            operations: try (1...40).map { try testOperation(1, $0) })
+        let name = ObjectName.segment(
+            device: testDevice(1), positions: 1...40,
+            tag: TagPrefix(uncheckedBytes: Data(repeating: 7, count: 16)))
+        try await store.put(
+            remote.key(name), .data(sealWithoutCheck(content, as: name, keys: testKeys())))
+        let segment = try #require(await remote.segments(of: testDevice(1)).segments.first)
+        #expect(segment.size > 100)
+        let reading = try await remote.fetch(segment, cache: cache, partSize: partSize)
+        guard case .junk(.contentDoesNotMatchName) = reading else {
+            Issue.record("it was taken for \(reading)")
+            return
+        }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: cache.path).isEmpty)
+    }
+
+    /// The name of a large segment is made from a first look at its file. Nothing may be sent if
+    /// the file is another one at the second look.
+    @Test func fileThatChangesAfterItsNameWasMade() async throws {
+        let file = cache.appending(path: "plaintext")
+        let content = Data(repeating: 1, count: 200_000)
+        var tagger = testKeys().segmentTagger
+        tagger.update(content)
+        let name = ObjectName.segment(
+            device: testDevice(1), positions: 1...1, tag: tagger.tagPrefix)
+        for changed in [content.dropLast() + [2], content.dropLast(), content + [1]] {
+            try changed.write(to: file)
+            await #expect(throws: SealingError.contentChanged) {
+                try await remote.putSealed(file, as: name, cache: cache)
+            }
+        }
+        #expect(await store.requestCounts == [:])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: cache.path) == ["plaintext"])
+        try content.write(to: file)
+        try await remote.putSealed(file, as: name, cache: cache)
+        let object = try #require(await store.object(remote.key(name)))
+        #expect(try testKeys().open(object, as: name) == content)
     }
 }

@@ -3,6 +3,7 @@ import GraphEncryption
 import GraphLog
 import GraphStore
 import Testing
+import VectorBytes
 @testable import GraphLogStore
 @testable import GraphSync
 
@@ -382,6 +383,11 @@ import Testing
         func seal(_ keys: GraphKeys, _ content: Data) throws -> Data {
             try keys.seal(content, as: .directory)
         }
+        func altered(_ index: Int, _ byte: UInt8) -> Data {
+            var object = good
+            object[index] = byte
+            return object
+        }
         let foreign = DeviceDirectory(graph: elsewhere, devices: []).encoded()
         let mine = InMemoryGraphKeyStore(testKeys())
         for (graph, keys, object, code) in [
@@ -397,6 +403,13 @@ import Testing
             (testGraph, mine, good.prefix(60), "invalid-directory"),
             (testGraph, InMemoryGraphKeyStore(), good.prefix(60), "invalid-directory"),
             (testGraph, mine, good.dropLast() + [good.last! ^ 1], "invalid-directory"),
+            // Another envelope version and another kind, whether or not the key is here.
+            (testGraph, mine, altered(3, 2), "invalid-directory"),
+            (testGraph, InMemoryGraphKeyStore(), altered(3, 2), "invalid-directory"),
+            (testGraph, mine, altered(4, 5), "invalid-directory"),
+            (testGraph, InMemoryGraphKeyStore(), altered(4, 5), "invalid-directory"),
+            (testGraph, mine, try sealWithoutCheck(foreign, as: .directory, keys: testKeys()),
+                "invalid-directory"),
             (testGraph, mine, Data(count: 1_024 * 1_024 + 1), "invalid-directory"),
             (testGraph, mine, try seal(
                 testKeys(),
@@ -473,6 +486,21 @@ import Testing
         #expect(await b.engine.cycle(.now).error == nil)
         try await b.addNode()
         try await test.expectEqual([b, a])
+    }
+
+    /// The header names the key of the code, but nothing shows that it opens anything.
+    @Test func codeWithADamagedDirectory() async throws {
+        _ = try await first(1)
+        let good = try #require(await bucket.object(test.directory))
+        try await bucket.put(test.directory, .data(good.dropLast() + [good.last! ^ 1]))
+        let empty = InMemoryGraphKeyStore(), code = testKeys().key.code
+        await #expect {
+            try await test.setup(empty).find(testGraph, in: front, code: code)
+        } throws: { "\($0)".contains("invalid-directory") && !"\($0)".contains(code) }
+        #expect(await empty.items(of: testGraph) == [:])
+        try await bucket.put(test.directory, .data(good))
+        #expect(try await test.setup(empty).find(testGraph, in: front, code: code) == testKeys().id)
+        #expect(await empty.items(of: testGraph) == [testKeys().id: testKeys().key.bytes])
     }
 
     /// An unfinished join was copied to a device without the key. A code is checked

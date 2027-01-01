@@ -67,10 +67,17 @@ import Testing
         let devices = Set((0..<65_000).map { number in
             DeviceID(uncheckedBytes: ContentHash(of: Data("\(number)".utf8)).bytes.prefix(16))
         })
-        await #expect(throws: ObjectTooLarge.self) {
-            _ = try await remote.write(DeviceDirectory(graph: graph, devices: devices), over: nil)
+        func write(_ devices: Set<DeviceID>, over base: ETag?) async throws -> ETag? {
+            let directory = DeviceDirectory(graph: graph, devices: devices)
+            guard case .written(let etag) = try await remote.write(directory, over: base)
+            else { return nil }
+            return etag
         }
-        #expect(try await bucket.head(remote.key(.directory))?.size == nil)
+        await #expect(throws: ObjectTooLarge.self) { _ = try await write(devices, over: nil) }
+        #expect(try await bucket.head(remote.key(.directory)) == nil)
+        let small = try #require(try await write([device], over: nil))
+        await #expect(throws: ObjectTooLarge.self) { _ = try await write(devices, over: small) }
+        #expect(try await bucket.head(remote.key(.directory))?.etag == small)
     }
 
     /// No envelope is exactly as long as the limit, so these aren't any: only

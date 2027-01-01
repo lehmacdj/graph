@@ -324,6 +324,37 @@ extension LogStore {
         try await bucket.delete(directory)
         #expect(await one.engine.cycle(.now).error == nil)
         #expect(await bucket.object(directory) != nil)
+        #expect(try await one.store.syncState().key == testKeys().id)
+    }
+
+    /// A repair that used another key would fill the bucket with what no other device can open.
+    @Test func repairWaitsForTheKey() async throws {
+        let first = try await TestDevice(front, clock)
+        try await first.addNode()
+        #expect(try await first.engine.completeCycle().error == nil)
+        for key in await bucket.keys { try await bucket.delete(key) }
+        let keys = InMemoryGraphKeyStore(GraphKeys(graph: testGraph, key: try .random()))
+        let device = try await TestDevice(front, clock, at: try first.copy(), keys: keys)
+        try await device.store.requestRepair()
+        for occasion in [SyncEngine.Occasion.now, .flush, .due] {
+            let cycle = await device.engine.cycle(occasion)
+            #expect(cycle.state == .lacksKey)
+            #expect(cycle.error?.contains("key-needed") == true)
+            clock.advance(by: .seconds(300))
+        }
+        #expect(await bucket.keys == [])
+        #expect(try await device.store.syncState().repair != nil)
+
+        await keys.add(testKeys())
+        #expect(try await device.engine.completeCycle().error == nil)
+        #expect(try await device.store.syncState().repair == nil)
+        let objects = await bucket.objects()
+        #expect(objects.keys.contains { $0.contains("/ops/v1/") })
+        for (key, data) in objects {
+            let path = String(key.dropFirst(testGraph.hex.count + 1))
+            let name = try #require(ObjectName(path: path))
+            #expect(throws: Never.self, "\(key)") { try testKeys().open(data, as: name) }
+        }
     }
 
     /// A newer program has changed the list of devices. What this one sent would be in a log

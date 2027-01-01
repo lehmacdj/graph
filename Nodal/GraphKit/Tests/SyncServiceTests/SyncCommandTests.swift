@@ -199,6 +199,42 @@ func eventually(
         #expect(try mac.configuration.load().graphs.first?.isPaused == true)
     }
 
+    /// Nor in what the commands and the service say. The database is for
+    /// `FirstSyncTests.keyStaysSecret`: only SQLite may open its files.
+    @Test func keyIsInNoFile() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        var said = try await mac.run(["add", "g"] + mac.remote).text
+        try await mac.whileServing {
+            try await eventually { try await store.unsentChanges().count == 0 }
+            said += try await mac.run(["status"]).text
+            for command in ["status", "repair", "pause", "resume"] {
+                said += try await mac.run([command, "g"]).text
+            }
+        }
+        said += mac.log
+        let key = try #require(await mac.keys.items(of: store.graphID()).values.first)
+        let hex = key.map { String(format: "%02x", $0) }.joined()
+        let forms = [
+            key, Data(hex.utf8), Data(key.base64EncodedString().utf8),
+            Data(try #require(GraphKey(bytes: key)).code.utf8),
+        ]
+        let files = try #require(FileManager.default.enumerator(
+            at: mac.root, includingPropertiesForKeys: [.isRegularFileKey]))
+        var names: [String] = []
+        for case let file as URL in files.allObjects
+        where try file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+            && !file.lastPathComponent.contains("sqlite3")
+        {
+            names.append(file.lastPathComponent)
+            let content = try Data(contentsOf: file)
+            for form in forms { #expect(content.range(of: form) == nil, "\(file.path)") }
+        }
+        #expect(names.contains("config.json"))
+        #expect(names.contains { $0.contains("directory") })
+        for form in forms { #expect(Data(said.utf8).range(of: form) == nil) }
+    }
+
     /// A graph that is synced already goes on with the bucket that its database names. An entry
     /// with another one stays, since the database can be an old backup in its place.
     @Test func addsWithTheRecordedBucket() async throws {

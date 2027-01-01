@@ -471,6 +471,24 @@ import Testing
         #expect(try await notices(.invalidSegment) == [])
     }
 
+    /// It says nothing about the object, so one that is damaged on the way afterwards still has its
+    /// second fetch.
+    @Test func incompleteDownloadIsNoJunk() async throws {
+        let all = try changes(1, 1...1)
+        let segment = try await remote.putSegment(1, from: 1, all)
+        try await announce(testStatus(1, count: 1))
+        await bucket.inject(.init(
+            .get, keyPrefix: remote.key(segment),
+            error: ObjectStoreError.invalidResponse("10 bytes instead of 20 (test)")))
+        #expect(try await discovery.run().failureCount == 1)
+        await bucket.damageDownloads(of: remote.key(segment))
+        #expect(try await discovery.run().failureCount == 1)
+        #expect(try await notices(.invalidSegment) == [])
+        #expect(try await discovery.run() == .init())
+        #expect(try await holds(all[0]))
+        #expect(try await notices(.invalidSegment) == [])
+    }
+
     /// The segments that fail come last the next time, so that they never keep
     /// the others from being fetched.
     @Test func failuresDoNotBlock() async throws {

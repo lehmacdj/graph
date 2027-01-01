@@ -268,4 +268,48 @@ enum LocalServiceKind: CaseIterable {
         #expect(try await a.nodes().count == 6)
         #expect(try await a.nodes() == b.nodes())
     }
+
+    /// Neither the bodies nor what goes with them, such as names and headers, say anything of the
+    /// graph's content, its key, or the devices' names.
+    @Test(arguments: LocalServiceKind.allCases)
+    func requestsTellNothing(kind: LocalServiceKind) async throws {
+        let server = try await kind.server()
+        let clock = TimeBox()
+        func device() async throws -> TestDevice {
+            try await TestDevice(
+                server.client(), clock, change: { $0.deviceName = { "nameOfTheDevice" } })
+        }
+        let a = try await device(), b = try await device()
+        let text = Data(String(repeating: "wordInTheFile ", count: 300).utf8)
+        let file = try a.store.content(text)
+        try await a.store.write { change in
+            let label = try change.createNode(), node = try change.createNode()
+            try change.setData(.inline(Data("textOfTheLabel".utf8)), of: label)
+            try change.setData(file, of: node)
+            try change.insertEdge(LogEdge(source: .origin, label: label, sink: node))
+        }
+        for device in [a, b] { #expect(try await device.engine.completeCycle().error == nil) }
+        let hash = try #require(file.hash)
+        try await b.store.want(hash)
+        #expect(try await b.engine.serveWants() == nil)
+        #expect(try b.store.blobs.read(hash) == text)
+
+        let key = testKeys().key
+        var secrets = ["nameOfTheDevice", "wordInTheFile", "textOfTheLabel", key.code]
+            .map { Data($0.utf8) }
+        secrets += try await a.store.nodes().filter { $0 != .origin }
+            .map { Data($0.description.utf8) }
+        for bytes in try await a.store.changeIDs().union([hash.bytes, key.bytes]) {
+            let hex = bytes.map { String(format: "%02x", $0) }.joined()
+            secrets += [bytes, Data(hex.utf8), Data(bytes.base64EncodedString().utf8)]
+        }
+        for request in server.requests {
+            let path = try #require(request.path.removingPercentEncoding)
+            let sent = Data("\(path) \(request.query) \(request.headers)".utf8) + request.body
+            for secret in secrets { #expect(sent.range(of: secret) == nil, "\(path)") }
+        }
+        for folder in ["/devices/v1/", "/ops/v1/", "/blobs/v1/"] {
+            #expect(server.requests.contains { $0.method == "PUT" && $0.path.contains(folder) })
+        }
+    }
 }

@@ -301,14 +301,15 @@ extension LogStore {
             let objects = await bucket.objects()
             let a = try await device(try await local(), keys)
             let settings = try await a.store.settings()
+            let memory = keys as? InMemoryGraphKeyStore
+            let items = await memory?.items(of: testGraph)
             await #expect { try await setup(keys).add(a.store, to: front) } throws: {
                 "\($0)".contains(code)
             }
             #expect(try await a.store.settings() == settings)
             #expect(await bucket.objects() == objects)
-            if let memory = keys as? InMemoryGraphKeyStore, planted != nil {
-                #expect(await memory.items(of: testGraph) == [:])
-            }
+            // No key was made, also not beside a damaged one.
+            #expect(await memory?.items(of: testGraph) == items)
             if let planted { try await bucket.delete(root + planted) }
         }
         let a = try await device(try await local(), InMemoryGraphKeyStore())
@@ -406,6 +407,58 @@ extension LogStore {
         for data in written {
             for form in forms { #expect(data.range(of: form) == nil) }
         }
+    }
+
+    /// Every write of every kind: of an object that is there already, of one that was lost, and of
+    /// a change so large that it goes through a file.
+    @Test func everyWriteIsSealedWithASaltOfItsOwn() async throws {
+        let writes = Shared<[(key: String, data: Data)]>([])
+        front.after { [bucket] request, key in
+            guard request == .put, let data = await bucket.object(key) else { return }
+            writes.change { $0.append((key, data)) }
+        }
+        let keys = InMemoryGraphKeyStore()
+        let a = try await device(try await local(), keys)
+        _ = try await setup(keys).add(a.store, to: front)
+        #expect(try await a.engine.completeCycle().error == nil)
+        let b = try await joined(keys)
+        try await b.store.write { change in
+            for _ in 0..<3 {
+                let data = DataContent.inline(Data(repeating: 9, count: 2 * 1_024 * 1_024))
+                try change.setData(data, of: try change.createNode())
+            }
+        }
+        try await expectEqual([a, b])
+        let blob = try #require(await bucket.keys.first { $0.contains("/blobs/") })
+        try await bucket.delete(blob)
+        try await a.store.requestRepair()
+        #expect(try await a.engine.completeCycle().error == nil)
+
+        let item = try #require(await keys.items(of: testGraph).values.first)
+        let graph = GraphKeys(graph: testGraph, key: try #require(GraphKey(bytes: item)))
+        var kinds: Set<ObjectKind> = [], salts: Set<Data> = []
+        for (key, data) in writes.value {
+            let name = try #require(ObjectName(path: String(key.dropFirst(root.count))))
+            #expect(throws: Never.self, "\(key)") { try graph.open(data, as: name) }
+            kinds.insert(name.kind)
+            salts.insert(data[21..<53])
+        }
+        #expect(kinds == Set(ObjectKind.allCases))
+        #expect(salts.count == writes.value.count)
+        #expect(writes.value.count { $0.key == blob } == 2)
+        #expect(writes.value.contains { $0.data.count > 6 * 1_024 * 1_024 })
+    }
+
+    @Test func eachGraphHasAKeyOfItsOwn() async throws {
+        let keys = InMemoryGraphKeyStore()
+        var secrets: Set<Data> = []
+        for graph in [testGraph, targetGraph] {
+            let store = try LogStore.create(
+                at: temporaryGraphDirectory(), graph: graph, options: .test())
+            _ = try await setup(keys).add(store, to: front)
+            secrets.formUnion(await keys.items(of: graph).values)
+        }
+        #expect(secrets.count == 2)
     }
 
     // MARK: The check
