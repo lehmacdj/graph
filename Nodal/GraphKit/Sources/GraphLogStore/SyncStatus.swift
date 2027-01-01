@@ -52,7 +52,7 @@ public struct SyncStatus: Sendable, Equatable {
         /// Whether it lacks a change that this device knows to be in the bucket. Only
         /// said if this device holds all that the last ids of its status name, since it
         /// may be ahead otherwise. It may lack an earlier one that its status can't show,
-        /// so nothing says that it doesn't.
+        /// so nothing says that it doesn't. Nor is it found out for a retired one.
         public var isBehind: Bool
         /// The label of the device that retired it.
         public var retiredBy: String?
@@ -118,7 +118,7 @@ extension LogStore {
                 SyncStatus.Device(
                     record: record, label: try tables.label(of: record.device),
                     isOwn: record.device == own,
-                    isBehind: try holds(record.lastIDs)
+                    isBehind: try record.retired == nil && holds(record.lastIDs)
                         && !leads(from: Set(record.lastIDs), to: expected),
                     retiredBy: try record.retired.map { try tables.label(of: $0.by) })
             }

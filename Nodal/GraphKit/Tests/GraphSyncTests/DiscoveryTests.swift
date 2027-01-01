@@ -1032,6 +1032,13 @@ import Testing
             let devices = try await store.syncStatus().devices
             #expect(devices.first { $0.record.device == testDevice(1) }?.isBehind == isBehind)
         }
+        // To find it out would read the whole log, and nobody is shown it of a retired one.
+        status = testStatus(1, count: 0, retired: .init(wall: 5, by: testDevice(2)))
+        status.lastIDs = [ids[0]]
+        try await announce(status)
+        _ = try await discovery.run()
+        #expect(try await store.syncStatus().devices.allSatisfy { !$0.isBehind })
+        status = testStatus(1, count: 0)
         // One that waits for an update of the program names no previous one here.
         status.lastIDs = [ids[0]]
         try await announce(status)
