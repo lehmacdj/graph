@@ -936,7 +936,7 @@ public actor SyncEngine {
         -> (files: FileUploads, isBusy: Bool, next: ContinuousClock.Instant?)?
     {
         guard let files = try await filesToServe() else { return nil }
-        try await files.release()
+        try await files.followPermission()
         let (isBusy, next) = await files.startDue()
         // A cycle can have found that meanwhile, and ended what ran before.
         if try await filesToServe() != nil { return (files, isBusy, next) }

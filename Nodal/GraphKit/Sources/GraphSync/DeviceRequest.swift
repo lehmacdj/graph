@@ -128,6 +128,13 @@ public actor DeviceRequest {
         public var isForced = false
         /// What went wrong. The engine goes on trying.
         public var problem: String?
+        /// What waits for Wi-Fi, if `problem` is that.
+        public var held: EngineActivity.Held?
+        /// Whether only Wi-Fi or the user's permission gets this further.
+        var needsWiFi: Bool {
+            guard let held else { return false }
+            return unsent == held.changes && files <= held.files && (!isRepairing || held.isRestOfRepair)
+        }
 
         public var description: String { text(offersForce: true) }
 
@@ -354,7 +361,9 @@ public actor DeviceRequest {
                 }
             }
             if case .retireThis = kind, waiting.problem == nil {
-                waiting.problem = try await store.obstacleToSending(state)
+                // While the user lets them go, the engine may only not have written yet that none waits.
+                waiting.held = try await store.sendingAnywhere() == nil ? store.activity().held : nil
+                waiting.problem = waiting.held.map { _ in EngineActivity.Held.advice(store.directory) }
             }
         }
         return waiting
@@ -362,15 +371,18 @@ public actor DeviceRequest {
 
     /// Takes the request back, since nobody waits for it any longer.
     /// - Parameter reason: a sentence with a code.
+    /// - Parameter held: see `Waiting`.
     /// - Returns: what the engine has done by then. Otherwise this throws.
-    public func giveUp(_ reason: String) async throws -> Outcome {
+    public func giveUp(
+        _ reason: String, held: EngineActivity.Held? = nil
+    ) async throws -> Outcome {
         if let outcome = try await takeBack() { return outcome }
         if case .retireThis = kind, !hasAsked {
             throw DeviceRequestError.notSent(
                 unsent: try await store.unsentCount(through: .max),
                 files: try await store.returnedFiles().count,
                 isRepairing: try await store.syncState().repair != nil, isListing: awaitsListing,
-                reason: reason)
+                reason: reason, held: held)
         }
         throw DeviceRequestError.gaveUp(reason: reason)
     }
@@ -390,10 +402,11 @@ public actor DeviceRequest {
     /// - Parameter patience: as for `LastLook.run`.
     /// - Parameter renewal: how often it says that it still waits. The engine takes no
     ///   request that is older than a minute.
+    /// - Parameter waitsForWiFi: false to give up at once when nothing else is missing.
     /// - Parameter onWait: called when what it waits for changes.
     /// - Parameter sleep: as for `LogStore.waitForEngine`.
     public func run(
-        patience: Duration = .seconds(100), renewal: Duration = .seconds(10),
+        patience: Duration = .seconds(100), renewal: Duration = .seconds(10), waitsForWiFi: Bool = true,
         onWait: @Sendable (Waiting) -> Void = { _ in },
         sleep: @escaping @Sendable (Duration) async throws -> Void = { try await Task.sleep(for: $0) }
     ) async throws -> Outcome {
@@ -414,6 +427,9 @@ public actor DeviceRequest {
                 case .waiting(let now):
                     if now != last { onWait(now) }
                     last = now
+                    if !waitsForWiFi, now.needsWiFi {
+                        return (.ended(try await giveUp(now.problem ?? "", held: now.held)), last)
+                    }
                     return (.waiting(problem: now.problem), last)
                 }
             }
@@ -426,7 +442,7 @@ public actor DeviceRequest {
         }
         switch wait {
         case .ended(let outcome): return outcome
-        case .tooLong(let problem): return try await giveUp(problem)
+        case .tooLong(let problem): return try await giveUp(problem, held: last?.held)
         case .noEngine:
             return try await giveUp(
                 "The sync service isn't running. "
@@ -444,7 +460,10 @@ public enum DeviceRequestError: Error, Equatable, CustomStringConvertible, Local
     case dropped
     /// This device isn't retired, since something is still to be sent, or nothing has confirmed
     /// that everything is.
-    case notSent(unsent: Int, files: Int, isRepairing: Bool, isListing: Bool, reason: String)
+    /// - Parameter held: what waits for Wi-Fi, if that is the reason.
+    case notSent(
+        unsent: Int, files: Int, isRepairing: Bool, isListing: Bool, reason: String,
+        held: EngineActivity.Held? = nil)
     /// The request was taken back.
     case gaveUp(reason: String)
 
@@ -454,7 +473,7 @@ public enum DeviceRequestError: Error, Equatable, CustomStringConvertible, Local
         case .dropped:
             return "The sync service didn't carry this out, since another program took the request "
                 + "back or this computer slept meanwhile. Try again (request-dropped)"
-        case .notSent(let unsent, let files, let isRepairing, let isListing, let reason):
+        case .notSent(let unsent, let files, let isRepairing, let isListing, let reason, _):
             let what = [
                 DeviceRequest.unsent(unsent, files).map { "\($0) not uploaded yet" },
                 isRepairing ? "the repair of the bucket hasn't ended" : nil,

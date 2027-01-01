@@ -759,8 +759,8 @@ struct Statuses: Sendable {
         try await expectWhole([a, b])
     }
 
-    /// What isn't sent waits for Wi-Fi, which whoever waits for it learns at once. Without sending,
-    /// nothing is in the way.
+    /// What isn't sent waits for Wi-Fi, which whoever waits for it learns at once. Once the user lets it
+    /// go, that is over, also if the engine hasn't said so yet. Without sending, nothing is in the way.
     @Test func saysThatLargeFilesWait() async throws {
         let (a, _) = try await pair()
         try await a.addFile(3)
@@ -769,6 +769,10 @@ struct Statuses: Sendable {
         let request = try await DeviceRequest.begin(.retireThis(isForced: false), a.store, entry: a)
         guard case .waiting(let waiting) = try await request.advance() else { throw Stopped() }
         #expect(waiting.problem == EngineActivity.Held.advice(a.store.directory))
+        #expect(waiting.needsWiFi)
+        try await a.store.sendAnywhere()
+        guard case .waiting(let sending) = try await request.advance() else { throw Stopped() }
+        #expect(sending.problem == nil && !sending.needsWiFi)
         let forced = try await DeviceRequest.begin(.retireThis(isForced: true), a.store, entry: a)
         guard case .waiting(let other) = try await forced.advance() else { throw Stopped() }
         #expect(other.problem == nil)

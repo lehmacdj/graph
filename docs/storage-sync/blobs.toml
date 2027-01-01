@@ -683,6 +683,29 @@ ge = "-"
 
 [[rule]]
 section = "blobs-the-remote-lacks"
+text = "A file that the bucket refuses for its size** doesn't count as waiting for Wi-Fi, since that wouldn't help it. Its notice stays."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#aFileThatIsTooLargeDoesntWait",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "It is sent again only on Wi-Fi."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#aFileThatIsTooLargeDoesntWait",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "An engine that begins anew doesn't know of the refusal, so the file counts as waiting until it was tried once more"
+app = "-"
+ge = "-"
+gap = "No test starts another engine after a refusal."
+
+[[rule]]
+section = "blobs-the-remote-lacks"
 text = "A `file:` bucket** needs no connection, so nothing waits there."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#aFolderAsTheBucket",
@@ -758,6 +781,23 @@ section = "blobs-the-remote-lacks"
 text = "It deletes only the number that it read, so a permission that is given again meanwhile stays."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#allowedAgainMeanwhile",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "The app takes back one that the user gave only for the removal of the graph, if the graph stays. What was allowed before or since stays allowed."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/LargeUploadsTests.swift#takesItBack",
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#aStopEndsTheSending",
+]
+ge = "-"
+
+[[rule]]
+section = "blobs-the-remote-lacks"
+text = "A file on its way is cut short then, as when the connection changes."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#aStopEndsTheSending",
 ]
 ge = "-"
 

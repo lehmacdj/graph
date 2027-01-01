@@ -103,23 +103,23 @@ actor FileUploads {
     /// short. If there is no connection any more, the request fails by itself.
     func conditionsChanged(_ conditions: DeviceConditions) async {
         self.conditions = conditions
-        let permission = try? await store.sendingAnywhere()
-        if self.conditions.isMetered == true {
+        follow(try? await store.sendingAnywhere())
+    }
+
+    /// The user may have let some go since, or taken that back.
+    func followPermission() async throws {
+        if files.held.isEmpty && files.inFlight.isEmpty { return }
+        follow(try await store.sendingAnywhere())
+    }
+
+    private func follow(_ permission: Int64?) {
+        if conditions.isMetered == true {
             for hash in files.inFlight where mustWait(files[hash]!, permission) {
                 cut.insert(hash)
                 files[hash]!.isHeld = true
                 files[hash]!.upload?.cancel()
             }
         }
-        release(permission)
-    }
-
-    /// The user may have let some go since.
-    func release() async throws {
-        if !files.held.isEmpty { release(try await store.sendingAnywhere()) }
-    }
-
-    private func release(_ permission: Int64?) {
         for hash in files.held where !mustWait(files[hash]!, permission) {
             files[hash]!.isHeld = false
         }
@@ -491,7 +491,8 @@ actor FileUploads {
             guard isExtra else { return }
             switch result {
             case .success((_, isSent: false)): tryOne()
-            case .failure(let error) where error is WaitsForWiFi: tryOne()
+            // One that was refused for its size stays the first that may be tried.
+            case .failure(let error) where error is WaitsForWiFi && files[hash]?.isHeld == true: tryOne()
             default: break
             }
         }
@@ -522,11 +523,19 @@ actor FileUploads {
                 if isExtra { retryNow(isBucketBack: true) }
             }
         case .failure(let error) where wasCut || error is WaitsForWiFi:
+            // The repair looks for other files in its place.
+            if file.isOfRepair { progress += 1 }
+            if file.failure?.isAboutTheSize == true {
+                // Wi-Fi wouldn't help it, so it doesn't count as waiting for that.
+                file.isHeld = false
+                file.retry = options.now() + Self.backoff(file.failures)
+                file.firstRetry = file.retry
+                file.failures += 1
+                break
+            }
             // It may have become free to go since it was cut short. What failed before says nothing of
             // why it waits now.
             if !wasCut { file.isHeld = true }
-            // The repair looks for other files in its place.
-            if file.isOfRepair { progress += 1 }
             (file.failure, file.failuresInARow, file.firstRetry) = (nil, 0, nil)
         case .failure(let error):
             // It was only stopped.
@@ -619,8 +628,10 @@ actor FileUploads {
             error = GraphStoreError.fileSystem(path: options.cache.path, errno: code)
             isAboutTheCache = true
         }
+        let isAboutTheSize = (error as? ObjectStoreError)?.isAboutTheSize
         return Failure(
             description: "the file \(blobs.url(for: hash).path) can't be uploaded now: \(describe(error))",
-            isTemporary: (error as? ObjectStoreError).map { !$0.isAboutTheSize } ?? isAboutTheCache)
+            isTemporary: isAboutTheSize.map { !$0 } ?? isAboutTheCache,
+            isAboutTheSize: isAboutTheSize ?? false)
     }
 }

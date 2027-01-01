@@ -9,13 +9,38 @@ extension LogStore {
     /// doesn't download it when its node is opened, and it isn't uploaded over mobile data.
     public static let largestUnaskedFile: UInt64 = 20_000_000
 
+    /// What `sendAnywhere` has allowed, for `takeBack`.
+    public struct SendingPermission: Sendable {
+        fileprivate var last: Int64
+        fileprivate let before: Int64?
+    }
+
     /// Lets the large files that wait for Wi-Fi go up over any connection. Those of later changes
     /// wait again.
-    public func sendAnywhere() async throws {
-        try await transaction(by: .request) {
+    /// - Parameter earlier: one that this one is to be taken back together with.
+    @discardableResult
+    public func sendAnywhere(after earlier: SendingPermission? = nil) async throws -> SendingPermission {
+        let permission = try await transaction(by: .request) {
             guard try tables.mode() == .synced else { throw LogStoreError.notSynced }
             let newest = try db.row("SELECT ifnull(max(n), 0) FROM change")!.int(0)
+            let before = try db.row("SELECT value FROM meta WHERE key = 'send_anywhere'")?.int(0)
             try tables.setMeta("send_anywhere", newest)
+            return SendingPermission(last: newest, before: earlier == nil ? before : earlier!.before)
+        }
+        announceChange()
+        return permission
+    }
+
+    /// What isn't sent yet waits again, unless somebody has allowed it otherwise.
+    public func takeBack(_ permission: SendingPermission) async throws {
+        try await transaction(by: .request) {
+            guard try db.row("SELECT value FROM meta WHERE key = 'send_anywhere'")?.int(0) == permission.last
+            else { return }
+            if let before = permission.before {
+                try tables.setMeta("send_anywhere", before)
+            } else {
+                try db.run("DELETE FROM meta WHERE key = 'send_anywhere'")
+            }
         }
         announceChange()
     }

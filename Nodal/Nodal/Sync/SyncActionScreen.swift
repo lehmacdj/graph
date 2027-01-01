@@ -70,6 +70,12 @@ struct SyncActionScreen: View {
 
     private func close() { settings.action = nil }
 
+    private func buttons(_ choices: [String]) -> some View {
+        ForEach(Array(choices.enumerated()), id: \.offset) { i, choice in
+            Button(choice) { action.reply(i) }
+        }
+    }
+
     @ViewBuilder private var state: some View {
         switch action.phase {
         case .explained, .declined:
@@ -82,12 +88,11 @@ struct SyncActionScreen: View {
             Button("Stop") { action.stop() }.disabled(action.isStopping)
         case .asking(let question, let choices):
             Text(question).textSelection(.enabled)
-            ForEach(Array(choices.enumerated()), id: \.offset) { i, choice in
-                Button(choice) { action.reply(i) }
-            }
+            buttons(choices)
             Button("Cancel", role: .cancel) { action.reply(nil) }
-        case .askingForName(let question, let name):
+        case .askingForName(let question, let name, let others):
             Text(question).textSelection(.enabled)
+            buttons(others)
             TextField("Type “\(name)” to delete it", text: $typedName)
                 .autocorrectionDisabled()
                 .textInputAutocapitalization(.never)

@@ -430,7 +430,8 @@ struct SlowBucket: ObjectStore {
         let action = try #require(settings.action)
         try await eventually("the question") { action.phase != .running }
         #expect(action.phase == .askingForName(
-            "g isn't synced, so this may be the only copy of it. If you go on, it is deleted for good.", name: "g"))
+            "g isn't synced, so this may be the only copy of it. If you go on, it is deleted for good.", name: "g",
+            others: []))
         action.reply(name: "G")
         action.reply(name: "")
         #expect(!action.phase.isEnd && action.phase != .running)
@@ -444,6 +445,60 @@ struct SlowBucket: ObjectStore {
 
         _ = try await graph("g")
         #expect(try await GraphSessions.shared.repository(for: directory) !== opened)
+    }
+
+    /// To type the name isn't one of the other choices, which come before it.
+    @Test(arguments: [NameAnswer.other(1), .name, nil])
+    func answersWithTheNameOrAnotherChoice(answer: NameAnswer?) async throws {
+        let settings = await settings(try await graph("g")), given = Mutex<[NameAnswer?]>([])
+        let action = SyncAction("Test", in: settings, choices: [.init(label: "Go on") { actions in
+            let answer = await actions.context.confirmByName!("Sure?", "g", ["Send", "Wait"])
+            given.withLock { $0.append(answer) }
+        }])
+        settings.action = action
+        action.start(action.choices[0])
+        try await eventually("the question") { action.phase != .running }
+        #expect(action.phase == .askingForName("Sure?", name: "g", others: ["Send", "Wait"]))
+        switch answer {
+        case .other(let i): action.reply(i)
+        case .name: action.reply(name: "g")
+        case nil: action.reply(nil)
+        }
+        #expect(try await end(settings) == .done)
+        #expect(given.withLock { $0 } == [answer])
+    }
+
+    /// An iPhone sends only while the app is open, so the end says that.
+    @Test func staysUntilItsLargeFilesAreSent() async throws {
+        let store = try await graph("g")
+        var context = context
+        context.conditions = { AsyncStream { $0.yield(.init(isMetered: true)) } }
+        // A directory needs no connection, so it stands in for a bucket that does.
+        context.bucket = { [remote] in try remote.objectStore(credentials: $1) }
+        let settings = SyncSettings(store: store, context: context) { _ in }
+        settings.configure(RemoteOptions(endpoint: "https://e.example", bucket: "b", prefix: "p"))
+        #expect(try await end(settings) == .done)
+        try await whileSyncing(in: context) {
+            try await eventually("the first sync") { try await store.syncStatus().isEverythingSent }
+            let film = try store.content(Data(repeating: 1, count: 25_000_000))
+            try await store.edit { _ = try $0.setData(film, of: $0.createNode()) }
+            await settings.load().value
+            settings.removeFromThisDevice()
+            let action = try #require(settings.action)
+            action.start(action.choices[0])
+            try await eventually("the question") { action.phase != .running }
+            guard case .askingForName(let text, _, let others) = action.phase else {
+                Issue.record("\(action.phase)")
+                return
+            }
+            #expect(text.hasPrefix("1 change is only on this device, and waits for Wi-Fi because of 1 large "
+                + "file (25 MB). "))
+            #expect(others == ["Send over mobile data, then remove", "Wait for Wi-Fi"])
+            action.reply(1)
+            #expect(try await end(settings) == .interrupted("g stays on this device. Its large files are sent once "
+                + "this device is on Wi-Fi while Nodal is open. After that, g can be removed"))
+        }
+        #expect(LogStore.isGraph(store.directory))
     }
 
     /// As on a Mac, with a stand-in for the Trash.
@@ -515,7 +570,7 @@ struct SlowBucket: ObjectStore {
         try await eventually("the question") { asking.phase != .running }
         #expect(asking.phase == .askingForName(
             "Nothing of g has been sent to the bucket, so this may be the only copy of it. If you go on, it is "
-                + "deleted for good.", name: "g"))
+                + "deleted for good.", name: "g", others: []))
         asking.reply(nil)
         #expect(try await end(settings) == .declined)
 

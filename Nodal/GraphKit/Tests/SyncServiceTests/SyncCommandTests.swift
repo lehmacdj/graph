@@ -2439,7 +2439,8 @@ func eventually(
             #expect(status == 0 && text == "Looked into the bucket of \(mac.path("g"))\n", "\(text)")
             #expect(try await store.syncState().lastLook ?? 0 >= before)
             let large = try await mac.run(["now", "g", "--large-files"])
-            #expect(large.status == 0 && large.text.contains(" go up over any connection, "), "\(large.text)")
+            #expect(large.status == 0 && large.text.contains(" go up over any connection, as soon as the bucket "
+                + "can be reached, unless it refuses them. "), "\(large.text)")
             // Nothing is left that it is for.
             try await eventually { try await store.sendingAnywhere() == nil }
             // The bucket can't be read any more. In one step, since the service makes a bucket's

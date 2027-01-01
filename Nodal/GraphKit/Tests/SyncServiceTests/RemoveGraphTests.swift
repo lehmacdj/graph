@@ -3,25 +3,39 @@ import GraphEncryption
 @testable import GraphLogStore
 import GraphStore
 import GraphSync
+import ObjectStoreTesting
 @testable import SyncService
 import Synchronization
 import Testing
+
+extension LogStore {
+    fileprivate func loseTheLastButOne() async throws {
+        try await transaction(by: .engine) {
+            try db.run("DELETE FROM change WHERE n = (SELECT max(n) - 1 FROM change)")
+        }
+    }
+}
 
 @Suite struct RemoveGraphTests {
     /// What a user is asked, and types the name to.
     private final class Questions: Sendable {
         private let asked = Mutex<[String]>([])
+        /// What is answered if other choices are offered.
+        private let other: NameAnswer?
         private let answer: @Sendable (Int) async -> Bool
 
         /// - Parameter answer: gets how many were asked before.
-        init(_ answer: @escaping @Sendable (Int) async -> Bool = { _ in true }) { self.answer = answer }
+        init(other: NameAnswer? = nil, _ answer: @escaping @Sendable (Int) async -> Bool = { _ in true }) {
+            (self.other, self.answer) = (other, answer)
+        }
 
         var texts: [String] { asked.withLock { $0 } }
-        func ask(_ text: String) async -> Bool {
-            await answer(asked.withLock {
-                $0.append(text)
+        func ask(_ text: String, _ others: [String]) async -> NameAnswer? {
+            let isAgreed = await answer(asked.withLock {
+                $0.append(([text] + others).joined(separator: "\n"))
                 return $0.count - 1
             })
+            return others.isEmpty ? (isAgreed ? .name : nil) : other
         }
     }
 
@@ -32,9 +46,9 @@ import Testing
         var context = mac.context
         context.trash = trash
         context.showProgress = onProgress
-        context.confirmByName = { text, name in
+        context.confirmByName = { text, name, others in
             #expect(name == "g")
-            return await questions.ask(text)
+            return await questions.ask(text, others)
         }
         return try await GraphActions(mac.store("g"), context).remove()
     }
@@ -153,6 +167,233 @@ import Testing
         #expect(!isThere(mac.path("g")))
         #expect(try hidden(mac).isEmpty)
         #expect(try mac.configuration.load().graphs.isEmpty)
+    }
+
+    /// What the bucket does with a file.
+    private final class FileBucket: PassingObjectStore {
+        enum Answer { case takes, stalls, refuses }
+        let memory = InMemoryObjectStore()
+        var base: any ObjectStore { memory }
+        let answer = Mutex(Answer.takes), begun = Mutex(0), cut = Mutex(0)
+
+        func put(
+            _ key: String, _ content: ObjectContent, if condition: WriteCondition,
+            onProgress: @escaping @Sendable (Int64) -> Void
+        ) async throws -> WriteResult {
+            if key.contains("/blobs/") {
+                begun.withLock { $0 += 1 }
+                while answer.withLock({ $0 }) == .stalls {
+                    do { try await Task.sleep(for: .milliseconds(5)) } catch {
+                        cut.withLock { $0 += 1 }
+                        throw error
+                    }
+                }
+                if answer.withLock({ $0 }) == .refuses {
+                    throw ObjectStoreError.http(
+                        status: 400, code: "EntityTooLarge", message: "It is too large", request: "PUT x")
+                }
+            }
+            return try await base.put(key, content, if: condition, onProgress: onProgress)
+        }
+
+        var files: Int { get async { await memory.keys.count { $0.contains("/blobs/") } } }
+    }
+
+    /// A graph on mobile data that has sent everything, where files above 1 kB count as large.
+    private func onMobileData(patience: Duration) async throws -> (Mac, LogStore, FileBucket) {
+        let bucket = FileBucket()
+        let mac = Mac {
+            $0.conditions = { AsyncStream { $0.yield(.init(isMetered: true)) } }
+            $0.adjustEngine = { $0.largestUnaskedUpload = 1_000 }
+            $0.bucket = { _, _ in bucket }
+            $0.patience = patience
+        }
+        let endpoint = "https://e.example"
+        mac.credentials.save(
+            S3Credentials(accessKeyID: "AK", secretAccessKey: "s1"), for: BucketID(endpoint: endpoint, bucket: "b"))
+        let store = try await mac.create("g")
+        let added = try await mac.run(["add", "g", "--endpoint", endpoint, "--bucket", "b", "--prefix", "p"])
+        #expect(added.status == 0, "\(added.text)")
+        try await mac.whileServing {
+            try await eventually { try await store.syncStatus().isEverythingSent }
+        }
+        return (mac, store, bucket)
+    }
+
+    private func addFilm(_ byte: UInt8, to store: LogStore) async throws {
+        let film = try store.content(Data(repeating: byte, count: 5_000))
+        try await store.write { try $0.setData(film, of: $0.createNode()) }
+    }
+
+    /// To lose what waits comes last. Once it is sent, the graph goes without another question. The
+    /// question doesn't wait for the time that an upload gets, which is longer than this test may take.
+    @Test(.timeLimit(.minutes(5)), arguments: [NameAnswer.other(0), .other(1), .name])
+    func offersToSendLargeFilesFirst(answer: NameAnswer) async throws {
+        let (mac, store, bucket) = try await onMobileData(patience: .seconds(3_600))
+        let questions = Questions(other: answer) { _ in false }
+        try await mac.whileServing {
+            try await addFilm(7, to: store)
+            if answer == .other(1) {
+                let error = await #expect(throws: ServiceError.self) { try await remove(from: mac, questions) }
+                #expect(error?.description == "g stays on this device. Its large files are sent once this device "
+                    + "is on Wi-Fi. After that, g can be removed")
+                #expect(try await !store.syncState().isRetired)
+                #expect(try await store.sendingAnywhere() == nil)
+                #expect(isThere(mac.path("g")))
+            } else {
+                let text = try await remove(from: mac, questions)
+                #expect(text.contains("1 change is lost that only it had") == (answer == .name), "\(text)")
+                #expect(!isThere(mac.path("g")))
+            }
+        }
+        #expect(await bucket.files == (answer == .other(0) ? 1 : 0))
+        #expect(questions.texts == ["""
+            1 change is only on this device, and waits for Wi-Fi because of 1 large file (5 kB). A hotspot and Low \
+            Data Mode count as mobile data. Nothing is lost if you send it now, or if you wait for Wi-Fi and remove \
+            the graph after that. If you type the name instead, what is only here is lost for good.
+            Send over mobile data, then remove
+            Wait for Wi-Fi
+            """])
+    }
+
+    /// Then it would be untrue that nothing is lost once the files are sent.
+    @Test(.timeLimit(.minutes(5))) func offersNoSendingBesideDamage() async throws {
+        let (mac, store, _) = try await onMobileData(patience: .seconds(3_600))
+        try await store.write { _ = try $0.createNode() }
+        try await addFilm(7, to: store)
+        try await store.loseTheLastButOne()
+        let questions = Questions { _ in false }
+        try await mac.whileServing {
+            _ = await #expect(throws: ServiceError.declined) { try await remove(from: mac, questions) }
+        }
+        let question = try #require(questions.texts.first)
+        #expect(question.contains("(log-incomplete). The reason: Files above 20 MB wait for Wi-Fi"), "\(question)")
+        #expect(!question.contains("Nothing is lost") && !question.contains("Send over mobile data now"))
+    }
+
+    /// Wi-Fi wouldn't help a file that the bucket refuses for its size.
+    @Test(.timeLimit(.minutes(5))) func saysThatTheBucketRefusesAFile() async throws {
+        let (mac, store, bucket) = try await onMobileData(patience: .seconds(2))
+        bucket.answer.withLock { $0 = .refuses }
+        let questions = Questions(other: .other(0)) { _ in false }
+        try await mac.whileServing {
+            try await addFilm(7, to: store)
+            let error = await #expect(throws: ServiceError.self) { try await remove(from: mac, questions) }
+            #expect(error?.description == "g stays on this device. Nothing was sent completely by then. "
+                + "Large files are sent only over Wi-Fi again")
+            let state = try await GraphSyncState(of: store, nil)
+            #expect(state.activity.held == nil)
+            #expect(try await store.notices().contains { $0.contains("It is too large") })
+        }
+        #expect(questions.texts.count == 2)
+        let question = try #require(questions.texts.last)
+        #expect(question.hasPrefix("1 change is only on this device. The reason: "), "\(question)")
+        #expect(question.contains("It is too large"), "\(question)")
+        #expect(!question.contains("Wi-Fi") && !question.contains("Send over mobile data now"), "\(question)")
+    }
+
+    /// The user agreed to it for the removal only. What is under way is cut short too.
+    @Test(.timeLimit(.minutes(5))) func aStopEndsTheSending() async throws {
+        let (mac, store, bucket) = try await onMobileData(patience: .seconds(3_600))
+        bucket.answer.withLock { $0 = .stalls }
+        try await mac.whileServing {
+            try await addFilm(7, to: store)
+            let removal = Task { try await remove(from: mac, Questions(other: .other(0))) }
+            try await eventually { bucket.begun.withLock { $0 } > 0 }
+            removal.cancel()
+            let error = await #expect(throws: ServiceError.self) { try await removal.value }
+            #expect(error?.description == "Interrupted. g stays on this device. Nothing was sent completely by "
+                + "then. Large files are sent only over Wi-Fi again (interrupted)")
+            #expect(try await store.sendingAnywhere() == nil)
+            try await eventually { bucket.cut.withLock { $0 } == 1 }
+            bucket.answer.withLock { $0 = .takes }
+            // Whatever else is to be sent goes.
+            try await store.write { _ = try $0.createNode() }
+            try await eventually { try await store.unsentChanges().count == 1 }
+        }
+        #expect(await bucket.files == 0)
+    }
+
+    /// Each number is said once. A file was missing when its change was sent, so no change waits for it.
+    @Test(.timeLimit(.minutes(5))) func saysOnceWhatWaits() async throws {
+        let (mac, store, _) = try await onMobileData(patience: .seconds(3_600))
+        let content = try store.content(Data(repeating: 1, count: 5_000))
+        let (file, away) = (store.blobs.url(for: content.hash!), mac.root.appending(path: "away"))
+        try FileManager.default.moveItem(at: file, to: away)
+        try await store.write { try $0.setData(content, of: $0.createNode()) }
+        try await mac.whileServing {
+            try await eventually { try await store.unsentChanges().count == 0 }
+        }
+        try FileManager.default.moveItem(at: away, to: file)
+
+        let questions = Questions { _ in false }
+        try await mac.whileServing {
+            for byte in UInt8(2)...3 {
+                _ = await #expect(throws: ServiceError.declined) { try await remove(from: mac, questions) }
+                try await addFilm(byte, to: store)
+            }
+            _ = await #expect(throws: ServiceError.declined) { try await remove(from: mac, questions) }
+        }
+        let rest = ". A hotspot and Low Data Mode count as mobile data. Nothing is lost if you send "
+        let begins = [
+            "1 large file (5 kB) is only on this device, and waits for Wi-Fi\(rest)it now",
+            "1 change and 1 file are only on this device, and wait for Wi-Fi because of 2 large files (10 kB)"
+                + "\(rest)them now",
+            "2 changes and 1 file are only on this device, and wait for Wi-Fi because of 3 large files (15 kB)"
+                + "\(rest)them now",
+        ]
+        #expect(questions.texts.count == begins.count)
+        for (text, begin) in zip(questions.texts, begins) { #expect(text.hasPrefix(begin), "\(text)") }
+    }
+
+    /// The damage is what the user is told of, also if the permission to send can't be taken back.
+    @Test(.timeLimit(.minutes(5)), arguments: [false, true])
+    func damageEndsTheSending(staysAllowed: Bool) async throws {
+        let (mac, store, bucket) = try await onMobileData(patience: .seconds(3_600))
+        bucket.answer.withLock { $0 = .stalls }
+        try await mac.whileServing {
+            try await addFilm(7, to: store)
+            let removal = Task { try await remove(from: mac, Questions(other: .other(0))) }
+            try await eventually { bucket.begun.withLock { $0 } > 0 }
+            if staysAllowed { try await store.keepThePermission() }
+            try await store.loseItsLog()
+            let error = await #expect(throws: (any Error).self) { try await removal.value }
+            let text = describe(try #require(error))
+            #expect(text.hasPrefix("g wasn't removed. Its database can't be read, so nobody can tell what is only on "
+                + "this device: "), "\(text)")
+            #expect(text.contains("no such table: change"), "\(text)")
+            let repair = "`ge sync rebuild \(mac.path("g"))` repairs it or says what helps. After that it can be removed"
+            #expect(text.contains(repair), "\(text)")
+            #expect(text.hasSuffix(staysAllowed
+                ? "\(repair). Large files may still be sent over mobile data, since that couldn't be taken back: "
+                    + "the graph's database failed (sqlite-error 1811: it stays)" : repair), "\(text)")
+            #expect(try await (store.sendingAnywhere() != nil) == staysAllowed)
+        }
+        #expect(LogStore.isGraph(store.directory))
+    }
+
+    /// The name was typed for the first film only, and this device can still send the second.
+    @Test(.timeLimit(.minutes(5))) func asksAgainBeforeItRetires() async throws {
+        let (mac, store, _) = try await onMobileData(patience: .seconds(3_600))
+        let wasRetired = Mutex<[Bool]>([]), texts = Mutex<[String]>([])
+        var context = mac.context
+        context.confirmByName = { text, _, others in
+            texts.withLock { $0.append(text) }
+            let isRetired = (try? await store.syncState().isRetired) ?? true
+            let isFirst = wasRetired.withLock { $0.append(isRetired); return $0.count == 1 }
+            #expect(others.count == 2)
+            if isFirst { try? await addFilm(8, to: store) }
+            return isFirst ? .name : nil
+        }
+        let actions = GraphActions(try mac.store("g"), context)
+        try await mac.whileServing {
+            try await addFilm(7, to: store)
+            _ = await #expect(throws: ServiceError.declined) { try await actions.remove() }
+        }
+        #expect(wasRetired.withLock { $0 } == [false, false])
+        #expect(texts.withLock { $0.last }?.hasPrefix("2 changes are only on this device, and wait for Wi-Fi because of "
+            + "2 large files (10 kB). ") == true)
+        #expect(try await !store.syncState().isRetired)
     }
 
     /// It was missing when its change was sent, so no change waits for it.
@@ -717,6 +958,15 @@ extension LogStore {
 
     fileprivate func markUnsent(_ condition: String) async throws {
         try await transaction(by: .engine) { try db.run("UPDATE change SET not_sent = \(condition)") }
+    }
+
+    fileprivate func keepThePermission() async throws {
+        try await transaction(by: .engine) {
+            try db.execute("""
+                CREATE TRIGGER stays BEFORE DELETE ON meta WHEN old.key = 'send_anywhere'
+                BEGIN SELECT RAISE(ABORT, 'it stays'); END
+                """)
+        }
     }
 
     fileprivate func loseItsLog() async throws {

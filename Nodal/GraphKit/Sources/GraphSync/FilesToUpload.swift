@@ -52,6 +52,8 @@ struct FilesToUpload {
             var description: String
             /// It isn't about this file: the bucket couldn't be reached, or refused more than the file.
             var isTemporary: Bool
+            /// The bucket takes none of this size, over whatever connection.
+            var isAboutTheSize = false
         }
     }
 

@@ -6,6 +6,13 @@ import GraphStore
 import GraphSync
 import Synchronization
 
+/// What a user answers who can type a name to agree to a loss.
+public enum NameAnswer: Sendable, Equatable {
+    case name
+    /// One of the other choices, by its index.
+    case other(Int)
+}
+
 /// What a command touches outside its arguments, so that tests can redirect it.
 public struct ServiceContext: Sendable {
     /// `ge sync` or `graph-syncd`, for usage and errors.
@@ -37,8 +44,9 @@ public struct ServiceContext: Sendable {
     /// Asks a question before something is done, and returns the index of the choice that the user
     /// made, or nil for none of them. nil: `readLine` asks for a yes, which is the first.
     public var confirm: (@Sendable (_ text: String, _ choices: [String]) async -> Int?)?
-    /// Asks before something is lost for good. The user agrees by typing the name. nil: nobody can agree.
-    public var confirmByName: (@Sendable (_ text: String, _ name: String) async -> Bool)?
+    /// Asks before something is lost for good. The user agrees by typing the name, makes one of the
+    /// other choices, which lose nothing, or answers nothing. nil: nobody can agree.
+    public var confirmByName: (@Sendable (_ text: String, _ name: String, _ others: [String]) async -> NameAnswer?)?
     /// Gets how far an action is, in place of what it got before. nil: it goes to the output.
     public var showProgress: (@Sendable (String) -> Void)?
     /// Where a graph's folder goes that is removed from this device. Nil if it is deleted, as on iOS,

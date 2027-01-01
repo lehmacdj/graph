@@ -679,11 +679,11 @@ public struct GraphActions: Sendable {
         do {
             say(try await request(kind, patience: context.patience).text(of: store.directory))
         } catch DeviceRequestError.notSent(
-            let unsent, let files, let isRepairing, let isListing, let problem)
+            let unsent, let files, let isRepairing, let isListing, let problem, let held)
         {
             throw DeviceRequestError.notSent(
                 unsent: unsent, files: files, isRepairing: isRepairing, isListing: isListing,
-                reason: reason(problem))
+                reason: reason(problem), held: held)
         } catch DeviceRequestError.gaveUp(let problem) {
             throw DeviceRequestError.gaveUp(reason: reason(problem))
         }
@@ -697,11 +697,13 @@ public struct GraphActions: Sendable {
     ) async throws -> DeviceRequest.Outcome {
         let entry = context.configuration.entry(directory: path)
         let shown = Mutex<(waiting: DeviceRequest.Waiting, time: ContinuousClock.Instant)?>(nil)
-        let end = try await context.interruptible("The request was taken back, and nothing was done") {
-            () -> (outcome: DeviceRequest.Outcome?, tooLate: String?) in
+        let rest = isForRemoval
+            ? "\(store.directory.lastPathComponent) stays on this device"
+            : "The request was taken back, and nothing was done"
+        let end = try await context.interruptible(rest) { () -> (outcome: DeviceRequest.Outcome?, tooLate: String?) in
             do {
                 let request = try await DeviceRequest.begin(kind, store, entry: entry)
-                let outcome = try await request.run(patience: patience) { now in
+                let outcome = try await request.run(patience: patience, waitsForWiFi: !isForRemoval) { now in
                     var now = now
                     if !isForRemoval, let problem = now.problem {
                         warn(problem)
@@ -709,7 +711,7 @@ public struct GraphActions: Sendable {
                     }
                     var kind = now
                     // Numbers alone change often.
-                    (kind.unsent, kind.files) = (min(now.unsent, 1), min(now.files, 1))
+                    (kind.unsent, kind.files, kind.held) = (min(now.unsent, 1), min(now.files, 1), nil)
                     let isNews = shown.withLock {
                         if let last = $0, last.waiting == kind,
                             ContinuousClock.now - last.time < .seconds(2) { return false }
@@ -796,7 +798,7 @@ public struct GraphActions: Sendable {
             try await store.sendAnywhere()
             // Said now, since it holds too if the look fails.
             say("The files above 20 MB that are here now go up over any connection, as soon as the bucket "
-                + "can be reached. Those that come later wait for Wi-Fi again")
+                + "can be reached, unless it refuses them. Those that come later wait for Wi-Fi again")
         }
         let request = try await store.requestLook(by: end)
         let answer = try await context.interruptible("The sync service looks all the same") {

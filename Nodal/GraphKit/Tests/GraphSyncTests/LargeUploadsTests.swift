@@ -261,6 +261,59 @@ final class TestConditions: Sendable {
         #expect(try await device.store.sendingAnywhere() == first + 1)
     }
 
+    /// It leaves what was allowed before, and what somebody else has allowed since.
+    @Test func takesItBack() async throws {
+        let device = try await device(), store = device.store
+        try await device.addNode()
+        try await store.sendAnywhere()
+        let first = try #require(try await store.sendingAnywhere())
+        try await device.addNode()
+        let second = try await store.sendAnywhere()
+        try await device.addNode()
+        let third = try await store.sendAnywhere(after: second)
+        try await store.takeBack(second)
+        #expect(try await store.sendingAnywhere() == first + 2)
+        try await store.takeBack(third)
+        #expect(try await store.sendingAnywhere() == first)
+    }
+
+    /// Wi-Fi wouldn't help it, so it says why it isn't sent, and doesn't count as waiting for that. It
+    /// isn't sent over mobile data again either, also if the user allows that anew.
+    @Test func aFileThatIsTooLargeDoesntWait() async throws {
+        let device = try await device(), store = device.store
+        let film = try await addFile(device, 1), refuses = Shared(true)
+        front.before { [requests, key = key(film)] request, name in
+            guard name == key else { return }
+            requests.change { $0.append("\(request)") }
+            if request == .put, refuses.value {
+                throw ObjectStoreError.http(status: 413, code: nil, message: "It is too large", request: "PUT x")
+            }
+        }
+        for _ in 0..<3 {
+            try await store.sendAnywhere()
+            _ = try await device.engine.completeCycle()
+            clock.advance(by: .seconds(4_000))
+            #expect(try await store.sendingAnywhere() == nil)
+            #expect(try await store.notices().contains { $0.contains("It is too large") })
+        }
+        #expect(requests.value.count { $0 == "put" } == 1)
+
+        let other = try await addFile(device, 2)
+        let engine = Task { await device.engine.run() }
+        try await eventually { try await store.activity().held != nil }
+        #expect(try await store.activity().held
+            == .init(changes: 1, files: 1, size: Int64(Self.limit) + 1))
+        await device.engine.stop()
+        await engine.value
+
+        refuses.change { $0 = false }
+        conditions.set(.init(isMetered: false))
+        #expect(try await device.engine.completeCycle().error == nil)
+        #expect(await isThere(film))
+        #expect(await isThere(other))
+        #expect(try await store.notices() == [])
+    }
+
     /// A repair sends files that only changes name which the bucket has. It waits for them without an
     /// error, finds the small ones that come after them, and what the user allows lasts until it ends.
     @Test func repair() async throws {

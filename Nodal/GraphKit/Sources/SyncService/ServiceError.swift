@@ -64,6 +64,8 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
     case lookNotEnded(String)
     /// The user interrupted the command. This says what goes on.
     case interrupted(String)
+    /// The user chose that a graph isn't removed from this device after all. This says so.
+    case graphStays(String)
     /// The key of the graph isn't in the Keychain of this device.
     case keyNotHere
     case programLink(path: String, reason: String)
@@ -221,6 +223,8 @@ public enum ServiceError: Error, Equatable, CustomStringConvertible, LocalizedEr
                 + "service does (look-not-ended)"
         case .interrupted(let what):
             return "Interrupted. \(what) (interrupted)"
+        case .graphStays(let text):
+            return text
         case .keyNotHere:
             return "This device doesn't have the graph's key, so it can't show it. A device that "
                 + "syncs the graph can (key-not-here)"

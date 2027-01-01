@@ -746,6 +746,57 @@ ge = "-"
 
 [[rule]]
 section = "settings-in-the-app"
+text = "If only files above 20 MB that wait for Wi-Fi are in the way, with the changes that name them, the question offers first to send them over mobile data now, then to wait for Wi-Fi, and only then to lose them."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#offersToSendLargeFilesFirst"]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "It comes as soon as nothing else is left to send."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#offersToSendLargeFilesFirst",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "It offers neither if the log has lost changes, or if the bucket lacks some that were sent"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#offersNoSendingBesideDamage",
+]
+ge = "-"
+gap = "The test has lost changes, not changes that the bucket lacks."
+
+[[rule]]
+section = "settings-in-the-app"
+text = "Once they are sent, the graph goes without another question."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#offersToSendLargeFilesFirst"]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "If the graph stays after all, for example since the user stops the wait, the permission to send them ends, and the app says whether anything was sent by then."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#aStopEndsTheSending",
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#saysThatTheBucketRefusesAFile",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "If the app is stopped before, the permission stays, since the user agreed to send these files."
+app = "-"
+ge = "-"
+gap = "No test stops the app there."
+
+[[rule]]
+section = "settings-in-the-app"
+text = "To wait for Wi-Fi ends the removal, and the user removes the graph later"
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#offersToSendLargeFilesFirst"]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
 text = "It also asks if nothing confirms that the bucket has everything"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#doubtsAnEarlierRetirement",
@@ -774,6 +825,14 @@ text = "the user types the graph's name"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#asksForTheNameOfALocalGraph",
   "Nodal/NodalTests/SyncSettingsTests.swift#removesAGraph",
+]
+ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "If more is only here by then than the question said, it asks again first, while this device can still send it."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/RemoveGraphTests.swift#asksAgainBeforeItRetires",
 ]
 ge = "-"
 

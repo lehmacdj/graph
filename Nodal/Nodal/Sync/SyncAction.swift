@@ -29,10 +29,10 @@ final class SyncAction: Identifiable {
         case explained
         case running
         case asking(String, choices: [String])
-        /// The user has to type this name to go on.
-        case askingForName(String, name: String)
+        /// The user has to type this name to go on, or makes one of the other choices, which come first.
+        case askingForName(String, name: String, others: [String])
         case done
-        /// The user ended the wait, and this says what goes on.
+        /// The user ended it before it was done, and this says what goes on.
         case interrupted(String)
         case failed(String)
         /// The user answered no, so nothing was done.
@@ -99,7 +99,8 @@ final class SyncAction: Identifiable {
         }
         context.confirm = { [weak self] in await self?.ask(.asking(adapted($0), choices: $1)) }
         context.confirmByName = { [weak self] in
-            await self?.ask(.askingForName(adapted($0), name: $1)) != nil
+            guard let i = await self?.ask(.askingForName(adapted($0), name: $1, others: $2)) else { return nil }
+            return i < $2.count ? .other(i) : .name
         }
         context.handlesSignals = false
         context.advice = .app
@@ -121,10 +122,9 @@ final class SyncAction: Identifiable {
             } catch ServiceError.declined {
                 end = .declined
             } catch let error as ServiceError {
-                if case .interrupted = error {
-                    end = .interrupted(adapted(error.description))
-                } else {
-                    end = .failed(adapted(error.description))
+                switch error {
+                case .interrupted, .graphStays: end = .interrupted(adapted(error.description))
+                default: end = .failed(adapted(error.description))
                 }
             } catch {
                 end = .failed(adapted(describe(error)))
@@ -143,7 +143,7 @@ final class SyncAction: Identifiable {
         return await withCheckedContinuation { answer = $0 }
     }
 
-    /// Answers the question of the phase `asking`.
+    /// Answers a question, other than by the name.
     /// - Parameter choice: the index of one, or nil to do nothing.
     func reply(_ choice: Int?) {
         guard let answer else { return }
@@ -153,10 +153,12 @@ final class SyncAction: Identifiable {
     }
 
     /// Answers the question of the phase `askingForName`. Another name than the one asked for is no answer.
-    func reply(name: String) { if isAskedFor(name: name) { reply(0) } }
+    func reply(name: String) {
+        if isAskedFor(name: name), case .askingForName(_, _, let others) = phase { reply(others.count) }
+    }
 
     func isAskedFor(name typed: String) -> Bool {
-        guard case .askingForName(_, let name) = phase else { return false }
+        guard case .askingForName(_, let name, _) = phase else { return false }
         return typed.trimmingCharacters(in: .whitespacesAndNewlines)
             == name.trimmingCharacters(in: .whitespacesAndNewlines)
     }
