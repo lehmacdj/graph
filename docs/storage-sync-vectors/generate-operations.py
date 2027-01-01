@@ -1220,7 +1220,9 @@ def segments_json():
     out = []
     for name, note, first, last, content, *runs in VALID_SEGMENTS:
         salt = encryption.salt("segment " + name)
-        sealed = encryption.seal(GRAPH, encryption.SEGMENT, salt, content)
+        sealed = encryption.seal(
+            GRAPH, encryption.SEGMENT, salt,
+            encryption.segment_name(content, DEV_A, first, last), content)
         changes = encryption.decode(content)[5]
         ids = [classify(c)[1] for c in changes]
         out.append({
