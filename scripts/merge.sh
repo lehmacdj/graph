@@ -20,11 +20,11 @@
 # them. A suite that has passed for a tree doesn't run for it again on that day,
 # so after a failure by chance, start it again. If main moves meanwhile, it starts over
 # with what that calls for. After landing, it removes the workspaces below tmp/
-# that were on the commits, if all in them is on main or build output, and
-# nothing uses them. Then it names the code that nothing uses since this landing
-# (scripts/unused.py), which is only a hint. tmp/landing can be deleted when
-# nothing runs, after "jj workspace forget landing"; it has the logs, which
-# nothing else deletes.
+# and local/ that were on the commits, if all in them is on main or build
+# output, and nothing uses them. Then it names the code that nothing uses since
+# this landing (scripts/unused.py), which is only a hint. tmp/landing can be
+# deleted when nothing runs, after "jj workspace forget landing"; it has the
+# logs, which nothing else deletes.
 set -euo pipefail
 
 stop() { reason=$*; exit 1; }
@@ -457,7 +457,8 @@ check_workspace() ( # <name> <directory>
   keep() { echo "$*"; exit; }
   x() (cd "$dir" && exec jj --no-pager --color never "$@" 9>&-)
 
-  [[ $dir == "$repo"/tmp/* ]] || keep "it isn't below tmp"
+  [[ $dir == "$repo"/tmp/* || $dir == "$repo"/local/* ]] \
+    || keep "it isn't below tmp or local"
   [[ $name$dir != *[!A-Za-z0-9/._-]* ]] || keep "unusual characters in $folder"
   [[ -d $dir ]] || keep "there is no $folder"
   # (In a repository of its own, .jj/repo is no file.)

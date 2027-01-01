@@ -6,6 +6,9 @@
 **/dist/
 **/dist-newstyle/
 
+# what has to last, but isn't committed (tmp/ can be wiped at any time)
+/local/
+
 # haskell profiling files
 *.prof
 *.svg

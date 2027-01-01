@@ -86,7 +86,7 @@ new() { # <name> [private]
   cp "$top/check.sh" "$top/reading_list.py" formalization/
   cp "$top/unused.py" scripts/
   touch formalization/check_rules.py docs/check-docs.py
-  echo tmp > .gitignore
+  printf '%s\n' tmp local > .gitignore
   seq 100 > formalization/öld
   {
     jj git init --colocate && jj ci -m base && jj b c main -r @-
@@ -161,6 +161,8 @@ git -C cli/haskeline "${as[@]}" commit -q -m base
 for each in finished edited above described stale ignored used opened copied \
   linked missing swapped module-same module-commit module-edited; do workspace "$each"; done
 workspace odd "odd name"
+mkdir local
+jj workspace add --name lasting -r "$commit" local/lasting &> "$top/out"
 jj workspace add --name elsewhere -r main tmp/elsewhere &> "$top/out"
 mkdir -p tmp/finished/a/{.stack-work,.build,__pycache__} tmp/ignored/tmp
 touch tmp/finished/a/{.stack-work,.build,__pycache__}/x tmp/ignored/tmp/notes
@@ -186,6 +188,8 @@ kill $users
 main_is base,feature, "priv: mine,,"
 gone finished
 gone module-same
+gone lasting
+[[ ! -e local/lasting ]] || fail "lasting is still there"
 stays edited "not on main"
 stays above "not on main: .* above"
 stays described "not on main: .* a plan"
