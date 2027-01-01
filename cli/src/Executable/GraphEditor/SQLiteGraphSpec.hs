@@ -26,6 +26,7 @@ import Data.ByteString qualified as B
 import Data.ByteString.Lazy qualified as BL
 import Data.List qualified as List
 import Data.Text qualified as T
+import Data.Time.Clock (getCurrentTime, nominalDay)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime, utcTimeToPOSIXSeconds)
 import Effect.IOWrapper.GetTime (interpretTimeAsIO)
 import Effectful.Readline (runReadlineNonInteractive)
@@ -1502,28 +1503,94 @@ spec_sqliteGraph = againIfGeIsKilled do
     (code, _, _) <- editing "sh -c 'echo again > $0; exit 1'"
     code `shouldBe` 1
     snd <$> dataOfA `shouldReturn` "again\n"
-  it "removes the data when vi's editor removes the file" $ inScratch \scratch -> do
-    let dir = scratch </> "g"
-        vi script = geWith [("EDITOR", "sh -c '" <> script <> "'"), ("VISUAL", "")] dir ["-e", "at a vi"]
-    _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
-    map snd <$> dataIn dir `shouldReturn` ["hello"]
-    (code, out, err) <- vi "rm $0"
-    (code, out) `shouldBe` (0, "")
-    decodeUtf8 err `shouldSatisfy` (" was deleted, since the editor removed its file\n" `isSuffixOf`)
-    dataIn dir `shouldReturn` []
-    vi "true" `shouldReturn` (0, "", "")
-    dataIn dir `shouldReturn` []
-  it "removes the data also if it can't say so" $ inScratch \scratch -> do
+  it "leaves the data when vi's editor removes its file, and says how to delete it" $ inScratch \scratch -> do
     let dir = scratch </> "g"
     _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
-    environment <- geEnvironment (scratch </> "data") <$> getEnvironment
-    code <-
-      runProcess $
-        proc "sh" ["-c", "exec ge \"$0\" -e 'at a vi; mk b' 2>&-", dir]
-          & setEnv (("EDITOR", "rm") : filter ((/= "EDITOR") . fst) environment)
-          & setStdin nullStream
-    code `shouldBe` ExitSuccess
+    [(n, "hello")] <- dataIn dir
+    let deletion = "at " <> show n <> " sd ^deleted"
+    -- (an editor can move its file away and end before it has written the new one)
+    for_ [("rm $0", "", 0), ("mv $0 $0~", "", 1), ("mv $0 $0~; exit 3", "(editor-failed: ExitFailure 3)\n", 1)] \(script, failure, remaining) ->
+      withTempDirectory scratch "data" \dataHome -> do
+        (code, _, err) <- geWith [("EDITOR", "sh -c '" <> script <> "'"), ("XDG_DATA_HOME", dataHome)] dir ["-e", "at a vi"]
+        code `shouldBe` 1
+        folder <- entryOf (dataHome </> "ge" </> "unsaved")
+        decodeUtf8 err
+          `shouldSatisfy` ( ( failure
+                                <> "Note: the editor's file is missing, so the data of "
+                                <> tshow n
+                                <> " stays as it was; if the editor left anything, it is in "
+                                <> pack folder
+                                <> " (vi-files-left); to delete the data, write `"
+                                <> pack deletion
+                                <> "`\n"
+                            )
+                              `isSuffixOf`
+                          )
+        -- also without the mark with which it would go after a day
+        length <$> listDirectory folder `shouldReturn` remaining
+        map snd <$> dataIn dir `shouldReturn` ["hello"]
+    (deleted, _, _) <- ge dir ["-e", deletion]
+    deleted `shouldBe` 0
     dataIn dir `shouldReturn` []
+  it "says that vi changed nothing, and where its file is" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+        dataHome = scratch </> "data"
+        vi path editor = geWith [("EDITOR", editor), ("XDG_DATA_HOME", dataHome)] dir ["-e", "at " <> path <> " vi"]
+        later = ". If the editor is still open: what it saves to "
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "mk b; text a hello"]
+    [(n, _)] <- dataIn dir
+    for_ [("true", 0, ""), ("touch", 0, ""), ("false", 1, "the editor \"false\" (the variable EDITOR) exited with an error (editor-failed: ExitFailure 1)\n")] \(editor, status, failure) -> do
+      (code, out, err) <- vi "a" editor
+      (code, out) `shouldBe` (status, "")
+      file <- editKeptIn dataHome
+      decodeUtf8 err
+        `shouldBe` ("Note: the data of " <> tshow n <> " is unchanged" <> later <> pack file <> " from now on isn't put into the graph\n" <> failure)
+      removePathForcibly (takeDirectory file)
+    (0, "", noData) <- vi "b" "true"
+    decodeUtf8 noData `shouldSatisfy` ((" still has no data" <> later) `isInfixOf`)
+    -- an editor that didn't start isn't open
+    (1, "", notStarted) <- vi "a" "/missing/editor"
+    decodeUtf8 notStarted `shouldSatisfy` (not . (later `isInfixOf`))
+  it "stores what an editor saved also if it sets the time of its file back" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
+    (code, _, _) <- geWith [("EDITOR", "sh -c 'cp -p $0 $0.old; printf jello > $0; touch -r $0.old $0'")] dir ["-e", "at a vi"]
+    code `shouldBe` 0
+    map snd <$> dataIn dir `shouldReturn` ["jello"]
+  it "keeps the folder of vi's file for a day, and longer if what is in it isn't in a graph" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+        unsaved = scratch </> "data" </> "ge" </> "unsaved"
+        vi options script = do
+          before <- listDirectory unsaved `catch` \(_ :: IOException) -> pure []
+          _ <- geWith [("EDITOR", "sh -c '" <> script <> "'"), ("XDG_DATA_HOME", scratch </> "data")] dir (options <> ["-e", "at a vi"])
+          filter (`notElem` before) <$> listDirectory unsaved
+        -- as if all of it had happened two days ago
+        age folder = do
+          time <- addUTCTime (-2 * nominalDay) <$> getCurrentTime
+          names <- listDirectory (unsaved </> folder)
+          for_ names \name -> setModificationTime (unsaved </> folder </> name) time
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
+    stored <- vi [] "echo edited > $0"
+    unchanged <- vi [] "true"
+    failed <- vi [] "echo more > $0; exit 1"
+    beside <- vi [] "echo unsaved > $0.save; exit 1"
+    dry <- vi ["--dry-run"] "echo lost > $0"
+    missing <- vi [] "mv $0 $0~"
+    -- the graph is away when vi stores the edit
+    notStored <- vi [] ("echo kept > $0; mv " <> dir <> " " <> dir <> "-away")
+    renameDirectory (dir <> "-away") dir
+    map length [stored, unchanged, failed, beside, dry, missing, notStored] `shouldBe` replicate 7 1
+    (`mod` 0o1000) . fileMode <$> getFileStatus (unsaved </> concat stored) `shouldReturn` 0o700
+    -- within the day
+    today <- vi [] "true"
+    traverse_ age (concat [stored, unchanged, failed, beside, dry, missing, notStored])
+    -- (which writes nothing)
+    dryAgain <- vi ["--dry-run"] "true"
+    length <$> listDirectory unsaved `shouldReturn` 9
+    new <- vi [] "true"
+    sort <$> listDirectory unsaved `shouldReturn` sort (concat [beside, dry, missing, notStored, today, dryAgain, new])
+    [name] <- listDirectory (unsaved </> concat notStored)
+    readFile (unsaved </> concat notStored </> name) `shouldReturn` ("kept\n" :: ByteString)
   it "says that vi's editor failed also if its file can't be read" $ inScratch \scratch -> do
     let dir = scratch </> "g"
         editor = "sh -c 'echo edited > $0; chmod 0 $0; exit 3'"
@@ -1533,16 +1600,6 @@ spec_sqliteGraph = againIfGeIsKilled do
     for_ ["(editor-failed: ExitFailure 3)", "there is no permission for it (errno 13)", "(vi-edit-kept)"] \part ->
       decodeUtf8 err `shouldSatisfy` (part `isInfixOf`)
     map snd <$> dataIn dir `shouldReturn` ["hello"]
-  it "leaves the data when vi's editor fails after it has moved its file away" $ inScratch \scratch -> do
-    let dir = scratch </> "g"
-        editor = "sh -c 'mv $0 $0~; exit 1'"
-    _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
-    (code, _, err) <- geWith [("EDITOR", editor), ("VISUAL", ""), ("XDG_DATA_HOME", scratch </> "data")] dir ["-e", "at a vi"]
-    code `shouldBe` 1
-    map snd <$> dataIn dir `shouldReturn` ["hello"]
-    file <- editKeptIn (scratch </> "data")
-    readFile file `shouldReturn` ("hello" :: ByteString)
-    decodeUtf8 err `shouldSatisfy` (("is in " <> pack (takeDirectory file)) `isInfixOf`)
   it "leaves the file of the data that vi edits as it was" $ inScratch \scratch -> do
     let dir = scratch </> "g"
         file = blobPath dir (contentHash (big "one"))
@@ -1683,13 +1740,9 @@ spec_sqliteGraph = againIfGeIsKilled do
       (code, _, err) <-
         geWith [("EDITOR", scratch </> "editor"), ("PATH", scratch </> "bin" <> ":" <> path), ("XDG_DATA_HOME", scratch </> "data")] dir ["-e", "at a vi"]
       map snd <$> dataIn dir `shouldReturn` [saved]
+      (code, err) `shouldBe` (0, "")
       -- and keeps what the editor did then
-      code `shouldBe` 1
       left <- editKeptIn (scratch </> "data")
-      decodeUtf8 err
-        `shouldBe` "Note: what vi read is stored, but the editor left something else that is not in the graph; it is in "
-        <> pack (takeDirectory left)
-        <> " (vi-files-left)\n"
       expected <- case change of
         ": > \"$1\"" -> pure ""
         _ -> readFile (scratch </> if "cp" `isPrefixOf` change then "longer" else "one")
@@ -1766,8 +1819,9 @@ spec_sqliteGraph = againIfGeIsKilled do
       code `shouldBe` 0
       -- the same text again is no change, whichever way it is written
       before <- changes
-      saving (label "caf\233") `shouldReturn` (0, "", "")
-      vi' "caf\\303\\251\\012" (label "caf\233") `shouldReturn` (0, "", "")
+      for_ [saving, vi' "caf\\303\\251\\012"] \save -> do
+        (code', _, err) <- save (label "caf\233")
+        (code', " is unchanged. " `isInfixOf` (decodeUtf8 err :: Text)) `shouldBe` (0, True)
       changes `shouldReturn` before
       -- the names of other labels
       ge dir ["-e", "at s text name cafe\769"] >>= composes
@@ -1829,19 +1883,22 @@ spec_sqliteGraph = againIfGeIsKilled do
     inScratch \scratch -> do
       let dir = scratch </> "g"
           vi script = geWith [("EDITOR", script)] dir ["-e", "at s/name vi"]
+          changesNothing editor = do
+            (code, _, err) <- vi editor
+            (code, map ("graph" `isSuffixOf`) (lines (decodeUtf8 err :: Text))) `shouldBe` (0, [True])
           counts bytes = withLogGraph "ge test" (pure ()) dir \g ->
             query g.database "SELECT count(*) FROM data WHERE inline = ?" [SQLBlob bytes]
       -- it had the text before it held a name
       _ <- geNew ["--new", "--sqlite", dir, "-e", "mk s\ntext e cafe\769"]
       (_, e, _) <- ge dir ["-e", "at e nid"]
       _ <- ge dir ["-e", "mk s/name/" <> unpack (T.strip (decodeUtf8 e))]
-      vi "true" `shouldReturn` (0, "", "")
+      changesNothing "true"
       counts "cafe\204\129" `shouldReturn` [[SQLInteger 1]]
       (code, _, err) <- vi "touch"
       code `shouldBe` 0
       decodeUtf8 err `shouldSatisfy` (("(label-text-composed)" :: Text) `isInfixOf`)
       counts "cafe\204\129" `shouldReturn` [[SQLInteger 0]]
-      vi "touch" `shouldReturn` (0, "", "")
+      changesNothing "touch"
   it "composes a long text of a label that vi saves, but none over 64 KiB that is copied" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
@@ -1985,63 +2042,6 @@ spec_sqliteGraph = againIfGeIsKilled do
         readFile file `shouldReturn` ("edited\n" :: ByteString)
         said <- saidBy scratch
         said `shouldSatisfy` ((pack file <> " (vi-edit-kept)") `isInfixOf`)
-  it "leaves alone what vi's editor saved beside its file" $ inScratch \scratch -> do
-    let dir = scratch </> "g"
-        dataHome = scratch </> "data"
-        precious = scratch </> "precious"
-    writeFile (scratch </> "one") (big "one")
-    _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
-    for_ [("echo mine > \"$beside\"", "mine\n"), ("ln -s '" <> pack precious <> "' \"$beside\"", "precious")] \(command, expected) -> do
-      writeFile precious ("precious" :: ByteString)
-      editor <-
-        editorThat scratch ["cp '" <> pack (scratch </> "one") <> "' \"$1\"", "beside=\"$(dirname \"$1\")/copy\"", command, "exit 3"]
-      (code, _, err) <- geWith [("EDITOR", editor), ("XDG_DATA_HOME", dataHome)] dir ["-e", "at a vi"]
-      code `shouldBe` 1
-      decodeUtf8 err `shouldSatisfy` ("(vi-files-left)" `isInfixOf`)
-      map snd <$> dataIn dir `shouldReturn` [big "one"]
-      [folder] <- listDirectory (dataHome </> "ge" </> "unsaved")
-      let left = dataHome </> "ge" </> "unsaved" </> folder
-      (length <$> listDirectory left) `shouldReturn` 2
-      readFile (left </> "copy") `shouldReturn` (expected :: ByteString)
-      readFile precious `shouldReturn` ("precious" :: ByteString)
-      removePathForcibly left
-  it "keeps what vi's editor left if its file is gone" $ inScratch \scratch -> do
-    let dir = scratch </> "g"
-        dataHome = scratch </> "data"
-        unsaved = dataHome </> "ge" </> "unsaved"
-        viWith commands = do
-          editor <- editorThat scratch commands
-          geWith [("EDITOR", editor), ("XDG_DATA_HOME", dataHome)] dir ["-e", "at a vi"]
-    _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
-    -- nothing is left
-    for_ ["rm \"$1\"", "rm -r \"$(dirname \"$1\")\""] \command -> do
-      viWith [command] `shouldReturn` (0, "", "")
-      listDirectory unsaved `shouldReturn` []
-    for_ ["", "; text a hello"] \before -> do
-      _ <- ge dir ["-e", "mk a" <> before]
-      (code, _, err) <- viWith ["mv \"$1\" \"$1~\""]
-      code `shouldBe` 1
-      left <- editKeptIn dataHome
-      decodeUtf8 err `shouldSatisfy` ((pack (takeDirectory left) <> " (vi-files-left)") `isInfixOf`)
-      readFile left `shouldReturn` ("edited\n" :: ByteString)
-      removePathForcibly (takeDirectory left)
-  it "keeps what vi's editor saved only under another name" $ inScratch \scratch -> do
-    let dir = scratch </> "g"
-        dataHome = scratch </> "data"
-        unsaved = dataHome </> "ge" </> "unsaved"
-        viWith script = geWith [("EDITOR", "sh -c '" <> script <> "'"), ("XDG_DATA_HOME", dataHome)] dir ["-e", "at a vi"]
-    _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
-    (code, _, err) <- viWith "echo edited > $(dirname $0)/other"
-    [folder] <- listDirectory unsaved
-    (code, decodeUtf8 err)
-      `shouldBe` (1, "Note: the editor left something that is not in the graph; it is in " <> pack (unsaved </> folder) <> " (vi-files-left)\n")
-    readFile (unsaved </> folder </> "other") `shouldReturn` ("edited\n" :: ByteString)
-    map snd <$> dataIn dir `shouldReturn` ["hello"]
-    removePathForcibly (unsaved </> folder)
-    -- an editor that saves nothing, and one that leaves a backup
-    for_ ["true", "cp $0 $0~; echo edited > $0"] \script -> do
-      viWith script `shouldReturn` (0, "", "")
-      listDirectory unsaved `shouldReturn` []
   it "keeps the edit if there is no space for vi's copy of it" $ inScratch \scratch -> do
     let dir = scratch </> "g"
         dataHome = scratch </> "data"
@@ -2096,64 +2096,7 @@ spec_sqliteGraph = againIfGeIsKilled do
       interrupt p
       timeout 20000000 (waitExitCode p) >>= (`shouldSatisfy` maybe False (/= ExitSuccess))
     map snd <$> dataIn (scratch </> "g") `shouldReturn` ["edited\n"]
-    -- the window of an editor whose client ge has stopped can still save
-    file <- editKeptIn (scratch </> "data")
-    said <- saidBy scratch
-    said `shouldSatisfy` ((pack (takeDirectory file) <> "; what is saved there from now on") `isInfixOf`)
-  -- An editor can save by moving the old file away and writing a new one, and a window
-  -- can do the second after the command has ended. How long vi waits for that is a guess
-  -- ('spec_readingSettled' has the cases below the limit, without a clock).
-  for_ [("ended", "0", [], "was deleted, since the editor removed its file"), ("failed", "1", ["hello"], "was not deleted, although the editor's file is gone")] \(how, status, remaining, note) ->
-    it ("keeps both texts of an editor that " <> how <> " between moving its file away and writing it, and says what became of the data") $ inScratch \scratch -> do
-      let dir = scratch </> "g"
-          at name = "'" <> pack (scratch </> name) <> "'"
-      editor <-
-        editorThat
-          scratch
-          [ "printf hello > \"$1\"; mv \"$1\" \"$1~\"",
-            "( " <> untilThere (scratch </> "go") "sleep 0.05" <> "; echo renamed > \"$1\"; touch " <> at "saved" <> " ) > /dev/null 2>&1 &",
-            "exit " <> status
-          ]
-      _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
-      (code, _, err) <- geWith [("EDITOR", editor), ("VISUAL", ""), ("XDG_DATA_HOME", scratch </> "data")] dir ["-e", "at a vi"]
-      writeFile (scratch </> "go") ("" :: ByteString)
-      eventuallyWithin 20 (doesFileExist (scratch </> "saved")) `shouldReturn` True
-      map snd <$> dataIn dir `shouldReturn` remaining
-      code `shouldBe` 1
-      let unsaved = scratch </> "data" </> "ge" </> "unsaved"
-      [folder] <- listDirectory unsaved
-      for_ [note, pack (unsaved </> folder) <> " (vi-files-left)"] \part ->
-        decodeUtf8 err `shouldSatisfy` (part `isInfixOf`)
-      (listDirectory (unsaved </> folder) >>= traverse (readFile . ((unsaved </> folder) </>)) . sort)
-        `shouldReturn` (["renamed\n", "hello"] :: [ByteString])
-  -- On a busy machine, the one who writes can rest for longer than vi looks. So that vi
-  -- gives up on a file is tested in 'spec_readingSettled', with a clock of its own.
-  it "stores a file that goes on changing as it was at one moment, or says where it is" $ inScratch \scratch -> do
-    let dir = scratch </> "g"
-        stop = scratch </> "stop"
-        unsaved = scratch </> "data" </> "ge" </> "unsaved"
-    -- (the count ends it after a test that failed)
-    editor <-
-      editorThat
-        scratch
-        [ "( i=0; while ! [ -e '" <> pack stop <> "' ] && [ $i -lt 1000000 ]; do",
-          "echo more >> \"$1\" || break; i=$((i + 1)); done ) > /dev/null 2>&1 &"
-        ]
-    _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
-    (code, _, err) <-
-      geWith [("EDITOR", editor), ("VISUAL", ""), ("XDG_DATA_HOME", scratch </> "data")] dir ["-e", "at a vi"]
-        `finally` writeFile stop ("" :: ByteString)
-    left <- listDirectory unsaved
-    (code, null left) `shouldSatisfy` (`elem` [(1, False), (0, True)])
-    map snd <$> dataIn dir >>= \case
-      ["hello"] ->
-        for_ ["didn't stop changing", "(vi-edit-kept)"] \part ->
-          decodeUtf8 err `shouldSatisfy` (part `isInfixOf`)
-      [stored] -> do
-        stored `shouldSatisfy` (\text -> text == "edited\n" <> mconcat (replicate (length text `div` 5 - 1) "more\n"))
-        unless (null left) $ decodeUtf8 err `shouldSatisfy` ("(vi-files-left)" `isInfixOf`)
-      other -> expectationFailure ("the data is " <> show other)
-  for_ [("SIGINT", Signals.sigINT, False), ("SIGTERM", Signals.sigTERM, False), ("SIGHUP", Signals.sigHUP, False), ("SIGINT (its file was moved away)", Signals.sigINT, True)] \(name, signal, isMoved) ->
+  for_ [("SIGINT", Signals.sigINT), ("SIGTERM", Signals.sigTERM), ("SIGHUP", Signals.sigHUP)] \(name, signal) ->
     it ("says where the edit is when " <> name <> " ends it while it looks whether that is text") . inScratch $ \scratch -> do
       let slowFile = scratch </> "bin" </> "file"
       createDirectory (scratch </> "bin")
@@ -2167,15 +2110,9 @@ spec_sqliteGraph = againIfGeIsKilled do
       _ <- ge (scratch </> "g") ["-e", "tag " <> show mimeTypesNID <> "/text/noeol a"]
       withProcessTerm config \p -> do
         eventuallyWithin 20 (doesFileExist (scratch </> "ready")) `shouldReturn` True
-        when isMoved $ editKeptIn (scratch </> "data") >>= \file -> renameFile file (file <> "~")
         signalling signal p
         timeout 20000000 (waitExitCode p) >>= (`shouldSatisfy` maybe False (/= ExitSuccess))
-      if isMoved
-        then do
-          file <- editKeptIn (scratch </> "data")
-          said <- saidBy scratch
-          said `shouldSatisfy` (("it is kept in " <> pack (takeDirectory file) <> " (vi-edit-kept)") `isInfixOf`)
-        else shouldKeepEdit scratch
+      shouldKeepEdit scratch
   it "doesn't say that an edit wasn't stored if the interrupt comes after that" $ inScratch \scratch -> do
     let dir = scratch </> "g"
         path = show plainLabelsNID <> "/a"
@@ -2208,27 +2145,6 @@ spec_sqliteGraph = againIfGeIsKilled do
       pure (dropWhile (== 'x') (decodeUtf8 said) :: Text)
     said `shouldNotSatisfy` ("(vi-edit-kept)" `isInfixOf`)
     said `shouldSatisfy` ("had already changed the graph" `isInfixOf`)
-    listDirectory (scratch </> "data" </> "ge" </> "unsaved") `shouldReturn` []
-  it "removes the folder of vi's file only once the editor is done with it" $ inScratch \scratch -> do
-    let unsaved = scratch </> "data" </> "ge" </> "unsaved"
-        vi commands = do
-          editor <- editorThat scratch commands
-          (code, _, err) <- geWith [("EDITOR", editor), ("XDG_DATA_HOME", scratch </> "data")] (scratch </> "g") ["-e", "at a vi"]
-          left <- listDirectory unsaved >>= traverse \folder -> sort <$> listDirectory (unsaved </> folder)
-          pure (code, "(vi-files-left)" `isInfixOf` decodeUtf8 err, left)
-        -- the script of the editor saves first, so this puts it back
-        asGiven = "printf hello > \"$1\"; touch -t 200109090146.40 \"$1\""
-    _ <- geNew ["--new", "--sqlite", scratch </> "g", "-e", "text a hello"]
-    vi [] `shouldReturn` (0, False, [])
-    vi ["touch \"$1.swp\""] `shouldReturn` (0, False, [])
-    -- it was left without saving
-    vi ["TZ=UTC; export TZ; " <> asGiven, "exit 1"] `shouldReturn` (1, False, [])
-    -- a terminal that closes ends the client of an editor, too
-    (_, isSaid, left) <- vi ["TZ=UTC; export TZ; " <> asGiven, "kill -HUP $$"]
-    (isSaid, length left) `shouldBe` (True, 1)
-    -- what vim and nano leave of a text that wasn't saved
-    (_, isSaid', left') <- vi ["TZ=UTC; export TZ; " <> asGiven, "touch \"$1.save\"; exit 1"]
-    (isSaid', sort (map length left')) `shouldBe` (True, [1, 2])
   for_ [("SIGHUP", Signals.sigHUP), ("SIGTERM", Signals.sigTERM), ("SIGKILL", Signals.sigKILL)] \(name, signal) ->
     it ("keeps what the editor saved when " <> name <> " ends vi while another program writes") $ inScratch \scratch -> do
       editor <- editorThat scratch ["touch '" <> pack scratch <> "/ready'", "exec sleep 60"]
@@ -2286,11 +2202,13 @@ untilThere path action =
 -- | The one file that @vi@ has left of an edit, given the data directory
 editKeptIn :: FilePath -> IO FilePath
 editKeptIn dataHome = entryOf =<< entryOf (dataHome </> "ge" </> "unsaved")
-  where
-    entryOf dir =
-      listDirectory dir >>= \case
-        [name] -> pure (dir </> name)
-        names -> fail (dir <> " holds " <> show names)
+
+-- | The one thing in a directory, but for the mark of 'markStored'
+entryOf :: FilePath -> IO FilePath
+entryOf dir =
+  filter (/= "stored-in-graph") <$> listDirectory dir >>= \case
+    [name] -> pure (dir </> name)
+    names -> fail (dir <> " holds " <> show names)
 
 -- | The names of the blob files of the SQLite graph in this directory, in
 -- order
@@ -4035,12 +3953,18 @@ spec_versionsInCommands = do
     let vi script = do
           (code, out, err) <- printed <$> geWith (editor script) dir ["-e", "at a {vi " <> unpack v1 <> "}"]
           pure (code, take 1 (words out), err)
-    vi "true" `shouldReturn` (0, ["saving"], "")
+    (0, ["saving"], unsaved) <- vi "true"
+    unsaved `shouldSatisfy` isInfixOf " is unchanged. "
     length <$> versionsIn dir `shouldReturn` 2
     vi "printf one > $0" `shouldReturn` (0, ["saving"], "")
     versionsIn dir `shouldReturn` [one]
     -- there is nothing to choose any more
     vi "printf two > $0" `shouldReturn` (0, [], "")
+  it "keeps the versions if vi's editor removes the file" $ withVersions [one, two] \dir -> do
+    (code, _, err) <- printed <$> geWith (editor "rm $0") dir ["-e", "at a {vi " <> unpack v1 <> "}"]
+    code `shouldBe` 1
+    err `shouldSatisfy` isInfixOf " stays as it was"
+    length <$> versionsIn dir `shouldReturn` 2
   it "says before the editor starts which versions saving will replace" $ withVersions [one, two, Deleted] \dir -> do
     changing dir \tx -> Store.setData tx (smallNID 2) (inlineContent "three")
     seen <- withLogGraph "ge test" (pure ()) dir \graph ->

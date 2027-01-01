@@ -140,6 +140,7 @@ library
       Graph.TypeNames
       Graph.Types
       Graph.TypeTree
+      Graph.UnsavedFolders
       Graph.Utils
       Graph.Versions
       Models.Augmentation.Bundled
@@ -235,7 +236,6 @@ library
       Utils.Prettyprinter
       Utils.PrintedCommand
       Utils.ProgramAtBuild
-      Utils.SettledFile
       Utils.SharedFile
       Utils.Singleton
       Utils.Testing

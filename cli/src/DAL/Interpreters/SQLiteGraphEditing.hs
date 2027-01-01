@@ -150,11 +150,7 @@ runGraphEditingSQLite g access action = do
                 Versions.versionContent tx n digest >>= Store.setData tx target
               WriteDataOver n (SeenVersions seen) new -> db do
                 checkData n
-                let tags = map (uncurry Tag) seen
-                maybe
-                  (Store.setDataReplacing tx n tags Deleted)
-                  (Store.setBytesOrFileReplacing tx n tags)
-                  new
+                Store.setBytesOrFileReplacing tx n (map (uncurry Tag) seen) new
               PlanMerge merging -> db (Merge.planMerge tx merging)
               MergeAsPlanned plan -> db (Merge.mergeNodes tx plan)
           )

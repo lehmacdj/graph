@@ -20,6 +20,7 @@ import Data.ByteString.Lazy qualified as L
 import Data.List.NonEmpty qualified as NonEmpty
 import Data.Sequence qualified as Seq
 import Data.Text.Encoding (startUtf8State, validateUtf8More)
+import Data.Time.Clock (getCurrentTime)
 import Data.Time.Clock.POSIX (posixSecondsToUTCTime)
 import Effect.IOWrapper.DisplayImage
 import Effect.IOWrapper.Echo
@@ -65,6 +66,7 @@ import Graph.TypeCorrection
 import Graph.TypeNames
 import Graph.TypeTree
 import Graph.Types
+import Graph.UnsavedFolders
 import Graph.Utils
 import Graph.Versions
 import Models.Augmentation.Fetcher
@@ -108,14 +110,12 @@ import Models.PathPattern.Match
 import Models.PathPattern.Suggest (renderSurfacePath)
 import MyPrelude hiding (at, indexed, to)
 import System.Console.Terminal.Size qualified as Terminal
-import System.Directory (copyFile, createDirectoryIfMissing, doesFileExist, listDirectory, removeDirectory, removeFile, removePathForcibly, setModificationTime)
-import System.Environment.XDG.BaseDir (getUserDataDir)
+import System.Directory (copyFile, doesFileExist, removeFile, removePathForcibly, setModificationTime)
 import System.FilePath (takeFileName)
-import System.Posix.Temp (mkdtemp)
+import System.Posix.Files (getFileStatus, modificationTimeHiRes, statusChangeTimeHiRes)
 import Utils.Parsing.Common (showSpan)
 import Utils.Prettyprinter qualified as PP
 import Utils.PrintedCommand (geCommand)
-import Utils.SettledFile
 import Utils.Singleton
 import Utils.Testing hiding (node)
 
@@ -2236,24 +2236,21 @@ byStore onNodeFiles onSQLite =
     SQLiteStore g -> onSQLite g
 
 -- | @vi@ on a SQLite graph: the editor edits a copy of the node's data (a
--- blob, which never changes), in a file of its own, and what it saved
--- there becomes the node's data when it ends, also when it fails or is
--- interrupted (as it would be in the node's data file of a graph of node
--- files). Removing the file removes the data, unless the editor failed: then it
--- may have ended between moving the old file away and writing the new one
--- ('readingSettled' is for one that hasn't failed). That file is in a folder in
--- @unsaved/@ in ge's data directory, which goes once the editor is done with it
--- and the graph has what it holds. So whatever ends ge before that leaves the
--- edit there: a closed terminal gives it little time to wait for another writer
--- ('endingBySignal'). If the data can't be set (the sync service began to
--- maintain the graph while the editor ran, say), the error says where the file
--- is. (That the graph can be written at all is checked before the editor
--- starts, by the transaction of @vi@ that makes sure the node is there.)
+-- blob, which never changes), in a file of its own. Once its command has
+-- ended, however it ended, that file is read once. What differs becomes the
+-- node's data, as it would be in the node's data file of a graph of node files.
+-- A missing file deletes nothing, since an editor can move the old file away
+-- and end before it has written the new one. What is saved after that isn't
+-- seen: ge can't know whether the command was the editor, or the client of one
+-- whose window stays open (@code --wait@).
 --
--- What ge or a signal stops can be only the client of an editor (@code
--- --wait@), whose window stays open and can still save. And an editor that
--- fails may leave more than it saved: vim and nano put the text that wasn't
--- saved beside the file when the terminal closes. So then the folder stays.
+-- The file stays in its folder ("Graph.UnsavedFolders"), so whatever ends ge
+-- leaves the edit there: a closed terminal gives it little time to wait for
+-- another writer ('endingBySignal'). If the data can't be set (the sync
+-- service began to maintain the graph while the editor ran, say), the error
+-- says where the file is. (That the graph can be written at all is checked
+-- before the editor starts, by the transaction of @vi@ that makes sure the
+-- node is there.)
 editingCopyOfData ::
   forall effs.
   ( Members
@@ -2297,66 +2294,62 @@ editingCopyOfData g n version = do
       . intercalate "\n"
       $ ("saving replaces these versions of the data of " <> tshow n <> ":")
         : listContents now versions
+  when (isNothing g.dryRun) . liftIO $
+    -- (by the system's clock, which also sets the times of files)
+    join (removeStoredFolders <$> unsavedDirectory <*> getCurrentTime)
   mask \restore -> do
     dir <- liftIO newUnsavedFolder
     -- an editor shows text, so a type of text goes first
     let extension = fromMaybe "data" (extensionToEdit tree found)
         file = dir </> unpack (nidRepresentation n <> "." <> extension)
-        removeCopy = liftIO $ removePathForcibly dir `catch` \(_ :: IOException) -> pure ()
         -- as old as no file that an editor saves, to see whether it did
         untouched = 1000000000
-        isOld state = state.modified == untouched
     endedInNewline <-
       liftIO (maybe (pure False) (\content -> readingData content (L.writeFile file) >> setModificationTime file (posixSecondsToUTCTime untouched) >> endsInNewline file) original)
-        `onException` removeCopy
-    ownCopy <- liftIO (newIORef Nothing)
+        `onException` liftIO (removePathForcibly dir `catch` \(_ :: IOException) -> pure ())
+    written <- liftIO $ for original \_ -> statusChangeTimeHiRes <$> getFileStatus file
     changed <- graphFilesChanged
-    let isStored = (/= changed) <$> graphFilesChanged
-        saveEdit hasSucceeded = do
-          -- (that of an editor that failed can come back while this waits)
-          isGone <- liftIO $ not <$> doesFileExist file
-          settled <- if isGone && not hasSucceeded then pure Nothing else noting stillInFolder readSettled
-          when (isNothing settled && not hasSucceeded && isJust original) $ throwError filesLeft
-          unless (isGone && not hasSucceeded) $ saveSettled hasSucceeded settled
-          pure (fst <$> settled)
-        -- the editor can still be saving, so all that follows is about one copy
-        removeEditCopy = do
-          readIORef ownCopy >>= traverse_ \path -> removeFile path `catch` \(_ :: IOException) -> pure ()
-          writeIORef ownCopy Nothing
-        reading state = do
-          -- of a reading during which the file changed
-          removeEditCopy
-          copied <- copyOfFile file dir
-          writeIORef ownCopy (either (const Nothing) (Just . (.path)) copied)
-          pure (state, copied)
-        readSettled =
-          fromExceptionVia exceptionAsUserError (readingSettled file reading) >>= \case
-            Settled saved -> pure (Just saved)
-            Absent -> pure Nothing
-            Unsettled ->
-              throwText "the editor's file didn't stop changing within 3 seconds after the editor had ended"
-        saveSettled hasSucceeded settled = do
-          let saved = snd <$> settled
-              isUntouched = maybe (isNothing original) (isOld . fst) settled
-          notingUnless isStored (if isJust saved then editKept else notDeleted) $
-            do
-              given <- restore (traverse withoutAddedNewline saved)
-              let isNew = (dataDigest <$> given) /= (dataDigest <$> original)
-              -- composing alone is no reason to write what the user didn't save
-              composed <-
-                if isLabel && (isNew || not isUntouched)
-                  then restore (liftIO (join <$> traverse composedText given))
-                  else pure Nothing
-              let edited = maybe given (Just . Left) composed
-                  -- saving one of several versions chooses it, also unchanged
-                  isChoice = length contents > 1 && not isUntouched
-              when ((dataDigest <$> edited) /= (dataDigest <$> original) || isChoice) do
-                restore (setEdited (isJust composed) edited)
-                -- (the data is deleted by now, also if nobody can be told)
-                when (isNothing edited && isNothing g.dryRun) $
-                  warn (OtherError ("Note: the data of " <> tshow n <> " was deleted, since the editor removed its file"))
-                    `catch` \(_ :: IOException) -> pure ()
-              `onException` whenM ((hasSucceeded &&) <$> isStored) (removeFolder (fst <$> settled) >>= traverse_ warn)
+    let hadNoData = all (isNothing . (.hash)) contents
+        isStored = (/= changed) <$> graphFilesChanged
+        -- whether the data was changed
+        saveEdit =
+          noting readEdit >>= \case
+            Nothing | isJust original -> throwError dataStays
+            Just (isUntouched, Just saved) -> do
+              hasChanged <- noting (store isUntouched saved) `finally` liftIO (removeCopy saved)
+              when (not hasChanged || isNothing g.dryRun) . liftIO $
+                markStored dir (map dataDigest (saved : toList original))
+              pure hasChanged
+            _ -> liftIO (markStored dir (map dataDigest (toList original))) $> False
+        -- The editor can still be saving, so all that follows is about one copy. A
+        -- file that is as vi wrote it needs none. (A program can set the time of the
+        -- last save back, but not that of the last change.)
+        readEdit =
+          fromExceptionVia exceptionAsUserError $
+            ( do
+                status <- getFileStatus file
+                saved <-
+                  if Just (statusChangeTimeHiRes status) == written
+                    then pure Nothing
+                    else Just <$> copyOfFile file dir
+                pure $ Just (modificationTimeHiRes status == untouched, saved)
+            )
+              `catch` \e -> if isDoesNotExistError e then pure Nothing else throwIO e
+        removeCopy = traverse_ \copy -> removeFile copy.path `catch` \(_ :: IOException) -> pure ()
+        store isUntouched saved = do
+          given <- restore (withoutAddedNewline saved)
+          let differs content = Just (dataDigest content) /= (dataDigest <$> original)
+          -- composing alone is no reason to write what the user didn't save
+          composed <-
+            if isLabel && (differs given || not isUntouched)
+              then restore (liftIO (composedText given))
+              else pure Nothing
+          let edited = maybe given Left composed
+              -- saving one of several versions chooses it, also unchanged
+              isChoice = length contents > 1 && not isUntouched
+              hasChanged = differs edited || isChoice
+          when hasChanged $ restore (setEdited (isJust composed) edited)
+          pure hasChanged
         -- text of the type text/noeol without the newline that the editor put at its
         -- end, with which it would be another text. A file that isn't text can have
         -- a newline for its last byte that belongs to it.
@@ -2371,60 +2364,17 @@ editingCopyOfData g n version = do
                 then liftIO $ withoutLastByte content
                 else pure content
           | otherwise = pure content
-        noting :: Eff effs UserError -> Eff effs a -> Eff effs a
-        noting = notingUnless (pure False)
-        -- what fails other than with a user error (an interrupt) is passed
+        -- What fails other than with a user error (an interrupt) is passed
         -- on, with the note printed before it. An interrupt can arrive when the
         -- edit has just been stored: then the note would be wrong.
-        notingUnless :: Eff effs Bool -> Eff effs UserError -> Eff effs a -> Eff effs a
-        notingUnless isDone note action = do
-          let unlessDone telling = isDone >>= \done -> unless done (note >>= telling)
+        noting :: Eff effs a -> Eff effs a
+        noting action = do
+          let unlessStored telling = unlessM isStored (telling editKept)
           result <-
-            tryError @UserError action `withException` \(_ :: SomeException) -> unlessDone warn
-          either (\(_, e) -> unlessDone (throwError . (e <>)) >> throwError e) pure result
-        -- nobody saved anything, and the editor left nothing beside the file
-        isAsGiven =
-          liftIO $
-            ( do
-                names <- listDirectory dir
-                case original of
-                  Nothing -> pure (null names)
-                  Just _ -> (names == [takeFileName file] &&) . any isOld <$> stateOfFile file
-            )
-              `catch` \(_ :: IOException) -> pure False
-        -- Once the graph has the edit, given the file's state when that was read: a
-        -- window can have saved again since then, and an editor can have moved its
-        -- file away, or have saved under another name. What a program left beside the
-        -- file doesn't count if the editor saved the file too: it can be a backup.
-        removeFolder settled = do
-          isRemoved <- liftIO . handle (pure . isDoesNotExistError) $ do
-            removeEditCopy
-            stateOfFile file >>= \case
-              Nothing -> removeDirectory dir $> True
-              now -> do
-                names <- listDirectory dir
-                let isDone = now == settled && (not (any isOld now) || names == [takeFileName file])
-                when isDone $ removePathForcibly dir
-                pure isDone
-          hasStored <- isStored
-          pure $ if isRemoved then Nothing else Just (editorLeft (isJust settled && hasStored))
-        editorLeft hasStoredFile =
-          OtherError $
-            "Note: "
-              <> ( if hasStoredFile
-                     then "what vi read is stored, but the editor left something else"
-                     else "the editor left something"
-                 )
-              <> " that is not in the graph; it is in "
-              <> pack dir
-              <> " (vi-files-left)"
-        folderStays =
-          OtherError $
-            "Note: the editor's file and what is beside it stay in "
-              <> pack dir
-              <> "; what is saved there from now on isn't put into the graph (vi-files-left)"
+            tryError @UserError action `withException` \(_ :: SomeException) -> unlessStored warn
+          either (\(_, e) -> unlessStored (throwError . (e <>)) >> throwError e) pure result
         setEdited isComposed copied = do
-          edited <- for copied \case
+          edited <- case copied of
             Left bytes -> pure (Left bytes)
             Right blob -> do
               -- as the transaction would be: in a directory that has taken the
@@ -2433,12 +2383,11 @@ editingCopyOfData g n version = do
               catchingDatabaseErrors (checkNotMoved g)
               stored <- storingFor "the data" g (filesToImport g [blob.path])
               liftIO $ either throwIO pure (headEx stored)
-          known <- examined (toList edited)
+          known <- examined [edited]
           -- (a node that had data keeps the types it had)
           let firstEvidence = do
-                guard (all (isNothing . (.hash)) contents)
-                new <- edited
-                lookup (dataDigest new) known
+                guard hadNoData
+                lookup (dataDigest edited) known
           editing . correctingTypes (if null types then mempty else known <> knownBefore) [(n, Nothing)] $ do
             replaceSeen edited
             when isComposed (noteComposed n)
@@ -2446,9 +2395,9 @@ editingCopyOfData g n version = do
         -- what another device wrote since then stays, in conflict with it
         replaceSeen edited = do
           writeDataOver n seen edited
-          traverse_ (warnOfNoLabelText n) edited
+          warnOfNoLabelText n edited
           now <- getDataContents n
-          let others = filter ((/= (dataDigest <$> edited)) . (.hash)) now
+          let others = filter ((/= Just (dataDigest edited)) . (.hash)) now
           unless (null others) . warnText $
             "the data of "
               <> tshow n
@@ -2460,59 +2409,54 @@ editingCopyOfData g n version = do
           (survivors, isLinked) <- withoutDualizing (placeOf tree n)
           let (survivorsBefore, wasLinked) = place
               isUnlinked = wasLinked && not isLinked && null survivors
-          when (isJust edited && null survivorsBefore && not (null survivors)) $
+          when (null survivorsBefore && not (null survivors)) $
             warnText ("while you edited it, " <> unfinishedMerge n survivors)
-          when (isJust edited && isUnlinked) . warnText $
+          when isUnlinked . warnText $
             "while you edited "
               <> tshow n
               <> ", it was deleted or the last edge to it was removed; what you saved"
               <> " is its data, but nothing leads to it; "
               <> geCommand ("mk " <> tshow nilNID <> "/edited/" <> tshow n)
               <> " links it to the origin"
-        filesLeft =
+        dataStays =
           OtherError $
-            "Note: the data of "
+            "Note: the editor's file is missing, so the data of "
               <> tshow n
-              <> " was not deleted, although the editor's file is gone; what the editor left is in "
+              <> " stays as it was; if the editor left anything, it is in "
               <> pack dir
-              <> " (vi-files-left)"
-        stillInFolder = do
-          isThere <- liftIO (doesFileExist file)
-          if isThere then editKept else pure folderStays
-        notDeleted = do
-          remaining <- removeFolder Nothing
-          let note =
-                OtherError $
-                  "Note: the data of "
-                    <> tshow n
-                    <> " was not deleted, although the editor removed its file"
-          pure $ maybe note (note <>) remaining
-        editKept = do
-          -- (the editor can have moved it away since it was read)
-          isThere <- liftIO (doesFileExist file)
-          pure . OtherError $
+              <> " (vi-files-left); to delete the data, write "
+              <> commandAt n "sd ^deleted"
+        unchanged =
+          OtherError $
+            "Note: "
+              <> (if hadNoData then tshow n <> " still has no data" else "the data of " <> tshow n <> " is unchanged")
+              <> ". If the editor is still open: what it saves to "
+              <> pack file
+              <> " from now on isn't put into the graph"
+        editKept =
+          OtherError $
             "Note: what the editor saved was not made the data of "
               <> tshow n
               <> "; it is kept in "
-              <> pack (if isThere then file else dir)
+              <> pack file
               <> " (vi-edit-kept)"
     -- However the editor ends, what it saved is stored next. An interrupt
     -- finds that either not begun, in the editor, or in 'saveEdit', which can
     -- take long and leaves the edit in its file then.
     ended <- withRunInIO \run -> E.try (run (restore (invokeEditor [file])))
-    asGiven <- isAsGiven
-    saved <-
-      first snd
-        <$> tryError @UserError (saveEdit (either (const False) isNothing ended) `finally` liftIO removeEditCopy)
+    saved <- first snd <$> tryError @UserError saveEdit
+    let hasRun = either (const True) (maybe True (.hasRun)) ended
+    when (hasRun && either (const False) not saved) $ warn unchanged
     case ended of
       Left (interrupt :: SomeException) -> do
-        warn (either id (const folderStays) saved)
+        either warn (const (pure ())) saved
         liftIO (E.throwIO interrupt)
-      Right (Just failure)
-        | Left e <- saved -> throwError (OtherError failure.message <> e)
-        | asGiven && not failure.bySignal -> removeCopy >> throwError (failedAfterSaving failure)
-        | otherwise -> throwError (failedAfterSaving failure <> folderStays)
-      Right Nothing -> either throwError (removeFolder >=> traverse_ throwError) saved
+      Right (Just failure) ->
+        throwError case saved of
+          Left e -> OtherError failure.message <> e
+          Right True -> failedAfterSaving failure
+          Right False -> OtherError failure.message
+      Right Nothing -> either throwError (const (pure ())) saved
 
 -- | Whether a file's last byte is a newline
 endsInNewline :: FilePath -> IO Bool
@@ -2520,14 +2464,6 @@ endsInNewline file = withBinaryFile file ReadMode \h ->
   hFileSize h >>= \case
     0 -> pure False
     size -> (== "\n") <$> (hSeek h AbsoluteSeek (size - 1) >> B.hGet h 1)
-
--- | A new folder for what an editor saves, in ge's data directory
-newUnsavedFolder :: IO FilePath
-newUnsavedFolder = do
-  unsaved <- (</> "unsaved") <$> getUserDataDir "ge"
-  createDirectoryIfMissing True unsaved
-  -- (the error doesn't say where)
-  modifyIOError (`ioeSetFileName` unsaved) $ mkdtemp (unsaved </> "vi-")
 
 -- | The nodes that the node was merged into, and whether an edge leads to it, not
 -- counting those from its types, which list every file

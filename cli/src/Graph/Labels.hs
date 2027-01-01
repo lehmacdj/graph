@@ -89,9 +89,9 @@ data Labels :: Effect where
   -- | Make one of the contents of the first node the data of the second, which
   -- settles a conflict there
   CopyContent :: NID -> Maybe ByteString -> NID -> Labels m ()
-  -- | Set or delete the node's data, replacing only what these writes wrote. A
+  -- | Set the node's data, replacing only what these writes wrote. A
   -- file is a blob that was stored before the transaction.
-  WriteDataOver :: NID -> SeenVersions -> Maybe (Either ByteString FileData) -> Labels m ()
+  WriteDataOver :: NID -> SeenVersions -> Either ByteString FileData -> Labels m ()
   -- | What merging nodes would do, or why they can't be merged. Only of a graph
   -- whose labels are nodes, as is 'MergeAsPlanned'.
   PlanMerge :: Merging -> Labels m MergePlan

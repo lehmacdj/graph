@@ -21,10 +21,7 @@ data Editor :: Effect where
 data EditorFailure = EditorFailure
   { message :: Text,
     -- | whether it ran, and so can have saved something before it failed
-    hasRun :: Bool,
-    -- | whether a signal ended it. Then what it opened may still run: a window
-    -- of @code --wait@ does.
-    bySignal :: Bool
+    hasRun :: Bool
   }
 
 makeEffect ''Editor
@@ -92,8 +89,7 @@ editorFailed command source e =
           <> " (editor-failed: "
           <> tshow (eceExitCode e)
           <> ")",
-      hasRun = eceExitCode e /= ExitFailure 127,
-      bySignal = isJust signal
+      hasRun = eceExitCode e /= ExitFailure 127
     }
   where
     -- of the shell, or of what it ran
