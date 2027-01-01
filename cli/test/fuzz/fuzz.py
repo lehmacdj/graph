@@ -2,8 +2,9 @@
 """Run ge on random graphs and command lines, and check what must hold.
 
 usage: fuzz.py [--count N] [--start I] [--seed S] [--kind KIND] [--size SIZE]
-               [--jobs J] [--bin PATH] [--out DIR]
-       fuzz.py --case I [--seed S] [--kind KIND] [--size SIZE] [--bin PATH]
+               [--store STORE] [--old PATH] [--jobs J] [--bin PATH] [--out DIR]
+       fuzz.py --case I [--seed S] [--kind KIND] [--size SIZE] [--store STORE]
+               [--old PATH] [--bin PATH]
 
 Run it after changing the path language or a command. Without --bin it
 runs the ge that "stack build" installed last in cli/.stack-work. ge
@@ -18,6 +19,11 @@ that its first run of ge printed. A finding shows its graph and line as
 docs/check-examples.py --run takes them, which is the way to make the
 example smaller by hand; only labels with a quote or a line break, data,
 tags and damage cannot be given to it.
+
+Each case is run on a graph of node files and on a SQLite graph, which ge
+imports from the node files; --store files or sqlite runs only one. A SQLite
+graph has no damage. We read it as the node files that would hold the same, so
+that the checks are the same. --old runs the line with another ge too.
 
 The kinds of case: line (one to three commands), mk, at, ls (compared with
 the reference evaluator below), session (many lines typed into one REPL) and
@@ -46,6 +52,10 @@ finding has:
   order      the order of conjuncts and of the sides of a union changes
              neither what mk creates or refuses nor what ls finds
   reference  ls finds the targets that the reference evaluator finds
+  stores     a line does the same on both kinds of graph, apart from what
+             docs/sqlite-graphs.md says and from paths to what only one has
+  old        the ge of --old exits, prints and changes the same. A difference
+             can be meant, so these are for reading
 
 A run that takes longer than TIMEOUT or more than 1 GB is listed as slow, and
 is no finding: nothing bounds what a query costs (docs/commands.md, 5.1).
@@ -63,6 +73,7 @@ import random
 import re
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -72,6 +83,14 @@ CLI = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))
 TIMEOUT = 60
 OLD = 1000000000  # the modification time of every file before a run
 ORIGIN = "0" * 12
+MEMBER = "\0."  # the label . of a SQLite graph, which a plain label can spell too
+STORES = ["files", "sqlite"]
+with open(os.path.dirname(CLI) + "/shared/system-nodes.json") as shared:
+    SHARED = json.load(shared)
+SYSTEM = {n["name"]: n["id"] for n in SHARED["nodes"]}
+# what one kind of graph has below a system node and the other does not, with
+# how many steps it goes down
+OWN = {"plain-labels": 1, "mime-types": 2, "import-dates": 3, "file-hashes": 1}
 KINDS = {"line": 40, "mk": 20, "at": 12, "ls": 20, "garble": 6, "session": 2}
 
 
@@ -249,7 +268,8 @@ TIME = re.compile(r"\d\d:\d\d:\d\d\.\d+|\d{4}|\d\d")
 
 def created(before, after):
     new = edges_of(after) - edges_of(before)
-    return [e for e in new.elements() if not TIME.fullmatch(e[1])]
+    return [e for e in new.elements()
+            if not TIME.fullmatch(e[1]) and e[0] != SYSTEM["plain-labels"]]
 
 
 # ---- random paths and commands
@@ -437,12 +457,20 @@ def quoted(label):
     return json.dumps(label, ensure_ascii=False)
 
 
+def with_member_label(p):
+    """The path or command for a SQLite graph, where membership is a label of
+    its own. In node files it is the empty label."""
+    if p == ["member"]:
+        return ["label", MEMBER]
+    return [with_member_label(q) for q in p] if isinstance(p, list) else p
+
+
 def show(p, need=0):
     """The text of a path, in parentheses if it binds looser than need."""
     kind, *args = p
     level = {"|": 1, "++": 1, "+": 1, "&": 2, "/": 3, "~": 4}.get(kind, 5)
     if kind == "label":
-        s = quoted(args[0])
+        s = "." if args[0] == MEMBER else quoted(args[0])
     elif kind == "node":
         s = "@" + args[0]
     elif kind == "not":
@@ -584,9 +612,9 @@ class Ge:
     """Runs ge for a case on fresh copies of graphs, in the temporary
     directory tmp."""
 
-    def __init__(self, binary, tmp, template, case=None):
+    def __init__(self, binary, tmp, template, case=None, old=None):
         self.binary, self.tmp, self.template = binary, tmp, template
-        self.case = case
+        self.case, self.old = case, old
         self.names = (f"{tmp}/{i}" for i in itertools.count())
 
     def start(self, directory, arguments, stdin=None):
@@ -613,31 +641,49 @@ class Ge:
         return process.returncode, out.decode(errors="replace"), err.decode(errors="replace")
 
     def new_graph(self, graph):
+        """The directory of a graph of the kind of the case, or None if ge
+        does not import it."""
         directory = next(self.names)
         shutil.copytree(self.template, directory)
         write_graph(directory, graph)
-        return directory
+        if self.case.store == "files":
+            return directory
+        database, code, out, err = self.start_again(
+            lambda target: None,
+            ["--test-only-nid-generation-seed", "0",
+             "--import-node-files", directory, "-e", "nid"])
+        self.case.check("import", [f"exit code {code}: {err}"] if code else [])
+        return None if code else database
+
+    def start_again(self, prepare, arguments, stdin=None):
+        """Start ge on a new directory, which prepare fills, until it is not
+        killed from outside (SIGKILL), as some runs are on a loaded machine. No
+        other signal is let pass: a crash of ge can be one run in thousands."""
+        for _ in range(4):
+            directory = next(self.names)
+            prepare(directory)
+            code, out, err = self.start(directory, arguments, stdin)
+            if code == 251:
+                raise Slow("more than 1 GB")
+            if code != -9:
+                return directory, code, out, err
+            self.case.checks["runs killed from outside and made again"] += 1
+        raise Slow("killed from outside four times")
 
     def run(self, source, seed, line=None, stdin=None, dry=False):
         """Run a line (ge -e) or the REPL on a copy of the graph in source."""
         arguments = ["--test-only-nid-generation-seed", str(seed)]
         arguments += ["--dry-run"] if dry else []
         arguments += ["-e", line] if line is not None else []
-        # on a loaded machine some runs are killed from outside (SIGKILL). No
-        # other signal is let pass: a crash of ge can be one run in thousands
-        for _ in range(4):
-            directory = next(self.names)
+
+        def copy(directory):
             shutil.copytree(source, directory)
             for name in os.listdir(directory):
                 os.utime(f"{directory}/{name}", (OLD, OLD))
-            code, out, err = self.start(directory, arguments, stdin)
-            if code != -9:
-                break
-            self.case.checks["runs killed from outside and made again"] += 1
-        else:
-            raise Slow("killed from outside four times")
-        if code == 251:
-            raise Slow("more than 1 GB")
+
+        directory, code, out, err = self.start_again(copy, arguments, stdin)
+        # the last column of a listing: SQLite graphs have real times
+        out = re.sub(r"\x1b\[0;33m.*", "", out)
         if line is None:
             out = re.sub(r"\n?Goodbye!\n*$", "", out.replace("g> ", ""))
         else:
@@ -657,12 +703,47 @@ class Ge:
 
 def read_files(directory):
     """The content and the modification time of every file."""
+    if os.path.exists(directory + "/graph.sqlite3"):
+        return read_database(directory + "/graph.sqlite3")
     files = {}
     for name in os.listdir(directory):
         path = f"{directory}/{name}"
         with open(path, "rb") as f:
             files[name] = f.read(), os.stat(path).st_mtime
     return files
+
+
+def read_database(path):
+    """The node files that would hold what a database does, with the number of
+    changes in its log as their time."""
+    db = sqlite3.connect(path)
+    edges = db.execute("SELECT DISTINCT s, l, o FROM edge ORDER BY s, l, o").fetchall()
+    # a merged node is only the edge that says where it went
+    nodes = {n: {"id": n, "incoming": [], "outgoing": []} for n, in db.execute(
+        "SELECT ? UNION SELECT n FROM node UNION SELECT s FROM edge WHERE l = ?",
+        (ORIGIN, SYSTEM["merged-into"]))}
+    data = {n: inline if inline is not None else digest for n, digest, inline
+            in db.execute("SELECT n, hash, inline FROM data WHERE hash IS NOT NULL")}
+    [time] = db.execute("SELECT count(*) FROM change").fetchone()
+    db.close()
+    plain = {o for s, _, o in edges if s == SYSTEM["plain-labels"]}
+    system = {o: l for s, l, o in edges if s == SYSTEM["system-edges"]}
+
+    def text(label):
+        if label == SYSTEM["."]:
+            return MEMBER
+        name = system.get(label, label)
+        return data[name].decode() if name in plain else "*@" + label  # as in a path
+
+    for s, l, o in edges:
+        # a node that is not there is damage, which the other end shows
+        if s in nodes:
+            nodes[s]["outgoing"].append({"t": text(l), "n": o})
+        if o in nodes:
+            nodes[o]["incoming"].append({"t": text(l), "n": s})
+    return {**{n + ".json": (json.dumps(v).encode(), time) for n, v in nodes.items()},
+            **{n + ".data": (content, time) for n, content in data.items()},
+            "log": (str(time).encode(), time)}
 
 
 def changes(before, after):
@@ -681,7 +762,7 @@ INTERNAL = re.compile(
     r"Map\.!|^ge: ", re.M | re.I)
 STRING = r'"(?:[^"\\]|\\.)*"'
 NODE = r"(?:@\w+|new\d+)"
-EDGE = re.compile(rf"({NODE}) -({STRING}|\*)-> ({NODE})")
+EDGE = re.compile(rf"({NODE}) -({STRING}|\*(?:@\w+)?)-> ({NODE})")
 CODE = re.compile(r"\(([A-Z][A-Za-z]+)\)")
 SHAPES = {"ExpansionTooLarge", "ReturnsToMeetingPoint", "WildcardJoin",
           "SeveralWildcards", "CircularSuppliers"}
@@ -698,8 +779,16 @@ def unquoted(literal):
 
 def listed_edges(text):
     """The edges in text, with None for a label *."""
-    return [(a.removeprefix("@"), None if l == "*" else unquoted(l),
-             b.removeprefix("@")) for a, l, b in EDGE.findall(text)]
+    def label(text):
+        return unquoted(text) if text[0] == '"' else None if text == "*" else text
+
+    return as_printed((a.removeprefix("@"), label(l), b.removeprefix("@"))
+                      for a, l, b in EDGE.findall(text))
+
+
+def as_printed(edges):
+    """The edges with membership as ge prints it, which is as a label "."."""
+    return [(a, "." if l == MEMBER else l, b) for a, l, b in edges]
 
 
 def listed_nodes(text):
@@ -711,6 +800,7 @@ def listed_nodes(text):
 def same_edges(wanted, edges, fixed):
     """Whether the edges are the wanted ones, up to the ids of the nodes
     that are not in fixed."""
+    wanted, edges = as_printed(wanted), as_printed(edges)
     if len(wanted) != len(edges):
         return False
 
@@ -739,8 +829,8 @@ def same_edges(wanted, edges, fixed):
 
 
 class Case:
-    def __init__(self, index, options):
-        self.index = index
+    def __init__(self, index, options, store):
+        self.index, self.store = index, store
         rng = random.Random(f"{options.seed}-{options.kind}-{options.size}-{index}")
         self.kind = options.kind or pick(rng, KINDS)
         size = options.size
@@ -748,6 +838,8 @@ class Case:
             size = pick(rng, {"small": 80, "medium": 20})
         damaged = self.kind != "ls" and rng.random() < 0.12
         self.graph = random_graph(rng, size, damaged)
+        if store == "sqlite":
+            self.graph["damage"] = None
         g = Generator(rng, self.graph)
         depth = rng.choice([1, 2, 3, 3])
         self.commands = None  # of a garbled line there are none
@@ -762,6 +854,8 @@ class Case:
             self.commands = [c for _ in range(rng.randint(8, 25)) for c in g.line()]
         else:
             self.commands = g.line()
+        if store == "sqlite":
+            self.commands = with_member_label(self.commands)
         self.line = show_line(self.commands)
         if self.kind == "session":
             self.line = "\n".join(map(show_command, self.commands))
@@ -772,17 +866,18 @@ class Case:
         self.checks = collections.Counter()
         self.findings = []
         self.slow = None
+        self.before = None  # the files of its graph
         self.first = None  # the first run
 
     def check(self, name, problems, *runs):
-        self.checks[name] += 1
+        self.checks[f"{self.store}: {name}"] += 1
         if problems:
             self.findings.append({
-                "check": name, "problem": "; ".join(problems),
+                "check": name, "store": self.store, "problem": "; ".join(problems),
                 "runs": [r._replace(files=None)._asdict() for r in runs]})
 
     def known(self, bug):
-        self.checks[f"known bug: {bug}"] += 1
+        self.checks[f"{self.store}: known bug: {bug}"] += 1
 
     # what we print of ids: the number of the node in the graph
     def short(self, text):
@@ -807,10 +902,13 @@ def run_case(case, ge):
     """Run the checks of a case. What they find is in the case."""
     try:
         source = ge.new_graph(case.graph)
-        before = read_files(source)
+        if source is None:
+            return
+        before = case.before = read_files(source)
         if case.kind == "session":
             return check_session(case, ge, source, before)
         run = case.first = ge.run(source, case.seed, case.line)
+        check_old(case, ge, source, line=case.line)
         check_whole(case, ge, before, run)
         commands = case.commands
         check_repl(case, ge, source, run)
@@ -877,13 +975,103 @@ def check_whole(case, ge, before, run):
 def check_session(case, ge, source, before):
     typed = case.line + "\n"
     run = case.first = ge.run(source, case.seed, stdin=typed)
+    check_old(case, ge, source, stdin=typed)
     dry = ge.run(source, case.seed, stdin=typed, dry=True)
     check_whole(case, ge, before, run)
     case.check("dry-run", written(before, dry), dry)
 
 
+def differences(before, run, other_before, other):
+    """How two runs differ, which can be on graphs of different kinds, up to
+    the ids of new nodes."""
+    fixed = set(read_nodes(before)[0]) & set(read_nodes(other_before)[0])
+
+    def comparable(text):
+        text = re.sub(r"@(\w{12})\b", lambda m: m[0] if m[1] in fixed else "@new", text)
+        # nodes are listed by their ids
+        return sorted(l for l in text.split("\n") if l)
+
+    def data(files, new):
+        found = {n[:-5]: c for n, (c, _) in files.items() if n.endswith(".data")}
+        return sorted(c if new else (i, c) for i, c in found.items() if new != (i in fixed))
+
+    old, new = edges_of(before), edges_of(run.files)
+    other_old, other_new = edges_of(other_before), edges_of(other.files)
+    nodes, other_nodes = (read_nodes(r.files)[0].keys() for r in (run, other))
+    ways = {
+        "exit code": run.code == other.code,
+        "output": comparable(run.out) == comparable(other.out),
+        "errors": comparable(run.err) == comparable(other.err),
+        "deleted edges": old - new == other_old - other_new,
+        "new edges": same_edges(list((new - old).elements()),
+                                list((other_new - other_old).elements()), fixed),
+        "nodes": nodes & fixed == other_nodes & fixed and len(nodes) == len(other_nodes),
+        "data": all(data(run.files, n) == data(other.files, n) for n in (False, True)),
+    }
+    return [f"other {what}" for what, same in ways.items() if not same]
+
+
+def check_old(case, ge, source, **typed):
+    if ge.old:
+        old = ge.old.run(source, case.seed, **typed)
+        case.check("old", differences(case.before, case.first, case.before, old), case.first, old)
+
+
+def shared_part(files):
+    """The files without what only one kind of graph has, and with membership
+    as node files write it."""
+    edges, own = edges_of(files), set(SYSTEM.values()) - {ORIGIN}
+    own |= {n["description"]["id"] for n in SHARED["nodes"] if "description" in n}
+    for name, depth in OWN.items():
+        below = {SYSTEM[name]}
+        for _ in range(depth):
+            below = {b for a, _, b in edges if a in below}
+            own |= below
+    nodes = {n: {"id": n, **{way: [{"t": "" if e["t"] == MEMBER else e["t"], "n": e["n"]}
+                                   for e in node[way] if e["n"] not in own]
+                             for way in ("incoming", "outgoing")}}
+             for n, node in read_nodes(files)[0].items() if n not in own}
+    return {**{n + ".json": (json.dumps(v), 0) for n, v in nodes.items()},
+            **{n: f for n, f in files.items() if n.endswith(".data") and n[:-5] not in own}}
+
+
+def check_stores(files, sqlite):
+    """Compare the first runs of a case on both kinds of graph."""
+    if not files.first or not sqlite.first or files.graph["damage"]:
+        return
+    # mg keeps another node, and fsck and fix are about the files
+    if mentions(files.commands, {"mg", "fsck", "fix"}):
+        return
+    # an import keeps the empty label, which is no membership then
+    if mentions(files.commands, {"member", "tag"}) and '""' in files.line + files.shown():
+        return
+    # the system nodes and their edges are not the same, the origin has no data
+    # in a SQLite graph, and node files have no label *@N
+    printed = files.first.out + files.first.err + sqlite.first.out + sqlite.first.err
+    if re.search(r"\((system-node-data|no-semantic-labels-in-node-files)\)", printed) or any(
+            n in printed for n in SYSTEM.values() if n != ORIGIN):
+        return
+
+    def part(case):
+        run = case.first
+        # in node files any edge from a tag gives the tag, and the date of a
+        # node is an edge to it, which rmnf counts
+        out = re.sub(r"^created \d+ plain labels?$|( #\S+)+ *$", "", run.out, flags=re.M)
+        out = re.sub(r"^(deleted \d+ nodes?) and .*", r"\1", out, flags=re.M)
+        # the order of the ways of an mk differs, and check_use tries them
+        err = re.sub(r"^ +(\d+\.|creates:|use:) .*\n?", "", run.err, flags=re.M)
+        # the routes of a %all name its labels by their nodes too
+        out, err = (re.sub(r'"\.?"', ".", re.sub(r'(?<=[\w"])@\w{12}\b', "", text))
+                    for text in (out, err))
+        return shared_part(case.before), run._replace(
+            out=out, err=err, files=shared_part(run.files))
+
+    sqlite.check("stores", differences(*part(files), *part(sqlite)), files.first, sqlite.first)
+
+
 def written(before, run):
-    return sorted({name for name, (_, time) in run.files.items() if time != OLD}
+    return sorted({name for name, (_, time) in run.files.items()
+                   if time not in (OLD, before.get(name, (None, None))[1])}
                   | (before.keys() - run.files.keys()))
 
 
@@ -915,13 +1103,47 @@ def check_repl(case, ge, source, run):
         case.check("repl", problems, run, repl)
 
 
+def dry_run_of_database(before, run, dry):
+    """What is wrong with the actions that a dry run on a SQLite graph lists,
+    and its other lines."""
+    def state(files):
+        sizes = {n[:-5]: len(c) for n, (c, _) in files.items() if n.endswith(".data")}
+        return {"node": set(read_nodes(files)[0]), "edge": set(as_printed(edges_of(files))),
+                "data": set(sizes.items())}
+
+    def without_merged(facts):
+        merged = {a for a, label, _ in facts["edge"] if label == "merged-into"}
+        return {**facts, "node": facts["node"] - merged}
+
+    would, other = state(before), []
+    for line in dry.out.split("\n"):
+        fact = re.match(r"would (add|remove) the (node|edge) (.*)", line)
+        data = re.match(r"would (?:set|delete) the data of @(\w+)(?: \((\d+) bytes\))?", line)
+        if fact:
+            way, kind, what = fact.groups()
+            what = {what[1:]} if kind == "node" else set(listed_edges(what))
+            would[kind] = would[kind] | what if way == "add" else would[kind] - what
+        elif data:
+            would["data"] = {d for d in would["data"] if d[0] != data[1]}
+            would["data"] |= {(data[1], int(data[2]))} if data[2] else set()
+        else:
+            other.append(line)
+    would, really = without_merged(would), without_merged(state(run.files))
+    return [f"it says {sorted(would[k] - really[k])} and not {sorted(really[k] - would[k])}"
+            for k in would if would[k] != really[k]], other
+
+
 def check_dry_run(case, ge, source, before, run):
     dry = ge.run(source, case.seed, case.line, dry=True)
     problems = [f"it wrote {name}" for name in written(before, dry)]
     commands = case.commands
     # a later step of a line or an at does not see what an earlier one
     # would have written
-    if commands and len(commands) == 1 and commands[0][0] not in ("at", "fix"):
+    single = commands and len(commands) == 1 and commands[0][0] not in ("at", "fix")
+    if single and case.store == "sqlite":
+        wrong, other = dry_run_of_database(before, run, dry)
+        problems += wrong
+    elif single:
         writes, deletes, other = {}, set(), []
         for line in dry.out.split("\n"):
             node = re.match(r'would write: @\w+\{out=\[(.*)\]\} -> "GRAPH/(.*)"$', line)
@@ -943,7 +1165,7 @@ def check_dry_run(case, ge, source, before, run):
                 else:
                     case.known("a dry run deletes data that is not there")
             else:
-                other.append(re.sub(r"^would (create|delete)(?= \d)", r"\1d", line))
+                other.append(line)
         really = set(written(before, run))
         deleted = before.keys() - run.files.keys()
         if set(writes) != really - deleted:
@@ -956,6 +1178,8 @@ def check_dry_run(case, ge, source, before, run):
             if edges is not None and node and edges != sorted(
                     (e["t"], e["n"]) for e in node["outgoing"]):
                 problems.append(f"it gives {name} other edges")
+    if single:
+        other = [re.sub(r"^would (create|delete)(?= \d)", r"\1d", l) for l in other]
         if (dry.code, "\n".join(other), dry.err) != (run.code, run.out, run.err):
             problems.append("another exit code, output or error")
     case.check("dry-run", problems, run, dry)
@@ -1027,10 +1251,13 @@ def check_unchanged(case, ge, source, before, run):
 def check_listed(case, ge, source, before, run):
     kind, _, path = case.commands[0]
     lists = ge.run(source, case.seed, show_line([[kind, True, path]]))
-    edges, deleted = listed_edges(lists.out), edges_of(before) - edges_of(run.files)
+    # these write a label as it is, without escapes
+    edges = sorted(re.findall(r"^would delete edge (.*?-> @\w{12})$", lists.out, re.M | re.S))
+    deleted = sorted(f'@{a} -"{label}"-> @{b}' for a, label, b in as_printed(
+        edges_of(before) - edges_of(run.files)))
     problems = []
-    if sorted(edges) != sorted(deleted):
-        problems.append(f"it lists {sorted(edges)}, deleted were {sorted(deleted)}")
+    if edges != deleted:
+        problems.append(f"it lists {edges}, deleted were {deleted}")
     nodes = set(re.findall(r"would delete node @(\w+)", lists.out))
     gone = {n[:-5] for n in before.keys() - run.files.keys() if n.endswith(".json")}
     if nodes != gone:
@@ -1123,19 +1350,25 @@ def default_bin():
 
 
 def run_index(index, options, ge):
-    case = Case(index, options)
-    with tempfile.TemporaryDirectory(dir=ge.tmp) as tmp:
-        run_case(case, Ge(ge.binary, tmp, ge.template, case))
-    return case
+    """The case on each kind of graph."""
+    cases = [Case(index, options, store) for store in options.stores]
+    for case in cases:
+        with tempfile.TemporaryDirectory(dir=ge.tmp) as tmp:
+            old = ge.old and Ge(ge.old, tmp + "/old", None, case)
+            run_case(case, Ge(ge.binary, tmp, ge.template, case, old))
+    if len(cases) == 2:
+        check_stores(*cases)
+    return cases
 
 
 def report(case, options, findings_file):
     again = f"--case {case.index} --seed {options.seed} --size {options.size}"
+    again += f" --store {options.store}" + (f" --old {options.old}" if options.old else "")
     again += f" --kind {options.kind}" if options.kind else ""
     if case.slow:
-        print(f"slow ({case.slow}): {again}\n{case.shown()}")
+        print(f"slow on {case.store} ({case.slow}): {again}\n{case.shown()}")
     for finding in case.findings:
-        print(f"{finding['check']}: {case.short(finding['problem'])[:600]}\n"
+        print(f"{finding['check']} ({case.store}): {case.short(finding['problem'])[:600]}\n"
               f"  again: {again}\n{case.shown()}", flush=True)
         findings_file.write(json.dumps({"again": again, **finding, "line": case.line,
                                         "graph": case.graph}, ensure_ascii=False) + "\n")
@@ -1153,10 +1386,13 @@ def main():
     parser.add_argument("--seed", default="0")
     parser.add_argument("--kind", choices=KINDS)
     parser.add_argument("--size", choices=["small", "medium", "mix"], default="small")
+    parser.add_argument("--store", choices=[*STORES, "both"], default="both")
+    parser.add_argument("--old")
     parser.add_argument("--jobs", type=int, default=4)
     parser.add_argument("--bin")
     parser.add_argument("--out")
     options = parser.parse_args()
+    options.stores = STORES if options.store == "both" else [options.store]
     indices = range(options.start, options.start + options.count)
     if options.case is not None:
         indices = [options.case]
@@ -1169,21 +1405,24 @@ def main():
         tmp = os.path.realpath(tmp)
         # a copy, since a build may replace the installed one meanwhile
         binary = shutil.copy(options.bin or default_bin(), tmp + "/ge")
-        ge = Ge(binary, tmp, tmp + "/template")
+        old = options.old and shutil.copy(options.old, tmp + "/ge-old")
+        ge = Ge(binary, tmp, tmp + "/template", old=old)
         code, _, err = ge.start(ge.template, ["--new", "-e", "nid"])
         if code != 0:
             sys.exit(f"ge made no new graph (exit code {code}): {err}")
         futures = [pool.submit(run_index, i, options, ge) for i in indices]
         try:
             for future in futures:
-                case = future.result()
-                report(case, options, findings_file)
-                checks.update(case.checks)
+                found = future.result()
+                for case in found:
+                    report(case, options, findings_file)
+                    checks.update(case.checks)
+                    if options.case is not None and case.first:
+                        print(f"{case.store}: exit code {case.first.code}\n"
+                              f"{case.first.out}\n{case.first.err}")
                 cases += 1
-                bad += bool(case.findings)
-                slow += bool(case.slow)
-                if options.case is not None and case.first:
-                    print(f"exit code {case.first.code}\n{case.first.out}\n{case.first.err}")
+                bad += any(case.findings for case in found)
+                slow += any(case.slow for case in found)
         except KeyboardInterrupt:
             print("stopped")
         finally:

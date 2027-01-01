@@ -60,7 +60,7 @@ The input is fed to the REPL. To run one command line as `ge -e` does (which is 
 
 ### Random command lines
 
-After changing the path language or a command, run `test/fuzz/fuzz.py` (outside a sandbox): it runs the installed `ge` on random graphs and command lines and checks what must hold for all of them; the top of the file says what that is and how to run a case again.
+After changing the path language or a command, run `test/fuzz/fuzz.py` (outside a sandbox): it runs the installed `ge` on random graphs of both kinds and command lines and checks what must hold for all of them. After a change that should leave what `ge` prints and writes as it was, give it the `ge` from before as `--old`. The top of the file says what that is and how to run a case again.
 
 ### A test program that hangs
 
