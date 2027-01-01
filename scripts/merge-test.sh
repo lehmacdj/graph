@@ -9,14 +9,13 @@ cd "$top"
 echo "in $top"
 REAL_JJ=$(command -v jj)
 export REAL_JJ PATH=$top/bin:$PATH JJ_CONFIG=$top/jj.toml TLA2TOOLS=/dev/null
-export RUNS=$top/runs IN_LINE='' IN_SUITE='' WHEN_LISTED='' WHEN_PREPARING='' WHEN_LANDING='' repo=''
+export RUNS=$top/runs IN_LINE='' IN_SUITE='' WHEN_PREPARING='' WHEN_LANDING='' repo=''
 export WHEN_FORGETTING='' IN_LSOF=''
 printf '[user]\nname = "Test"\nemail = "test@example.com"\n' > jj.toml
 mkdir bin
 for tool in lean java timeout; do ln -s /usr/bin/true "bin/$tool"; done
 cat > bin/jj << 'EOF'
 #!/usr/bin/env bash
-[[ "$*" != *"commit -m"* ]] || eval "$WHEN_LISTED"
 [[ "$*" != *"bookmark move"* ]] || eval "$WHEN_PREPARING"
 [[ "$*" != *"op integrate"* || "$*" == *--help* ]] || eval "$WHEN_LANDING"
 [[ "$*" != *"workspace forget"* ]] || eval "$WHEN_FORGETTING"
@@ -38,9 +37,12 @@ import pathlib, sys
 rules = sorted(path.name for path in pathlib.Path("docs").glob("rule*"))
 if "rule-unreadable" in rules:
     sys.exit("docs/rule-unreadable:1: error: can't read it")
-if rules and sys.argv[1:] == ["--write"]:
-    pathlib.Path("docs/reading-list").mkdir(exist_ok=True)
-    pathlib.Path("docs/reading-list/README.md").write_text(" ".join(rules))
+if "rule-unwritable" in rules and "--write" in sys.argv:
+    sys.exit("the disk is full")
+if sys.argv[1:2] == ["--write"]:
+    folder = pathlib.Path(sys.argv[2])
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "index.html").write_text(" ".join(rules))
 EOF
 # What it finds is in docs/unused-<language>.
 cat > unused.py << 'EOF'
@@ -365,45 +367,30 @@ main_is base,next, "priv: mine,,"
 is "$(titles "$original & ::visible_heads()")" feature, "original of what was undone"
 
 new reading-list private
-list="Update the reading list"
 commit rule touch docs/rule
 merge 3 --dry-run
-main_is base, "priv: mine,,"
+[[ ! -e local ]] || fail "a dry run wrote the list"
 merge 0
-main_is "base,rule,$list," "priv: mine,,"
-is "$(cat docs/reading-list/README.md)" rule "the list"
-is "$(jj diff -r main --name-only)" docs/reading-list/README.md "files of the list"
-commit other touch docs/other
-merge 0
-main_is "base,rule,$list,other," "priv: mine,,"
+main_is base,rule, "priv: mine,,"
+is "$(cat local/reading-list/index.html)" rule "the list"
 bash "$top/arrive" docs/rule-by-hand &> "$top/out"
+echo > docs/rule-not-committed
 commit next touch docs/next
 merge 0
-main_is "base,rule,$list,other,arrived,next,$list," "priv: mine,,"
-is "$(cat docs/reading-list/README.md)" "rule rule-by-hand" "the next list"
+is "$(cat local/reading-list/index.html)" "rule rule-by-hand" "the next list"
 
-new rule-arrives private
-IN_SUITE="bash '$top/arrive' docs/rule" merge 0
-main_is "base,arrived,feature,$list," "priv: mine,,"
-runs 1
-
-new main-moves-after-the-list private
-commit rule touch docs/rule formalization/feature
-WHEN_LISTED="(bash '$top/arrive' docs/other)" merge 0
-main_is "base,arrived,rule,$list," "priv: mine,,"
-is "$(titles "description(substring:'$list')")" "$list," "lists"
-runs 1
+new unwritable-list private
+commit rule touch docs/rule-unwritable
+workspace finished
+merge 0
+main_is base,rule, "priv: mine,,"
+grep -q "the disk is full" "$top/out" || fail "doesn't say why"
+gone finished
 
 new unreadable-test private
 commit unreadable touch docs/rule-unreadable
 merge 1
 grep -q "docs/rule-unreadable:1: error" "$top/out" || fail "another reason"
 runs 0
-
-new list-by-hand private
-mkdir ../w/docs/reading-list
-commit by-hand touch docs/reading-list/README.md
-merge 1
-grep -q "only this script writes" "$top/out" || fail "another reason"
 
 echo "all passed"

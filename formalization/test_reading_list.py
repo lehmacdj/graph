@@ -82,7 +82,7 @@ class Sentences(unittest.TestCase):
         self.assertEqual(
             reading_list.sentence("b` is *", "It sets `a | b` is * twice.",
                                   set()),
-            "It sets <b>`a | b` is \\*</b> twice.")
+            "It sets <b><code>a | b</code> is *</b> twice.")
 
 
 class List(unittest.TestCase):
@@ -127,32 +127,35 @@ class List(unittest.TestCase):
     def make(self):
         self.jj("status")  # so that jj knows the files
         return subprocess.run(
-            [sys.executable, "-B", "formalization/reading_list.py", "--write"],
+            [sys.executable, "-B", "formalization/reading_list.py", "--write",
+             "local/list"],
             cwd=self.root, capture_output=True, text=True)
 
     def page(self, name):
-        return (self.root / "docs/reading-list" / name).read_text()
+        return (self.root / "local/list" / name).read_text()
 
     def test_pages(self):
-        self.write("docs/reading-list/gone.md", "of a chapter that is gone")
+        self.write("local/list/gone.html", "of a chapter that is gone")
         self.assertEqual(self.make().stderr, "")
-        self.assertFalse((self.root / "docs/reading-list/gone.md").exists())
-        index = self.page("README.md")
-        self.assertLess(index.index("| [Chapter b](b.md) | 2 | 1 |"),
-                        index.index("| [Chapter a](a.md) | 2 | 1 |"))
+        self.assertFalse((self.root / "local/list/gone.html").exists())
+        index = self.page("index.html")
+        self.assertLess(
+            index.index('<a href="b.html">Chapter b</a><td>2<td>1'),
+            index.index('<a href="a.html">Chapter a</a><td>2<td>1'))
         self.assertIn(textwrap.dedent("""
-            <b>First rule.</b>
-
-            - app: [named](../../T.swift#L3) – It has a comment.
-
-            <a name="no-test-1"></a><b>Second rule.</b>
-
-            - **Nothing checks this.**
-            - Not checked: All of it.
-            """), self.page("a.md"))
-        unnamed = self.page("tests-that-no-rule-names.md")
-        self.assertIn("- [alone](../../T.swift#L4)", unnamed)
-        self.assertNotIn("[named]", unnamed)
+            <p><b>First rule.</b></p>
+            <ul>
+            <li>app: named – It has a comment. <small>T.swift:3</small>
+            </ul>
+            <p id="no-test-1"><b>Second rule.</b></p>
+            <ul>
+            <li><b>Nothing checks this.</b>
+            <li>Not checked: All of it.
+            </ul>
+            """), self.page("a.html"))
+        unnamed = self.page("tests-that-no-rule-names.html")
+        self.assertIn("<li>alone <small>T.swift:4</small>", unnamed)
+        self.assertNotIn("<li>named", unnamed)
 
     def test_a_missing_chapter_is_an_error(self):
         self.write("docs/storage-sync-next/c.md", "# Chapter c\n")
@@ -160,7 +163,7 @@ class List(unittest.TestCase):
         self.assertEqual(made.returncode, 1)
         self.assertEqual(made.stderr, "docs/storage-sync-next.md:3: error: "
                          "the list of chapters lacks c.md\n")
-        self.assertFalse((self.root / "docs/reading-list").exists())
+        self.assertFalse((self.root / "local").exists())
 
 
 if __name__ == "__main__":

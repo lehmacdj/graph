@@ -1,28 +1,31 @@
 #!/usr/bin/env python3
 """The rules of the specification with the tests that check them, to read.
 
-    python3 formalization/reading_list.py            checks that it can be made
-    python3 formalization/reading_list.py --write    writes docs/reading-list/
+    python3 formalization/reading_list.py    checks that it can be made
+    python3 formalization/reading_list.py --write <directory>
+        writes it there as HTML pages, and removes all others there
 
-scripts/merge.sh does both. Nobody else needs to: elsewhere than on main, what
-is in docs/reading-list/ can be out of date.
+scripts/merge.sh does both, and writes it to local/reading-list/ in the default
+workspace. The pages name tests by file and line without a link, since GitHub
+doesn't have the commit before a push.
 
 What this can't read or place is an error, so that no test is left out in
 silence. It takes for granted that check_rules.py passes.
 """
 
 import json
+import pathlib
 import re
 import subprocess
 import sys
 from collections import defaultdict, namedtuple
 from functools import cache
+from html import escape
 
 import check_rules
 from check_rules import (CHAPTERS, GE_DOCS, HASKELL_STRING, HERE, LOADED, ROOT,
                          VECTORS, anchor, plain)
 
-LIST = ROOT / "docs/reading-list"
 SPEC = ROOT / "docs/storage-sync-next.md"
 # They say what is left to do and to decide, and state no rules.
 WITHOUT_RULES = {"implementation-plan", "open-questions"}
@@ -224,23 +227,44 @@ def comment(path, text, line):
                           for one in lines[start:end]))
 
 
-# ---- writing Markdown
+# ---- writing HTML
 
-def escaped(text):
-    """Text in which only code between backticks is Markdown"""
-    return "".join(
-        part if i % 2 else re.sub(r"([\\`*_\[\]<>~#|])", r"\\\1", part)
-        for i, part in enumerate(re.split(r"(`[^`]+`)", text)))
+HEAD = """<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root { color-scheme: light dark; --muted: light-dark(#666, #a5a5a5) }
+body { font: 16px/1.5 system-ui; max-width: 46rem; margin: 2rem auto;
+  padding: 0 1rem; overflow-wrap: anywhere;
+  background: light-dark(#fff, #1b1b1a); color: light-dark(#1c1c1a, #e8e8e6) }
+a { color: light-dark(#0b5cad, #7db8f5) }
+h1, h2, h3, h4 { line-height: 1.25; margin: 2rem 0 .5rem }
+p { margin: 1.2rem 0 .3rem }
+ul { margin: .3rem 0; padding-left: 1.2rem }
+small { color: var(--muted) }
+summary { cursor: pointer; margin: .5rem 0 }
+code { font: .9em ui-monospace, Menlo, monospace }
+table { border-collapse: collapse }
+th, td { padding: .3rem .6rem; border-bottom: 1px solid var(--muted);
+  text-align: left }
+th + th, td + td { text-align: right }
+</style>
+"""
 
 
-def link(title, path, line=None):
-    target = path.relative_to(ROOT).as_posix()
-    return "[%s](../../%s%s)" % (escaped(title), target,
-                                 "#L%d" % line if line else "")
+def shown(text):
+    """Text as HTML, with what is between backticks as code"""
+    return re.sub("`([^`]+)`", r"<code>\1</code>", escape(text, quote=False))
+
+
+def page(title, lines):
+    return "%s<title>%s</title>\n<h1>%s</h1>\n%s\n" % (
+        HEAD, escape(title.replace("`", "")), shown(title), "\n".join(lines))
 
 
 def code(text):
-    return "<b>`` %s ``</b>" % text
+    return "<b><code>%s</code></b>" % escape(text, quote=False)
 
 
 END = re.compile(r"(?<!e\.g)(?<!i\.e)[.!?][)\"”*`]*(?= |$)"
@@ -285,9 +309,8 @@ def sentence(rule, section, told):
         before = "… " + before[-120:].partition(" ")[2]
     if len(after) > 100:
         after = after[:80].rpartition(" ")[0] + " …"
-    return "%s<b>%s</b>%s" % (escaped(before.lstrip()),
-                              escaped(words.strip(" ·")),
-                              escaped(after.rstrip()))
+    return "%s<b>%s</b>%s" % (shown(before.lstrip()), shown(words.strip(" ·")),
+                              shown(after.rstrip()))
 
 
 # ---- the pages
@@ -328,37 +351,35 @@ def is_tested(rule):
 def checks(rule, told):
     """The lines on what checks a rule. told has what the page has told."""
     if check_rules.lacking(rule)[1]:
-        yield "- **Nothing checks this.**"
+        yield "<li><b>Nothing checks this.</b>"
     for kind, path, name in evidence(rule):
         if not path:
-            yield "- %s: **no test**" % kind
+            yield "<li>%s: <b>no test</b>" % kind
             continue
         text, lines, titles = known(path)
         file = path.relative_to(ROOT).as_posix()
-        title, note, line = file, "", lines[name] if name else None
+        line = "<li>%s: " % kind
         if name:
-            title = titles.get(name) or \
-                (name if path.suffix in (".hs", ".md") else words(name))
-            if name not in titles and path.suffix != ".json":
-                title += ", in " + file
-            if (path, name) not in told:
-                note = comment(path, text, line)
+            line += shown(titles.get(name) or
+                          (name if path.suffix in (".hs", ".md")
+                           else words(name)))
+            note = (path, name) not in told and comment(path, text, lines[name])
+            line += " – " + shown(note) if note else ""
+            file += ":%d" % lines[name]
         told.add((path, name))
-        yield "- %s: %s%s" % (kind, link(title, path, line),
-                              " – " + escaped(note) if note else "")
+        yield "%s <small>%s</small>" % (line, file)
     if rule.get("gap"):
-        yield "- Not checked: " + escaped(plain(rule["gap"]))
+        yield "<li>Not checked: " + shown(plain(rule["gap"]))
 
 
-def folded(summary, lines):
-    return ["<details><summary>%s</summary>" % summary, "", *lines, "",
-            "</details>", ""]
+def folded(summary, items):
+    return ["<details><summary>%s</summary><ul>" % summary, *items,
+            "</ul></details>"]
 
 
 def chapter_page(chapter, rules):
     """The title of the document at this path, how many of its rules have no
-    test, and the lines of its page"""
-    source = "../../" + chapter.relative_to(ROOT).as_posix()
+    test, and its page"""
     parts = check_rules.headings(chapter)
     title = parts[0][1]
     by_section = defaultdict(list)
@@ -366,15 +387,17 @@ def chapter_page(chapter, rules):
         by_section[rule["section"]].append(rule)
     told, untested, contents, body = set(), [], [], []
 
-    def add(section, text, shown):
+    def add(section, text, quote):
         for rule in sorted(by_section[section],
                            key=lambda rule: text.find(plain(rule["text"]))):
-            line = shown(plain(rule["text"]), text)
+            line, place = quote(plain(rule["text"]), text), ""
             if not is_tested(rule):
-                untested.append("- %s [↓](#no-test-%d)" % (
-                    re.sub("</?b>", "", line), len(untested) + 1))
-                line = '<a name="no-test-%d"></a>%s' % (len(untested), line)
-            body.extend([line, "", *checks(rule, told), ""])
+                place = "no-test-%d" % (len(untested) + 1)
+                untested.append('<li>%s <a href="#%s">↓</a>' % (
+                    re.sub("</?b>", "", line), place))
+                place = ' id="%s"' % place
+            body.extend(["<p%s>%s</p>" % (place, line),
+                         "<ul>", *checks(rule, told), "</ul>"])
 
     waiting = []  # headings above, until a rule follows
     for level, heading, text in parts:
@@ -383,25 +406,26 @@ def chapter_page(chapter, rules):
             for level, heading in waiting:
                 if level > 1:
                     section = anchor(heading)
-                    body += ["%s [%s](%s#%s)" % (
-                        "#" * level, heading, source, section), ""]
-                    contents.append("%s- [%s](#%s)" % (
-                        "  " * (level - 2), heading, section))
+                    body.append('<h%d id="%s">%s</h%d>' % (
+                        level, section, shown(heading), level))
+                    contents.append(
+                        '<li style="margin-left: %dem"><a href="#%s">%s</a>' % (
+                            level - 2, section, shown(heading)))
             waiting = []
             add(anchor(heading), text,
                 lambda rule, text: sentence(rule, text, told))
     for file in sorted(s for s in by_section if s.startswith("lean/")):
-        body += ["## Definitions in " + link(file, HERE / file), ""]
+        body.append("<h2>Definitions in %s</h2>" % file)
         add(file, plain((HERE / file).read_text()), lambda rule, _: code(rule))
 
-    head = ["# " + title, "",
-            "[The document](%s) · [All documents](README.md)" % source, ""]
+    head = ['<p><a href="index.html">All documents</a> · <small>%s</small></p>'
+            % chapter.relative_to(ROOT).as_posix()]
     if untested:
         head += folded("%d of %d rules have no test" % (
             len(untested), len(rules)), untested)
     if len(contents) > 1:
         head += folded("Sections", contents)
-    return title, len(untested), head + body
+    return title, len(untested), page(title, head + body)
 
 
 AREAS = {"cli/": "ge", "Nodal/": "The app and the sync engine",
@@ -409,7 +433,7 @@ AREAS = {"cli/": "ge", "Nodal/": "The app and the sync engine",
 
 
 def unnamed_page(files, named):
-    """How many tests no rule names, and the lines of the page with them"""
+    """How many tests no rule names, and the page with them"""
     count, areas = 0, {title: [] for title in AREAS.values()}
     places = defaultdict(list)  # A golden test is a file, so it has a folder
     for path in files:
@@ -441,24 +465,24 @@ def unnamed_page(files, named):
             if several and test.group != group:
                 group = test.group
                 if group and test.title != words(group.partition("_")[2]):
-                    lines += ["", "**%s**" % escaped(
-                        words(group.partition("_")[2] or group)), ""]
-            lines.append("- " + link(test.title, path, test.line))
+                    lines.append("</ul><h4>%s</h4><ul>" % shown(
+                        words(group.partition("_")[2] or group)))
+            lines.append("<li>%s <small>%s:%d</small>" % (
+                shown(test.title), path.name, test.line))
         areas[area] += folded("%s: %d of %d" % (
             name, len(left), len(all_tests)), lines)
-    page = ["# Tests that no rule names", "",
-            "[All chapters](README.md)", "",
-            "%d tests, by their files. “3 of 10” means that rules name the "
+    body = ['<p><a href="index.html">All documents</a></p>',
+            "<p>%d tests, by their files. “3 of 10” means that rules name the "
             "other 7. Many tests of ge get their names only while they run, "
-            "so that one line here can stand for many of them." % count, ""]
+            "so that one line here can stand for many of them.</p>" % count]
     for title, lines in areas.items():
         if lines:
-            page += ["## " + title, "", *lines]
-    return count, page
+            body += ["<h2>%s</h2>" % title, *lines]
+    return count, page("Tests that no rule names", body)
 
 
 def pages(files):
-    """The text of each file of the list, by its name"""
+    """Each page of the list, by the name of its file"""
     text = SPEC.read_text()
     begin = text.index("\n## Chapters\n") + 1
     chapters = re.findall(r"\]\(storage-sync-next/([\w-]+)\.md\)", text[begin:])
@@ -486,31 +510,28 @@ def pages(files):
             for _, path, name in evidence(rule):
                 if path:
                     named[path].add(name)
-        title, untested, lines = chapter_page(document, rules)
-        found[chapter] = lines
+        title, untested, found[chapter] = chapter_page(document, rules)
         all_rules += len(rules)
         all_untested += untested
-        index.append("| [%s](%s.md) | %d | %s |" % (
-            title, chapter, len(rules), untested or ""))
+        index.append('<tr><td><a href="%s.html">%s</a><td>%d<td>%s' % (
+            chapter, shown(title), len(rules), untested or ""))
     count, found[UNNAMED] = unnamed_page(files, named)
-    found["README"] = [
-        "# The rules and their tests", "",
-        "What storage and sync and the language of paths promise, and what "
+    found["index"] = page("The rules and their tests", [
+        "<p>What storage and sync and the language of paths promise, and what "
         "checks it. Each rule is in bold, in its sentence of the document. "
         "Below it are the tests of ge and of the app with its sync engine. A "
-        "shared case is one that the tests of both read. What follows a dash is the "
-        "test's own comment.",
-        "",
-        "“No test” counts the rules that no test of either program checks. A "
-        "few of them have a proof or a model.", "",
-        "| Document | Rules | No test |", "| --- | ---: | ---: |", *index,
-        "| **All** | **%d** | **%d** |" % (all_rules, all_untested), "",
-        "[Tests that no rule names](%s.md): %d." % (UNNAMED, count), "",
-        "scripts/merge.sh makes these pages at each landing. Don't edit them."]
+        "shared case is one that the tests of both read. What follows a dash "
+        "is the test's own comment.</p>",
+        "<p>“No test” counts the rules that no test of either program checks. "
+        "A few of them have a proof or a model.</p>",
+        "<table><tr><th>Document<th>Rules<th>No test", *index,
+        "<tr><th>All<th>%d<th>%d</table>" % (all_rules, all_untested),
+        '<p><a href="%s.html">Tests that no rule names</a>: %d.</p>' % (
+            UNNAMED, count),
+        "<p>scripts/merge.sh makes these pages at each landing.</p>"])
     print("%d rules, %d without a test, %d tests that no rule names" % (
         all_rules, all_untested, count))
-    return {name + ".md": "\n".join(lines).rstrip() + "\n"
-            for name, lines in found.items()}
+    return {name + ".html": text for name, text in found.items()}
 
 
 def main():
@@ -522,13 +543,14 @@ def main():
     if errors:
         print("\n".join(dict.fromkeys(errors)), file=sys.stderr)
         return 1
-    if sys.argv[1:] == ["--write"]:
-        LIST.mkdir(exist_ok=True)
-        for old in LIST.glob("*.md"):
+    if sys.argv[1:2] == ["--write"]:
+        folder = pathlib.Path(sys.argv[2])
+        folder.mkdir(parents=True, exist_ok=True)
+        for old in folder.glob("*.html"):
             if old.name not in found:
                 old.unlink()
         for name, text in found.items():
-            (LIST / name).write_text(text)
+            (folder / name).write_text(text)
     return 0
 
 

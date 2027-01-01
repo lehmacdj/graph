@@ -11,20 +11,22 @@
 # Run it outside the sandbox. The end of the output is the result, and the exit
 # code 0 if they landed, 3 if a dry run passed, 2 for wrong usage; after any
 # other, main is as it was, or the result says that someone else moved it too. It
-# never pushes. On top of what lands comes a commit with the reading list of
-# rules and tests (formalization/reading_list.py), if that changed.
+# never pushes.
 #
 # Copies of the commits are tested in a jj workspace of its own,
 # tmp/landing/ws in the default workspace, and land as they are. What the
 # default workspace has above main, such as a private commit, moves on top of
 # them. A suite that has passed for a tree doesn't run for it again on that day,
 # so after a failure by chance, start it again. If main moves meanwhile, it starts over
-# with what that calls for. After landing, it removes the workspaces below tmp/
-# and local/ that were on the commits, if all in them is on main or build
-# output, and nothing uses them. Then it names the code that nothing uses since
-# this landing (scripts/unused.py), which is only a hint. tmp/landing can be
-# deleted when nothing runs, after "jj workspace forget landing"; it has the
-# logs, which nothing else deletes.
+# with what that calls for.
+#
+# After landing, it writes the rules with their tests as pages to
+# local/reading-list in the default workspace (formalization/reading_list.py).
+# It removes the workspaces below tmp/ and local/ that were on the commits, if
+# all in them is on main or build output, and nothing uses them. Then it names
+# the code that nothing uses since this landing (scripts/unused.py), which is
+# only a hint. tmp/landing can be deleted when nothing runs, after "jj workspace
+# forget landing"; it has the logs, which nothing else deletes.
 set -euo pipefail
 
 stop() { reason=$*; exit 1; }
@@ -66,10 +68,9 @@ finish() {
   if [[ $landed ]]; then
     status=0
     printf 'LANDED: main is %s\n' "$(titles main)"
-    [[ $tip == "$tested" ]] || echo "with your last commit below it: $(titles "$tested")"
   elif [[ $published ]]; then
     status=1
-    echo "LANDED, BUT main ISN'T THE TESTED COMMIT $tip." \
+    echo "LANDED, BUT main ISN'T THE TESTED COMMIT $tested." \
       "Someone moved it without tmp/merge.lock: jj bookmark list main"
   elif [[ $passed_dry ]]; then
     status=3
@@ -102,16 +103,13 @@ look_at_commits() {
   refuse 'description(exact:"") | description(regex:"^wip:")' "wip"
   refuse 'empty()' "empty"
   refuse 'merges()' "with several parents"
-  refuse 'files("docs/reading-list")' \
-    "with changes of docs/reading-list, which only this script writes"
   echo "to land:"
   titles "$set"
   below=$(titles "main..($set) ~ ($set)")
   [[ -z $below ]] || printf 'NOT INCLUDED, though below them:\n%s\n' "$below"
 }
 
-# Makes $tested, the last of the copies on top of $base, and checks it out. main
-# moves to $tip, which can have the reading list on top of that.
+# Makes $tested, the last of the copies on top of $base, and checks it out.
 copy() {
   local commit bad pin module=$ws/cli/haskeline
   if [[ ! -e $ws/.jj ]]; then
@@ -135,7 +133,6 @@ copy() {
   bad=$(titles "empty() & $base..$tested")
   [[ -z $bad ]] || stop "main has these changes already: $bad"
   tree=$(g rev-parse "$tested^{tree}").$self
-  tip=$tested
 
   # jj leaves submodules alone.
   pin=$(g rev-parse -q --verify "$tested:cli/haskeline") || return 0
@@ -358,15 +355,6 @@ keep_results() { # <commit tested before>
 
 # ---- landing
 
-write_reading_list() {
-  local changed
-  must reading-list '' python3 -B formalization/reading_list.py --write
-  changed=$(w diff --name-only docs/reading-list)
-  [[ $changed ]] || return 0
-  w commit -m "Update the reading list" docs/reading-list
-  tip=$(ids 'landing@-')
-}
-
 # Runs jj on top of the operation $op, and makes the result $op. Nobody sees it
 # before it is integrated, so a merge is there as a whole or not at all.
 try() {
@@ -398,8 +386,8 @@ prepare() {
 
   op=$before
   # (Skips the originals, if they are there.)
-  try rebase --skip-emptied -s "roots($above)" -d "$tip"
-  try bookmark move main --to "$tip"
+  try rebase --skip-emptied -s "roots($above)" -d "$tested"
+  try bookmark move main --to "$tested"
   bad=$(titles "conflicts() & $above" --at-op "$op")
   [[ -z $bad ]] || stop "in the default workspace, this would conflict: $bad"
 
@@ -434,7 +422,7 @@ land() {
     j op integrate "$op"
     published=1
     found=$(ids main) || true
-    [[ $found != "$tip" ]] || landed=1
+    [[ $found != "$tested" ]] || landed=1
     printf '%s\n' "$originals" > "$state/originals"
     j workspace update-stale \
       || warnings+="run this in $repo: jj workspace update-stale"$'\n'
@@ -448,7 +436,14 @@ land() {
   exec 8>&-
 }
 
-# ---- finished workspaces
+# ---- after landing
+
+# From the workspace for tests, which has the files of what landed.
+write_reading_list() {
+  run write-reading-list '' python3 -B formalization/reading_list.py \
+    --write "$repo/local/reading-list"
+  (( code == 0 )) || warnings+="couldn't write $repo/local/reading-list:"$'\n'"$(tail -n 1 "$logs/write-reading-list.log")"$'\n'
+}
 
 # Prints "finished", or why the workspace has to stay. -e doesn't hold in here,
 # so each failure has to be a reason too.
@@ -531,8 +526,6 @@ remove_finished_workspaces() {
   done
 }
 
-# ---- unused code
-
 # Names what unused.py didn't find after the landing before this one.
 report_unused() {
   local half stores known found new
@@ -609,12 +602,13 @@ main() {
     test_copies
     last=$tested
     [[ -z $dry ]] || { passed_dry=1; exit; }
-    write_reading_list
     land
   done
-  # (Whatever fails in this, the landing is a success: see finish.)
-  if [[ $landed && -z $keep_workspaces ]]; then remove_finished_workspaces; fi
-  [[ ! $landed ]] || report_unused
+  # (Whatever fails in these, the landing is a success: see finish.)
+  [[ $landed ]] || exit
+  write_reading_list
+  [[ $keep_workspaces ]] || remove_finished_workspaces
+  report_unused
 }
 
 all_suites='formalization catalyst examples ge graphkit nodal'
