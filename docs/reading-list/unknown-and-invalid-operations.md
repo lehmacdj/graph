@@ -83,7 +83,7 @@ This also holds when <b>the broken field is the kind of an action that has an un
 
 … <b>sent and merged like any other</b>.
 
-- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2280) – An own change that isn't valid stays here, and the others go. Those of other devices go as they are.
+- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2304) – An own change that isn't valid stays here, and the others go. Those of other devices go as they are.
 - Not checked: Selection for upload does not check byte preservation after a merge.
 
 <b>Its timestamp does not move the clock</b>, and it gives no node any time.
@@ -112,7 +112,7 @@ That includes <b>one which a copy of this database wrote and which a repair or a
 
 <b>Invalid changes of other devices are sent as they are.</b>
 
-- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2280)
+- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2304)
 - Not checked: Only the numbers selected for the segment are checked.
 
 So is <b>one that this device wrote under an earlier device id</b>, before `ge sync add`, a merge or a rejoin, since nothing tells it from another device's.
@@ -125,7 +125,7 @@ So is <b>an own change that waits for an update</b>, which this program can't re
 
 <b>It keeps back only the one that fails, and sends the others</b>, which can make other devices report it as missing or not sent yet.
 
-- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2280)
+- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2304)
 - Not checked: Only what the next segment would hold is checked, not that it is sent.
 
 <b>An `upload blocked` notice names the change, says that this edit isn't syncing, and asks for an update.</b>

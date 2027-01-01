@@ -356,7 +356,7 @@ If the clock was behind, <b>the creation time of the nodes that the edit added i
 <b>The engine records the offset between its clock and the `Date` header</b> of object-storage responses, in `sync_state.clock_offset_ms`.
 
 - app: [clock skew](../../Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#L240)
-- app: [clock offsets](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1670) – A difference of a few seconds isn't worth a write, unless the warning comes or goes with it.
+- app: [clock offsets](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1694) – A difference of a few seconds isn't worth a write, unless the warning comes or goes with it.
 - Not checked: Measurement and storage are tested separately.
 
 The engine and the CLI <b>warn when the offset exceeds half of `maxDrift`</b>.
@@ -377,7 +377,7 @@ The engine and the CLI <b>warn when the offset exceeds half of `maxDrift`</b>.
 <b>The warning is computed from that number and goes by itself</b>, so there is nothing to dismiss.
 
 - ge: **no test**
-- app: [clock offsets](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1670)
+- app: [clock offsets](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1694)
 - Not checked: Returning to the threshold updates storage without checking the displayed warning disappears.
 
 It says that this device's <b>edits will show a time that is wrong by about that much</b>.

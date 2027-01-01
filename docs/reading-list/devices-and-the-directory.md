@@ -121,7 +121,7 @@ Neither is needed to have the graph: every change is in a segment, and <b>a comp
 
 <b>The previous id of a change that is invalid or waits for an update isn't used, so the list can hold more ids than it needs, which is harmless.</b>
 
-- app: [last IDs with an invalid change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2266) – What an invalid change names as its previous one doesn't count.
+- app: [last IDs with an invalid change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2290) – What an invalid change names as its previous one doesn't count.
 - Not checked: A change waiting for an upgrade is unchecked.
 
 <b>A writer names at most 50,000 ids, so that the status stays below 1 MiB.</b>

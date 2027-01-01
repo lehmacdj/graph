@@ -11,11 +11,11 @@ What storage and sync and the language of paths promise, and what checks it. Eac
 | [Operations](operations.md) | 150 | 5 |
 | [Unknown and invalid operations](unknown-and-invalid-operations.md) | 38 | 2 |
 | [Merge semantics](merge-semantics.md) | 45 | 1 |
-| [Local database](local-database.md) | 103 | 2 |
+| [Local database](local-database.md) | 105 | 2 |
 | [Writing and applying changes](writing-and-applying-changes.md) | 109 | 5 |
 | [Copies and device identity](copies-and-device-identity.md) | 16 | 2 |
 | [Rebuilding and recovery](rebuilding-and-recovery.md) | 351 | 16 |
-| [Blobs](blobs.md) | 152 | 5 |
+| [Blobs](blobs.md) | 160 | 5 |
 | [Processes on one device](processes-on-one-device.md) | 93 | 17 |
 | [Object storage](object-storage.md) | 147 | 10 |
 | [Encryption](encryption.md) | 272 | 21 |
@@ -30,8 +30,8 @@ What storage and sync and the language of paths promise, and what checks it. Eac
 | [Commands and configuration](commands-and-configuration.md) | 105 | 14 |
 | [Commands and paths](commands.md) | 368 | 5 |
 | [The path language](path-language.md) | 279 | 1 |
-| **All** | **3060** | **139** |
+| **All** | **3070** | **139** |
 
-[Tests that no rule names](tests-that-no-rule-names.md): 1975.
+[Tests that no rule names](tests-that-no-rule-names.md): 1976.
 
 scripts/merge.sh makes these pages at each landing. Don't edit them.

@@ -531,7 +531,7 @@ A reader doesn't rely on that, since <b>a segment that a later program merges ca
 
 Element 5 holds <b>each change as a CBOR byte string of its original encoding</b>, so that a reader can skip one alone.
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1684)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1708)
 - shared case: [operation not bytes](../../docs/storage-sync-vectors/operations.json#L3734) – An operation that isn't in a byte string.
 - shared case: [operations that dont apply](../../docs/storage-sync-vectors/operations.json#L3369) – One of an unknown version, one with an unknown key and an invalid one, before a valid one that applies. The bytes of all of them are kept.
 
@@ -547,7 +547,7 @@ Element 5 holds <b>each change as a CBOR byte string of its original encoding</b
 
 … <b>no writer writes one</b>.
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1684)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1708)
 
 A segment's plaintext is <b>at most 4 GiB (4,294,967,296 bytes)</b>, and a larger segment is invalid.
 

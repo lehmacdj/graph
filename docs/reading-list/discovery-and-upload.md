@@ -434,7 +434,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>Take the changes that aren't sent, in the order of their local numbers.</b>
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1684)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1708)
 
 <b>Leave out each change whose stored bytes no longer give its id</b>, each change of this device that fails validation (see Unknown and invalid …
 
@@ -442,7 +442,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 … <b>each change of this device that fails validation</b> …
 
-- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2280) – An own change that isn't valid stays here, and the others go. Those of other devices go as they are.
+- app: [holds back invalid changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2304) – An own change that isn't valid stays here, and the others go. Those of other devices go as they are.
 
 … <b>each that waits for a blob file which can't be read</b> …
 
@@ -509,7 +509,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>A set-data with inline content needs none.</b>
 
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1684)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1708)
 
 <b>Write the status with the new count and the last ids</b> (see Devices and the directory: The status object), on the condition that it …
 

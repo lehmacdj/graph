@@ -333,7 +333,7 @@ After an upgrade, the engine <b>classifies the changes in state 2 again and appl
 <b>All other long work is split.</b>
 
 - ge: **no test**
-- app: [many tiny changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1750) – Applying them again takes several transactions too.
+- app: [many tiny changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1774) – Applying them again takes several transactions too.
 
 <b>Small changes are applied in batches, which are limited by the number of changes as well as by their size (see Waiting writers)</b>, so that thousands of tiny ones, or entries without an id, don't make one long transaction.
 
@@ -341,8 +341,8 @@ After an upgrade, the engine <b>classifies the changes in state 2 again and appl
 
 … <b>limited by the number of changes</b> …
 
-- app: [many tiny entries](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1732) – They come in several transactions, and there is one notice for all. While a new device joins, nobody else can write, so these are larger.
-- app: [many tiny changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1750)
+- app: [many tiny entries](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1756) – They come in several transactions, and there is one notice for all. While a new device joins, nobody else can write, so these are larger.
+- app: [many tiny changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1774)
 
 … <b>as well as by their size</b> …
 
@@ -452,30 +452,30 @@ A process that has begun its write transaction (<b>after `BEGIN IMMEDIATE`) take
 <b>A process whose edit finds the database busy holds it shared until its transaction has begun.</b>
 
 - ge: [says that it waits, so that the engine lets it write first](../../cli/src/DAL/Log/StoreSpec.hs#L336)
-- app: [edits that wait say so](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2157) – Only an edit says that it waits, and only until it has begun or failed.
+- app: [edits that wait say so](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2181) – Only an edit says that it waits, and only until it has begun or failed.
 
 <b>Once its transaction for received changes has begun, and before it writes, it looks whether somebody holds that lock. If so, it rolls back and tries again.</b>
 
-- app: [edits between received changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1814) – An edit that waits for the database writes before the next transaction of received changes, each of which is small.
-- app: [an edit that waits after the engine writes before it](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1843) – Also one that begins to wait while the engine waits too, for the same program.
+- app: [edits between received changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1838) – An edit that waits for the database writes before the next transaction of received changes, each of which is small.
+- app: [an edit that waits after the engine writes before it](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1867) – Also one that begins to wait while the engine waits too, for the same program.
 
 <b>After 5 seconds it stops looking, so that neither a stopped program nor edits without end hold up sync for good, and has another 5 seconds to begin.</b>
 
-- app: [edits do not hold up received changes for good](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1891) – Nor does one that never ends, as in a program that was stopped, or many that follow each other. A long write that has stopped too changes nothing, once others can write.
+- app: [edits do not hold up received changes for good](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1915) – Nor does one that never ends, as in a program that was stopped, or many that follow each other. A long write that has stopped too changes nothing, once others can write.
 
 <b>It then gives up until its next round.</b>
 
-- app: [the engine waits for a long write too](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1914) – Without telling the user of it. While that runs, the engine begins its two rounds anew: edits go first again if it ends in the first one, or else after the next transaction.
+- app: [the engine waits for a long write too](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1938) – Without telling the user of it. While that runs, the engine begins its two rounds anew: edits go first again if it ends in the first one, or else after the next transaction.
 - Not checked: That the next round tries again isn't checked.
 
 While others may write, <b>one of its transactions has at most 100 changes or 128 KiB, unless a single change is larger.</b>
 
-- app: [edits between received changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1814)
-- app: [a larger entry after an empty one](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2189) – The limit on the size counts what is there already, however small.
+- app: [edits between received changes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1838)
+- app: [a larger entry after an empty one](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2213) – The limit on the size counts what is there already, however small.
 
 <b>A join and a rebuild keep transactions of about a second and look for no edit, since nobody else may write then.</b>
 
-- app: [edits do not hold up a rebuild or a join](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1937) – While nobody else can write, no edit is waited for: it would only be refused, and may need this store to end its wait.
+- app: [edits do not hold up a rebuild or a join](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1961) – While nobody else can write, no edit is waited for: it would only be refused, and may need this store to end its wait.
 - Not checked: How long a transaction takes isn't checked.
 
 <b>They try to begin again and again, and look at the lock files between the tries:</b>
@@ -492,19 +492,19 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 
 <b>Only the time counts in which it is the next one of its program, since a program's edits keep their order.</b>
 
-- app: [each edit has its own time](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2040) – The time that an edit waits for an earlier one doesn't count.
-- app: [edits keep their order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2204) – While an edit waits, the app can read, and later edits wait their turn, since they may rely on it. One that the user cancels makes way.
+- app: [each edit has its own time](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2064) – The time that an edit waits for an earlier one doesn't count.
+- app: [edits keep their order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2228) – While an edit waits, the app can read, and later edits wait their turn, since they may rely on it. One that the user cancels makes way.
 
 <b>Other writers fail after 5 seconds.</b>
 
-- app: [the engine waits for a long write too](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1914)
+- app: [the engine waits for a long write too](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1938)
 - Not checked: Only receiving is checked.
 
 <b>While a long write is announced, nobody gives up.</b>
 
 - ge: [waits for a large change of another program, and for no other](../../cli/src/DAL/Log/StoreSpec.hs#L299)
 - app: [waiting for a long write](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1490)
-- app: [the engine waits for a long write too](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1914)
+- app: [the engine waits for a long write too](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1938)
 
 <b>The message says that a lot is being written to the graph and that this can take minutes.</b>
 
@@ -543,21 +543,21 @@ Failed edits in the app <b>are told over any screen until the user dismisses the
 <b>Whoever is cancelled while it waits writes nothing, except a rebuild that has begun, which goes on.</b>
 
 - ge: [says that it waits, so that the engine lets it write first](../../cli/src/DAL/Log/StoreSpec.hs#L336)
-- app: [who is cancelled while waiting writes nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2010) – A cancellation counts also if it comes just after the pause between two tries, while the store does something else. Who doesn't have to wait writes all the same.
-- app: [a cancelled rebuild waits](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2074) – Also while another program writes for a moment. Before it has begun, it can be stopped.
-- app: [a rebuild goes on though cancelled](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2108) – Nobody could write while it is half done.
+- app: [who is cancelled while waiting writes nothing](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2034) – A cancellation counts also if it comes just after the pause between two tries, while the store does something else. Who doesn't have to wait writes all the same.
+- app: [a cancelled rebuild waits](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2098) – Also while another program writes for a moment. Before it has begun, it can be stopped.
+- app: [a rebuild goes on though cancelled](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2132) – Nobody could write while it is half done.
 
 <b>No process waits for one of the two files, since a stopped program could hold it for good.</b>
 
 - ge: [waits for a large change of another program, and for no other](../../cli/src/DAL/Log/StoreSpec.hs#L299)
-- app: [edits do not hold up received changes for good](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1891)
+- app: [edits do not hold up received changes for good](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1915)
 - app: [announcements are tried again](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1558)
 - app: [waiting for a long write](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1490)
 
 <b>A program that can't make or lock a file goes on without it.</b>
 
 - ge: [writes though it can't say that it waits: …locked…read-only](../../cli/src/DAL/Log/StoreSpec.hs#L365)
-- app: [edits that cannot announce themselves](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2122) – An edit goes on without its announcement: if an engine was stopped while it looked, or if the file can't be made.
+- app: [edits that cannot announce themselves](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2146) – An edit goes on without its announcement: if an engine was stopped while it looked, or if the file can't be made.
 - app: [announcements are tried again](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1558)
 
 <b>The kernel releases a lock if its holder crashes, which is why they are files.</b>
@@ -570,13 +570,13 @@ Failed edits in the app <b>are told over any screen until the user dismisses the
 
 - ge: **no test**
 - app: [long work is announced](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1532)
-- app: [edits that wait say so](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2157)
+- app: [edits that wait say so](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2181)
 
 <b>Readers never wait.</b>
 
 - ge: **no test**
 - app: [readers see the graph before](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LargeChangeReadersTests.swift#L14)
-- app: [edits that cannot announce themselves](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2122)
+- app: [edits that cannot announce themselves](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L2146)
 
 `ge sync status` and the app <b>show waiting changes by reason</b>, and whether a long write is running.
 

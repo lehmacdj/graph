@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/local-database.md) · [All documents](README.md)
 
-<details><summary>2 of 103 rules have no test</summary>
+<details><summary>2 of 105 rules have no test</summary>
 
 - It is built with the options that the release has by default, never with options of our own. [↓](#no-test-1)
 - A program raises `user_version` before older ones would misread its edits. It does so in the transaction in which it first writes a change that programs … [↓](#no-test-2)
@@ -490,6 +490,16 @@ TEXT: the id, in lowercase hex, of the device whose retired status the engine is
 TEXT: the names of the objects that the last complete listing found and that can't be read or need an update, as a JSON object, <b>at most 1,000 of each kind</b>.
 
 - app: [many unusable](../../Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#L391)
+
+<b>It outlives the notice, so that a dismissed one stays away</b>: the error of a want doesn't, since a client that asks again clears it.
+
+- app: [notices files that are of no use](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L334) – One notice says it of all files. One that the user has dismissed comes back for another file, and not because the same one fails again.
+
+<b>A file goes when it is here, when nobody wants it any more, or when the bucket turns out to lack it and nothing of it is here</b>
+
+- app: [notices files that are of no use](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L334)
+- app: [notices no file that is no longer kept](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L382) – Only what somebody still wants is noticed.
+- app: [keeps a file that cannot be read](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L418)
 
 TEXT: <b>the 16-byte key id of the graph's key, in lowercase hex, used to look up the graph's Keychain item</b> (see Encryption)
 

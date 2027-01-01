@@ -320,11 +320,11 @@ So <b>a swapped object fails at its first chunk</b>, and a reader that fetches i
 
 … <b>a reader that fetches it in parts needs only the first part to notice</b>.
 
-- app: [moved object is not read to its end](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L345) – Of a large object that was sealed for another name, only the first part is fetched.
+- app: [moved object is not read to its end](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L497) – Of a large object that was sealed for another name, only the first part is fetched.
 
 The prefix and the graph id are left out: <b>the folder of a graph can then be copied to another prefix</b>, and the object key already depends on the graph id.
 
-- app: [copied to another prefix](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L363) – A graph's folder can be copied to another prefix as it is.
+- app: [copied to another prefix](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L515) – A graph's folder can be copied to another prefix as it is.
 
 The <b>sealed chunks in order, each its ciphertext followed by its tag</b>.
 
@@ -534,7 +534,7 @@ A segment is large if its plaintext is <b>over 4 MiB when it is sealed</b>, or i
 
 The engine <b>checks the file's hash before it starts</b>, and takes `P` from the file's size and the name from `H`.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1313) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1465) – A file that changes each time between the look at it and its sealing counts as absent, so that it doesn't hold back the changes that name it.
 - Not checked: The failed upload does not locate the first hash check.
 
 … <b>takes `P` from the file's size and the name from `H`</b>.
@@ -549,7 +549,7 @@ The engine <b>checks the file's hash before it starts</b>, and takes `P` from th
 
 If the result is not `H`, <b>it abandons the upload and treats the file as one whose content does not match its name</b>.
 
-- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1313)
+- app: [changes while it is sealed](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L1465)
 - app: [abandons changed content](../../Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#L96)
 
 <b>Each opened chunk is written to the temporary file in `blobs/` and hashed.</b>
@@ -602,7 +602,7 @@ In `blobs/`, <b>it deletes those of downloads, which only the engine makes, and 
 
 An object is fetched with one `GET`, or with <b>ranged `GET`s that all carry `If-Match` with the first response's ETag</b>, as a resumed download does.
 
-- app: [replaced during every download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L390) – An object that changes again and again ends the attempt.
+- app: [replaced during every download](../../Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#L542) – An object that changes again and again ends the attempt.
 - app: [conditional requests](../../Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#L463)
 
 A download that delivers <b>fewer or more bytes than the object's length is a failed download, not junk</b>, and doesn't use up the second fetch.

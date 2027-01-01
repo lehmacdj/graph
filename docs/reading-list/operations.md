@@ -761,7 +761,7 @@ When present, <b>its SHA-256 hash must be key 2</b> and its length must be key 3
 <b>A set-data with key 4 needs no blob.</b>
 
 - ge: **no test**
-- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1684)
+- app: [preparing segments](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1708)
 
 A writer that writes such a set-data <b>uploads the blob first, whatever its size</b>.
 
