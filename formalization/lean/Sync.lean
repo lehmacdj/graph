@@ -238,6 +238,20 @@ theorem old_download_undoes_repair : ∃ (w : World Unit Unit Unit)
   · have := h.sent ()
     simp [World.set, World.bucket, Database.store, Database.repair] at this
 
+/-- **A device whose database has no mark, and of which a listing reports
+nothing, holds no change that its bucket lacks,** whatever was lost or copied
+before. So it can be retired, and erased. -/
+theorem retired_leaves_no_change {w : World Id Place Change} {i : Id}
+    {listed : Change → Prop} (there : ∀ c, listed c → w.bucket i c)
+    (nothing : ∀ c, ¬(w.databases i).unsent c)
+    (unreported : ∀ c, ¬Reports w i listed c) (c : Change)
+    (held : (w.databases i).held c) : w.bucket i c := by
+  have := there c
+  have := nothing c
+  have := unreported c
+  unfold Reports at *
+  grind
+
 /-- The database is clean, has nothing to send, and has read its bucket. -/
 structure Settled (w : World Id Place Change) (i : Id) : Prop where
   clean : Clean w i

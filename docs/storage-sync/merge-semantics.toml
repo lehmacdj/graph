@@ -22,7 +22,10 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder"]
 [[rule]]
 section = "state-is-a-function-of-the-operations"
 text = "The union of two logs is a log, and its state is what the two histories give as concurrent edits"
-formal = ["lean/Graph.lean#live_union"]
+formal = [
+  "lean/Graph.lean#live_union",
+  "lean/Graph.lean#live_beside",
+]
 ge = "-"
 
 [[rule]]
@@ -235,7 +238,7 @@ formal = [
 section = "node-data"
 text = "So two devices that concurrently write the same content, or that both delete, make no conflict."
 formal = [
-  "lean/Graph.lean#Holds.contents",
+  "lean/Graph.lean#Holds.value",
   "merge.json#equal-contents",
   "merge.json#equal-contents-of-other-sizes",
   "merge.json#equal-deletions",

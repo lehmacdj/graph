@@ -143,6 +143,7 @@ text = "It clears the mark of every change that a listed segment holds."
 formal = ["lean/Sync.lean#repair_cleans"]
 ge = "-"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#segmentThatNoStatusAnnounces"]
+gap = "The proof shows that this is safe, and only the test that it happens."
 
 [[rule]]
 section = "the-repair"

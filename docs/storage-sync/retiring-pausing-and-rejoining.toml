@@ -805,7 +805,10 @@ ge = "-"
 [[rule]]
 section = "retiring-this-device"
 text = "Then it makes a complete listing, so that `missing_changes` tells what the bucket lacks now, and not at the last daily listing: afterwards the user may erase the device, and nobody can notice any more."
-formal = ["engine/swift/main.swift#ask"]
+formal = [
+  "engine/swift/main.swift#ask",
+  "lean/Sync.lean#retired_leaves_no_change",
+]
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#bucketLacksAChangeThatNoListingHasShown",
   "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#markDamagedSinceTheLastListing",

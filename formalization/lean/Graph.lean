@@ -626,13 +626,19 @@ theorem Holds.value {s : Store} {cs : List Change} {done : String → Prop}
       cases first <;> simp only [IsValue, ← mem, e, List.mem_cons] <;> grind
 
 /-- **Unions.** In two histories put together, a fact stays unless a change of
-either lists its tag. So what one side added survives whatever the other did
-without having seen it. -/
+either lists its tag. -/
 theorem live_union (cs ds : List Change) (t : Tag) (f : Fact) :
     Live (cs ++ ds) t f ↔
       (Created cs t f ∨ Created ds t f) ∧ ¬Killed cs t ∧ ¬Killed ds t := by
   simp only [Live, Created, Killed, List.mem_append]
   grind
+
+/-- What one side added survives whatever the other did without having seen
+it: a change lists only tags that it has seen. -/
+theorem live_beside (cs ds : List Change) (t : Tag) (f : Fact)
+    (live : Live cs t f) (unseen : ¬Killed ds t) : Live (cs ++ ds) t f := by
+  rw [live_union]
+  exact ⟨.inl live.1, live.2, unseen⟩
 
 /-! ## The program
 

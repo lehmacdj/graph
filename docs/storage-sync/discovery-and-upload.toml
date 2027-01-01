@@ -713,7 +713,7 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#stopsAfterEachRequest",
   "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#crashBeforeTheChangesAreMarked",
 ]
-gap = "Atomic recording of read segments with the cleared marks is unchecked."
+gap = "The proof shows that clearing the marks then is safe, also if it came earlier. Atomic recording of read segments with the cleared marks is unchecked."
 
 [[rule]]
 section = "upload"
