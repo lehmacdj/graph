@@ -2,15 +2,19 @@
 section = "encryption"
 text = "Everything in object storage is encrypted and authenticated on the device"
 formal = ["encryption.json#envelopes"]
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything"]
-gap = "The tests open sample objects and check the key ids used on first sync."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#everyWriteIsSealedWithASaltOfItsOwn",
+]
 
 [[rule]]
 section = "encryption"
 text = "with a key the provider never sees"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#keyStaysSecret"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#keyStaysSecret",
+  "Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#requestsTellNothing",
+]
 ge = "-"
-gap = "The check covers stored values but not request headers or diagnostics."
 
 [[rule]]
 section = "encryption"
@@ -121,15 +125,17 @@ text = "never shared with another graph"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#keyIsReplaced",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#eachGraphHasAKeyOfItsOwn",
 ]
-gap = "Each graph has an item of its own. Their bytes aren't compared."
 
 [[rule]]
 section = "graph-keys"
 text = "stores no key records or supersession records in object storage"
 ge = "-"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#keyStaysSecret"]
-gap = "The test looks for the key itself in the bucket, not for other records about it."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#keyStaysSecret",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#everyWriteIsSealedWithASaltOfItsOwn",
+]
 
 [[rule]]
 section = "graph-keys"
@@ -237,9 +243,12 @@ formal = ["encryption.json#envelopes"]
 [[rule]]
 section = "object-kinds"
 text = "taken from the random source and chosen anew for each write, whatever its kind"
-app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#everyWriteDrawsANewSalt"]
+app = [
+  "Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#everyWriteDrawsANewSalt",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#everyWriteIsSealedWithASaltOfItsOwn",
+]
 ge = "-"
-gap = "Two blob writes check freshness without establishing the source for every kind."
+gap = "The tests see that they differ, not where they come from."
 
 [[rule]]
 section = "envelope"
@@ -460,7 +469,6 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#statusThatIsTooLarge",
 ]
 ge = "-"
-gap = "The directory case starts with no prior object."
 
 [[rule]]
 section = "opening-an-envelope"
@@ -558,12 +566,13 @@ formal = ["encryption.json#nonzero-padding"]
 section = "opening-an-envelope"
 text = "the name's tag prefix is the first 16 bytes of the content tag"
 formal = ["encryption.json#segment-with-another-tag"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteSegmentsTests.swift#contentOfAnotherName"]
 
 [[rule]]
 section = "opening-an-envelope"
 text = "the SHA-256 hash of the content is the wanted `H`, and the name is the blob tag"
 formal = ["encryption.json#blob-under-another-name"]
-gap = "The vector checks the name without independently supplying a requested hash."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#contentOfAnotherName"]
 
 [[rule]]
 section = "opening-an-envelope"
@@ -617,7 +626,7 @@ section = "opening-an-envelope"
 text = "tried again only at the next complete listing"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#invalidSegmentIsTriedAgain"]
 ge = "-"
-gap = "No equivalent status or directory schedule is checked."
+gap = "The code doesn't do so for a status: if two downloads in a row are damaged, it is tried again only when the object changes or the engine starts again. No test shows that."
 
 [[rule]]
 section = "opening-an-envelope"
@@ -645,7 +654,7 @@ section = "sealing-and-opening-in-pieces"
 text = "Blobs and large segments are always streamed and never held whole in memory."
 app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#largeObjectsArePiecewise"]
 ge = "-"
-gap = "The codec bounds blob reads without bounding engine memory or segment buffering."
+gap = "The codec bounds blob reads without bounding engine memory or segment buffering. The code holds a blob whole if its object has at most 1 MiB, or 4 MiB when it looks for the key."
 
 [[rule]]
 section = "sealing-and-opening-in-pieces"
@@ -712,7 +721,11 @@ app = [
 [[rule]]
 section = "sealing-and-opening-in-pieces"
 text = "renamed into place only after the last chunk has opened, the padding has been checked and the hash has matched"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#contentOfAnotherName",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedBehindWhatIsHere",
+]
 ge = "-"
 gap = "No final file remains on authentication failure but intermediate visibility is not checked."
 
@@ -735,16 +748,21 @@ app = [
 [[rule]]
 section = "sealing-and-opening-in-pieces"
 text = "computes the tag again as it seals, and abandons the upload if the two differ"
-app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#doesNotSealUnderAnotherName"]
+app = [
+  "Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#doesNotSealUnderAnotherName",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteSegmentsTests.swift#fileThatChangesAfterItsNameWasMade",
+]
 ge = "-"
-gap = "A wrong name is exercised outside the file upload path."
 
 [[rule]]
 section = "sealing-and-opening-in-pieces"
 text = "the last chunk is sent only after the check has passed"
-app = ["Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#abandonsChangedContent"]
+app = [
+  "Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#abandonsChangedContent",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#changesWhileItIsSealed",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteSegmentsTests.swift#fileThatChangesAfterItsNameWasMade",
+]
 ge = "-"
-gap = "Only the blob sealer's output length is asserted."
 
 [[rule]]
 section = "sealing-and-opening-in-pieces"
@@ -757,7 +775,10 @@ app = [
 [[rule]]
 section = "sealing-and-opening-in-pieces"
 text = "only after the last chunk has opened, the padding has been checked and the name has matched"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteSegmentsTests.swift#fetching"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteSegmentsTests.swift#fetching",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteSegmentsTests.swift#contentOfAnotherName",
+]
 formal = [
   "encryption.json#nonzero-padding",
   "encryption.json#segment-with-another-tag",
@@ -802,21 +823,24 @@ text = "doesn't use up the second fetch"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#failuresDoNotBlock",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#incompleteDownloadIsNoJunk",
+  "Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#answersCutShort",
 ]
-gap = "Only requests that fail, not answers of a wrong length."
 
 [[rule]]
 section = "sealing-and-opening-in-pieces"
 text = "A blob object that opens, but whose content does not hash to `H`, is junk."
 formal = ["encryption.json#blob-under-another-name"]
-gap = "No independent requested hash is supplied to the opener."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#contentOfAnotherName"]
 
 [[rule]]
 section = "sealing-and-opening-in-pieces"
 text = "After the second fetch, its want records the failure"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#contentOfAnotherName",
+]
 ge = "-"
-gap = "The failure is a damaged tag rather than mismatched content."
 
 [[rule]]
 section = "sealing-and-opening-in-pieces"
@@ -955,7 +979,6 @@ section = "finding-the-key"
 text = "exactly one valid `<graph id hex>.*` item, the engine uses it and records `sync_state.key_id`"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#keyOfAnEmptyPlace"]
 ge = "-"
-gap = "A directory is created without inspecting the recorded key id."
 
 [[rule]]
 section = "finding-the-key"
@@ -988,9 +1011,12 @@ gap = "The notice prefix is checked without the iCloud explanation."
 [[rule]]
 section = "keys-in-a-repair"
 text = "uploads under the graph's own id and seals everything with the graph's key `K`"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#wholeBucket"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#wholeBucket",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#everyWriteIsSealedWithASaltOfItsOwn",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#repairWaitsForTheKey",
+]
 ge = "-"
-gap = "The restored graph and blob names are checked without opening every blob."
 
 [[rule]]
 section = "keys-in-a-repair"
@@ -1013,8 +1039,8 @@ text = "A device that doesn't hold `K` can't repair."
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#neverUsesAWrongKey",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#repairWaitsForTheKey",
 ]
-gap = "No repair is asked for."
 
 [[rule]]
 section = "keys-when-a-graph-is-first-synced-joined-or-merged"
@@ -1053,7 +1079,6 @@ section = "keys-when-a-graph-is-first-synced-joined-or-merged"
 text = "If only damaged ones exist, it refuses with `invalid-key-item` and makes no second key."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#refusals"]
 ge = "-"
-gap = "The error and database are checked without recounting damaged items."
 
 [[rule]]
 section = "keys-when-a-graph-is-first-synced-joined-or-merged"
@@ -1273,7 +1298,6 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#targets",
 ]
 ge = "-"
-gap = "Wrong version and kind are not isolated at join."
 
 [[rule]]
 section = "keys-when-a-graph-is-first-synced-joined-or-merged"
@@ -1301,7 +1325,7 @@ ge = "-"
 section = "keys-when-a-graph-is-first-synced-joined-or-merged"
 text = "It also checks that the directory names `<graph id>`."
 formal = ["encryption.json#directory-of-another-graph"]
-gap = "The envelope check is isolated from the join command."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#refusals"]
 
 [[rule]]
 section = "keys-when-a-graph-is-first-synced-joined-or-merged"
@@ -1353,7 +1377,6 @@ section = "keys-when-a-graph-is-first-synced-joined-or-merged"
 text = "sealed with the target graph's key"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
 ge = "-"
-gap = "The target reads the merged log without checking every envelope directly."
 
 [[rule]]
 section = "keys-when-a-graph-is-first-synced-joined-or-merged"
@@ -1501,8 +1524,8 @@ text = "No key is ever written in the clear to `graph.sqlite3`, `config.json`"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#keyStaysSecret",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#keyIsInNoFile",
 ]
-gap = "The database and the bucket, not `config.json`."
 
 [[rule]]
 section = "keys-on-devices"
@@ -1510,9 +1533,10 @@ text = "logs, `sync_state` or the bucket"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#keyStaysSecret",
   "Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#keysAreNotPrinted",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#keyIsInNoFile",
 ]
 ge = "-"
-gap = "Debug output and first-sync files do not cover all logs."
+gap = "What the service says and its files are read, not the log of the system."
 
 [[rule]]
 section = "keys-on-devices"
@@ -1662,9 +1686,11 @@ gap = "ge hands all of ge sync to the service, which asks for the code itself."
 [[rule]]
 section = "keys-on-devices"
 text = "checks that it matches and opens `devices/v1/directory`"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#keyCodes"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#keyCodes",
+  "Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#codeWithADamagedDirectory",
+]
 ge = "-"
-gap = "No correct code is paired with a damaged directory body in this test."
 
 [[rule]]
 section = "keys-on-devices"
@@ -1932,8 +1958,10 @@ app = [
 section = "what-encryption-protects-against"
 text = "nobody can learn a label, node id, edge, data content, blob content hash, change id or device name from the bucket"
 ge = "-"
-app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#usedWithGe"]
-gap = "Not for change ids."
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#usedWithGe",
+  "Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#requestsTellNothing",
+]
 
 [[rule]]
 section = "what-encryption-protects-against"
