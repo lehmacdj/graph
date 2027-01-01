@@ -266,16 +266,18 @@ package struct HTTPTransport: Sendable {
                 let (bytes, start) = try await session.bytes(
                     for: request, delegate: delegate)
                 response = start
-                data = Data()
+                // An array takes a byte with far less work than `Data` does.
+                var body: [UInt8]? = []
                 // The length is unknown (-1) if the service doesn't say it.
-                if response.expectedContentLength > limit { data = nil }
-                if data != nil {
+                if response.expectedContentLength > limit { body = nil }
+                if body != nil {
                     for try await byte in bytes {
-                        data!.append(byte)
-                        if data!.count > limit { data = nil; break }
+                        body!.append(byte)
+                        if body!.count > limit { body = nil; break }
                     }
                 }
-                if data == nil { bytes.task.cancel() }
+                if body == nil { bytes.task.cancel() }
+                data = body.map { Data($0) }
             case nil: (data, response) = try await session.data(for: request, delegate: delegate)
             case .data(let body):
                 (data, response) = try await session.upload(

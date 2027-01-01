@@ -30,6 +30,9 @@ final class LocalHTTPServer: Sendable {
         case drop(afterApplying: Bool)
         /// The answer says that it is longer than what is sent of it.
         case cutShort
+        /// The answer doesn't say how long it is. It goes on until the connection closes, which the
+        /// server does after the body, or never.
+        case withoutLength(isEndless: Bool)
     }
 
     /// How far this server's clock is ahead.
@@ -84,7 +87,7 @@ final class LocalHTTPServer: Sendable {
             log.withLock { $0.append(request) }
             let fault = faults.withLock { $0.isEmpty ? nil : $0.removeFirst() }
             var response: Response
-            var missing = 0
+            var (missing, hasLength, isEndless) = (0, true, false)
             switch fault {
             case .answer(let answer): response = answer
             case .drop(let afterApplying):
@@ -93,21 +96,29 @@ final class LocalHTTPServer: Sendable {
             case .cutShort:
                 response = await answer(request)
                 missing = 10
+            case .withoutLength(let endless):
+                response = await answer(request)
+                (hasLength, isEndless) = (false, endless)
             case nil: response = await answer(request)
             }
             let length = response.headers["Content-Length"] ?? String(response.body.count + missing)
-            response.headers["Content-Length"] = response.status == 304 ? nil : length
+            response.headers["Content-Length"] = response.status == 304 || !hasLength ? nil : length
             response.headers["Date"] = response.headers["Date"]
                 ?? Self.httpDate(Date().addingTimeInterval(clockAhead))
             var head = "HTTP/1.1 \(response.status) Status\r\n"
             for (name, value) in response.headers { head += "\(name): \(value)\r\n" }
             let body = request.method == "HEAD" ? Data() : response.body
-            await withCheckedContinuation { done in
-                connection.send(
-                    content: Data((head + "\r\n").utf8) + body,
-                    completion: .contentProcessed { _ in done.resume() })
-            }
-            if missing > 0 { return }
+            var isSent = await Self.send(Data((head + "\r\n").utf8) + body, connection)
+            while isEndless, isSent { isSent = await Self.send(body, connection) }
+            if missing > 0 || !hasLength { return }
+        }
+    }
+
+    /// - Returns: false if the connection is closed.
+    private static func send(_ data: Data, _ connection: NWConnection) async -> Bool {
+        await withCheckedContinuation { done in
+            connection.send(
+                content: data, completion: .contentProcessed { done.resume(returning: $0 == nil) })
         }
     }
 

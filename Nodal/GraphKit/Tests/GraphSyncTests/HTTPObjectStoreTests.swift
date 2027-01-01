@@ -207,6 +207,29 @@ enum LocalServiceKind: CaseIterable {
         #expect(try await store.get("none", unless: nil, limit: 1) == .absent)
     }
 
+    /// No more than the limit is collected then either, so an answer that never ends does.
+    @Test(.timeLimit(.minutes(1)), arguments: LocalServiceKind.allCases)
+    func answersWithoutALength(kind: LocalServiceKind) async throws {
+        let server = try await kind.server()
+        let store = server.client()
+        let data = Data((0..<100_000).map { UInt8(truncatingIfNeeded: $0 &* 31 >> 3) })
+        try await store.put("k", .data(data))
+        server.inject(.withoutLength(isEndless: false))
+        guard case .object(let object) = try await store.get("k", unless: nil, limit: 100_000) else {
+            Issue.record("the object was refused")
+            return
+        }
+        #expect(object.data == data)
+        for (limit, isEndless) in [(99_999, false), (250_000, true)] as [(Int64, Bool)] {
+            server.inject(.withoutLength(isEndless: isEndless))
+            guard case .tooLarge(let info) = try await store.get("k", unless: nil, limit: limit) else {
+                Issue.record("more than the limit was collected")
+                return
+            }
+            #expect(info.size == limit + 1)
+        }
+    }
+
     /// The engine must tell a stop from a failure.
     @Test(arguments: LocalServiceKind.allCases, [nil, 100] as [Int64?])
     func cancellation(kind: LocalServiceKind, limit: Int64?) async throws {
