@@ -40,6 +40,8 @@ struct World: Sendable {
     let commit = Shared<@Sendable () throws -> Void>({})
     /// How long a write waits between two tries to begin.
     let betweenTries = Shared(Duration.milliseconds(10))
+    /// For which files the device's own backup leaves out. Set it before there is a machine.
+    var setBackupMark = ContentStore.backupMarkOfIPhone
 
     init() {
         for bucket in [old, new] {
@@ -65,6 +67,7 @@ struct World: Sendable {
     var options: LogStore.Options {
         var options = LogStore.Options.test(now: { [clock] in clock.wall })
         options.didCommit = { [commit] in try commit.value() }
+        options.setBackupMark = setBackupMark
         options.betweenTries = { [betweenTries] in try await Task.sleep(for: betweenTries.value) }
         return options
     }
@@ -200,7 +203,10 @@ actor Machine: GraphEntry {
             world.bucket(entry.remote.remote), world.clock, at: store.directory,
             graph: entry.graph, remote: entry.remote.remote, keys: world.keys,
             change: { [current] in $0.isStopped = { current.value?.isStopped ?? true } },
-            ofStore: { [world] in $0.betweenTries = world.options.betweenTries })
+            ofStore: { [world] in
+                $0.betweenTries = world.options.betweenTries
+                $0.setBackupMark = world.setBackupMark
+            })
         device.didCommit.change { [commit = world.commit] in $0 = { try commit.value() } }
         let (_, failure) = try await finishRequest(of: device.store, as: entry)
         // The program has stopped, and doesn't just fail to write.

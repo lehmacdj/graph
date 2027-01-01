@@ -15,6 +15,8 @@ public struct ContentStore: Sendable {
     /// The graph's `blobs` directory.
     public let root: URL
     private let rootPath: String
+    /// See `markAsInBucket`.
+    var setBackupMark = Self.backupMarkOfIPhone
 
     public init(root: URL) {
         self.root = root
@@ -33,6 +35,45 @@ public struct ContentStore: Sendable {
         let name = hash.hex
         return access("\(rootPath)/\(name.prefix(2))/\(name)", F_OK) == 0 || errno != ENOENT
     }
+
+    // MARK: The iPhone's own backup
+
+    /// Leaves a file out of the device's own backup, or takes it in again. Nil on a Mac, where the
+    /// same mark would take files out of Time Machine.
+    static let backupMarkOfIPhone: (@Sendable (URL, _ isLeftOut: Bool) throws -> Void)? = {
+        #if os(iOS) && !targetEnvironment(macCatalyst)
+        { file, isLeftOut in
+            var (file, values) = (file, URLResourceValues())
+            values.isExcludedFromBackup = isLeftOut
+            try file.setResourceValues(values)
+        }
+        #else
+        nil
+        #endif
+    }()
+
+    /// Leaves the blob's file out of the iPhone's own backup, or takes it in again
+    /// (docs/storage-sync-next/rebuilding-and-recovery.md, Backups). The mark is an attribute of
+    /// the file, so it goes along with a rename, and a file that takes its place has none.
+    /// - Parameter isInBucket: true only if the bucket has just been seen to have it. Throws only
+    ///   with false, since a file that can't be left out just makes the backup larger.
+    package func markAsInBucket(_ hash: ContentHash, _ isInBucket: Bool) throws {
+        guard let setBackupMark, contains(hash) else { return }
+        do { try setBackupMark(url(for: hash), isInBucket) } catch where isInBucket {}
+    }
+
+    /// Takes every file into the backup again.
+    package func markNoneAsInBucket() throws {
+        let manager = FileManager.default
+        guard setBackupMark != nil, manager.fileExists(atPath: root.path) else { return }
+        for folder in try manager.contentsOfDirectory(atPath: root.path) where folder.count == 2 {
+            for name in try manager.contentsOfDirectory(atPath: root.appending(path: folder).path) {
+                if let hash = ContentHash(hex: name) { try markAsInBucket(hash, false) }
+            }
+        }
+    }
+
+    // MARK: Storing and reading
 
     /// Stores the content. When this returns, the file is complete on stable
     /// storage, so a transaction that refers to it may commit.
@@ -260,6 +301,11 @@ public struct ContentStore: Sendable {
             }
             file = try LocalFile(
                 path, O_RDWR | O_CREAT | (isKept ? O_EXLOCK | O_NONBLOCK : O_EXCL))
+            // Once it is whole, the bucket is known to have it, so its name brings the mark along.
+            let url = URL(filePath: path)
+            if url.lastPathComponent.hasPrefix(ContentStore.downloadPrefix) {
+                try? store.setBackupMark?(url, true)
+            }
         }
 
         deinit { if isTemporary { unlink(path) } }
@@ -324,6 +370,8 @@ public struct ContentStore: Sendable {
         public func finish() throws -> DataContent {
             let hash = ContentHash(uncheckedBytes: Data(hasher.finalize()))
             let isThere = try store.isIntact(hash)
+            // The upload of the change that is to name it finds out whether the bucket still has it.
+            if isThere { try? store.markAsInBucket(hash, false) }
             if let error = store.store([(hash, isThere ? nil : self)])[hash] { throw error }
             return .content(hash: hash, size: size, inline: nil)
         }

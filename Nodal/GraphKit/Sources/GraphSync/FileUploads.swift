@@ -133,6 +133,7 @@ actor FileUploads {
             file.changes.insert(change)
             file.first = min(file.first, change)
             if isListed, file.isWaiting {
+                try blobs.markAsInBucket(hash, true)
                 file.outcome = .inBucket
                 progress += 1
             }
@@ -418,7 +419,9 @@ actor FileUploads {
         files[hash]?.upload = Task {
             let result: Result<(outcome: Outcome, isSent: Bool), any Error>
             do {
-                result = .success(try await upload(hash, sent))
+                let done = try await upload(hash, sent)
+                if done.outcome == .inBucket { try blobs.markAsInBucket(hash, true) }
+                result = .success(done)
             } catch {
                 result = .failure(error)
             }
@@ -492,6 +495,8 @@ actor FileUploads {
             try await store.addUploadedBlob(tag(hash))
             return (.inBucket, false)
         }
+        // The bucket can have lost it. A failure mustn't keep it from being sent.
+        try? blobs.markAsInBucket(hash, false)
         var remote = remote
         // Each attempt sends the whole file, also if only the answer was lost. The next try finds
         // that out first, with a HEAD.

@@ -375,6 +375,8 @@ extension ContentStore {
             if code == EIO { return systemReason(code) }
             throw GraphStoreError.fileSystem(path: to.path, errno: code)
         }
+        // The new graph's first repair finds out what the bucket has.
+        try? setBackupMark?(to, false)
         do {
             if try isIntact(hash) {
                 try LocalFile(to.path, O_RDONLY).sync()

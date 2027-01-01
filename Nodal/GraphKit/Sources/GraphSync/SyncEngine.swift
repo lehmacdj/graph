@@ -119,6 +119,8 @@ public actor SyncEngine {
     /// Whether the database has had the time of a complete listing since the last one was asked for.
     private var hasListed = false
     private var discoveryFailed = false
+    /// The retired device whose files are all in the iPhone's own backup.
+    private var deviceWithoutMarks: DeviceID?
     /// The request for a look that this cycle has still to answer.
     private var askedLook: Int64?
     private let activity: ActivityReport
@@ -850,9 +852,17 @@ public actor SyncEngine {
     public func serveWants() async throws -> ContinuousClock.Instant? {
         if isStopping { return nil }
         let task = Task { () async throws -> ContinuousClock.Instant? in
-            if try await store.syncState().isRetired {
+            let state = try await store.syncState()
+            if state.isRetired {
                 try await store.refuseWants("\(DeviceIsRetired())")
                 try await store.freeDownloads()
+                if deviceWithoutMarks != state.device {
+                    // What was under way when that was recorded can have marked files since. No
+                    // download is any more, as this runs after the call before it.
+                    await parts?.files.cancelAll()
+                    try store.blobs.markNoneAsInBucket()
+                    deviceWithoutMarks = state.device
+                }
                 return nil
             }
             guard try await maySync(), let parts, wrongKey == nil else {

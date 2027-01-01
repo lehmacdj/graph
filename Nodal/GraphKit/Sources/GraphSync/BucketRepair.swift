@@ -94,9 +94,11 @@ actor BucketRepair {
             try Task.checkCancellation()
             let found = try await store.filesInLog(after: from, through: search.newest)
             var lacking: [ContentHash: Int64] = [:]
-            for (hash, change) in found.files
-            where try await store.hasListedBlob(remote.keys.blobTag(hash)) == false {
-                lacking[hash] = change
+            for (hash, change) in found.files {
+                let isThere = try await store.hasListedBlob(remote.keys.blobTag(hash)) == true
+                // A failure mustn't keep the file from being sent, which is what makes it safe.
+                try? store.blobs.markAsInBucket(hash, isThere)
+                if !isThere { lacking[hash] = change }
             }
             held += try await store.addLackingFiles(lacking)
             try await store.markAsNotSent(found.damaged)

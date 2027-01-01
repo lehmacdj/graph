@@ -61,6 +61,8 @@ public actor LogStore {
         var handOver = Duration.seconds(1)
         /// The free space of the volume of a directory, in bytes, if it says.
         var availableSpace: @Sendable (URL) -> Int64? = Options.volumeSpace
+        /// Tests do on a Mac what only an iPhone does.
+        var setBackupMark = ContentStore.backupMarkOfIPhone
 
         public init(
             now: @escaping @Sendable () -> Int64 = Options.systemNow,
@@ -319,7 +321,9 @@ public actor LogStore {
         self.directory = directory
         self.options = options
         isReadOnly = readOnly
-        blobs = ContentStore(root: directory.appending(path: "blobs"))
+        var blobs = ContentStore(root: directory.appending(path: "blobs"))
+        blobs.setBackupMark = options.setBackupMark
+        self.blobs = blobs
         queue = DispatchSerialQueue(label: "LogStore \(directory.lastPathComponent)")
         // Before it is opened: if it is replaced in between, nothing can be written.
         databaseFile = Self.databaseFile(in: directory)

@@ -133,6 +133,8 @@ extension LogStore {
         of hash: ContentHash, _ error: String, isMissing: Bool = false, isUnusable: Bool = false,
         isAttempt: Bool = true
     ) async throws {
+        // The file can be here and only unreadable.
+        if isMissing { try? blobs.markAsInBucket(hash, false) }
         try await transaction(by: .engine) {
             if isMissing { try tables.setMissingFiles(try tables.missingFiles().union([hash])) }
             try db.run(

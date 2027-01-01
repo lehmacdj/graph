@@ -29,6 +29,8 @@ extension LogStore {
         {
             throw GraphStoreError.fileSystem(path: copy.path, errno: errno)
         }
+        // The bucket doesn't have what becomes of the copy.
+        try? blobs.setBackupMark?(copy, false)
         try FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: copy.path)
         return copy
     }

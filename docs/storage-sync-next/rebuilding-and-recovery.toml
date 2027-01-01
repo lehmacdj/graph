@@ -1686,6 +1686,146 @@ ge = ["cli/src/Executable/GraphEditor/BackupSpec.hs#says what it needs if SQLite
 
 [[rule]]
 section = "backups"
+text = "has the database of a graph, and no file that the bucket has"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#upload",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#download",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#fileThatIsThereAlready",
+]
+gap = "The tests read the mark of each file. What the system leaves out of a real backup is unchecked."
+
+[[rule]]
+section = "backups"
+text = "A file that may be only on the iPhone stays in the backup."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#upload",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#uploadIsStopped",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#addedAgain",
+]
+
+[[rule]]
+section = "backups"
+text = "It is left out once its upload was answered, a request or a listing has found it in the bucket, or it came from there, and never because a change says that it should be there."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#upload",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#fileThatIsThereAlready",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#download",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#keptDownload",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#graphFromBefore",
+]
+
+[[rule]]
+section = "backups"
+text = "all files before the commit that takes the graph to another bucket, and a single one when the bucket turns out to lack it, or when the user adds its content again"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#leavesTheBucket",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#leavingFails",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#repairFindsALostFile",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#downloadFindsALostFile",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#addedAgain",
+]
+
+[[rule]]
+section = "backups"
+text = "So a crash can leave a file in the backup that could be left out, but never the other way round."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#uploadIsStopped",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#downloadIsStopped",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#leavesTheBucket",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#leavingFails",
+]
+gap = "A loss of power that takes back only the change of a mark is unchecked."
+
+[[rule]]
+section = "backups"
+text = "The files of a local graph all stay in it."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#localGraph",
+]
+
+[[rule]]
+section = "backups"
+text = "A retired device takes all files into the backup again before its database says that it is retired"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#retires",
+]
+
+[[rule]]
+section = "backups"
+text = "What is under way at that moment follows right after."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#retiredMeanwhile",
+]
+
+[[rule]]
+section = "backups"
+text = "After a rejoin, a repair that the user starts leaves them out again."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#rejoins",
+]
+
+[[rule]]
+section = "backups"
+text = "A file that the bucket has can stay in the backup until a repair finds it in its listing."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#graphFromBefore",
+]
+
+[[rule]]
+section = "backups"
+text = "So for a graph that was added before the app knew of this, every file that it had then stays in the backup until the user starts a repair."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#graphFromBefore",
+]
+
+[[rule]]
+section = "backups"
+text = "A Mac leaves nothing out, in the Mac app neither"
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#mac",
+]
+gap = "The Mac app is unchecked: the tests run as a plain program."
+
+[[rule]]
+section = "backups"
+text = "Each comes from the bucket when it is opened, or all of them if the device keeps every file."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#restoredCopy",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#restoredCopyThatKeepsAllFiles",
+]
+gap = "The restored copies are made by the tests, not by the system."
+
+[[rule]]
+section = "backups"
+text = "If they are of different moments, the graph is whole, as of the moment of the WAL, unless a checkpoint ran between the two copies."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#databaseAndWALOfDifferentMoments",
+]
+
+[[rule]]
+section = "backups"
+text = "A file that was sent between them comes from the bucket too, although the restored database doesn't know that it is there."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#databaseAndWALOfDifferentMoments",
+]
+
+[[rule]]
+section = "backups"
 text = "A backup that is opened in another place syncs like the original, and both can go on at once"
 app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#backupIsPutBack"]
 ge = "-"

@@ -115,6 +115,9 @@ extension LogStore {
                 status.retired.map { SQLValue.blob($0.by.bytes) } ?? .null,
             ])
         if status.device == own, !wasRetired, let retired = status.retired {
+            // From now on it doesn't look at the bucket, which the user may delete.
+            announceLongWrite()
+            try blobs.markNoneAsInBucket()
             let missing = try missingChangesHeld()
             let word = shellQuoted(directory.path)
             let lacking = missing == 0 ? "" : ". The bucket also lacks "
