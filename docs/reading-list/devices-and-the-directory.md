@@ -2,17 +2,15 @@
 
 [The document](../../docs/storage-sync-next/devices-and-the-directory.md) · [All documents](README.md)
 
-<details><summary>9 of 107 rules have no test</summary>
+<details><summary>7 of 107 rules have no test</summary>
 
 - If the meaning of an existing element changes, that is a new status format version under a new directory (`devices/v2/`), which version-1 readers never read. [↓](#no-test-1)
 - A changed meaning goes to `devices/v2/`. [↓](#no-test-2)
 - macOS: the hostname, not the computer name. [↓](#no-test-3)
 - If two databases share a device id, the name is that of the last one to write the status. [↓](#no-test-4)
 - iOS and iPadOS: the user-assigned device name, if Apple grants the app the entitlement `com.apple.developer.device-information.user-assigned-device-name`. [↓](#no-test-5)
-- Otherwise the user sets a name on the sync page, which defaults to the model (`UIDevice.current.model`: "iPhone" or "iPad"). [↓](#no-test-6)
-- It is kept in the app's defaults, one per device and not per graph. [↓](#no-test-7)
-- If the entitlement is granted, the field stays as an override. [↓](#no-test-8)
-- They write there only to ask for a retirement. [↓](#no-test-9)
+- If the entitlement is granted, the field stays as an override. [↓](#no-test-6)
+- They write there only to ask for a retirement. [↓](#no-test-7)
 
 </details>
 
@@ -150,7 +148,7 @@ So <b>readers take the list only as a hint about losses, never as proof that a d
 <b>It is the status object's `LastModified`.</b>
 
 - ge: **no test**
-- app: [state, in Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1595) – What the app shows, through the life of a device.
+- app: [state, in Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1594) – What the app shows, through the life of a device.
 
 <b>Later elements have to pass only the checks that every CBOR object must pass, such as the depth limit of 16, and a later version must stay within those.</b>
 
@@ -319,7 +317,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 … <b>joining and rejoining refuse with the same report</b>.
 
 - app: [refusals](../../Nodal/GraphKit/Tests/GraphSyncTests/JoiningTests.swift#L374) – Nothing is created, and nothing is written to the bucket.
-- app: [newer directory](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1327) – The new id couldn't be added to such a list.
+- app: [newer directory](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1326) – The new id couldn't be added to such a list.
 
 <b>Checks. The envelope opens as kind 6.</b> The plaintext is in the encoding of Operations (Encoding and Decoding), with …
 
@@ -378,7 +376,7 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 <b>A device writes its id into the directory when it joins, before its first status.</b>
 
 - app: [updates the status](../../Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#L573)
-- app: [begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1199) – Nothing that the engine knew of the old id is used for the new one, also while it can't look into the bucket at first.
+- app: [begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1198) – Nothing that the engine knew of the old id is used for the new one, also while it can't look into the bucket at first.
 
 <b>It adds its own id, if it is missing, before any other status write.</b>
 
@@ -444,17 +442,17 @@ A status is written only in two ways, and <b>always with a conditional write</b>
 - **Nothing checks this.**
 - Not checked: It depends on what Apple grants. No test runs with the entitlement.
 
-<a name="no-test-6"></a><b>Otherwise the user sets a name on the sync page, which defaults to the model (`UIDevice.current.model`: "iPhone" or "iPad").</b>
+<b>Otherwise the user sets a name on the sync page, which defaults to the model (`UIDevice.current.model`: "iPhone" or "iPad").</b>
 
-- **Nothing checks this.**
-- Not checked: No test opens the field for the name.
+- app: [the chosen name of this device](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L276) – A field that was emptied goes back to the name that iOS says.
+- Not checked: Neither the field nor the default is looked at.
 
-<a name="no-test-7"></a><b>It is kept in the app's defaults, one per device and not per graph.</b>
+<b>It is kept in the app's defaults, one per device and not per graph.</b>
 
-- **Nothing checks this.**
-- Not checked: No test opens the field for the name.
+- app: [the chosen name of this device](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L276)
+- Not checked: The test reads the name again, and not where it is kept.
 
-<a name="no-test-8"></a><b>If the entitlement is granted, the field stays as an override.</b>
+<a name="no-test-6"></a><b>If the entitlement is granted, the field stays as an override.</b>
 
 - **Nothing checks this.**
 - Not checked: It depends on what Apple grants. No test runs with the entitlement.
@@ -471,7 +469,7 @@ Before a program writes a name into a status, <b>it removes every U+0000</b> and
 The short id of a device is <b>the first six hex digits of its device id</b>.
 
 - ge: [tells devices apart whose names look the same](../../cli/src/DAL/Log/StoreSpec.hs#L548)
-- app: [rejoins alive](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1166) – A device that isn't retired, such as a copy that is to be told from its original.
+- app: [rejoins alive](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1165) – A device that isn't retired, such as a copy that is to be told from its original.
 
 <b>Names are shown trimmed</b>, and an empty name shows as the short id.
 
@@ -511,12 +509,12 @@ The short id of a device is <b>the first six hex digits of its device id</b>.
 
 <b>`ge` labels its own device with its name followed by `(this device)`.</b>
 
-- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3476)
+- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3822)
 - app: **no test**
 
 <b>A data version is labelled with its device's label and the time it was written</b> (see Data conflicts in use).
 
-- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3476)
+- ge: [shows and keeps a version](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3822)
 - app: **no test**
 
 <b>The `device` table. The engine keeps what the bucket says about each device, its own included, in the local `device` table, and updates it at every discovery from the statuses it reads.</b>
@@ -530,7 +528,7 @@ The short id of a device is <b>the first six hex digits of its device id</b>.
 - app: **no test**
 - Not checked: The Haskell assertion checks only names.
 
-<a name="no-test-9"></a><b>They write there only to ask for a retirement.</b>
+<a name="no-test-7"></a><b>They write there only to ask for a retirement.</b>
 
 - **Nothing checks this.**
 - Not checked: Nothing compares the table before and after what a client does.

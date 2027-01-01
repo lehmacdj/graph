@@ -193,11 +193,11 @@ A listing may take any time, for example if the device sleeps meanwhile: version
 <b>It also compares the marks of the changes that aren't sent with the index by which they are found (`change_not_sent`), and sends what a damaged index hid.</b>
 
 - app: [mended once a day](../../Nodal/GraphKit/Tests/GraphSyncTests/UnsentIndexTests.swift#L163) – The engine finds out with its next complete listing, and only then reads the whole table.
-- app: [leaves a right index alone](../../Nodal/GraphKit/Tests/GraphSyncTests/UnsentIndexTests.swift#L246) – Nothing is written then, so that nobody waits for it.
+- app: [leaves a right index alone](../../Nodal/GraphKit/Tests/GraphSyncTests/UnsentIndexTests.swift#L236) – Nothing is written then, so that nobody waits for it.
 
 <b>Until then, a client may call the graph synced although an edit isn't sent: comparing the two reads the whole table, and no edit is lost by the delay.</b>
 
-- app: [only the status counts exactly](../../Nodal/GraphKit/Tests/GraphSyncTests/UnsentIndexTests.swift#L236) – The app reads its state after each change of the database, so that doesn't read the table.
+- app: [only the status counts exactly](../../Nodal/GraphKit/Tests/GraphSyncTests/UnsentIndexTests.swift#L226) – The app reads its state after each change of the database, so that doesn't read the table.
 - app: [mended once a day](../../Nodal/GraphKit/Tests/GraphSyncTests/UnsentIndexTests.swift#L163)
 
 ### [What the bucket lacks](../../docs/storage-sync-next/discovery-and-upload.md#what-the-bucket-lacks)
@@ -309,7 +309,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 <b>when the app comes to the foreground, or the service starts;</b>
 
-- app: [looks on return](../../Nodal/NodalTests/SyncSettingsTests.swift#L136) – Only the lock is held here, since an engine could look by itself meanwhile.
+- app: [looks on return](../../Nodal/NodalTests/SyncSettingsTests.swift#L137) – Only the lock is held here, since an engine could look by itself meanwhile.
 - app: [stops and starts again](../../Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#L174) – The app goes to the background and comes back. What it sent at last is announced.
 
 <b>when somebody asks for it: `ge sync now`, "Look now", or a person who comes back to the app, but then at most every 30 seconds</b>.
@@ -491,7 +491,7 @@ Then it adds <b>a `changes missing` notice that says how many changes of which d
 
 … <b>rejoining under a new device id starts a new log</b>.
 
-- app: [begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1199) – Nothing that the engine knew of the old id is used for the new one, also while it can't look into the bucket at first.
+- app: [begins anew](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1198) – Nothing that the engine knew of the old id is used for the new one, also while it can't look into the bucket at first.
 
 <b>For each segment: first upload every blob that its changes name, that this device holds and that the bucket lacks, checking the blob's name with `HEAD`.</b>
 

@@ -39,7 +39,7 @@
 
 <b>Plain labels with the same text count as one label.</b>
 
-- ge: [takes the edges of every twin of a label away, and of one that has an id](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2450)
+- ge: [takes the edges of every twin of a label away, and of one that has an id](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2796)
 - app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L492)
 
 What makes a node a semantic label is <b>being used as a label without being a plain label or a system label</b>.
@@ -62,7 +62,7 @@ What makes a node a semantic label is <b>being used as a label without being a p
 
 <b>Writes under `@plain-labels` by path are refused</b>, as other writes into system nodes are (`plain-labels-by-path`).
 
-- ge: [refuses to change which nodes are plain labels by path](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L514)
+- ge: [refuses to change which nodes are plain labels by path](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L519)
 - app: [refuses changes of system nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L120)
 
 <b>Twins have the same data hash, and they are matched by it, without needing their content.</b>
@@ -73,22 +73,22 @@ What makes a node a semantic label is <b>being used as a label without being a p
 
 <b>A command that takes away an edge takes away every edge with the same source and sink whose label is a twin.</b>
 
-- ge: [takes the edges of every twin of a label away, and of one that has an id](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2450)
+- ge: [takes the edges of every twin of a label away, and of one that has an id](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2796)
 - app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L492)
 
 <b>A path that names one twin by its id acts only on that one.</b>
 
-- ge: [takes the edges of every twin of a label away, and of one that has an id](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2450)
+- ge: [takes the edges of every twin of a label away, and of one that has an id](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2796)
 
 <b>A writer uses the one with the smallest node id, in code point order.</b>
 
 - ge: [uses the first of the plain labels with one text](../../cli/src/DAL/Log/LabelsSpec.hs#L181)
-- ge: [labels an edge with the first of several twins, not the hierarchy's own](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2566)
+- ge: [labels an edge with the first of several twins, not the hierarchy's own](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2912)
 - app: [twins are one label](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L492)
 
 <b>They are never merged automatically.</b>
 
-- ge: [takes the edges of every twin of a label away, and of one that has an id](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2450)
+- ge: [takes the edges of every twin of a label away, and of one that has an id](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2796)
 - app: **no test**
 - Not checked: The test shows only that `rm` leaves twins apart.
 
@@ -118,12 +118,12 @@ A plain label is created only when the command is certain to write its edge, so 
 
 `rn`, `mv` and similar commands <b>never change a plain label's text</b>.
 
-- ge: [leaves the text of a label when its edges get another one](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2482)
+- ge: [leaves the text of a label when its edges get another one](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2828)
 - app: **no test**
 
 <b>It does not change its twins, which from then on are labels with another text</b>, and no longer its twins.
 
-- ge: [leaves the twins of a label whose text vi changes](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2494)
+- ge: [leaves the twins of a label whose text vi changes](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2840)
 - app: **no test**
 
 <b>Every index entry keyed by the node follows its new text.</b>
@@ -154,7 +154,7 @@ The app shows such a label in a row of its own, and <b>removing an edge there re
 
 <b>The one shown is the first known name in code point order.</b>
 
-- ge: [writes a label that a text doesn't find with its id, and takes it back](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2372)
+- ge: [writes a label that a text doesn't find with its id, and takes it back](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2718)
 - app: [names in conflict](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1014)
 - Not checked: No test has two names in an order that would tell.
 
@@ -173,7 +173,7 @@ The app shows such a label in a row of its own, and <b>removing an edge there re
 
 <b>Keys that are twins count as one key.</b>
 
-- ge: [counts the twins of a key as one, and takes an entry from all of them](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2509)
+- ge: [counts the twins of a key as one, and takes an entry from all of them](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2855)
 - app: **no test**
 
 <a name="no-test-4"></a><b>Listings of a label's uses leave it out.</b>
@@ -189,18 +189,18 @@ The app shows such a label in a row of its own, and <b>removing an edge there re
 
 `mk @labels/author/@S` indexes `S` under `author`, and <b>`rm @labels/author/@S` removes the entry, from every twin of the key</b>.
 
-- ge: [counts the twins of a key as one, and takes an entry from all of them](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2509)
+- ge: [counts the twins of a key as one, and takes an entry from all of them](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2855)
 - app: **no test**
 
 <b>A construction step out of `labels` resolves a bare text only to the plain label for that text, never to an indexed label.</b>
 
-- ge: [gives a new entry of the index a plain key, however its path gets to labels](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2393)
-- ge: [says of a path to labels and to another node which label the edge would have](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2430)
+- ge: [gives a new entry of the index a plain key, however its path gets to labels](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2739)
+- ge: [says of a path to labels and to another node which label the edge would have](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2776)
 - app: [indexed labels](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L570)
 
 Any other write under `labels` is refused with a readable error: <b>an entry whose key is not a plain label (`index-key-not-plain`), or whose sink is a plain label (`index-plain-sink`)</b>.
 
-- ge: [refuses index entries that readers would not count](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L508)
+- ge: [refuses index entries that readers would not count](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L513)
 
 If two devices index two labels under one text, <b>a construction with that text is refused as ambiguous until the user removes an entry or merges the labels</b>.
 
@@ -210,7 +210,7 @@ If two devices index two labels under one text, <b>a construction with that text
 
 <b>An entry whose key was deleted concurrently has no effect.</b>
 
-- ge: [finds no label by a key that another device deleted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3895)
+- ge: [finds no label by a key that another device deleted](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4241)
 - app: [key deleted concurrently](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L622) – The text would lead to a label whose key nobody can see any more. If the key's text was changed too, its data outlives the deletion.
 
 ## [System nodes](../../docs/storage-sync-next/labels-and-system-nodes.md#system-nodes)
@@ -238,8 +238,8 @@ These writes only make sure that something exists, so <b>they write nothing that
 
 <b>During maintenance, and when a program only looks at a graph without offering edits, such as a comparison or a dry run, opening writes nothing.</b>
 
-- ge: [says what a dry run would change, and changes nothing](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L820)
-- ge: [reads a graph that the sync service maintains, saying it may be incomplete](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1371)
+- ge: [says what a dry run would change, and changes nothing](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L824)
+- ge: [reads a graph that the sync service maintains, saying it may be incomplete](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1375)
 - app: **no test**
 - Not checked: No test of the app opens a graph without edits.
 
@@ -255,24 +255,24 @@ These writes only make sure that something exists, so <b>they write nothing that
 
 <b>No program finds a system node or a system label by its name or by a label's text</b>, except where it looks up what the user typed.
 
-- ge: [describes nodes whatever the user calls the label for that](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2580)
+- ge: [describes nodes whatever the user calls the label for that](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2926)
 - ge: [goes by the text that the user gives a system label](../../cli/src/DAL/Log/LabelsSpec.hs#L161)
 - app: [texts of the hierarchy](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L102)
 
 <b>`ge` and the app refuse to change the data of the nodes in the table above, the origin included, and of the member label's description.</b>
 
-- ge: [refuses to change the data of system nodes, the origin included](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L497)
+- ge: [refuses to change the data of system nodes, the origin included](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L502)
 - app: [refuses changes of system nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L120)
 - Not checked: The member label's description is not tried in ge. The app's test tries only the origin's data.
 
 The plain labels of the hierarchy are labels like any other in this, <b>so their texts can be edited</b>.
 
-- ge: [refuses to change the data of system nodes, the origin included](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L497)
+- ge: [refuses to change the data of system nodes, the origin included](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L502)
 - app: [texts of the hierarchy](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L102)
 
 <b>Every description stays one, and `desc` goes on working.</b>
 
-- ge: [describes nodes whatever the user calls the label for that](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2580)
+- ge: [describes nodes whatever the user calls the label for that](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2926)
 - Not checked: That the app shows a description from before stays unchecked.
 
 <b>If the user gives `description` the text `name`, a construction with `name` is refused as ambiguous until one of them is changed.</b>
@@ -320,12 +320,12 @@ Because `merged-into` is a system label, <b>an edge that a user writes with the 
 
 <b>An entry that a user adds for them by hand works like any other.</b>
 
-- ge: [matches only the member label by a step ., and keeps the white space of a tag](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3703)
+- ge: [matches only the member label by a step ., and keeps the white space of a tag](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4049)
 - app: **no test**
 
 <b>A program that doesn't know a system label, because a newer program added it, reads it like any other label that is not plain.</b>
 
-- ge: [reads the system label of a newer program like any other that isn't plain](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3906)
+- ge: [reads the system label of a newer program like any other that isn't plain](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4252)
 - app: **no test**
 
 `*` means any edge, and <b>`mk` never creates an edge for it</b>.
@@ -359,7 +359,7 @@ As in any step, <b>a bare text in a label position finds a system label only thr
 
 If a twin arises later, <b>the usual rules for twins apply, and the hierarchy's label has no precedence</b>.
 
-- ge: [labels an edge with the first of several twins, not the hierarchy's own](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2566)
+- ge: [labels an edge with the first of several twins, not the hierarchy's own](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2912)
 - app: **no test**
 
 <a name="no-test-5"></a>Searches that walk backwards from a node, such as the one that finds its tags, <b>do not go through `plain-labels`, `labels` or the other large system nodes</b>.
@@ -382,19 +382,19 @@ If a twin arises later, <b>the usual rules for twins apply, and the hierarchy's 
 
 <b>Every writer writes it, and readers of SQLite graphs count only the member label as membership</b>, so `x/.` finds every member.
 
-- ge: [writes membership as .](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3216)
-- ge: [lists a node with every name of the tags that it is a member of](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3751)
-- app: [tags and lists](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L503)
+- ge: [writes membership as .](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3562)
+- ge: [lists a node with every name of the tags that it is a member of](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4097)
+- app: [tags and lists](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L541)
 - app: [tags](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1041)
 
 <b>Tag nodes of one name are read as one tag, and a writer uses the first by node id in code point order.</b>
 
-- ge: [tags with the first of several nodes that are one tag](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2592)
+- ge: [tags with the first of several nodes that are one tag](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2938)
 - app: [removing tags](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1145)
 
 <b>`tag #t x` creates what is missing, then adds the member edge to `T`</b> as `mk` would.
 
-- ge: [tags with the first of several nodes that are one tag](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2592)
+- ge: [tags with the first of several nodes that are one tag](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2938)
 
 <b>The app trims white space from the start and end of tag names, and normalizes them to NFC.</b>
 
@@ -403,7 +403,7 @@ If a twin arises later, <b>the usual rules for twins apply, and the hierarchy's 
 
 `ge` normalizes them too, but <b>keeps white space that the user typed inside quotes</b>.
 
-- ge: [matches only the member label by a step ., and keeps the white space of a tag](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3703)
+- ge: [matches only the member label by a step ., and keeps the white space of a tag](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4049)
 
 <b>In the app, "Remove tag" in the menu of a row deletes the member edges from all tag nodes of that name.</b>
 
@@ -411,18 +411,18 @@ If a twin arises later, <b>the usual rules for twins apply, and the hierarchy's 
 
 <b>The backlinks leave out exactly the member edges that have a row under Tags.</b>
 
-- app: [each tag node has a row](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L599) – The backlinks leave out exactly the edges that have a row among the tags.
+- app: [each tag node has a row](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L705) – The backlinks leave out exactly the edges that have a row among the tags.
 
 <b>If nothing else leads to the node from the origin or a tag, as plain `gc` in `ge` counts it, the app asks first</b>, and says that the node and its data stay in the graph.
 
-- app: [removing links and tags](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L562) – The app asks only about the last way to a node, and then nothing has changed yet.
+- app: [removing links and tags](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L668) – The app asks only about the last way to a node, and then nothing has changed yet.
 - app: [removing the last link is refused](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1110)
 - app: [unreached nodes](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1074) – The graph of `spec_unreachedNodes` in `ge`, where `gc` lists 2, 3, 9 and 8.
 - app: [same edits make the same graph](../../Nodal/GraphKit/Tests/GraphLogStoreTests/CompareWithGeTests.swift#L21)
 
 <b>If the user has left the screen before the app knows, it says instead that nothing was removed.</b>
 
-- app: [a removal that the screen cannot ask about](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L455) – The write can have waited until the row is gone, which would have asked.
+- app: [a removal that the screen cannot ask about](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L493) – The write can have waited until the row is gone, which would have asked.
 - Not checked: No test sees that a row that is gone counts as one that can't ask.
 
 <b>Removing the last link from a parent also takes the node out of that parent's favorites and worse lists.</b>
@@ -434,20 +434,20 @@ If a twin arises later, <b>the usual rules for twins apply, and the hierarchy's 
 <b>The question says both numbers, and that they go on every device.</b>
 
 - app: [edges deleted with a node](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L648) – Each edge counts once, whichever places the node has in it.
-- app: [the question before deleting a label](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L937) – The screen of a label shows only the links from and to it.
+- app: [the question before deleting a label](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L1197) – The screen of a label shows only the links from and to it.
 
 <b>Its screen says that the node was deleted, whichever device deleted it, and offers no edits.</b>
 
-- app: [the screen of a deleted node says so](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L949) – It looks like an empty node otherwise.
+- app: [the screen of a deleted node says so](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L1209) – It looks like an empty node otherwise.
 - Not checked: The test sees that the screen knows of the deletion, not what it shows.
 
 <b>The member label is shown as a symbol and the word "member", not as `.`.</b>
 
-- app: [system labels have their own look](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L652)
+- app: [system labels have their own look](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L758)
 
 <b>`desc` links the current node to a new node that holds the text, with the system label `description`</b>.
 
-- ge: [describes nodes whatever the user calls the label for that](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2580)
+- ge: [describes nodes whatever the user calls the label for that](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2926)
 
 <b>It adds the member edge from the list node to the child as an explicit add.</b>
 
@@ -457,12 +457,12 @@ If a twin arises later, <b>the usual rules for twins apply, and the hierarchy's 
 <b>If there are several list nodes, it uses the first by node id in code point order. If there is none, it creates one with a random id.</b>
 
 - app: [lists](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1052)
-- app: [a list node is used again](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L683) – Taking a child out keeps the list node, which is used the next time.
+- app: [a list node is used again](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L789) – Taking a child out keeps the list node, which is used the next time.
 - app: [uses the first of several lists](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1097) – Two devices can make a list at once. If each went on with another one, the user would have two lists for good.
 
 <b>Taking a child out removes its member edges from every list node of that list.</b>
 
-- app: [a list is the union of its list nodes](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L708) – Two devices may each create a list node of the same list.
+- app: [a list is the union of its list nodes](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L814) – Two devices may each create a list node of the same list.
 - app: [lists](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L1052)
 
 ## [Typing labels](../../docs/storage-sync-next/labels-and-system-nodes.md#typing-labels)
@@ -475,7 +475,7 @@ If a twin arises later, <b>the usual rules for twins apply, and the hierarchy's 
 So <b>a label is found, used and not duplicated even when its text is long and is not on this device</b>.
 
 - ge: [doesn't read a text over 64 KiB, and finds its label](../../cli/src/DAL/Log/LabelsSpec.hs#L243)
-- ge: [finds and uses a label whose long text isn't on this device](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2629)
+- ge: [finds and uses a label whose long text isn't on this device](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2975)
 - app: [long label texts](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L307)
 
 <b>A name alone never matches, and neither does other data with the same hash.</b>
@@ -491,13 +491,13 @@ So <b>a label is found, used and not duplicated even when its text is long and i
 
 `text@N` <b>is refused unless the text is one of the texts of `N`</b>.
 
-- ge: [refuses a text with the id of a label that doesn't have it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2445)
-- ge: [finds a label by its id, and refuses another text with it](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L437)
+- ge: [refuses a text with the id of a label that doesn't have it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2791)
+- ge: [finds a label by its id, and refuses another text with it](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L442)
 
 In a query, <b>a bare text matches every label found by it, of any kind</b>.
 
-- ge: [finds both the plain label and what the index has under a text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2381)
-- ge: [finds what the index has under a text, beside the plain label](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L445)
+- ge: [finds both the plain label and what the index has under a text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2727)
+- ge: [finds what the index has under a text, beside the plain label](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L450)
 
 <b>The member label's text is `.`, so `regex:"m"` doesn't find it</b> and `regex:".*"` does.
 
@@ -506,7 +506,7 @@ In a query, <b>a bare text matches every label found by it, of any kind</b>.
 
 <b>A query step `.` matches only the member label.</b>
 
-- ge: [matches only the member label by a step ., and keeps the white space of a tag](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3703)
+- ge: [matches only the member label by a step ., and keeps the white space of a tag](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L4049)
 - Not checked: No test queries with a step `.`.
 
 <b>One label that is not plain is used, so `mk x/description` uses the system label. Several such labels are refused as ambiguous</b>, with each listed as `text@N`.
@@ -523,16 +523,16 @@ In a query, <b>a bare text matches every label found by it, of any kind</b>.
 <b>A plain label with the text `.` is written `"."`, and any other text that would not be read back is quoted.</b>
 
 - ge: [is written in a listing as typing it back needs](../../cli/src/Models/Label.hs#L323)
-- ge: [writes membership as .](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3216)
+- ge: [writes membership as .](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3562)
 
 <b>Otherwise it is written `text@L`.</b>
 
-- ge: [writes a label that a text doesn't find with its id, and takes it back](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2372)
+- ge: [writes a label that a text doesn't find with its id, and takes it back](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2718)
 - ge: [is written in a listing as typing it back needs](../../cli/src/Models/Label.hs#L323)
 
 <b>Then the plain label is written `text@P`, since the bare text would mean the indexed label in a construction.</b>
 
-- ge: [finds both the plain label and what the index has under a text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2381)
+- ge: [finds both the plain label and what the index has under a text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2727)
 - ge: [is written in a listing as typing it back needs](../../cli/src/Models/Label.hs#L323)
 
 <b>Labels are sorted by the text they are shown by, in code point order, and then by label id and target id. Labels with no text come last.</b>
@@ -540,17 +540,17 @@ In a query, <b>a bare text matches every label found by it, of any kind</b>.
 - ge: [is sorted by the text it is shown by, and last without one](../../cli/src/Models/Label.hs#L361)
 - ge: [orders labels as their texts](../../cli/src/Graph/TextLabels.hs#L152)
 - app: [listing order](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L742)
-- app: [text sorts by code points](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L975) – `String`'s `<` finds these equal.
-- app: [labels without text come last](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L995)
+- app: [text sorts by code points](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L1235) – `String`'s `<` finds these equal.
+- app: [labels without text come last](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L1255)
 - Not checked: The order by id is unchecked.
 
 <b>If a label's name is in conflict, `ge` writes the label with its id and adds one note</b> that gives the versions and how to keep one on the name node.
 
-- ge: [says how to settle a conflict between names of a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3193)
+- ge: [says how to settle a conflict between names of a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3539)
 
 When `mk` or `tag` creates a plain label, <b>it prints `created 1 plain label` instead of the lines for the membership edge and index entry</b>.
 
-- ge: [says how many plain labels a command created](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2367)
+- ge: [says how many plain labels a command created](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2713)
 
 ## [Label texts on a device](../../docs/storage-sync-next/labels-and-system-nodes.md#label-texts-on-a-device)
 
@@ -567,56 +567,57 @@ When `mk` or `tag` creates a plain label, <b>it prints `created 1 plain label` i
 
 A program that shows a label whose text is a missing blob <b>wants the blob as a client does, shows the label by its id, and goes on</b>.
 
-- ge: [says how many labels have a text that isn't on this device](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2601)
-- app: [a tag whose text is not here](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L877) – The app shows its id, and not as if that were its name (\``EdgeLabelText`\`).
+- ge: [says how many labels have a text that isn't on this device](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2947)
+- app: [a tag whose text is not here](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L1111) – The app shows its id, and not as if that were its name (\``EdgeLabelText`\`).
 - app: [downloads what the user looks at](../../Nodal/NodalTests/EmbeddedServiceTests.swift#L39) – Data that is only on another device shows when it comes, and until then why it doesn't.
+- app: [the texts of all labels that show are asked for](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L1009) – Those of edges in both directions, and those of the tags in a row, which reads no edges. What couldn't be asked for is asked for later.
 
 <b>During maintenance, the program only notes that the text is missing.</b>
 
-- ge: [says how many labels have a text that isn't on this device](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2601)
-- app: **no test**
+- ge: [says how many labels have a text that isn't on this device](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2947)
+- app: [the texts of all labels that show are asked for](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L1009)
 
 <b>Regex steps skip labels whose texts are missing or over 64 KiB, and say how many they skipped.</b>
 
-- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2914)
-- ge: [skips a label whose text is too long in a regex, and says so only there](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2702)
+- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3260)
+- ge: [skips a label whose text is too long in a regex, and says so only there](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3048)
 
 <b>If a command that changes the graph needs a single node or edge there, as `rn` does, and a step skipped a label, it refuses, since the skipped one could match too.</b>
 
-- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2778)
+- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3124)
 
 <b>The error says why, and names the ways out: the id, waiting for the texts, or `label-texts = skip` written out</b>, which takes what matches among the labels that could be tested.
 
-- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2778)
+- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3124)
 - Not checked: Of the ways out, the test looks for the id and for waiting.
 
 <b>Commands that take many go on with those that match.</b>
 
-- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2778)
+- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3124)
 
 If a text doesn't arrive within the time that a client waits for a file, or no engine runs, <b>the command fails with the error of the wanted file, before it writes anything</b>.
 
-- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2914)
-- ge: [waits for the texts of the one place that a path leads to if it says so](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2848)
+- ge: [skips labels without their texts in a regex, or waits for the texts](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3260)
+- ge: [waits for the texts of the one place that a path leads to if it says so](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3194)
 
 `ge` shows the label as `*@N`, and <b>adds one note after the command's output on stderr</b>: `the text of 2 labels is not on this device (label-text-missing)`.
 
-- ge: [says how many labels have a text that isn't on this device](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2601)
+- ge: [says how many labels have a text that isn't on this device](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2947)
 
 <b>The app shows the label's full node id</b>, all 12 characters, in secondary grey and monospaced.
 
-- app: [a tag whose text is not here](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L877)
+- app: [a tag whose text is not here](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L1111)
 - Not checked: The color, the font and the cloud symbol are not looked at.
 
 <b>Without a known hash, the label matches no typed text.</b>
 
-- ge: [finds a label whose text hasn't arrived by its id, and by no text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2872)
+- ge: [finds a label whose text hasn't arrived by its id, and by no text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3218)
 - app: **no test**
 
 <b>Constructions aren't refused for it, unless a regex step on the way to a single target skipped a label (see above). `mk` goes ahead with a note</b> when a step's source has labels whose text is unknown.
 
-- ge: [finds a label whose text hasn't arrived by its id, and by no text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2872)
-- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2778)
+- ge: [finds a label whose text hasn't arrived by its id, and by no text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3218)
+- ge: [refuses to change the one place that a path leads to if a regex skipped a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3124)
 - app: **no test**
 
 <b>A merge of a plain label with a label whose kind is not known yet is refused until its operations arrive.</b>
@@ -626,24 +627,24 @@ If a text doesn't arrive within the time that a client waits for a file, or no e
 
 A text whose file is damaged or can't be read <b>counts as one that is missing, so it never stops a command that doesn't ask for the text itself. The label is shown by its id, typed text still finds it by its hash, and a regex step skips it.</b>
 
-- ge: [goes on without a label text that it can't read, and says why](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2643)
-- ge: [finds a label by its text and id also without the file of the text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2732)
+- ge: [goes on without a label text that it can't read, and says why](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2989)
+- ge: [finds a label by its text and id also without the file of the text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3078)
 - app: [unreadable label texts](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L321) – It counts as missing, whether the file holds something else or can't be opened.
 
 <b>The note says why, with the path and the system's reason for a file that can't be read.</b>
 
-- ge: [goes on without a label text that it can't read, and says why](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2643)
+- ge: [goes on without a label text that it can't read, and says why](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2989)
 
 <b>A damaged file is fetched again like a missing one (see Blobs).</b>
 
-- ge: [has the sync service bring a missing or damaged label text, not one it can't read](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2665)
+- ge: [has the sync service bring a missing or damaged label text, not one it can't read](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3011)
 - app: [unreadable label texts](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L321)
 - app: [damage makes no text too long](../../Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#L345) – A damaged file can have any length. The label's text isn't too long because of that, so it is fetched again. Only an intact file shows that the version understates its length.
 - Not checked: In the app, the test sees only that it asks for the file.
 
 <b>One that can't be read isn't, since it is there.</b>
 
-- ge: [has the sync service bring a missing or damaged label text, not one it can't read](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2665)
+- ge: [has the sync service bring a missing or damaged label text, not one it can't read](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3011)
 - app: **no test**
 - Not checked: The app asks for the file, and shows the cloud symbol.
 
@@ -656,7 +657,7 @@ A text whose file is damaged or can't be read <b>counts as one that is missing, 
 
 <b>Only `label-texts = wait` fails, and reading the label's data, as with `cat` or `vi`.</b>
 
-- ge: [goes on without a label text that it can't read, and says why](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2643)
+- ge: [goes on without a label text that it can't read, and says why](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2989)
 - Not checked: Not tried with `vi`.
 
 <b>Data that is not valid UTF-8, or not in NFC, counts as no text.</b>
@@ -671,12 +672,12 @@ A text whose file is damaged or can't be read <b>counts as one that is missing, 
 
 <b>`vi` drops the final newline that an editor such as vim adds, but only for data of the type `text/noeol`</b>, which labels have (see Imports, types and migration: Text without a final newline).
 
-- ge: [stores what vi's editor saved, but for the newline after a label's text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1534)
+- ge: [stores what vi's editor saved, but for the newline after a label's text](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1692)
 - ge: [drops the newline that an editor adds to text/noeol](../../cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#L641)
 
 <b>When `vi` or `text` stores such data as the text of a label, or a text with U+0000, `ge` warns that no typed text finds the label by it (`label-not-text`).</b>
 
-- ge: [says that data which vi or text stored is no text for a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1555)
+- ge: [says that data which vi or text stored is no text for a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1718)
 
 <b>For characters that both know, they must agree</b>, which the shared vectors check.
 
@@ -691,7 +692,7 @@ A text whose file is damaged or can't be read <b>counts as one that is missing, 
 
 <b>`rmnf` lists them: `un-indexed @S from author`. They are not moved to a twin.</b>
 
-- ge: [says which entries of the index went with a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3357)
+- ge: [says which entries of the index went with a label](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3703)
 - Not checked: No test has a twin of the deleted label.
 
 <b>The edge survives, and so does the label node, but without its membership edge and its text.</b>

@@ -71,38 +71,38 @@
 
 <b>One command is one change</b>, and so is one user action in the app.
 
-- ge: [runs tag, mg and a command with a URL in two paths, each as one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2127)
+- ge: [runs tag, mg and a command with a URL in two paths, each as one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2473)
 - Not checked: Only selected commands are counted.
 
 … <b>one user action in the app</b>.
 
-- app: [an action is one change](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L539) – Whatever ends the app, and on every other device, an action is there whole or not at all.
+- app: [an action is one change](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L645) – Whatever ends the app, and on every other device, an action is there whole or not at all.
 
 <b>Each command of a `;` sequence is its own change.</b>
 
-- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2061)
+- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2407)
 
 `at p cmd` runs `cmd` at each target of `p`, <b>as a change of its own for each target</b>.
 
-- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2061)
+- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2407)
 
 <b>A URL import belongs to the change of the command that names the URL.</b>
 
-- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1932)
+- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2278)
 
 <b>Inside `at`, each target's import belongs to that target's change.</b>
 
-- ge: [imports the URL of sd and swd in their one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2142)
+- ge: [imports the URL of sd and swd in their one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2488)
 - Not checked: Only one target at a time is checked.
 
 <b>A URL in the path of `at` itself is imported in a change of its own, before the targets are run.</b>
 
-- ge: [stores what at imports from a URL before the transaction that imports it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1313)
+- ge: [stores what at imports from a URL before the transaction that imports it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1317)
 - Not checked: That it is a change of its own is unchecked.
 
 So <b>a failed command leaves nothing in the log</b>.
 
-- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1932)
+- ge: [imports a URL in the operation of the command that has it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2278)
 
 ## [Encoding](../../docs/storage-sync-next/operations.md#encoding)
 
@@ -375,12 +375,12 @@ By convention, <b>programs choose a text of at most 64 bytes</b>.
 
 Zone is what the device's <b>local time was ahead of UTC at the moment when it wrote the change, in whole minutes</b>.
 
-- ge: [writes its version and the time zone into every change](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L183)
+- ge: [writes its version and the time zone into every change](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L187)
 - app: [zone of a change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1070)
 
 <b>Any seconds are dropped</b>, and for a negative offset a writer may round either way, since readers take the number as it is.
 
-- ge: [writes its version and the time zone into every change](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L183)
+- ge: [writes its version and the time zone into every change](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L187)
 - app: [zone of a change](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1070)
 
 It must be <b>above −1,440 and below 1,440</b>, or the change is invalid.
@@ -524,11 +524,11 @@ The import flag says that <b>the change's clock counts for no node's times</b>.
 
 <b>`mg` does not.</b>
 
-- ge: [flags no change of a command as an import of node files, such as one of mg or :import](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2014)
+- ge: [flags no change of a command as an import of node files, such as one of mg or :import](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2360)
 
 <b>The import of an ordinary folder doesn't either.</b>
 
-- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1053)
+- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1057)
 - Not checked: The modification time indirectly checks that the folder import uses the change clock.
 
 <b>The change's timestamp still orders it.</b>
@@ -682,7 +682,7 @@ The field is <b>key 5, and its value is `[wall (int), counter (uint, below 2^32)
 
 <b>The writers of this field are the two imports</b> (see Imports, types and migration) and `mg` (see Commands that rearrange facts).
 
-- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1053)
+- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1057)
 - Not checked: Only folder import is checked, on systems with a creation date.
 
 <b>The writers of this field are the two imports (see Imports, types and migration) and `mg`</b> …
@@ -691,7 +691,7 @@ The field is <b>key 5, and its value is `[wall (int), counter (uint, below 2^32)
 
 <b>Key 6 is the modification date that an imported file or folder had</b>, as a wall time.
 
-- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1053)
+- ge: [gives what :import creates the dates of the files, and finds it by any twin](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1057)
 - shared case: [add node file modified](../../docs/storage-sync-vectors/operations.json#L264) – An imported file with its creation and modification dates.
 - Not checked: Only the presence of a folder date is checked.
 
@@ -771,12 +771,12 @@ A writer that writes such a set-data <b>uploads the blob first, whatever its siz
 <b>Writers include key 4 for content of at most 1 KiB</b> (1,024 bytes).
 
 - ge: [read, in formalization/import/result.py](../../formalization/import/result.py#L34)
-- ge: [keeps content over 1 KiB as a blob, named by SHA-256](../../cli/src/DAL/Log/Blobs.hs#L473)
+- ge: [keeps content over 1 KiB as a blob, named by SHA-256](../../cli/src/DAL/Log/Blobs.hs#L515)
 - app: [blobs](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L770)
 
 It also holds for <b>copies by hash: `mg`, `sd p`, `swd p` and `split` take the content from the source's `data.inline` column</b>, so they still read no blob.
 
-- ge: [copies and swaps data without reading blobs](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L305)
+- ge: [copies and swaps data without reading blobs](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L310)
 - Not checked: `split` is unchecked.
 
 <b>A writer refers to a hash only when it holds the blob, or when the hash is current.</b>

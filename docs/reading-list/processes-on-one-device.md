@@ -61,7 +61,7 @@
 
 <b>Clients can read the engine's progress as state: `not_sent` marks, blob files, and errors on wants.</b>
 
-- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3071)
+- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3417)
 - ge: [fails with what the engine recorded, and asks again](../../cli/src/DAL/Log/Wants.hs#L223) – (needs change notifications)
 - app: [retires with a change](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2468) – The change is written before the engine can send it.
 
@@ -89,7 +89,7 @@
 
 <b>An engine posts `io.github.lehmacdj.graph.engine-started` when it begins, so that a program which shows that syncing isn't running looks again.</b>
 
-- app: [notices that the engine starts](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L102) – An engine that starts writes nothing if it gets no further than the one before.
+- app: [notices that the engine starts](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L135) – An engine that starts writes nothing if it gets no further than the one before.
 - Not checked: The test checks detection, not the Darwin notification name.
 
 <a name="no-test-3"></a><b>It posts the same one when the disk becomes full or has room again, which the database can't always tell.</b>
@@ -125,12 +125,12 @@
 
 - ge: [takes the disk for full at the shared number](../../cli/src/DAL/Log/SyncWarningsSpec.hs#L60)
 - ge: [warns as in the shared case: …](../../cli/src/DAL/Log/SyncWarningsSpec.hs#L63)
-- app: [says that the disk is full](../../Nodal/GraphKit/Tests/GraphSyncTests/FullDiskTests.swift#L80)
+- app: [says that the disk is full](../../Nodal/GraphKit/Tests/GraphSyncTests/FullDiskTests.swift#L82)
 - app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L54)
 
 <b>APFS refuses to write while it still shows about 34 MB as free, so 0 would never be seen.</b>
 
-- app: [says that the disk is full](../../Nodal/GraphKit/Tests/GraphSyncTests/FullDiskTests.swift#L80)
+- app: [says that the disk is full](../../Nodal/GraphKit/Tests/GraphSyncTests/FullDiskTests.swift#L82)
 - Not checked: The disk of the test is small, and shows less then. 34 MB was measured on volumes of 2 to 400 GB.
 
 <b>How long ago the engine last wrote is no sign of it, since a Mac that slept and a slow download look the same.</b>
@@ -139,7 +139,7 @@
 
 <b>Once there is room, the next cycle of the engine tries at once what failed meanwhile, whose pause can have grown to an hour.</b>
 
-- app: [says that the disk is full](../../Nodal/GraphKit/Tests/GraphSyncTests/FullDiskTests.swift#L80)
+- app: [says that the disk is full](../../Nodal/GraphKit/Tests/GraphSyncTests/FullDiskTests.swift#L82)
 
 <b>For that, the engine counts its own temporary files as free.</b>
 
@@ -216,7 +216,7 @@
 
 <b>On a synced graph, `ge` then warns that its changes aren't being uploaded, and says how many changes aren't sent.</b>
 
-- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3071)
+- ge: [warns of what the sync service recorded, on a synced graph](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3417)
 
 <b>As soon as it has the lock, it releases it.</b>
 
@@ -249,16 +249,16 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>It sets the credentials and the service's configuration, and reports if the service isn't running.</b>
 
-- app: [notices that the engine stops](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L80) – An engine that stops writes nothing.
+- app: [notices that the engine stops](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L92) – An engine that stops writes nothing.
 - Not checked: Only the stopped service indication is checked.
 
 <b>It makes the graph's key when it enables sync</b>, and may show a key after the device owner authenticates
 
-- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L199)
+- app: [enables sync](../../Nodal/NodalTests/SyncSettingsTests.swift#L265)
 
 … <b>may show a key after the device owner authenticates</b>
 
-- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L755)
+- app: [shows the key code only to the owner](../../Nodal/NodalTests/SyncSettingsTests.swift#L869)
 
 <a name="no-test-7"></a>client only; <b>never reads credentials or graph keys</b>.
 
@@ -267,7 +267,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>`ge sync` runs `graph-syncd`</b>
 
-- ge: [runs the program that GRAPH\_SYNCD names, or else the link's](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L273)
+- ge: [runs the program that GRAPH\_SYNCD names, or else the link's](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L277)
 
 ## [What the engine reconciles](../../docs/storage-sync-next/processes-on-one-device.md#what-the-engine-reconciles)
 
@@ -300,7 +300,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>Unfinished work goes on: maintenance, the repair, and requests to retire a device or to rejoin.</b>
 
-- app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1724) – The machine loses its power after a request, a transaction or in between, and all that it has is what was on its disk then. The user finds out what became of the request, and asks again if need be.
+- app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#L1723) – The machine loses its power after a request, a transaction or in between, and all that it has is what was on its disk then. The user finds out what became of the request, and asks again if need be.
 - app: [stops anywhere](../../Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#L1078) – Stops after every single request and transaction of a repair. Then the engine goes on by itself, or the user asks again. With a move, a device that is in the new bucket already hears of no loss that isn't one.
 - Not checked: Resumption of maintenance is unchecked here.
 
@@ -344,7 +344,7 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>The app registers the agent with `SMAppService.agent(plistName:)` when the user turns the sync service on, enables sync or joins a graph, and not before.</b>
 
-- app: [turns on the service too](../../Nodal/NodalTests/SyncSettingsTests.swift#L230) – Only when the graph begins to sync, and only if it does.
+- app: [turns on the service too](../../Nodal/NodalTests/SyncSettingsTests.swift#L296) – Only when the graph begins to sync, and only if it does.
 - Not checked: Only the enable-sync callback is checked.
 
 <a name="no-test-12"></a><b>The iOS build doesn't include the agent.</b>
@@ -365,8 +365,8 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>`ge sync` runs that executable, so `ge` can sync only while the app's service is installed</b>.
 
-- ge: [runs the program that GRAPH\_SYNCD names, or else the link's](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L273)
-- ge: [says where it looked](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L282)
+- ge: [runs the program that GRAPH\_SYNCD names, or else the link's](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L277)
+- ge: [says where it looked](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L286)
 - Not checked: The tests also allow GRAPH\_SYNCD to select a program without the installed link.
 
 <a name="no-test-13"></a><b>The user picks a graph's directory in the Mac app once, and the app keeps a bookmark.</b>
@@ -388,12 +388,12 @@ engine; waits for the lock; <b>reads the credentials and the graph keys</b>, and
 
 <b>For Documents and Desktop, the warning also says that macOS may sync these folders with iCloud, which can damage the database.</b>
 
-- ge: [warns of a new SQLite graph where macOS may sync it or keep the service out](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L429) – (ge warns only where these folders are protected)
+- ge: [warns of a new SQLite graph where macOS may sync it or keep the service out](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L433) – (ge warns only where these folders are protected)
 - app: [warns of protected folders](../../Nodal/GraphKit/Tests/GraphStoreTests/GraphPlacesTests.swift#L85)
 
 <b>`ge --new --sqlite`, the import and `ge backup` give the same warning.</b>
 
-- ge: [warns of a new SQLite graph where macOS may sync it or keep the service out](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L429)
+- ge: [warns of a new SQLite graph where macOS may sync it or keep the service out](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L433)
 
 <b>Configuration changes. The service keeps running even if no graphs are configured.</b>
 

@@ -2,7 +2,7 @@
 
 [The document](../../docs/storage-sync-next/commands-and-configuration.md) · [All documents](README.md)
 
-<details><summary>14 of 104 rules have no test</summary>
+<details><summary>14 of 105 rules have no test</summary>
 
 - It checks a copy of the database, made in one short read, since a check in place would keep one long read open while other programs write. [↓](#no-test-1)
 - A node without a known time shows none. [↓](#no-test-2)
@@ -59,43 +59,43 @@ It can't notice <b>a mistake in `ge`'s own merge rules, a last change that vanis
 
 Each command is one transaction and one change, <b>in local and synced graphs alike. Each command in a `;` sequence is one, and so is each target of `at p cmd`</b> (see Operations).
 
-- ge: [runs tag, mg and a command with a URL in two paths, each as one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2127)
-- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2061)
-- ge: [is one operation, or none when it fails or only reads](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L280)
+- ge: [runs tag, mg and a command with a URL in two paths, each as one operation](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2473)
+- ge: [makes a change of each command of a line and each target of at, up to one that fails](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2407)
+- ge: [is one operation, or none when it fails or only reads](../../cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#L285)
 - Not checked: Only checked on a local graph.
 
 So <b>questions, downloads, and reading, hashing and storing files come before it, and the output comes after it</b>.
 
-- ge: [fetches a URL before the transaction that imports it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L987)
-- ge: [stores what at imports from a URL before the transaction that imports it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1313)
-- ge: [leaves the blobs that an :import refused in its transaction stored](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1290)
-- ge: [asks about a dualized graph before a URL's transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L893)
-- ge: [prints what a command prints after its transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L856)
+- ge: [fetches a URL before the transaction that imports it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L991)
+- ge: [stores what at imports from a URL before the transaction that imports it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1317)
+- ge: [leaves the blobs that an :import refused in its transaction stored](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1294)
+- ge: [asks about a dualized graph before a URL's transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L897)
+- ge: [prints what a command prints after its transaction, holding up no writer](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L860)
 
 If a command runs again because a blob was missing, <b>only the output of the last run is printed</b>.
 
-- ge: [warns of a path once when the transaction of a command with URLs runs again](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1343)
+- ge: [warns of a path once when the transaction of a command with URLs runs again](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1347)
 - Not checked: The test looks at a warning, and not at the standard output. No blob has to be downloaded there.
 
 A command that may write checks that it may <b>before it reads files, asks a question, fetches a URL or starts an editor</b>.
 
-- ge: [refuses :import while the graph can't be written, before it reads a file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1180)
-- ge: [refuses ls and cd of a path with a URL while the graph is maintained, before it fetches](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1328)
+- ge: [refuses :import while the graph can't be written, before it reads a file](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1184)
+- ge: [refuses ls and cd of a path with a URL while the graph is maintained, before it fetches](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1332)
 - Not checked: Questions and the editor are not tried.
 
 A graph that is being removed (`removing`) is the exception: <b>nothing opens it any more but `ge backup`, and `fsck` as the only command</b>.
 
 - ge: [doesn't open a graph that is being removed](../../cli/src/DAL/Log/StoreSpec.hs#L671)
-- ge: [refuses a graph that a newer program removes from this device, also to read it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1452)
+- ge: [refuses a graph that a newer program removes from this device, also to read it](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1456)
 - ge: [copies a graph that the app removes, without the mark that says so](../../cli/src/Executable/GraphEditor/BackupSpec.hs#L390)
 - ge: [a graph in maintenance: , in cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs](../../cli/src/Executable/GraphEditor/FsckSQLiteSpec.hs#L865)
 - app: [refuses a graph that is being removed](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L421) – Nor can it be read.
-- app: [opens no graph that is being removed](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L925) – The store was open already when the removal began. Other maintenance only keeps from writing.
+- app: [opens no graph that is being removed](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L1185) – The store was open already when the removal began. Other maintenance only keeps from writing.
 - app: [runs no engine on a graph that is removed](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L2490) – The app marks it while it has the lock, for which the service waits.
 
 <b>A dry run keeps its request to download a blob</b> that the command needs, since that isn't an edit.
 
-- ge: [keeps the request for a file that a dry run lacks](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3156)
+- ge: [keeps the request for a file that a dry run lacks](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3502)
 
 <b>Their cases, order and words are in `shared/sync-problems.json`</b>, which the tests of both programs read.
 
@@ -109,19 +109,20 @@ A graph that is being removed (`removing`) is the exception: <b>nothing opens it
 
 To say why nothing syncs, <b>`ge` reads the service's configuration file, only when no engine runs, and never writes it</b>.
 
-- ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2958)
+- ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3304)
 - Not checked: That it doesn't read the file while an engine runs isn't checked.
 
 ## [What `ge` and the app show](../../docs/storage-sync-next/commands-and-configuration.md#what-ge-and-the-app-show)
 
 <b>Lists show a node's modification time.</b>
 
-- ge: [lists when nodes were last changed, and with --created when they were created](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1093)
+- ge: [lists when nodes were last changed, and with --created when they were created](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1097)
+- app: [times follow the nodes](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L577) – Each link shows the time of its node, also while its row stays.
 - other check: [check reading, in formalization/import/check.py](../../formalization/import/check.py#L355) – What ge lists at every node, in both graphs. A node has the tags that it had, and maybe more, and stays in the lists that it was in.
 
 They are `--created` and `--modified`, and each names a column: <b>`ls --created` shows only the creation time, `ls --created --modified` shows both, the creation time first, and `ls --modified` is the default.</b>
 
-- ge: [lists when nodes were last changed, and with --created when they were created](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1093)
+- ge: [lists when nodes were last changed, and with --created when they were created](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1097)
 
 <a name="no-test-2"></a><b>A node without a known time shows none.</b>
 
@@ -326,7 +327,7 @@ A SAS is part of a request's URL, so <b>no error, log or status ever shows the q
 
 <b>Two paths name the same graph if they lead to the same directory, and one directory has only one entry</b>;
 
-- ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2958)
+- ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3304)
 - app: [several names](../../Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#L692) – A symbolic link, and other capitals on a volume that ignores them.
 - app: [symbolic links](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L1710) – The same graph through a symbolic link has the same entry.
 
@@ -357,7 +358,7 @@ A SAS is part of a request's URL, so <b>no error, log or status ever shows the q
 
 An entry that can't be read <b>doesn't affect the others</b>.
 
-- ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2958)
+- ge: [says why the sync service doesn't sync a graph, by its configuration](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L3304)
 - app: [unreadable entries](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L424) – One that can't be read doesn't affect the others, and stays as it is.
 - app: [entry that cant be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L542) – The other graphs go on, and `add` replaces it.
 
@@ -376,6 +377,7 @@ An entry that can't be read <b>doesn't affect the others</b>.
 
 - app: [unreadable entries](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#L424)
 - app: [replaces an entry that cant be read](../../Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#L619)
+- app: [says what an unreadable entry had](../../Nodal/NodalTests/GraphJoiningTests.swift#L232) – The directory was configured before, in a way that this version can't read, and paused.
 
 <b>Fields that a program doesn't know stay, in an entry and outside of them</b>, so an older program doesn't undo what a newer one wrote.
 
@@ -411,20 +413,21 @@ A program that changes the file <b>holds a lock on it from reading to saving, so
 
 Before "Enable sync" or joining a graph <b>turns the sync service on, the app says so</b>.
 
-- app: [turns on the service too](../../Nodal/NodalTests/SyncSettingsTests.swift#L230) – Only when the graph begins to sync, and only if it does.
+- app: [turns on the service too](../../Nodal/NodalTests/SyncSettingsTests.swift#L296) – Only when the graph begins to sync, and only if it does.
 - app: [joins by the key code](../../Nodal/NodalTests/GraphJoiningTests.swift#L55)
 - Not checked: What the app says before is not looked at.
 
 <b>"Rejoin as a new device" is offered on a retired device too.</b>
 
-- app: [offers to rejoin where an error names it](../../Nodal/NodalTests/SyncSettingsTests.swift#L219)
-- Not checked: The retired device is not tried.
+- app: [offers to rejoin where an error names it](../../Nodal/NodalTests/SyncSettingsTests.swift#L285)
+- app: [does not retire while the bucket lacks changes](../../Nodal/NodalTests/SyncSettingsTests.swift#L389) – Repairing the bucket comes first, and the page says so with its own names.
 
 Rebuilding, merging and repairing <b>each ask for confirmation and say what they do</b>.
 
-- app: [explains first](../../Nodal/NodalTests/SyncSettingsTests.swift#L273)
-- app: [merges and opens again](../../Nodal/NodalTests/SyncSettingsTests.swift#L388)
-- Not checked: Only the repair and the merge are tried.
+- app: [explains first](../../Nodal/NodalTests/SyncSettingsTests.swift#L339)
+- app: [merges and opens again](../../Nodal/NodalTests/SyncSettingsTests.swift#L463)
+- app: [rebuilds a graph that damage keeps from opening](../../Nodal/NodalTests/SyncSettingsTests.swift#L676)
+- Not checked: What the explanations say isn't checked.
 
 On a device that has the credentials of a bucket, <b>the app offers that bucket and the graphs in it, so that nothing has to be typed</b>.
 
@@ -436,10 +439,15 @@ On a device that has the credentials of a bucket, <b>the app offers that bucket 
 - app: [stores only accepted credentials](../../Nodal/NodalTests/GraphJoiningTests.swift#L181)
 - app: [keeps stored credentials until the bucket accepts others](../../Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#L82) – A mistyped secret, and a cancellation while the bucket is asked and when it has just answered.
 
+<b>The graph's id can also be entered.</b>
+
+- app: [takes a copied graph ID](../../Nodal/NodalTests/SyncSettingsTests.swift#L1168)
+- Not checked: The test has no field.
+
 <b>A merge asks for the key code of the other graph in the same way.</b>
 
-- app: [merges by the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L418) – iCloud Keychain hasn't brought the key of the graph to merge into.
-- app: [secrets are entered in secure fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L921) – Each field that takes a secret is the system's for passwords, and is empty after the app was in the background.
+- app: [merges by the key code](../../Nodal/NodalTests/SyncSettingsTests.swift#L493) – iCloud Keychain hasn't brought the key of the graph to merge into.
+- app: [secrets are entered in secure fields](../../Nodal/NodalTests/SyncSettingsTests.swift#L1035) – Each field that takes a secret is the system's for passwords, and is empty after the app was in the background.
 
 <a name="no-test-4"></a><b>A graph of node files has no such action</b>, since its folder may be in iCloud Drive, where deleting it deletes it on every device.
 
@@ -498,7 +506,7 @@ On a device that has the credentials of a bucket, <b>the app offers that bucket 
 
 <b>Each state has a symbol of its own, since color alone doesn't reach everyone</b>.
 
-- app: [has a symbol for each state](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L130)
+- app: [has a symbol for each state](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L163)
 
 Red <b>is for what someone has to do something about, and grey for what passes by itself or was chosen</b>, such as a lost connection, a pause or a running repair.
 
@@ -512,8 +520,10 @@ If there are several problems, <b>a red one comes first</b>.
 If no engine runs for more than a few seconds, <b>or syncing isn't set up here, it is red</b>, since the edits then reach no other device.
 
 - app: [shared cases](../../Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#L54)
-- app: [notices that the engine stops](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L80) – An engine that stops writes nothing.
-- Not checked: The colour itself and the few seconds are not checked.
+- app: [notices that the engine stops](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L92) – An engine that stops writes nothing.
+- app: [an engine that is starting is not missing](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L107) – As when the app was just opened.
+- app: [an app in the background misses no engine](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L119) – iOS lets no engine run then. The app would come back with a warning that is over at once.
+- Not checked: The colour itself isn't checked, nor how long the few seconds are.
 
 After a day of failures <b>it is red for whatever reason, since a mistyped address looks like a lost connection too</b>.
 
@@ -541,7 +551,7 @@ Files that alone get no answer, <b>while discovery works, stay grey</b>.
 
 <b>The line and the symbol follow the same state, so the symbol never shows a graph as up to date when the line doesn't.</b>
 
-- app: [has a symbol for each state](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L130)
+- app: [has a symbol for each state](../../Nodal/NodalTests/GraphSyncStatusTests.swift#L163)
 
 "Up to date, 1 minute ago" speaks of what this device knows: <b>nothing waits to be sent, and the time is that of the last complete look</b>.
 

@@ -2,15 +2,13 @@
 
 [The document](../../docs/storage-sync-next/writing-and-applying-changes.md) · [All documents](README.md)
 
-<details><summary>7 of 109 rules have no test</summary>
+<details><summary>5 of 109 rules have no test</summary>
 
 - It encodes and hashes each action as it makes it, and buffers the encoded actions in rows of the transaction, each at most the item cap. [↓](#no-test-1)
 - Only the engine applies received changes and retries those that wait. Clients never do. [↓](#no-test-2)
 - The engine posts the change notification after it commits. [↓](#no-test-3)
 - A change that doesn't fit in a background session is applied when the app is in the foreground. [↓](#no-test-4)
-- The app adds that it has to stay open, since the latest edits may otherwise be lost: nothing keeps an edit on disk that isn't written yet. [↓](#no-test-5)
-- On iOS, the app asks for time in the background until it is. [↓](#no-test-6)
-- In the app, an edit that waits can't be cancelled. [↓](#no-test-7)
+- In the app, an edit that waits can't be cancelled. [↓](#no-test-5)
 
 </details>
 
@@ -488,7 +486,7 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 <b>An edit says after 5 seconds that it waits, and fails after about 30 seconds with a readable error.</b>
 
 - ge: [waits for a large change of another program, and for no other](../../cli/src/DAL/Log/StoreSpec.hs#L299)
-- ge: [reads while another program writes, and says to try again a write that waited](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1463)
+- ge: [reads while another program writes, and says to try again a write that waited](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1467)
 - app: [waiting for a long write](../../Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#L1490)
 - Not checked: The waits are counted at 10 ms each; no clock is read.
 
@@ -510,34 +508,34 @@ While others may write, <b>one of its transactions has at most 100 changes or 12
 
 <b>The message says that a lot is being written to the graph and that this can take minutes.</b>
 
-- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1756)
+- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2087)
 - app: **no test**
 - Not checked: Only the start of the message is checked in ge, and nothing in the app.
 
-<a name="no-test-5"></a><b>The app adds that it has to stay open, since the latest edits may otherwise be lost: nothing keeps an edit on disk that isn't written yet.</b>
+<b>The app adds that it has to stay open, since the latest edits may otherwise be lost: nothing keeps an edit on disk that isn't written yet.</b>
 
-- **Nothing checks this.**
-- Not checked: No test reads this text.
+- app: [notices](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L398)
+- Not checked: The test sees how long the message shows, not what it says.
 
-<a name="no-test-6"></a><b>On iOS, the app asks for time in the background until it is.</b>
+<b>On iOS, the app asks for time in the background until it is.</b>
 
-- **Nothing checks this.**
-- Not checked: It needs the background of iOS, which no test has.
+- app: [time in the background](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L460) – Without that time, iOS could end the app before the edit is written.
+- Not checked: The test has its own calls in place of those of iOS, whose background no test has.
 
 Failed edits in the app <b>are told over any screen until the user dismisses them, also after the app was started again.</b>
 
-- app: [failures of edits](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L424) – Whoever made an edit may be on another screen when it fails, or iOS may have ended the app.
+- app: [failures of edits](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L429) – Whoever made an edit may be on another screen when it fails, or iOS may have ended the app.
 
 <b>An edit that was going on when the app ended is told then too, as one to check, since it may have been written.</b>
 
-- app: [failures of edits](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L424)
+- app: [failures of edits](../../Nodal/NodalTests/LogGraphRepositoryTests.swift#L429)
 
 <b>In `ge`, the user can interrupt it.</b>
 
 - ge: [says that it waits, so that the engine lets it write first](../../cli/src/DAL/Log/StoreSpec.hs#L336)
-- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L1756)
+- ge: [lets the user interrupt vi's wait for …, and keeps the edit](../../cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#L2087)
 
-<a name="no-test-7"></a><b>In the app, an edit that waits can't be cancelled.</b>
+<a name="no-test-5"></a><b>In the app, an edit that waits can't be cancelled.</b>
 
 - **Nothing checks this.**
 - Not checked: The app has no button for it.
