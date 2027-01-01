@@ -37,8 +37,9 @@ app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#retiresWith
 [[rule]]
 section = "the-database-is-the-channel"
 text = "A client changes the state, commits it and posts the notification."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#tellsWhoWaits"]
 ge = ["cli/src/DAL/Log/StoreSpec.hs#posts the notification also when it is interrupted as it commits"]
-gap = "The notification is observed after an interrupted commit without isolating its order."
+gap = "That it commits first is unchecked."
 
 [[rule]]
 section = "the-database-is-the-channel"
@@ -49,13 +50,19 @@ app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#retiresThis
 [[rule]]
 section = "the-database-is-the-channel"
 text = "**Notifications.** The Darwin notification `io.github.lehmacdj.graph.changed` means only \"the database changed, look again\" and has no data."
-gap = "The API has no place for data. No test compares the name in both programs."
+ge = ["cli/src/DAL/Log/StoreSpec.hs#posts the notification of the specification"]
+app = ["Nodal/GraphKit/Tests/GraphStoreTests/DarwinNotificationTests.swift#hasTheNameOfTheSpecification"]
+gap = "Only the name. The API has no place for data."
 
 [[rule]]
 section = "the-database-is-the-channel"
 text = "A process posts it after it commits something that another process may care about."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#tellsWhoWaits",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#announcesAChangeThatTurnsOutInvalid",
+]
 ge = ["cli/src/DAL/Log/StoreSpec.hs#posts the notification also when it is interrupted as it commits"]
-gap = "Only change writes interrupted at commit are checked here."
+gap = "Changes, requests and their ends are checked, not every commit."
 
 [[rule]]
 section = "the-database-is-the-channel"
@@ -134,7 +141,8 @@ ge = "-"
 [[rule]]
 section = "the-database-is-the-channel"
 text = "A client that waits registers for the notification and then checks the state once, so it can't miss a notification in between."
-gap = "Not tested: a mistake shows only if the engine answers between the two steps."
+ge = ["cli/src/DAL/Log/Wants.hs#hears of a blob that is stored right after it looked"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#hearsOfAnAnswerRightAfterItsLook"]
 
 [[rule]]
 section = "the-database-is-the-channel"
@@ -154,9 +162,11 @@ ge = "-"
 [[rule]]
 section = "one-engine-per-database"
 text = "The process with an exclusive `flock` on `<graph>/sync.lock` is the engine."
-app = ["Nodal/GraphKit/Tests/GraphStoreTests/EngineLockTests.swift#lockProbesDoNotSeeEachOther"]
+app = [
+  "Nodal/GraphKit/Tests/GraphStoreTests/EngineLockTests.swift#lockProbesDoNotSeeEachOther",
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#usedWithGe",
+]
 ge = "-"
-gap = "The test probes mutual exclusion, not the lock path."
 
 [[rule]]
 section = "one-engine-per-database"
@@ -179,10 +189,13 @@ ge = "-"
 [[rule]]
 section = "one-engine-per-database"
 text = "So once it has the lock, it reads the configuration entry again, and lets go if that has changed in any way, a pause included."
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#pausedWhileTheServiceWaits"]
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#pausedWhileTheServiceWaits",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#changedWithoutNews",
+]
 formal = ["test_recovery_marks.py#test_each_rule_is_needed"]
 ge = "-"
-gap = "The test covers a pause while waiting, not all entry fields."
+gap = "A pause and another region are tried, not every field."
 
 [[rule]]
 section = "one-engine-per-database"
@@ -350,9 +363,9 @@ text = "Unfinished work goes on: maintenance, the repair, and requests to retire
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#stopsAnywhere",
   "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#stopsAnywhere",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#updateDuringMaintenance",
 ]
 ge = "-"
-gap = "Resumption of maintenance is unchecked here."
 
 [[rule]]
 section = "what-the-engine-reconciles"
@@ -497,9 +510,12 @@ ge = "-"
 [[rule]]
 section = "the-macos-service"
 text = "Programs that change either one post this notification after the change."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#resumeAlwaysTells"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#resumeAlwaysTells",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#newCredentialsReachTheService",
+]
 ge = "-"
-gap = "Only resume's signal is counted."
+gap = "Resuming and new credentials are checked, not every command."
 
 [[rule]]
 section = "the-macos-service"
@@ -519,9 +535,10 @@ text = "It reads both again and then: - flushes and stops the engine of an entry
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceFollowsTheConfiguration",
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#watchesTheConfiguration",
+  "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#pauseSendsWhatIsLeft",
 ]
 ge = "-"
-gap = "The lock is released but the flush is unchecked."
+gap = "The flush is checked for a pause, in the app, which runs the same code."
 
 [[rule]]
 section = "the-macos-service"
@@ -550,8 +567,10 @@ ge = "-"
 [[rule]]
 section = "the-macos-service"
 text = "Such an engine no longer counts as the entry's engine from before it lets go of the lock, so the notification that `ge sync resume` posts always starts a new one."
+app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#newerDatabaseWaitsForNews"]
 formal = ["test_recovery_marks.py#test_each_rule_is_needed"]
 ge = "-"
+gap = "News that comes just before the engine lets go of the lock is checked only in the model."
 
 [[rule]]
 section = "the-macos-service"
@@ -628,8 +647,8 @@ text = "Each such upload must end with the status write."
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#refreshes",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#retirementThatItNeverRead",
 ]
-gap = "For a refresh, not for an upload in the background."
 
 [[rule]]
 section = "the-ios-app"
@@ -646,5 +665,6 @@ app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#flush"]
 [[rule]]
 section = "the-ios-app"
 text = "A segment of a large change is sent in one request, and sent again whole if the session ends first"
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#stopsAnywhere"]
 ge = "-"
-gap = "No test ends a session during the upload of a large segment."
+gap = "Every upload is interrupted there, but no segment is large."

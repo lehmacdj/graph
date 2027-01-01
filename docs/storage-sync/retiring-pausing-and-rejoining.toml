@@ -22,7 +22,10 @@ app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#silentDevice"]
 section = "requests-end-with-their-command"
 text = "A request to retire a device or to rejoin is carried out only while the program that asked still waits for it."
 formal = ["test_requests.py#test_no_request_outlives_its_command"]
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#interrupted"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#interrupted",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#looksAgainAsTheWriteBegins",
+]
 ge = "-"
 gap = "A clock rollback or sleep between check and write can outlive the command."
 
@@ -61,6 +64,7 @@ gap = "A command's own deadline is unchecked here."
 [[rule]]
 section = "requests-end-with-their-command"
 text = "If the engine has carried it out by then, the program reports that instead."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#doneBeforeItGivesUp"]
 formal = ["test_requests.py#test_no_request_outlives_its_command"]
 ge = "-"
 
@@ -90,10 +94,12 @@ ge = "-"
 [[rule]]
 section = "requests-end-with-their-command"
 text = "the engine records in `sync_state.retiring` the device whose status it is about to write"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#stopsDuringTheWrite"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#stopsDuringTheWrite",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#looksAgainAsTheWriteBegins",
+]
 formal = ["test_requests.py#test_controls"]
 ge = "-"
-gap = "Atomicity with the age check is unchecked."
 
 [[rule]]
 section = "requests-end-with-their-command"
@@ -128,9 +134,11 @@ ge = "-"
 [[rule]]
 section = "requests-end-with-their-command"
 text = "It looks at the entry in the transaction in which the write begins."
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#pausedBeforeTheServiceHears"]
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#pausedBeforeTheServiceHears",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#looksAgainAsTheWriteBegins",
+]
 ge = "-"
-gap = "The entry is checked again but the transaction boundary is unchecked."
 
 [[rule]]
 section = "requests-end-with-their-command"
@@ -158,9 +166,11 @@ gap = "Selection on the sync page is unchecked."
 [[rule]]
 section = "retiring-another-device"
 text = "The client records the request in the `device` table (`retire_requested_ms`) and posts the change notification."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#renewal"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#renewal",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#tellsWhoWaits",
+]
 ge = "-"
-gap = "Posting the initial notification is unchecked."
 
 [[rule]]
 section = "retiring-another-device"
@@ -205,9 +215,10 @@ text = "It records the result in the `device` row (retired, or a readable error 
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#retiresAnother",
   "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#failureForADeviceShownAsRetired",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#tellsWhoWaits",
 ]
 ge = "-"
-gap = "Posting the notification is unchecked."
+gap = "The notification is checked for a failure only."
 
 [[rule]]
 section = "retiring-another-device"
@@ -294,9 +305,11 @@ gap = "The request is removed but the test does not observe a later cycle."
 [[rule]]
 section = "retiring-this-device"
 text = "Only when nothing has to come first does the program write the request"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#retiresThis"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#retiresThis",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#looksAgainAsItAsks",
+]
 ge = "-"
-gap = "The final transaction's recheck is unchecked."
 
 [[rule]]
 section = "retiring-this-device"
@@ -458,9 +471,9 @@ text = "It records `device-retired` in `sync_state.last_error`, and the notice `
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#ownRetirement",
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#retiredDevice",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#retiresAnother",
 ]
 ge = "-"
-gap = "The persisted error, date and retiring device label are unchecked."
 
 [[rule]]
 section = "a-retired-device"
@@ -565,8 +578,9 @@ ge = "-"
 [[rule]]
 section = "rejoining"
 text = "The reason why a rejoin failed is in `last_error`."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#newerDirectory"]
 ge = "-"
-gap = "The tests read the reason from the request, not from last_error."
+gap = "Only for a directory of a newer program."
 
 [[rule]]
 section = "rejoining"
@@ -593,17 +607,18 @@ ge = "-"
 [[rule]]
 section = "rejoining"
 text = "While `sync_state.first_sync_pending` is set, a request to retire or to rejoin waits until the first-sync check has ended, also with `--force`"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#rejoinsDuringTheFirstSync"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#rejoinsDuringTheFirstSync",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#retiresDuringTheFirstSync",
+]
 formal = ["test_retiring.py#test_controls"]
 ge = "-"
-gap = "The lost-reply case checks rejoin only."
 
 [[rule]]
 section = "rejoining"
 text = "If the check stops the device with `graph-already-exists`, the engine drops the request, and the command fails with that error, which names the merge."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#refusedFirstSync"]
 ge = "-"
-gap = "The merge suggestion is unchecked."
 
 [[rule]]
 section = "rejoining"
@@ -611,8 +626,8 @@ text = "No status may be written before the check has ended."
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#sendsEverything",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#retiresDuringTheFirstSync",
 ]
-gap = "No test looks for a status that is written during the check."
 
 [[rule]]
 section = "rejoining"
@@ -652,7 +667,6 @@ section = "rejoining"
 text = "**On a paused graph,** retiring this device, retiring another one, and rejoining all refuse, and name `ge sync resume`"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#pauses"]
 ge = "-"
-gap = "The resume hint is unchecked."
 
 [[rule]]
 section = "rejoining"
@@ -718,7 +732,6 @@ section = "pausing"
 text = "If the command doesn't get the lock in time, it fails with `sync-service-busy`, says that something may still be syncing, and the flag stays set."
 app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#rebuildGivesUp"]
 ge = "-"
-gap = "The timeout message is unchecked."
 
 [[rule]]
 section = "pausing"
@@ -763,8 +776,9 @@ text = "A paused engine neither uploads nor downloads"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#severalNames",
+  "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#endsDownloads",
 ]
-gap = "Already running transfers are unchecked after pause returns."
+gap = "A running download is checked, not a running upload."
 
 [[rule]]
 section = "pausing"
@@ -784,9 +798,9 @@ section = "rejoining"
 text = "**While the entry names another place than the database,** retiring this device, retiring another one and rejoining all refuse with `remote-changed`"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#rejoinsOnlyInItsPlace",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#retiresOnlyInItsPlace",
 ]
 ge = "-"
-gap = "Only rejoining is tried."
 
 [[rule]]
 section = "retiring-this-device"
@@ -825,8 +839,11 @@ app = [
 [[rule]]
 section = "retiring-this-device"
 text = "If a repair is asked for or under way, the command waits for it first and looks at `missing_changes` after it."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#bucketLacksAChange"]
-gap = "Only a repair that is asked for is tried, not one under way."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#bucketLacksAChange",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#duringTheRepair",
+]
+gap = "While one is under way, only the wait is checked."
 
 [[rule]]
 section = "retiring-this-device"
@@ -839,7 +856,10 @@ app = [
 [[rule]]
 section = "retiring-this-device"
 text = "in a transaction that checks this again, `missing_changes` included"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#bucketLacksAChangeJustBeforeTheRequest"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#bucketLacksAChangeJustBeforeTheRequest",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#looksAgainAsItAsks",
+]
 
 [[rule]]
 section = "retiring-this-device"
