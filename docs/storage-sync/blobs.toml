@@ -28,14 +28,16 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#noNameBefor
 [[rule]]
 section = "the-local-store"
 text = "Flush it to stable storage (`F_FULLFSYNC` on Apple platforms)."
-formal = ["engine/swift/Power.swift#checkKills"]
+formal = [
+  "engine/swift/Power.swift#checkKills",
+  "flushes/check.py#test_edit",
+]
 ge = [
   "cli/src/DAL/Log/Blobs.hs#gives no file its name before all of them are flushed",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#noNameBeforeTheContentIsFlushed",
 ]
-gap = "For ge, a plain fsync in place of F_FULLFSYNC isn't noticed."
 
 [[rule]]
 section = "the-local-store"
@@ -47,10 +49,15 @@ gap = "The final path is checked, not atomic rename."
 [[rule]]
 section = "the-local-store"
 text = "Flush `blobs/<aa>/` and `blobs/`, so that the rename is durable."
-formal = ["engine/swift/Power.swift#checkKills"]
+formal = [
+  "engine/swift/Power.swift#checkKills",
+  "flushes/check.py#test_edit",
+]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#filesThatAreThereAreFlushed"]
-ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes no change that names a blob before the directory of blobs is flushed"]
-gap = "For ge, not of `blobs/<aa>/`."
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes no change that names a blob before the directory of blobs is flushed",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#writes no change that names a blob before the directory of its name is flushed",
+]
 
 [[rule]]
 section = "the-local-store"
@@ -66,8 +73,11 @@ app = [
 section = "the-local-store"
 text = "Check, inside the transaction that refers to the blob, that the graph's path still leads to the database file that this program has open."
 ge = ["cli/src/DAL/Log/StoreSpec.hs#writes nothing while another graph is at its path, where a file would go"]
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#directoryMovedAway"]
-gap = "The tests replace the path before the edit, not during the transaction."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#directoryMovedAway",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#directoryMovedAwayDuringTheEdit",
+]
+gap = "ge's test replaces the path before the edit, not during the transaction."
 
 [[rule]]
 section = "the-local-store"
@@ -117,9 +127,11 @@ gap = "The error code is checked, not the instruction to reopen."
 [[rule]]
 section = "the-local-store"
 text = "The engine checks in the same way before it records a downloaded file or change as received"
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#directoryMovedAway"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#directoryMovedAway",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#graphMovedBeforeADownload",
+]
 ge = "-"
-gap = "Receiving a file is unchecked."
 
 [[rule]]
 section = "the-local-store"
@@ -179,9 +191,11 @@ gap = "The failed import is checked, not every command."
 [[rule]]
 section = "the-local-store"
 text = "`ge` checks whether it may write before it reads a file or fetches anything, which avoids most of them."
-ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses :import while the graph can't be written, before it reads a file"]
+ge = [
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses :import while the graph can't be written, before it reads a file",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#fetches no URL while the graph can't be written",
+]
 app = "-"
-gap = "Only local file import is checked."
 
 [[rule]]
 section = "inline-content-and-references"
@@ -206,13 +220,13 @@ text = "They use inline content only if its bytes give the hash. If they don't, 
 ge = [
   "cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#says that a node's data is damaged when the database has other bytes",
   "cli/src/DAL/Log/LabelsSpec.hs#takes no text from bytes that aren't what their hash says",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#keeps and gives away no content that is damaged, and says which one is",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#damagedDataInTheDatabase",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#damagedVersionsAreNotKept",
   "Nodal/NodalTests/LogGraphRepositoryTests.swift#dataThatIsDamagedInTheDatabase",
 ]
-gap = "In ge, reading and copying are tried, not keeping."
 
 [[rule]]
 section = "inline-content-and-references"
@@ -223,8 +237,8 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#anIntactV
 [[rule]]
 section = "inline-content-and-references"
 text = "If all of them are damaged, a blob file with the hash isn't used instead: it may be missing, and a copy that has only the hash would replace bytes that a rebuild brings back."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/DataCopyTests.swift#aFileIsNotTakenForDamagedData"]
 ge = ["cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#doesn't take a file for damaged data, since the file may be missing"]
-gap = "In the app, no test has a version without inline bytes beside a damaged one."
 
 [[rule]]
 section = "inline-content-and-references"
@@ -241,12 +255,17 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#blobs"]
 [[rule]]
 section = "inline-content-and-references"
 text = "It covers copies by hash too: `mg`, `sd p`, `swd p` and `split` take the content from the source's `data.inline`, so they don't read a blob."
-ge = ["cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#copies and swaps data without reading blobs"]
-gap = "The swap preserves small data but the source read path and other commands are unchecked."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#split"]
+ge = [
+  "cli/src/DAL/Interpreters/SQLiteGraphEditingSpec.hs#copies and swaps data without reading blobs",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#replaces every current version of the nodes whose data it changes, and no other",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives each content its own node with split",
+]
 
 [[rule]]
 section = "inline-content-and-references"
 text = "Writers refer to a hash only if they hold its blob or if the hash is current."
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#copies a node without a conflict, and takes only the name of its value"]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#keepsNoVersionThatIsGone",
 ]
@@ -264,9 +283,11 @@ app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#order"]
 [[rule]]
 section = "uploading"
 text = "This also holds for a segment that is sent again after a refusal, and in a repair, and the check is repeated each time."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#looksForFilesAgainAfterARefusal"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#looksForFilesAgainAfterARefusal",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#filesBeforeTheirSegments",
+]
 ge = "-"
-gap = "A repair's repeated check is unchecked."
 
 [[rule]]
 section = "uploading"
@@ -280,9 +301,11 @@ ge = "-"
 [[rule]]
 section = "uploading"
 text = "Inline content is never uploaded as a blob by default."
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#preparingSegments"]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#preparingSegments",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#keepsWhatNoNodeHas",
+]
 ge = "-"
-gap = "The segment excludes inline blobs but the test does not inspect the bucket."
 
 [[rule]]
 section = "uploading"
@@ -527,9 +550,11 @@ ge = "-"
 [[rule]]
 section = "blobs-the-remote-lacks"
 text = "The repair therefore ends by saying how many blobs of current versions the bucket still lacks."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#whatNobodyHas"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#whatNobodyHas",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#missingFilesOfReplacedVersions",
+]
 ge = "-"
-gap = "Exclusion of superseded versions is unchecked."
 
 [[rule]]
 section = "blobs-the-remote-lacks"
@@ -728,11 +753,12 @@ section = "large-blobs"
 text = "Both writers refuse content above 4 GiB (4,294,967,296 bytes) before they store it, with a readable error that keeps the code `blob-too-large`."
 ge = [
   "cli/src/DAL/Log/Blobs.hs#refuses a file above the largest size before it copies any of it",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses :import of files above 4 GiB, and names them all, before it reads or stores one",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#refusesTooLargeContentBeforeCopyingIt",
 ]
-gap = "In ge, only the import of node files is tried. No test has a file that grows beyond the limit while it is copied."
+gap = "No test has a file that grows beyond the limit while it is copied."
 
 [[rule]]
 section = "large-blobs"
@@ -1206,9 +1232,11 @@ app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#allFiles"]
 [[rule]]
 section = "wants-and-pins"
 text = "While it is on, the engine adds wants with bit 2 for the blobs of versions that arrive."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#pinArrivalsFlushesAFileThatIsThere",
+]
 ge = "-"
-gap = "The arriving file is fetched but its exact pin bits are unchecked."
 
 [[rule]]
 section = "wants-and-pins"
@@ -1309,20 +1337,22 @@ text = "Before it renames the file, every chunk must have been opened and its pa
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects",
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#contentOfAnotherName",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#wrongPaddingOfALargeObject",
 ]
 formal = [
   "encryption.json#nonzero-padding",
   "encryption.json#blob-under-another-name",
 ]
 ge = "-"
-gap = "For the padding, the vectors check rejection, not the rename boundary."
 
 [[rule]]
 section = "fetching"
 text = "Then it makes the file and its name durable, as for other blob files."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#flushesAFileThatIsThere"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#flushesAFileThatIsThere",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#flushesTheNameOfADownload",
+]
 ge = "-"
-gap = "The test covers an existing file's directory only."
 
 [[rule]]
 section = "fetching"
@@ -1385,9 +1415,10 @@ section = "fetching"
 text = "The length grows only when a chunk has been opened and its padding checked"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedBehindWhatIsHere",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#wrongPaddingOfALargeObject",
 ]
 ge = "-"
-gap = "No test has a large object whose padding is wrong, or looks at the file between the write and the change of its length."
+gap = "No test looks at the file between the write and the change of its length."
 
 [[rule]]
 section = "fetching"
@@ -1507,11 +1538,14 @@ gap = "The vector shows that the object is refused, not that no other key was tr
 [[rule]]
 section = "collection-and-eviction"
 text = "Version 1 keeps all data and all blobs."
-gap = "No test looks for a deletion. The programs have no code for it."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#keepsWhatNoNodeHas"]
+gap = "No test looks for a deletion by ge, which has no code for it."
 
 [[rule]]
 section = "collection-and-eviction"
 text = "Version 1 evicts nothing."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles"]
-gap = "Only turning off all-files is checked."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#keepsWhatNoNodeHas",
+]
 

@@ -436,9 +436,11 @@ ge = "-"
 [[rule]]
 section = "after-an-upgrade"
 text = "If `sync_state.repair_unread` is set and no change waits any more, it adds the notice `repair again`"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#changesThatWaitForAnUpdate"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#changesThatWaitForAnUpdate",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#someChangesStillWait",
+]
 ge = "-"
-gap = "The last waiting change succeeds without another still pending."
 
 [[rule]]
 section = "after-an-upgrade"
@@ -449,8 +451,11 @@ ge = "-"
 [[rule]]
 section = "long-transactions"
 text = "A **large** change is one that is larger than the item cap."
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#lackOfSpace"]
-gap = "The exact boundary is not tested."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#lackOfSpace",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changesAtTheItemCap",
+]
+gap = "Only the app is tried at the exact boundary."
 
 [[rule]]
 section = "long-transactions"
@@ -665,9 +670,9 @@ section = "waiting-writers"
 text = "It then gives up until its next round."
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#theEngineWaitsForALongWriteToo",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#databaseThatStaysBusy",
 ]
 ge = "-"
-gap = "That the next round tries again isn't checked."
 
 [[rule]]
 section = "waiting-writers"
