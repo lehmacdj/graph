@@ -1512,6 +1512,26 @@ spec_sqliteGraph = againIfGeIsKilled do
     dataIn dir `shouldReturn` []
     vi "true" `shouldReturn` (0, "", "")
     dataIn dir `shouldReturn` []
+  it "removes the data also if it can't say so" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
+    environment <- geEnvironment (scratch </> "data") <$> getEnvironment
+    code <-
+      runProcess $
+        proc "sh" ["-c", "exec ge \"$0\" -e 'at a vi; mk b' 2>&-", dir]
+          & setEnv (("EDITOR", "rm") : filter ((/= "EDITOR") . fst) environment)
+          & setStdin nullStream
+    code `shouldBe` ExitSuccess
+    dataIn dir `shouldReturn` []
+  it "says that vi's editor failed also if its file can't be read" $ inScratch \scratch -> do
+    let dir = scratch </> "g"
+        editor = "sh -c 'echo edited > $0; chmod 0 $0; exit 3'"
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
+    (code, _, err) <- geWith [("EDITOR", editor), ("VISUAL", ""), ("XDG_DATA_HOME", scratch </> "data")] dir ["-e", "at a vi"]
+    code `shouldBe` 1
+    for_ ["(editor-failed: ExitFailure 3)", "there is no permission for it (errno 13)", "(vi-edit-kept)"] \part ->
+      decodeUtf8 err `shouldSatisfy` (part `isInfixOf`)
+    map snd <$> dataIn dir `shouldReturn` ["hello"]
   it "leaves the data when vi's editor fails after it has moved its file away" $ inScratch \scratch -> do
     let dir = scratch </> "g"
         editor = "sh -c 'mv $0 $0~; exit 1'"
@@ -1730,11 +1750,11 @@ spec_sqliteGraph = againIfGeIsKilled do
       savingLater scratch commands =
         [ "mv \"$1\" \"$1~\"",
           "( touch '" <> pack scratch <> "/ready'; " <> commands <> " ) > /dev/null 2>&1 &",
-          "while ! [ -e '" <> pack scratch <> "/ready' ]; do :; done"
+          untilThere (scratch </> "ready") "sleep 0.01"
         ]
   it "stores what an editor saves by renaming, also if its file is missing when it has ended" $ inScratch \scratch -> do
     let dir = scratch </> "g"
-    editor <- editorThat scratch (savingLater scratch "sleep 0.02; echo renamed > \"$1\"")
+    editor <- editorThat scratch (savingLater scratch "sleep 0.05; echo renamed > \"$1\"")
     _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
     geWith [("EDITOR", editor), ("VISUAL", "")] dir ["-e", "at a vi"] `shouldReturn` (0, "", "")
     map snd <$> dataIn dir `shouldReturn` ["renamed\n"]
@@ -1752,7 +1772,7 @@ spec_sqliteGraph = againIfGeIsKilled do
     editor <-
       editorThat
         scratch
-        ["( while ! [ -e '" <> pack stop <> "' ]; do echo more >> \"$1\"; sleep 0.01; done ) > /dev/null 2>&1 &"]
+        ["( " <> untilThere stop "echo more >> \"$1\" || break" <> " ) > /dev/null 2>&1 &"]
     _ <- geNew ["--new", "--sqlite", dir, "-e", "text a hello"]
     (code, _, err) <-
       geWith [("EDITOR", editor), ("VISUAL", ""), ("XDG_DATA_HOME", scratch </> "data")] dir ["-e", "at a vi"]
@@ -1852,7 +1872,7 @@ spec_sqliteGraph = againIfGeIsKilled do
         editorThat
           scratch
           [ "touch '" <> pack scratch <> "/ready'",
-            "while ! [ -e '" <> pack scratch <> "/go' ]; do sleep 0.05; done"
+            untilThere (scratch </> "go") "sleep 0.05"
           ]
       config <- viProcess scratch editor
       withLogGraph "ge test" (pure ()) dir \g -> withProcessTerm config \p -> do
@@ -1873,6 +1893,17 @@ spec_sqliteGraph = againIfGeIsKilled do
 -- | Write to a pipe that doesn't wait until it takes no more
 untilFull :: IO a -> IO ()
 untilFull write = either (\(_ :: IOException) -> ()) (const ()) <$> try (forever write)
+
+-- | A line of a script that does this until the file is there, but for no longer than
+-- 30 s: what runs in the background outlives a test that fails, and then the file can
+-- be missing for ever. It would also keep the place that it has from @scripts/slot.py@.
+untilThere :: FilePath -> Text -> Text
+untilThere path action =
+  "end=$(($(date +%s) + 30)); while ! [ -e '"
+    <> pack path
+    <> "' ] && [ $(date +%s) -lt $end ]; do "
+    <> action
+    <> "; done"
 
 -- | The one file that @vi@ has left of an edit, given the data directory
 editKeptIn :: FilePath -> IO FilePath

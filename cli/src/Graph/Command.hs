@@ -1,6 +1,5 @@
 module Graph.Command where
 
-import Control.Concurrent (threadDelay)
 import Control.Exception qualified as E
 import DAL.DirectoryFormat (legacyNodeDataFile)
 import DAL.FileSystemOperations.Metadata
@@ -30,6 +29,7 @@ import Effect.IOWrapper.Web
 import Effectful.Provider.List
 import Effectful.Readline
 import Effectful.State.Dynamic hiding (state)
+import Error.Catching (embedCatchingErrors)
 import Error.Interrupt (notingWhatInterruptLeaves)
 import Error.Missing
 import Error.UserError
@@ -2307,7 +2307,7 @@ editingCopyOfData g n version = do
             noting stillInFolder readSettled >>= saveSettled hasSucceeded
           when (isGone && not hasSucceeded && isJust original) $ throwError filesLeft
         readSettled =
-          liftIO (readingSettled (threadDelay 100000) file \modified -> (modified == untouched,) <$> readFile file) >>= \case
+          embedCatchingErrors (readingSettled file \modified -> (modified == untouched,) <$> readFile file) >>= \case
             Settled saved -> pure (Just saved)
             Absent -> pure Nothing
             Unsettled ->
@@ -2331,8 +2331,10 @@ editingCopyOfData g n version = do
                   isChoice = length contents > 1 && not isUntouched
               when (edited /= original || isChoice) do
                 restore (setEdited edited)
-                when (isNothing edited && isNothing g.dryRun) . warn . OtherError $
-                  "Note: the data of " <> tshow n <> " was deleted, since the editor removed its file"
+                -- (the data is deleted by now, also if nobody can be told)
+                when (isNothing edited && isNothing g.dryRun) $
+                  warn (OtherError ("Note: the data of " <> tshow n <> " was deleted, since the editor removed its file"))
+                    `catch` \(_ :: IOException) -> pure ()
               `onException` whenM ((hasSucceeded &&) <$> isStored) removeCopy
         noting :: Eff effs UserError -> Eff effs a -> Eff effs a
         noting = notingUnless (pure False)
