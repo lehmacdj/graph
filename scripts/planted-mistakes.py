@@ -153,8 +153,12 @@ def build(mistakes, copy, directory, command):
         if code == 0:
             return list(mistakes)
         bad = {name: error
-               for path, line, error in re.findall(
-                   r'(\S+\.(?:swift|hs)):\(?(\d+)[:,].*?error: *(.*(?:\n.*){3})', output)
+               for *places, error in re.findall(
+                   # xcodebuild and newer versions of Swift name the place last
+                   r'(?:error: *(\S+\.swift):(\d+):\d+:?'
+                   r'|(\S+\.(?:swift|hs)):\(?(\d+)[:,].*?error:)'
+                   r' *(.*(?:\n.*){3})', output)
+               for path, line in [[place for place in places if place]]
                for file in texts if path.endswith(file)
                for first, last, names in spans[file] if first <= int(line) <= last
                for name in names}
