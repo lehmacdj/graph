@@ -205,7 +205,8 @@ In the app, no look has to be repeated for this, since it keeps the two apart: f
 - the device doesn't keep all files; [AGENT CHOICE: steps-of-removal]
 - the engine may upload, and neither a pause nor a recovery's mark stops it; [AGENT CHOICE: steps-of-removal]
 - the database is at the place that the engine lists, since an engine also exists if the configuration entry names another place. Only its cycle refuses that, and the removal would go by a bucket that this graph isn't in; [AGENT CHOICE: steps-of-removal]
-- a repair, if one is under way, knows already which files the bucket lacks. [AGENT CHOICE: steps-of-removal]
+- a repair, if one is under way, knows already which files the bucket lacks; [AGENT CHOICE: steps-of-removal]
+- `unusable_files` has room left. Once it is full, objects of no use may be missing in it, and the removal could take the only good copy of one. [AGENT CHOICE: steps-of-removal]
 
 Then the engine notes which files are here, with their blob tags, and lists the bucket after that. For each page of the listing, one write transaction does all of this: [AGENT CHOICE: steps-of-removal]
 

@@ -1977,6 +1977,12 @@ gap = "Not built yet."
 
 [[rule]]
 section = "removing-downloaded-files"
+text = "`unusable_files` has room left."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
 text = "It ends the removal unless all of that still holds, also that the database is still at the place that was listed."
 ge = "-"
 gap = "Not built yet."
