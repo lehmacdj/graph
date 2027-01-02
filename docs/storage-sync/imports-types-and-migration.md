@@ -84,7 +84,7 @@ text/x-script.python -kind-of-> text/plain
 The content says what kind of file it is, and the extension says which one exactly. What a server says doesn't count. [AGENT CHOICE: types-and-extensions-together] The [shared vectors](../storage-sync-vectors/README.md) have the cases. The reasons behind them:
 
 - An extension counts only if its type fits the content. For a web page, only kinds of HTML do, since a page about `README.md` isn't Markdown.
-- Text fits every kind of text but a list of URLs, so a guess about text never contradicts another kind of text. A ZIP fits Word's type, and a Word file fits that of ZIP. Content that `file` doesn't recognize fits every type, so it never corrects anything.
+- Text fits every kind of text but a list of URLs, so a guess about text never contradicts another kind of text. A ZIP fits Word's type, and a Word file fits that of ZIP. Content that `file` doesn't recognize never corrects a type that is stored. When a type is first found, such content fits every type but those of text, so a file `a.txt` of unknown bytes isn't text.
 - `file` takes notes with a few commas for CSV, and a note that starts with a date for mail, so those two types need the extension.
 - **Markdown** can only be guessed, since nearly every text is valid Markdown. The owner asked for a best effort. One sign of it alone would make Markdown of shell comments and of plain lists, so it takes two different ones. [AGENT CHOICE: markdown-detection] The extension comes first, since texts of other kinds, such as many YAML files, have such signs too. [AGENT CHOICE: markdown-detection]
 

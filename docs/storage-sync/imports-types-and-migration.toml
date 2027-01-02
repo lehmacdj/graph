@@ -346,10 +346,21 @@ app = "-"
 
 [[rule]]
 section = "how-a-type-is-found"
-text = "Content that `file` doesn't recognize fits every type, so it never corrects anything."
+text = "Content that `file` doesn't recognize never corrects a type that is stored."
 ge = [
   "cli/src/Graph/TypeTree.hs#knows what contradicts a type",
   "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#corrects nothing that the content leaves in doubt, or that the user set",
+]
+app = "-"
+
+[[rule]]
+section = "how-a-type-is-found"
+text = "When a type is first found, such content fits every type but those of text"
+formal = [
+  "import/check.py#check_types",
+]
+ge = [
+  "cli/src/Graph/TypeTree.hs#type vectors",
 ]
 app = "-"
 
