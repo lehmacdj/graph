@@ -5,7 +5,7 @@ import GraphSync
 @testable import SyncService
 import Testing
 
-@Suite struct ForgetGraphTests {
+@Suite(.timeLimit(.forHangs)) struct ForgetGraphTests {
     private typealias Object = [String: Any]
 
     /// A graph that has sent everything.

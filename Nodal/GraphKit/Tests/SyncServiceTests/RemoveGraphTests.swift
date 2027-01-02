@@ -16,7 +16,7 @@ extension LogStore {
     }
 }
 
-@Suite struct RemoveGraphTests {
+@Suite(.timeLimit(.forHangs)) struct RemoveGraphTests {
     /// What a user is asked, and types the name to.
     private final class Questions: Sendable {
         private let asked = Mutex<[String]>([])
@@ -55,7 +55,7 @@ extension LogStore {
 
     /// A graph that has sent everything.
     private func synced(
-        patience: Duration = .seconds(100), lockPatience: Duration? = nil
+        patience: Duration = .seconds(3_600), lockPatience: Duration? = nil
     ) async throws -> (Mac, LogStore) {
         let mac = Mac {
             $0.patience = patience
@@ -143,7 +143,7 @@ extension LogStore {
 
     /// The bucket is away, so this can't be told to others either.
     @Test func asksBeforeItLosesWhatIsntSent() async throws {
-        let (mac, store) = try await synced(patience: .seconds(1))
+        let (mac, store) = try await synced(patience: .milliseconds(10))
         try FileManager.default.moveItem(at: mac.bucketURL, to: mac.root.appending(path: "away"))
         try await store.write { _ = try $0.createNode() }
         #expect(try await !store.syncStatus().isEverythingSent)
@@ -227,7 +227,7 @@ extension LogStore {
 
     /// To lose what waits comes last. Once it is sent, the graph goes without another question. The
     /// question doesn't wait for the time that an upload gets, which is longer than this test may take.
-    @Test(.timeLimit(.minutes(5)), arguments: [NameAnswer.other(0), .other(1), .name])
+    @Test(arguments: [NameAnswer.other(0), .other(1), .name])
     func offersToSendLargeFilesFirst(answer: NameAnswer) async throws {
         let (mac, store, bucket) = try await onMobileData(patience: .seconds(3_600))
         let questions = Questions(other: answer) { _ in false }
@@ -257,7 +257,7 @@ extension LogStore {
     }
 
     /// Then it would be untrue that nothing is lost once the files are sent.
-    @Test(.timeLimit(.minutes(5))) func offersNoSendingBesideDamage() async throws {
+    @Test func offersNoSendingBesideDamage() async throws {
         let (mac, store, _) = try await onMobileData(patience: .seconds(3_600))
         try await store.write { _ = try $0.createNode() }
         try await addFilm(7, to: store)
@@ -272,7 +272,7 @@ extension LogStore {
     }
 
     /// Wi-Fi wouldn't help a file that the bucket refuses for its size.
-    @Test(.timeLimit(.minutes(5))) func saysThatTheBucketRefusesAFile() async throws {
+    @Test func saysThatTheBucketRefusesAFile() async throws {
         let (mac, store, bucket) = try await onMobileData(patience: .milliseconds(10))
         bucket.answer.withLock { $0 = .refuses }
         // The removal looks only for as long as its patience lasts. So the engine has done its part before
@@ -281,7 +281,7 @@ extension LogStore {
             if asked > 0 { return false }
             do {
                 try await store.sendAnywhere()
-                try await eventually(within: .seconds(3_600)) {
+                try await eventually {
                     let isRefused = try await store.notices().contains { $0.contains("It is too large") }
                     let isHeld = try await store.activity().held != nil
                     let isAllowed = try await store.sendingAnywhere() != nil
@@ -294,7 +294,7 @@ extension LogStore {
         }
         try await mac.whileServing {
             try await addFilm(7, to: store)
-            try await eventually(within: .seconds(3_600)) { try await store.activity().held != nil }
+            try await eventually { try await store.activity().held != nil }
             let error = await #expect(throws: ServiceError.self) { try await remove(from: mac, questions) }
             #expect(error?.description == "g stays on this device. Nothing was sent completely by then. "
                 + "Large files are sent only over Wi-Fi again")
@@ -310,7 +310,7 @@ extension LogStore {
     }
 
     /// The user agreed to it for the removal only. What is under way is cut short too.
-    @Test(.timeLimit(.minutes(5))) func aStopEndsTheSending() async throws {
+    @Test func aStopEndsTheSending() async throws {
         let (mac, store, bucket) = try await onMobileData(patience: .seconds(3_600))
         bucket.answer.withLock { $0 = .stalls }
         try await mac.whileServing {
@@ -332,7 +332,7 @@ extension LogStore {
     }
 
     /// Each number is said once. A file was missing when its change was sent, so no change waits for it.
-    @Test(.timeLimit(.minutes(5))) func saysOnceWhatWaits() async throws {
+    @Test func saysOnceWhatWaits() async throws {
         let (mac, store, _) = try await onMobileData(patience: .seconds(3_600))
         let content = try store.content(Data(repeating: 1, count: 5_000))
         let (file, away) = (store.blobs.url(for: content.hash!), mac.root.appending(path: "away"))
@@ -364,7 +364,7 @@ extension LogStore {
     }
 
     /// The damage is what the user is told of, also if the permission to send can't be taken back.
-    @Test(.timeLimit(.minutes(5)), arguments: [false, true])
+    @Test(arguments: [false, true])
     func damageEndsTheSending(staysAllowed: Bool) async throws {
         let (mac, store, bucket) = try await onMobileData(patience: .seconds(3_600))
         bucket.answer.withLock { $0 = .stalls }
@@ -390,7 +390,7 @@ extension LogStore {
     }
 
     /// The name was typed for the first film only, and this device can still send the second.
-    @Test(.timeLimit(.minutes(5))) func asksAgainBeforeItRetires() async throws {
+    @Test func asksAgainBeforeItRetires() async throws {
         let (mac, store, _) = try await onMobileData(patience: .seconds(3_600))
         let wasRetired = Mutex<[Bool]>([]), texts = Mutex<[String]>([])
         var context = mac.context
@@ -415,7 +415,7 @@ extension LogStore {
 
     /// It was missing when its change was sent, so no change waits for it.
     @Test func asksBeforeItLosesAFile() async throws {
-        let (mac, store) = try await synced(patience: .seconds(1))
+        let (mac, store) = try await synced(patience: .milliseconds(10))
         let content = try store.content(Data(repeating: 1, count: 5_000))
         try await store.write { try $0.setData(content, of: $0.createNode()) }
         let (file, away) = (store.blobs.url(for: content.hash!), mac.root.appending(path: "away"))
@@ -438,7 +438,7 @@ extension LogStore {
 
     /// Nobody has given up what was added while the question waited.
     @Test func asksAgainIfMoreIsOnlyHere() async throws {
-        let (mac, store) = try await synced(patience: .seconds(1))
+        let (mac, store) = try await synced(patience: .milliseconds(10))
         try await store.write { _ = try $0.createNode() }
         let questions = Questions { [store] asked in
             if asked == 0 { _ = try? await store.write { try $0.createNode() } }

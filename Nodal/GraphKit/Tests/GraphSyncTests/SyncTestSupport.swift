@@ -120,13 +120,8 @@ extension Trait where Self == RemovingGraphs {
     static var removingGraphs: Self { Self() }
 }
 
-extension TimeLimitTrait.Duration {
-    /// Ends only a test that hangs. A healthy one can take many minutes while other programs flush the
-    /// same disk: each flush blocks one of the few threads that all tests share.
-    static var forHangs: Self { .minutes(30) }
-}
-
-/// Waits until something holds, in a test with a time limit. How long that takes says nothing, as above.
+/// Waits until something holds, in a test with a time limit. How long that takes says nothing
+/// (`forHangs`).
 func eventually(
     sourceLocation: SourceLocation = #_sourceLocation, _ holds: () async throws -> Bool
 ) async throws {

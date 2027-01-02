@@ -26,7 +26,7 @@ extension LogStore {
 }
 
 /// What the app does otherwise than `ge sync`, whose tests are in SyncCommandTests.swift.
-@Suite struct GraphActionsTests {
+@Suite(.timeLimit(.forHangs)) struct GraphActionsTests {
     /// What an action said and asked, as the app gets it.
     private final class Dialog: Sendable {
         let said = Mutex<[String]>([])
@@ -326,12 +326,8 @@ extension LogStore {
             }
             try await actions.enterKeyCode(
                 " " + code.uppercased().replacing("-", with: "-\n") + "\r\n")
-            let end = ContinuousClock.now + .seconds(20)
             // The action itself tells the engine, so nothing else may here.
-            while try await !store.notices().isEmpty, ContinuousClock.now < end {
-                try await Task.sleep(for: .milliseconds(20))
-            }
-            #expect(try await store.notices().isEmpty)
+            try await eventually("the notice goes", isTold: false) { try await store.notices().isEmpty }
         }
         #expect(await keys.items(of: graph).keys.map(\.self) == [try await store.syncState().key])
         #expect(dialog.said.withLock { $0 } == ["This device has the key of the graph now"])

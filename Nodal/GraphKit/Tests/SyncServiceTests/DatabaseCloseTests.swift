@@ -54,7 +54,7 @@ private final class CloseWatch: Sendable {
 /// The sync service removes no files of a database without the engine lock of its graph. Whoever
 /// has the lock, or has waited for it as a pause does, may move the directory away, and a close
 /// that came after that would remove the files of whatever is at the path then.
-@Suite struct DatabaseCloseTests {
+@Suite(.timeLimit(.forHangs)) struct DatabaseCloseTests {
     private func synced(
         adjust: @escaping @Sendable (inout ServiceContext) -> Void = { _ in }
     ) async throws -> (Mac, directory: URL, CloseWatch) {
@@ -69,7 +69,7 @@ private final class CloseWatch: Sendable {
     /// that nobody waits for. The lock stays held until the database is closed, whenever that is,
     /// and says so to whoever wants the graph meanwhile: a pause, and the service itself when it
     /// is to sync the graph again. The service ends all the same.
-    @Test(.timeLimit(.minutes(2))) func keepsTheLockUntilTheDatabaseIsClosed() async throws {
+    @Test func keepsTheLockUntilTheDatabaseIsClosed() async throws {
         // What an engine calls after a cycle holds the store that the service has opened.
         let held = Mutex<[@Sendable (SyncEngine.Cycle) async -> Void]>([])
         let (mac, directory, watch) = try await synced {
@@ -97,7 +97,7 @@ private final class CloseWatch: Sendable {
 
     /// Another program has the lock, as a pause does for a moment, and the service gives the graph
     /// up while it waits. It has opened nothing until then that removes files when it closes.
-    @Test(.timeLimit(.minutes(2))) func opensNoDatabaseBeforeItHasTheLock() async throws {
+    @Test func opensNoDatabaseBeforeItHasTheLock() async throws {
         let (mac, directory, watch) = try await synced()
         let lock = try await EngineLock.tryAcquire(graph: directory)
         #expect(lock != nil)

@@ -50,6 +50,12 @@ private struct App {
         context.storeOptions.now = { [clock] in clock.now }
         context.deviceName = { "phone" }
         context.errorOutput = log
+        // How long something takes says nothing.
+        (context.patience, context.lockPatience) = (.seconds(3_600), .seconds(3_600))
+        context.adjustEngine = {
+            // So a stop that waits for the last upload, though it shouldn't, hangs.
+            $0.sleep = { try await Task.sleep(for: $0 == SyncEngine.longestLastUpload ? .seconds(100_000) : $0) }
+        }
         return context
     }
 
@@ -163,17 +169,17 @@ private final class MeetingBucket: PassingObjectStore {
     _ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation,
     _ condition: @MainActor () async throws -> Bool
 ) async throws {
-    let end = ContinuousClock.now + .seconds(30)
-    while ContinuousClock.now < end {
-        if try await condition() { return }
-        try await Task.sleep(for: .milliseconds(50))
+    do {
+        while try await !condition() { try await Task.sleep(for: .milliseconds(50)) }
+    } catch is CancellationError {
+        Issue.record(comment, sourceLocation: sourceLocation)
+        throw CancellationError()
     }
-    #expect(try await condition(), comment, sourceLocation: sourceLocation)
 }
 
 /// The service as the iOS app runs it.
 @MainActor
-@Suite struct EmbeddedServiceTests {
+@Suite(.timeLimit(.forHangs)) struct EmbeddedServiceTests {
     /// The file has no path of the app's container, which can be another one after an update.
     @Test func containerMoves() async throws {
         let app = App()
@@ -272,11 +278,12 @@ private final class MeetingBucket: PassingObjectStore {
         let app = App(), store = try await app.create("g"), service = app.service
         await service.start().value
         try await eventually("everything is sent") { try await store.unsentChanges().count == 0 }
-        app.bucket.time.withLock { $0 = .seconds(1) }
         app.bucket.hangs.withLock { $0 = true }
         try await store.write { _ = try $0.createNode() }
         try await eventually("an upload is under way") { app.bucket.isHanging.withLock { $0 } }
         #expect(try await store.unsentChanges().count == 1)
+        // From the last upload on.
+        app.bucket.time.withLock { $0 = .seconds(1) }
         await service.stop().value
         #expect(try await store.unsentChanges().count == 0)
     }
@@ -453,12 +460,10 @@ private final class MeetingBucket: PassingObjectStore {
         app.bucket.hangs.withLock { $0 = true }
         try await store.write { _ = try $0.createNode() }
         try await eventually("an upload hangs") { app.bucket.isHanging.withLock { $0 } }
-        let start = ContinuousClock.now
         let stopped = service.stop()
         try await Task.sleep(for: .milliseconds(300))
         service.hurry()
         await stopped.value
-        #expect(ContinuousClock.now - start < .seconds(10))
         try await untilEngineLockIsFree(of: store.directory)
         #expect(try await store.unsentChanges().count == 1)
 
@@ -491,7 +496,6 @@ private final class MeetingBucket: PassingObjectStore {
         await service.start().value
         try await eventually("downloads hang") { app.bucket.hangingReads.withLock { $0 } == 16 }
         let recovery = GraphRecovery(copy, entry: entry)
-        let start = ContinuousClock.now
         switch ending {
         case .pause:
             try await recovery.pause()
@@ -508,7 +512,6 @@ private final class MeetingBucket: PassingObjectStore {
             await stopped.value
             app.bucket.hangs.withLock { $0 = false }
         }
-        #expect(ContinuousClock.now - start < .seconds(10))
         try await untilEngineLockIsFree(of: copy.directory)
         let left = try FileManager.default.contentsOfDirectory(atPath: copy.blobs.root.path)
         #expect(left.allSatisfy { !$0.hasPrefix(".") })

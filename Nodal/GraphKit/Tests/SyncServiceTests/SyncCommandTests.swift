@@ -79,6 +79,8 @@ final class Mac: Sendable {
         context.errorOutput = context.output
         context.readLine = { [self] _ in answers.withLock { $0.isEmpty ? "" : $0.removeFirst() } }
         context.readSecret = context.readLine
+        // How long something takes says nothing. A test that is about giving up has a patience of its own.
+        (context.patience, context.lockPatience) = (.seconds(3_600), .seconds(3_600))
         adjust(&context)
         return context
     }
@@ -172,7 +174,7 @@ private final class HoldingCredentialStore: CredentialStore {
         }
         if holds {
             isHolding.withLock { $0 = true }
-            _ = goOn.wait(timeout: .now() + 60)
+            goOn.wait()
         }
         return stored.load(for: bucket)
     }
@@ -188,19 +190,22 @@ private final class HoldingCredentialStore: CredentialStore {
     }
 }
 
-/// Waits until this holds. The engines look for changes of others when the configuration
-/// changes, so this says that it did.
+/// Waits until this holds, in a test with a time limit. How long that takes says nothing (`forHangs`).
+/// - Parameter isTold: whether to say that the configuration changed, when the engines look for changes
+///   of others.
 func eventually(
-    _ comment: Comment? = nil, within time: Duration = .seconds(30),
+    _ comment: Comment = "this never held", isTold: Bool = true,
     sourceLocation: SourceLocation = #_sourceLocation, _ condition: () async throws -> Bool
 ) async throws {
-    let end = ContinuousClock.now + time
-    while ContinuousClock.now < end {
-        if try await condition() { return }
-        DarwinNotification.post(ConfigurationFile.changedNotification)
-        try await Task.sleep(for: .milliseconds(200))
+    do {
+        while try await !condition() {
+            if isTold { DarwinNotification.post(ConfigurationFile.changedNotification) }
+            try await Task.sleep(for: .milliseconds(isTold ? 200 : 20))
+        }
+    } catch is CancellationError {
+        Issue.record(comment, sourceLocation: sourceLocation)
+        throw CancellationError()
     }
-    #expect(try await condition(), comment, sourceLocation: sourceLocation)
 }
 
 /// Waits until a graph's engine lock is free. The lock goes when the service's database is closed,
@@ -214,7 +219,7 @@ func untilEngineLockIsFree(
     }
 }
 
-@Suite struct SyncCommandTests {
+@Suite(.timeLimit(.forHangs)) struct SyncCommandTests {
     // MARK: Adding
 
     @Test func addsALocalGraph() async throws {
@@ -1816,7 +1821,7 @@ func untilEngineLockIsFree(
     }
 
     /// Whoever stops waiting would otherwise think that the repair had stopped.
-    @Test(.timeLimit(.minutes(5))) func interruptedRepair() async throws {
+    @Test func interruptedRepair() async throws {
         try await withBusyEngine { mac, store, _ in
             let (waits, wait) = AsyncStream.makeStream(of: Void.self)
             let command = Task {
@@ -2491,7 +2496,7 @@ func untilEngineLockIsFree(
 
     /// The test holds the graph's lock like an engine that does nothing.
     private func withBusyEngine(
-        patience: Duration = .seconds(100), _ body: (Mac, LogStore, EngineLock) async throws -> Void
+        patience: Duration = .seconds(3_600), _ body: (Mac, LogStore, EngineLock) async throws -> Void
     ) async throws {
         let (mac, store) = try await synced(patience: patience)
         let lock = try #require(try await EngineLock.tryAcquire(graph: store.directory))
@@ -2501,7 +2506,7 @@ func untilEngineLockIsFree(
     // MARK: Looking
 
     @Test func looksNow() async throws {
-        let (mac, store) = try await synced(patience: .seconds(100))
+        let (mac, store) = try await synced(patience: .seconds(3_600))
         let refused = try await mac.run(["now", "g"])
         #expect(refused.status == 1 && refused.text.contains("(sync-service-not-running)"))
         #expect(try await store.syncState().lookRequested == nil)
@@ -2534,15 +2539,15 @@ func untilEngineLockIsFree(
     }
 
     /// Each command says once why a large file isn't sent. A move says that the file comes along.
-    @Test(.timeLimit(.minutes(5))) func saysOnceThatAFilmWaits() async throws {
+    @Test func saysOnceThatAFilmWaits() async throws {
         let buckets = ["p": InMemoryObjectStore(), "q": InMemoryObjectStore(), "r": InMemoryObjectStore()]
-        let isImpatient = Atomic(true), isMetered = Atomic(true)
+        let isImpatient = Atomic(false), isMetered = Atomic(true)
         let mac = Mac {
             $0.conditions = {
                 AsyncStream { $0.yield(.init(isMetered: isMetered.load(ordering: .relaxed))) }
             }
             $0.bucket = { remote, _ in buckets[remote.prefix]! }
-            $0.patience = isImpatient.load(ordering: .relaxed) ? .seconds(3) : .seconds(100)
+            if isImpatient.load(ordering: .relaxed) { $0.patience = .milliseconds(10) }
         }
         let endpoint = "https://e.example"
         mac.credentials.save(
@@ -2565,6 +2570,8 @@ func untilEngineLockIsFree(
             let now = try await mac.run(["now", "g"])
             #expect(now.text.contains("1 change waits for Wi-Fi because of 1 large file (20 MB). "), "\(now.text)")
             #expect(now.text.contains("--large-files` sends it now, over any connection"), "\(now.text)")
+            // These two end only when they give up.
+            isImpatient.store(true, ordering: .relaxed)
             for (words, code) in [
                 (["retire", "g"], "(changes-not-sent)"), (["repair", "g"], "(stopped-waiting)"),
             ] {
@@ -2595,10 +2602,10 @@ func untilEngineLockIsFree(
     }
 
     /// The drive of a `file:` bucket isn't connected. What the user asks for then waits.
-    @Test(.timeLimit(.minutes(5))) func commandsWithoutTheBucketsFolder() async throws {
+    @Test func commandsWithoutTheBucketsFolder() async throws {
         let isImpatient = Atomic(false)
         let (mac, store) = try await synced(
-            patience: isImpatient.load(ordering: .relaxed) ? .seconds(3) : .seconds(100))
+            patience: isImpatient.load(ordering: .relaxed) ? .milliseconds(10) : .seconds(3_600))
         let files = FileManager.default, aside = mac.root.appending(path: "aside")
         let graph = try await store.graphID().hex
         try files.moveItem(at: mac.bucketURL, to: aside)
@@ -2639,7 +2646,7 @@ func untilEngineLockIsFree(
     }
 
     /// Only these make the folder of a `file:` bucket.
-    @Test(.timeLimit(.minutes(5))) func addAndMoveMakeTheBucketsFolder() async throws {
+    @Test func addAndMoveMakeTheBucketsFolder() async throws {
         let mac = Mac(), files = FileManager.default
         let store = try await mac.create("g")
         func place(_ name: String) -> (arguments: [String], lock: String) {
@@ -2669,9 +2676,9 @@ func untilEngineLockIsFree(
 
     /// The folder is a copy without hidden files, or there is none any more. The error says what
     /// helps.
-    @Test(.timeLimit(.minutes(5)), arguments: [false, true])
+    @Test(arguments: [false, true])
     func bucketsFolderThatNeverComesBack(isCopy: Bool) async throws {
-        let (mac, store) = try await synced(patience: .seconds(100))
+        let (mac, store) = try await synced(patience: .seconds(3_600))
         let files = FileManager.default, bucket = mac.bucketURL.appending(path: "b")
         let lock = bucket.appending(path: ".lock")
         try files.removeItem(at: isCopy ? lock : bucket)
@@ -2699,8 +2706,8 @@ func untilEngineLockIsFree(
     }
 
     /// Made for another graph, it would take the edits of the first.
-    @Test(.timeLimit(.minutes(5))) func anotherGraphMakesNoStandIn() async throws {
-        let (mac, store) = try await synced(patience: .seconds(100))
+    @Test func anotherGraphMakesNoStandIn() async throws {
+        let (mac, store) = try await synced(patience: .seconds(3_600))
         let files = FileManager.default, aside = mac.root.appending(path: "aside")
         let added = try await mac.create("added"), moved = try await mac.create("moved")
         let elsewhere = mac.root.appending(path: "elsewhere").absoluteString
@@ -2740,8 +2747,8 @@ func untilEngineLockIsFree(
 
     /// The configuration was changed by `add`. What that says leads to a bucket that is new, while
     /// a repair alone can't know whether the bucket's drive is away.
-    @Test(.timeLimit(.minutes(5))) func repairMakesNoFolderForAChangedEntry() async throws {
-        let (mac, store) = try await synced(patience: .seconds(100))
+    @Test func repairMakesNoFolderForAChangedEntry() async throws {
+        let (mac, store) = try await synced(patience: .seconds(3_600))
         let new = mac.root.appending(path: "new", directoryHint: .isDirectory)
         let place = ["--endpoint", new.absoluteString, "--bucket", "b", "--prefix", "p"]
         let add = try await mac.run(["add", "g"] + place)
@@ -2786,7 +2793,7 @@ func untilEngineLockIsFree(
     }
 
     /// An older engine doesn't know of requests. Whatever else goes on doesn't prolong the wait.
-    @Test(.timeLimit(.minutes(5))) func stopsWaitingForALook() async throws {
+    @Test func stopsWaitingForALook() async throws {
         try await withBusyEngine(patience: .seconds(1)) { mac, store, _ in
             let edits = Task {
                 while !Task.isCancelled {
@@ -2809,7 +2816,7 @@ func untilEngineLockIsFree(
         return (holder, Announcement(.longWrite, in: store.directory))
     }
 
-    @Test(.timeLimit(.minutes(5))) func stopsWaitingToAskForALook() async throws {
+    @Test func stopsWaitingToAskForALook() async throws {
         try await withBusyEngine(patience: .seconds(1)) { mac, store, _ in
             let held = try await holdDatabase(of: store)
             let (status, text) = try await mac.run(["now", "g"])
@@ -2819,7 +2826,7 @@ func untilEngineLockIsFree(
         }
     }
 
-    @Test(.timeLimit(.minutes(5))) func asksTheOthersWhileOneIsHeldUp() async throws {
+    @Test func asksTheOthersWhileOneIsHeldUp() async throws {
         let mac = Mac()
         for name in ["g", "h"] {
             _ = try await mac.create(name)
@@ -2891,7 +2898,7 @@ func untilEngineLockIsFree(
 
     /// The engine stops, and the next one looks anyway.
     @Test func aPauseEndsTheWaitForALook() async throws {
-        let (mac, store) = try await synced(patience: .seconds(100))
+        let (mac, store) = try await synced(patience: .seconds(3_600))
         var lock = try await EngineLock.tryAcquire(graph: store.directory)
         #expect(lock != nil)
         let command = Task { try await mac.run(["now", "g"]) }
@@ -2908,7 +2915,7 @@ func untilEngineLockIsFree(
 
     /// The change is written before the engine can send it.
     @Test func retiresWithAChange() async throws {
-        let (mac, store) = try await synced(patience: .seconds(100))
+        let (mac, store) = try await synced(patience: .seconds(3_600))
         var lock = try await EngineLock.tryAcquire(graph: store.directory)
         #expect(lock != nil)
         try await store.write { _ = try $0.createNode() }
@@ -2930,7 +2937,7 @@ func untilEngineLockIsFree(
 
     /// The app marks it while it has the lock, for which the service waits.
     @Test func runsNoEngineOnAGraphThatIsRemoved() async throws {
-        let (mac, store) = try await synced(patience: .seconds(100))
+        let (mac, store) = try await synced(patience: .seconds(3_600))
         var lock = try await EngineLock.tryAcquire(graph: store.directory)
         #expect(lock != nil)
         try await mac.whileServing {
@@ -3945,11 +3952,8 @@ func untilEngineLockIsFree(
         #expect(try await mac.run(["status", "g"]).text.contains("(move-pending)"))
         let before = mac.log
         try await mac.whileServing {
-            let end = ContinuousClock.now + .seconds(30)
             // Nothing tells the service to look again.
-            while try mac.configuration.load().graphs[0].origin != nil, ContinuousClock.now < end {
-                try await Task.sleep(for: .milliseconds(50))
-            }
+            try await eventually(isTold: false) { try mac.configuration.load().graphs[0].origin == nil }
             try await eventually {
                 try await store.syncState().lastError?.contains("(remote-changed)") == true
             }
@@ -4044,7 +4048,7 @@ func untilEngineLockIsFree(
         let (mac, store) = try await configured {
             $0.bucket = { remote, _ in remote.prefix == "q" ? mistyped : bucket }
             // For the look at the bucket that can't be read.
-            $0.patience = .seconds(2)
+            $0.patience = .milliseconds(10)
         }
         try await mac.whileServing {
             try await eventually { try await store.unsentChanges().count == 0 }
@@ -4069,9 +4073,12 @@ func untilEngineLockIsFree(
                 return try mac.configuration.load().graphs[0].origin == nil
             }
             let back = try await mac.run(["repair", "g", "--yes"] + mac.remote)
-            #expect(back.status == 0, "\(back.text)")
+            // The patience for the look can also end the wait for the rest. The service goes on.
+            #expect(back.status == 0 || back.text.contains("(stopped-waiting)"), "\(back.text)")
+            try await eventually {
+                let now = try await store.syncState()
+                return now.place == state.place && now.repair == nil && now.lastError == nil
+            }
         }
-        #expect(try await store.syncState().place == state.place)
-        #expect(try await store.syncState().lastError == nil)
     }
 }

@@ -38,7 +38,7 @@ private final class GuardedBucket: Sendable {
 /// One credential for each bucket, which iCloud Keychain brings to every device of an Apple Account
 /// (docs/storage-sync/commands-and-configuration.md, Credentials). Here a fake Keychain gets
 /// the items, as nothing else tells the programs.
-@Suite struct SharedCredentialTests {
+@Suite(.timeLimit(.forHangs)) struct SharedCredentialTests {
     private let one = S3Credentials(accessKeyID: "ONE", secretAccessKey: "first-secret")
     private let two = S3Credentials(accessKeyID: "TWO", secretAccessKey: "second-secret")
     private let id = BucketID(endpoint: "https://e.example", bucket: "b")

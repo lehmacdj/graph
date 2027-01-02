@@ -10,7 +10,7 @@ import Testing
 
 /// What the app needs of a join. The rest is tested with `ge sync join`
 /// (SyncCommandTests.swift) and the engine (JoiningTests.swift).
-@Suite struct GraphJoinTests {
+@Suite(.timeLimit(.forHangs)) struct GraphJoinTests {
     private func remote(_ mac: Mac, prefix: String = "p") -> RemoteOptions {
         RemoteOptions(endpoint: mac.bucketURL.absoluteString, bucket: "b", prefix: prefix)
     }
