@@ -443,6 +443,20 @@ func testStatus(
         #expect(try await status(1) == nil)
     }
 
+    /// The first try can still arrive, so a refusal of the second one doesn't say that nothing was
+    /// written. A user would be told that a device isn't retired, and it is.
+    @Test func refusalAfterAnUnclearWrite() async throws {
+        let denied = ObjectStoreError.http(
+            status: 403, code: "AccessDenied", message: nil, request: "PUT")
+        await store.inject(.init(.put))
+        await store.inject(.init(.put, error: denied))
+        let error = await #expect(throws: ObjectStoreError.self) {
+            try await remote.write(testStatus(1), over: nil)
+        }
+        #expect(error?.mayHaveWritten == true)
+        #expect(await store.requestCounts[.put] == 2)
+    }
+
     @Test func directoryAdditions() async throws {
         #expect(try await remote.addToDirectory([]) == [])
         #expect(await store.keys == [])

@@ -340,6 +340,19 @@ import VectorBytes
         }
     }
 
+    /// A key or salt of which a part always stays the same is easier to guess or comes twice, and
+    /// everything still opens.
+    @Test func everyByteIsRandom() throws {
+        let name = blobName(Data())
+        let keyBytes = try (0..<64).map { _ in try GraphKey.random().bytes }
+        let salts = try (0..<64).map { _ in
+            try EnvelopeHeader(of: keys.seal(Data(), as: name), expecting: .blob).salt
+        }
+        for values in [keyBytes, salts] {
+            for i in 0..<32 { #expect(Set(values.map { $0[$0.startIndex + i] }).count > 1) }
+        }
+    }
+
     @Test func keysAreNotPrinted() {
         var text = "\(keys) \(keys.key)"
         dump(keys, to: &text)

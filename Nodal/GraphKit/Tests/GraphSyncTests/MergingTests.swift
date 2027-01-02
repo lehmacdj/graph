@@ -102,6 +102,27 @@ import Testing
         try await world.expectWhole([target, source], holding: changes, files: files)
     }
 
+    /// No device has the old key any more. Each brings what it holds into the new graph, also what
+    /// it never sent, and asks nothing of the old bucket on the way.
+    @Test func lostKey() async throws {
+        let target = try await world.synced(targetGraph, newOptions, 50)
+        let source = try await world.synced(testGraph, oldOptions)
+        let other = try await world.joined(testGraph, oldOptions)
+        await world.keys.set(nil, graph: testGraph, id: testKeys().id)
+        for (machine, byte) in [(source, UInt8(9)), (other, 10)] {
+            await machine.stopEngine()
+            try await machine.addFile(byte)
+        }
+        let (changes, files) = try await everything([target, source, other])
+        for machine in [source, other] {
+            let report = try await machine.leave(into: targetGraph)
+            #expect(report?.unfinished?.contains("key-needed") == true)
+        }
+        let requests = await world.old.bucket.requestCounts
+        try await world.expectWhole([target, source, other], holding: changes, files: files)
+        #expect(await world.old.bucket.requestCounts == requests)
+    }
+
     /// What can't be brought along is missing, and nothing else. The user agreed.
     @Test(arguments: ["damaged change", "missing file", "offline"])
     func losses(kind: String) async throws {

@@ -446,7 +446,7 @@ extension LogStore {
         #expect(kinds == Set(ObjectKind.allCases))
         #expect(salts.count == writes.value.count)
         #expect(writes.value.count { $0.key == blob } == 2)
-        #expect(writes.value.contains { $0.data.count > 6 * 1_024 * 1_024 })
+        #expect(writes.value.count { $0.data.count > 6 * 1_024 * 1_024 } == 1)
     }
 
     @Test func eachGraphHasAKeyOfItsOwn() async throws {

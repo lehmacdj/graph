@@ -496,6 +496,19 @@ final class StubURLProtocol: URLProtocol, @unchecked Sendable {
         }
     }
 
+    /// Whoever answers so isn't known to have the object: S3 gives each write its version, with
+    /// status 200.
+    @Test(arguments: [(200, [:]), (201, Self.headers), (204, Self.headers)])
+    func successesThatSayNothing(status: Int, headers: [String: String]) async throws {
+        let s3 = store { _ in .init(status, headers) }
+        for condition in [WriteCondition.none, .absent] {
+            let error = await #expect(throws: ObjectStoreError.self) {
+                try await s3.put("k", .data(Data()), if: condition)
+            }
+            #expect(error?.mayHaveWritten == true)
+        }
+    }
+
     /// Only an answer that refuses the request itself says that nothing was
     /// written.
     @Test(arguments: [

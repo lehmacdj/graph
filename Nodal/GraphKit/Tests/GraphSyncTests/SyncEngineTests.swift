@@ -337,6 +337,25 @@ extension LogStore {
         #expect(try await one.store.syncState().key == testKeys().id)
     }
 
+    /// If the directory is damaged, the other objects still tell which key is missing, so the user
+    /// learns that it has to arrive, and isn't told that the bucket is damaged.
+    @Test func lacksTheKeyAndTheDirectoryIsDamaged() async throws {
+        let first = try await TestDevice(bucket, clock)
+        try await first.addNode()
+        #expect(try await first.engine.completeCycle().error == nil)
+        let damaged = Data("nonsense".utf8)
+        try await bucket.put(directory, .data(damaged))
+        let keys = InMemoryGraphKeyStore()
+        let device = try await TestDevice(front, clock, keys: keys)
+        #expect(await device.engine.cycle(.now).error?.contains("key-needed") == true)
+        #expect(try await device.store.notices().contains { $0.hasPrefix("key needed") })
+        #expect(await bucket.object(directory) == damaged)
+
+        await keys.add(testKeys())
+        #expect(await device.engine.cycle(.now).error == nil)
+        #expect(try await device.store.nodes() == first.store.nodes())
+    }
+
     /// A repair that used another key would fill the bucket with what no other device can open.
     @Test func repairWaitsForTheKey() async throws {
         let first = try await TestDevice(front, clock)
