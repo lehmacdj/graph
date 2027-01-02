@@ -275,23 +275,33 @@ const edits = all('.edit').map(box => {
 
 // ---- answers
 
+// Each part has its name, since a comment can look like an option, and the title
+// says which page the numbers belong to.
 function answers() {
-  const lines = all('[data-q]').map(section => {
+  const parts = ['Answers: ' + document.title], open = [];
+  const entry = (name, text) => {
+    const [first, ...rest] = text.trim().split('\n');
+    return [`   ${name}: ${first}`,
+      ...rest.map(line => line && '     ' + line)].join('\n');
+  };
+  for (const section of all('[data-q]')) {
+    const number = parseInt(section.querySelector('h2').textContent);
     const choice = section.querySelector('input:checked');
-    const comment = section.querySelector('textarea:not(.proposal)')
-      .value.trim();
-    const changed = edits.filter(
-      edit => section.contains(edit.box) && edit.changes());
-    return parseInt(section.querySelector('h2').textContent) + '. '
-      + section.dataset.q + ' '
-      + (choice ? choice.value
-        : changed.length ? '(see my changes)' : '(no answer)')
-      + (comment ? '\n   ' + comment : '')
-      + changed.map(edit => '\n   My changes to your text for ' + edit.name
-        + ':\n' + edit.changes()).join('');
-  });
-  if (more.value.trim()) lines.push('Anything else: ' + more.value.trim());
-  return lines.join('\n');
+    const comment = section.querySelector('textarea:not(.proposal)').value;
+    const lines = [];
+    if (choice) lines.push(entry('Answer', choice.value));
+    if (comment.trim()) lines.push(entry('Comment', comment));
+    for (const edit of edits)
+      if (section.contains(edit.box) && edit.changes())
+        lines.push(`   My changes to your text for ${edit.name}:`,
+          edit.changes());
+    if (lines.length)
+      parts.push([`${number}. ${section.dataset.q}`, ...lines].join('\n'));
+    else open.push(number);
+  }
+  if (more.value.trim()) parts.push('Anything else:\n' + more.value.trim());
+  if (open.length) parts.push('Not answered: ' + open.join(', '));
+  return parts.join('\n\n');
 }
 
 function save() {
