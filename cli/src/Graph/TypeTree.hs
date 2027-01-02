@@ -421,6 +421,15 @@ spec_typeTree = do
     contradicts tree (evidence (Kind (MimeType "image" "png")) []) (named zip') `shouldBe` True
     contradicts tree (evidence OtherText []) (named zip') `shouldBe` True
     contradicts tree (evidence Unrecognized []) (named zip') `shouldBe` False
+  it "takes a Word file for a ZIP and a ZIP for a Word file, and a text for every kind of text but bookmarks" do
+    let word = MimeType "application" "vnd.openxmlformats-officedocument.wordprocessingml.document"
+        (zip', json) = (MimeType "application" "zip", MimeType "application" "json")
+        mine = [Edge mimeTypesNID (Named "text") (n 1), Edge (n 1) (Named "x-mine") (n 2)]
+        tree = foldl' (\t (k, m) -> snd (madeFrom k t m)) (treeOf mine) (zip [100, 200, 300] [word, json, bookmarks])
+        fits shown m = not (contradicts tree (evidence shown []) (either (const (n 0)) id (typeNamed tree m)))
+    [fits (Kind a) b | (a, b) <- [(zip', word), (word, zip')]] `shouldBe` [True, True]
+    -- JSON is text only by what it is a kind of, and x-mine is a kind of nothing
+    map (fits OtherText) [json, MimeType "text" "x-mine", plainText, bookmarks] `shouldBe` [True, True, True, False]
   it "makes a type with its names and all that it is a kind of" do
     let (edges, tree) = made emptyTree (MimeType "text" "x-haskell")
     mimeTypesOf tree
@@ -462,9 +471,10 @@ spec_typeTree = do
       Evidence {shown, answer = MimeType "application" "octet-stream", looksLikeMarkdown = False, names}
     found tree shown names = findType tree (evidence shown names)
     -- the nodes that are made are @100 and so on
-    made tree m =
+    made = madeFrom 100
+    madeFrom first' tree m =
       let ((tree', _), (_, edges)) =
-            runPureEff . runStateLocal (100, []) $ ensureType newNode write tree m
+            runPureEff . runStateLocal (first', []) $ ensureType newNode write tree m
        in (reverse edges, tree')
     newNode :: Eff '[State (Int, [Edge TypeLabel])] NID
     newNode = state @(Int, [Edge TypeLabel]) \(next, edges) -> (n next, (next + 1, edges))

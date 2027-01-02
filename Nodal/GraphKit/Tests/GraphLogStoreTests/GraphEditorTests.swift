@@ -220,6 +220,10 @@ import Testing
             try graph.insertEdge(from: text, .text("plain"), to: variant)
             try graph.insertEdge(from: text, .text("plain"), to: plain)
             try graph.insertEdge(from: variant, .node(SystemNodes.kindOf), to: plain)
+            // one that is a kind of it only through another type
+            try graph.insertEdge(from: text, .text("plain"), to: node(3))
+            try graph.insertEdge(from: node(3), .node(SystemNodes.kindOf), to: node(4))
+            try graph.insertEdge(from: node(4), .node(SystemNodes.kindOf), to: plain)
             try graph.write("hello", to: node(1))
         }
         #expect(try await typeNodes(of: node(1)) == [plain])
@@ -291,9 +295,15 @@ import Testing
             try graph.write("a name", to: node(3))
             try graph.setData(.deleted, of: own)
             try graph.write("labels of tags", to: own)
+            try graph.insertEdge(from: node(1), .text("a label"), to: node(2))
+        }
+        let label = try await plainLabels("a label")[0]
+        try await store.edit { graph in
+            try graph.setData(.deleted, of: label)
+            try graph.write("another label", to: label)
         }
         #expect(
-            try await store.types(of: [node(1), node(3), own])
+            try await store.types(of: [node(1), node(3), own, label])
                 == [node(1): [MediaType("text", "x-mine")]])
     }
 
@@ -846,7 +856,9 @@ import Testing
             GraphLabel(id: node(n), kind: .plain(text.map { [.known($0)] } ?? []))
         }
         let ordered = [
-            label(3, "B"), label(1, "a"), label(4, "a"), label(0, "\u{fffd}"),
+            label(3, "B"), label(1, "a"), label(4, "a"),
+            // equal to Swift, which compares composed characters
+            label(8, "e\u{301}"), label(7, "\u{e9}"), label(0, "\u{fffd}"),
             label(9, "\u{1f600}"), label(2, nil),
         ]
         #expect(ordered.shuffled().sorted(by: GraphLabel.isListed(_:before:)) == ordered)

@@ -1190,6 +1190,20 @@ spec_importNodeFiles = do
       [(n 5, "words"), (n 6, "words")]
     importing source target
     typesIn target [n 5, n 6] `shouldReturn` [(n 2, n 5), (n 4, n 6)]
+  it "takes every label of an edge into a file for a name, also a URL" $ inDirectory \dir -> do
+    let (source, target) = (dir </> "source.g", dir </> "new.g")
+    write
+      source
+      [ Edge mimeTypesNID "text" (n 1),
+        Edge (n 1) "markdown" (n 2),
+        Edge fileExtensionsNID "md" (n 2),
+        Edge nilNID "a" (n 5),
+        Edge (n 6) "b.md" (n 5),
+        Edge importUrlsNID "https://a.com/c.md" (n 6)
+      ]
+      [(n 5, "words"), (n 6, "words")]
+    importing source target
+    typesIn target [n 5, n 6] `shouldReturn` [(n 2, n 5), (n 2, n 6)]
   where
     n = smallNID
     -- by file
