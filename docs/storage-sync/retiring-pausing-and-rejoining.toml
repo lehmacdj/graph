@@ -400,6 +400,7 @@ text = "If the command cannot confirm the outcome, it says “Couldn't confirm w
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#failedStatus",
   "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#refusedWrite",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#refusalAfterAnUnclearWrite",
 ]
 ge = "-"
 
