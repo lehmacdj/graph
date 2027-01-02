@@ -3678,6 +3678,15 @@ func untilEngineLockIsFree(
         if goesBack {
             let add = (["add", device.path("d")] + mac.remote).joined(separator: " ")
             #expect(text.contains("`ge sync \(add)`"), "\(text)")
+            // Where nobody can move a directory, this is the only way that the message names.
+            let phone = SyncAdvice.app.adapted(
+                text, of: URL(filePath: device.path("d")), hasTerminal: false)
+            #expect(
+                phone.contains(
+                    "so the graph can't go there. Name the place that it syncs with again with "
+                        + "“Change the storage” in the sync settings. The graph reads the rest of its "
+                        + "history there, and can go to the other place after that (remote-changed)"),
+                "\(phone)")
             // Nobody is asked, as without a terminal.
             let added = try await device.run(["add", "d"] + mac.remote)
             #expect(added.status == 0 && added.text.contains("Syncing \(device.path("d")) (graph "))

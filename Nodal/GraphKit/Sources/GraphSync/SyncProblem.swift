@@ -108,6 +108,15 @@ extension SyncAdvice {
                 "If this graph still syncs, $1 sends")
             // The Files app doesn't show it.
             replace("\\bKeep the directory\\b", "Keep the graph")
+            // So nobody can move it away either, and a removal is refused while the entry names
+            // another place. That leaves the way back.
+            replace(
+                "\\bIf the configuration is wrong, (`[^`]*`(?: \\(and --region[^)]*\\))?) corrects it\\. "
+                    + "Otherwise stop its syncing with `[^`]*`, quit the programs that have it open, "
+                    + "move the directory away, and join the other one again\\. Nothing is lost then, "
+                    + "since nothing was written here",
+                "Name the place that it syncs with again with $1. The graph reads the rest of its "
+                    + "history there, and can go to the other place after that")
         }
         replace("`(ge [^`]*)`", "$1")
         // The system shows one directory with and without /private.
