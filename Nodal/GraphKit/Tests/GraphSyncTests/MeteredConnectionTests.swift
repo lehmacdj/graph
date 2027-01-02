@@ -44,6 +44,12 @@ private extension BlobTransfers {
 
     private func key(_ hash: ContentHash) -> String { remote().key(.blob(testKeys().blobTag(hash))) }
 
+    private func damage(_ hash: ContentHash) async throws {
+        var object = try #require(await bucket.object(key(hash)))
+        object[object.count - 5] ^= 1
+        try await bucket.put(key(hash), .data(object))
+    }
+
     private func add(_ contents: [Data], to device: TestDevice) async throws -> [ContentHash] {
         let contents = try contents.map { try device.store.content($0) }
         try await device.store.write { transaction in
@@ -315,19 +321,21 @@ private extension BlobTransfers {
         #expect(hashes.allSatisfy(b.store.blobs.contains))
     }
 
-    /// That the bucket lacks a file has nothing to do with the connection, so it waits for its time.
-    @Test func aMissingFileKeepsItsTime() async throws {
+    /// That the bucket lacks a file, or has only junk, has nothing to do with the connection, so it
+    /// waits for its time.
+    @Test(arguments: [false, true]) func aMissingFileKeepsItsTime(isJunk: Bool) async throws {
         let (_, b, hashes) = try await devices(Self.small(1...2))
-        try await bucket.delete(key(hashes[0]))
+        if isJunk { try await damage(hashes[0]) } else { try await bucket.delete(key(hashes[0])) }
         try await b.store.keepAllFiles(true)
         let transfers = transfers(b, isMetered: false)
         let retry = try #require(try await transfers.serveWants())
-        #expect(asked.value.count == 2)
+        // Junk is fetched twice.
+        #expect(asked.value.count == (isJunk ? 3 : 2))
         for isMetered in [nil, true, false] {
             await transfers.connectionChanged(isMetered: isMetered)
             #expect(try await transfers.serveWants() == (isMetered == false ? retry : nil))
         }
-        #expect(asked.value.count == 2)
+        #expect(asked.value.count == (isJunk ? 3 : 2))
     }
 
     /// - Parameter goesOn: whether the next engine knows what the one before it has pinned.
@@ -374,9 +382,9 @@ private extension BlobTransfers {
     }
 
     enum Obstacle: CaseIterable {
-        case missing, doesNotFit, fullDisk, refusal, serverError, noAnswer
+        case missing, junk, doesNotFit, fullDisk, refusal, serverError, noAnswer, cutOff
 
-        var canPass: Bool { self == .serverError || self == .noAnswer }
+        var canPass: Bool { [.serverError, .noAnswer, .cutOff].contains(self) }
         var error: (any Error)? {
             func http(_ status: Int, _ code: String) -> ObjectStoreError {
                 .http(status: status, code: code, message: nil, request: "GET")
@@ -385,6 +393,7 @@ private extension BlobTransfers {
             case .refusal: http(403, "AccessDenied")
             case .serverError: http(503, "SlowDown")
             case .noAnswer: InMemoryObjectStore.Fault(.get).error
+            case .cutOff: ObjectStoreError.invalidResponse("the answer was cut off")
             default: nil
             }
         }
@@ -400,6 +409,7 @@ private extension BlobTransfers {
         let lost = key(hashes[0])
         switch obstacle {
         case .missing: try await bucket.delete(lost)
+        case .junk: try await damage(hashes[0])
         case .doesNotFit: space.change { $0 = LogStore.spaceLeftFree + 1_000_000 }
         case .fullDisk: space.change { $0 = LogStore.spaceLeftFree - 1 }
         default: break
@@ -423,8 +433,10 @@ private extension BlobTransfers {
         _ = try await transfers.serveWants()
         #expect(later.allSatisfy(b.store.blobs.contains) == obstacle.canPass)
         if !obstacle.canPass { #expect(asked.value == []) }
-        // Nobody is offered to load what the bucket lacks.
-        let waiting: [Obstacle: Int] = [.missing: 2, .doesNotFit: 3, .fullDisk: 5, .refusal: 3]
+        // Nobody is offered to load what the bucket lacks or has only as junk.
+        let waiting: [Obstacle: Int] = [
+            .missing: 2, .junk: 2, .doesNotFit: 3, .fullDisk: 5, .refusal: 3,
+        ]
         #expect(try await transfers.waitingForWiFi == waiting[obstacle])
     }
 

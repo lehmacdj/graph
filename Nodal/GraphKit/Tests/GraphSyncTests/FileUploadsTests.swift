@@ -777,6 +777,7 @@ import Testing
         await uploads.serve()
         #expect(tries.value == 4)
         #expect(await uploads.snapshot().settled == Set(hashes[3...5]))
+        #expect(await uploads.snapshot().missing == [])
         #expect(await uploads.nextRetry == clock.now + .seconds(60))
         // Whoever asks learns whether the bucket takes one.
         front.before(nil)
@@ -970,7 +971,9 @@ import Testing
 
     /// A file that nobody seemed to have is here again before its change is sent. It goes first,
     /// like any other, as the change would lead other devices to a file that the bucket lacks.
-    @Test func fileThatTurnsUpBeforeItsSegment() async throws {
+    /// Its content may be right also while it can't be read, so the change goes on waiting then.
+    @Test(arguments: [true, false])
+    func fileThatTurnsUpBeforeItsSegment(isReadable: Bool) async throws {
         let device = try await TestDevice(front, clock)
         let hash = try await addFile(device)
         let path = device.store.blobs.url(for: hash)
@@ -981,7 +984,14 @@ import Testing
         #expect(try await unsent(device) == 1)
 
         try data.write(to: path)
+        if !isReadable { chmod(path.path, 0) }
         #expect(await device.engine.cycle(.now).sent == 0)
+        if !isReadable {
+            _ = try await device.engine.serveFiles()
+            #expect(await device.engine.cycle(.now).sent == 0)
+            chmod(path.path, 0o644)
+            clock.advance(by: .seconds(30))
+        }
         _ = try await device.engine.serveFiles()
         #expect(await device.engine.cycle(.now).sent == 1)
         let order = await bucket.writeLog.compactMap { key in

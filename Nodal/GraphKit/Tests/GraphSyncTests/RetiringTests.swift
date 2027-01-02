@@ -597,6 +597,26 @@ struct Statuses: Sendable {
         try await expectWhole([a, b])
     }
 
+    /// No repair can send it, so only `--force` retires the device, and says that it is left here.
+    @Test func damagedChangeThatTheBucketLacks() async throws {
+        let (a, _) = try await pair()
+        try await loseAChange(of: a)
+        let change = try await a.store.syncState().newestChange
+        try await a.store.run("UPDATE change SET bytes = zeroblob(length) WHERE n = \(change)")
+        try await a.cycle()
+        await expectFailure("(changes-missing)") {
+            try await a.perform(.retireThis(isForced: false))
+        }
+        try await a.store.requestRepair()
+        await expectFailure("since 1 change is not uploaded yet: upload blocked") {
+            try await a.perform(.retireThis(isForced: false))
+        }
+        #expect(try await !a.store.syncState().isRetired)
+        let outcome = try await a.perform(.retireThis(isForced: true))
+        #expect(outcome == .retiredThis(unsent: 1, isForced: true))
+        #expect(outcome.text(of: a.store.directory).contains("1 change is not sent, and lost if"))
+    }
+
     /// The transaction that asks looks again.
     @Test func bucketLacksAChangeJustBeforeTheRequest() async throws {
         let (a, b) = try await pair()
@@ -985,6 +1005,25 @@ struct Statuses: Sendable {
         _ = try await a.device()?.engine.cycle(.now)
         #expect(try await a.store.syncState().repair == .sending)
         #expect(try await a.store.unsentIDs() == [])
+        if !isForced {
+            // However often the bucket is listed meanwhile, it still lacks the file.
+            world.old.before { request, key in
+                if request == .put, key.contains("/blobs/") {
+                    throw InMemoryObjectStore.Fault(.put).error
+                }
+            }
+            for _ in 0..<3 {
+                try await a.cycle()
+                guard case .waiting(let waiting) = try await request.advance() else {
+                    throw Stopped()
+                }
+                #expect(!waiting.hasAsked)
+            }
+            await expectFailure("since the repair of the bucket hasn't ended") {
+                _ = try await request.giveUp("Test")
+            }
+            world.old.before(nil)
+        }
         #expect(try await statuses.read(id)?.retired == nil)
         let hasFile = Shared<Bool?>(nil)
         let (key, statuses) = (statuses.key(id), statuses)
@@ -1041,7 +1080,8 @@ struct Statuses: Sendable {
         }
         await expectFailure(
             kind == .forbidden
-                ? "ge sync pause"
+                ? shellCommand("ge sync pause", shellQuoted(a.store.directory.path))
+                    + ". Or retire this device from another one (not-retired)"
                 : "Couldn't confirm whether this device was retired. Check its status after "
                     + "reconnecting"
         ) { try await a.perform(.retireThis(isForced: true)) }

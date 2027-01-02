@@ -165,6 +165,16 @@ extension LogStore {
                 == (code == "key-needed"))
         }
 
+        // So does one who waits while the bucket can't be reached to find the key.
+        let offline = try await TestDevice(front, clock)
+        let file = ContentHash(of: Data("elsewhere".utf8))
+        try await offline.store.want(file)
+        front.before { request, _ in throw InMemoryObjectStore.Fault(request).error }
+        #expect(await offline.engine.cycle(.now).error != nil)
+        #expect(try await offline.engine.serveWants() == nil)
+        #expect(try await offline.store.want(for: file)?.error != nil)
+        front.before(nil)
+
         // Among several, the one that opens the directory is the right one.
         let device = try await TestDevice(
             front, clock, keys: InMemoryGraphKeyStore(other, right))

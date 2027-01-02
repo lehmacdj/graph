@@ -570,6 +570,7 @@ import Testing
             #expect(notices.count == 1)
             #expect(notices[0].contains(count == 1 ? "a file" : "\(count) files"))
             for node in nodes { #expect(notices[0].contains("@\(node.text)")) }
+            #expect(notices[0].contains("Running ge sync repair on the other devices brings back"))
         }
         #expect(try await store.missingFiles() == Set(contents.map { $0.hash! }))
         for (index, content) in contents.enumerated() {
