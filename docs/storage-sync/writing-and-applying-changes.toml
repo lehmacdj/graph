@@ -5,15 +5,23 @@ ge = ["cli/src/DAL/Log/StoreSpec.hs#writes nothing when nothing changes, or when
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#nothingChangedOrFailedWritesNothing",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#undoesOnlyTheChangeThatFails",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LargeChangeReadersTests.swift#killedDuringALargeChange",
 ]
-gap = "Rollback is checked without observing intermediate reads."
+gap = "Only the app is tried in the middle of a change."
 
 [[rule]]
 section = "writing-a-change"
 text = "checks every write transaction makes"
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#refusesNewerSchemaAndMaintenance"]
-ge = ["cli/src/DAL/Log/StoreSpec.hs#goes on as usual after a transaction that was refused"]
-gap = "Only maintenance and schema checks are identified here."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#refusesNewerSchemaAndMaintenance",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#writesNothingWithoutAMode",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#filesOfAGraphThatWasMoved",
+]
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#goes on as usual after a transaction that was refused",
+  "cli/src/DAL/Log/StoreSpec.hs#refuses to write once a newer program has raised the version",
+  "cli/src/DAL/Log/StoreSpec.hs#writes nothing while another graph is at its path, where a file would go",
+]
 
 [[rule]]
 section = "writing-a-change"
@@ -31,7 +39,10 @@ formal = ["merge.json#own-tag-removed"]
 [[rule]]
 section = "writing-a-change"
 text = "advances the clock once, as one local event"
-ge = ["cli/src/DAL/Log/StoreSpec.hs#writes a change as one operation"]
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#writes a change as one operation",
+  "cli/src/DAL/Log/StoreSpec.hs#gives two changes different times when the system's clock hasn't moved on",
+]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
   "formalization/stores/compare.py#receive_run",
@@ -144,10 +155,12 @@ section = "writing-a-change"
 text = "If anything fails, it rolls the change back and gives a readable error that keeps the code."
 ge = [
   "cli/src/DAL/Log/StoreSpec.hs#writes no change that a reader would refuse",
+  "cli/src/DAL/Log/StoreSpec.hs#writes nothing more once SQLite has ended the transaction in an inner one",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/WrittenChangeTests.swift#writesNoInvalidChange",
 ]
+gap = "The app crashes instead, without an error, if the disk becomes full during an edit of several steps that has filled a row already (LogTables.part). Nothing of the edit is written."
 
 [[rule]]
 section = "writing-a-change"
@@ -198,8 +211,10 @@ formal = [
   "merge.json#edge-removed",
   "merge.json#data-replaced",
 ]
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#undoesOnlyTheChangeThatFails"]
-gap = "No program is killed in the middle of a large change: a kill leaves what was committed before, and a large change is one transaction too."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#undoesOnlyTheChangeThatFails",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LargeChangeReadersTests.swift#killedDuringALargeChange",
+]
 
 [[rule]]
 section = "applying-a-change"
@@ -231,9 +246,9 @@ formal = ["merge.json#waits-twice"]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#changeThatIsHeld",
   "formalization/stores/compare.py#receive_run",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#lackOfSpace",
 ]
 ge = "-"
-gap = "No isolated repeated pending change is asserted."
 
 [[rule]]
 section = "receiving"
@@ -553,6 +568,7 @@ text = "If the session ends before the transaction commits, the change rolls bac
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#stopsAnywhere",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LargeChangeReadersTests.swift#killedDuringALargeChange",
 ]
 
 [[rule]]
@@ -561,6 +577,7 @@ text = "the engine applies it again from the start in a later session"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#lackOfSpace",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LargeChangeReadersTests.swift#killedDuringALargeChange",
 ]
 
 [[rule]]
@@ -589,8 +606,10 @@ app = [
 section = "waiting-writers"
 text = "through a lock file, `<graph>/long-write.lock`"
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#longWorkIsAnnounced"]
-ge = ["cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other"]
-gap = "The tests share the implementation's file name."
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#waits for a large change of another program, and for no other",
+  "cli/src/DAL/Log/StoreSpec.hs#announces a large change of its own until it has committed",
+]
 
 [[rule]]
 section = "waiting-writers"
@@ -605,6 +624,7 @@ app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#longWorkIsAnnounced",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#announcementsAreTriedAgain",
 ]
+ge = ["cli/src/DAL/Log/StoreSpec.hs#announces a large change of its own until it has committed"]
 
 [[rule]]
 section = "waiting-writers"
@@ -621,8 +641,9 @@ text = "before it marks what has to be sent again or looked at"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#longWorkIsAnnounced",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnsentIndexTests.swift#isALongWrite",
 ]
-gap = "Only the end of a listing is tested."
+gap = "The beginning of a repair and another bucket are not tried."
 
 [[rule]]
 section = "waiting-writers"
@@ -637,6 +658,7 @@ text = "when a change it writes grows beyond the item cap"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#announcementsAreTriedAgain",
 ]
+ge = ["cli/src/DAL/Log/StoreSpec.hs#announces a large change of its own until it has committed"]
 
 [[rule]]
 section = "waiting-writers"

@@ -124,8 +124,12 @@ gap = "The effect in the app, not the number itself."
 [[rule]]
 section = "the-database-is-the-channel"
 text = "Every process reads the database when it starts, so missing one loses nothing."
-app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#serviceIsKilled"]
-gap = "Only a restarted service is checked."
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#serviceIsKilled",
+  "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#stopsAndStartsAgain",
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#killedBeforeItTellsTheService",
+]
+gap = "Only the service is checked."
 
 [[rule]]
 section = "the-database-is-the-channel"
@@ -135,6 +139,7 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#retriesLater",
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#readsAllOfALogWithNews",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#announcesAChangeThatTurnsOutInvalid",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#announcesWhatIsReceived",
 ]
 ge = "-"
 
@@ -216,8 +221,11 @@ gap = "Other processes are unchecked."
 [[rule]]
 section = "one-engine-per-database"
 text = "Any other process that can't take the lock doesn't wait for it, apart from a recovery and `ge sync pause`, which wait a limited time"
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#rebuildGivesUp"]
-gap = "Only rebuild timeout is checked here."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#rebuildGivesUp",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#resumedWhileAPauseWaits",
+]
+gap = "That a pause gives up is unchecked."
 
 [[rule]]
 section = "one-engine-per-database"
@@ -341,9 +349,12 @@ ge = "-"
 [[rule]]
 section = "what-the-engine-reconciles"
 text = "Every change that can apply is applied."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#updateDuringMaintenance"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#updateDuringMaintenance",
+  "Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#updateWithoutSpace",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#lackOfSpace",
+]
 ge = "-"
-gap = "Only changes reconsidered after an update are checked here."
 
 [[rule]]
 section = "what-the-engine-reconciles"
@@ -575,22 +586,30 @@ gap = "News that comes just before the engine lets go of the lock is checked onl
 [[rule]]
 section = "the-macos-service"
 text = "restarts the engines that need credentials, if those changed"
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#newCredentialsReachTheService"]
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#newCredentialsReachTheService",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#credentialsOfSeveralBuckets",
+]
 ge = "-"
-gap = "The new credential is checked, not which engines restarted."
 
 [[rule]]
 section = "the-macos-service"
 text = "The service stops on request after it uploads its pending changes."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#runsUntilItIsStopped"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#runsUntilItIsStopped",
+  "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#sendsWhatIsLeftOfAllGraphsAtOnce",
+]
 ge = "-"
 
 [[rule]]
 section = "the-macos-service"
 text = "That last upload, and the one before an engine stops for a pause, has at most 15 seconds"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#lastUploadHasALimit"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#lastUploadHasALimit",
+  "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#sendsWhatIsLeftOfAllGraphsAtOnce",
+]
 ge = "-"
-gap = "The test shortens the configured delay and does not assert fifteen seconds."
+gap = "The limit is compared with 15 seconds. No test waits for it."
 
 [[rule]]
 section = "the-macos-service"
@@ -665,9 +684,12 @@ app = ["Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#flush"]
 [[rule]]
 section = "the-ios-app"
 text = "A segment of a large change is sent in one request, and sent again whole if the session ends first"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#stopsAnywhere"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#stopsAnywhere",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairFaultsTests.swift#largeChangeWithoutAConnection",
+]
 ge = "-"
-gap = "Every upload is interrupted there, but no segment is large."
+gap = "A large one fails there in a repair, and is not cut off by the end of a session."
 
 [[rule]]
 section = "the-ios-app"
