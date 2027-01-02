@@ -121,9 +121,11 @@ backUpGraph source' target' = readably Backup do
         target
         (copyGraph source conn staysThere)
         \copied -> do
-          old <- nameForOld given
+          -- the steps name the real directory: mv would move a link that leads
+          -- to it, and the graph would stay where it is, paused
+          old <- nameForOld source
           entry <- configured source
-          describe given old target copied case entry of
+          describe source old target copied case entry of
             Configured found -> (isJust found.pausedSince || not (null found.recoveries),) <$> found.origin
             _ -> Nothing
   pure (null copied.damage && not (lacksFiles copied))
@@ -405,7 +407,12 @@ describe source old' target copied request = do
       <> " that from the bucket too. To take something out of the backup, leave it where it is, don't"
       <> " run ge sync add on it, and open it with "
       <> shellCommand ("ge " <> shellWord (pack target))
-  say "To put the backup back:"
+  -- a move or a merge that is asked for after this backup gets no warning here
+  say $
+    "To put the backup back, take these steps in order, and stop at an error that a step doesn't"
+      <> " name. If "
+      <> shellCommand ("ge sync status " <> shellWord (pack source))
+      <> " shows a move or a merge that isn't finished (move-pending), let it end before the first step:"
   for_ (zip [1 :: Int ..] steps) \(n, step) -> say $ "  " <> tshow n <> ". " <> step
   where
     absent = length copied.absent
@@ -413,7 +420,26 @@ describe source old' target copied request = do
     keepingAll = shellCommand ("ge sync all-files " <> shellWord (pack source) <> " on")
     isSynced = maybe False ((== Synced) . (.mode)) copied.facts
     old = pack old'
+    -- The sync service has the graph open while it syncs it, and a program that
+    -- still has a directory open when it is moved away can remove files of
+    -- whatever takes its place. The steps are followed later, when the graph's
+    -- entry can be another one than now, so they don't depend on it.
     steps =
+      [ "Run "
+          <> shellCommand ("ge sync pause " <> shellWord (pack source))
+          <> ", so that the sync service lets go of the graph. If it answers that the sync service"
+          <> " isn't installed (sync-service-not-found), or has no configuration for the directory"
+          <> " (not-configured), nothing syncs the graph: go on"
+      ]
+        <> directories
+        <> ["Run " <> syncing (pack source) <> ", also if the graph was synced there before" | isSynced]
+        <> [ "Run "
+               <> shellCommand ("ge sync resume " <> shellWord (pack source))
+               <> ", which starts its syncing again. Leave this out if step 1 answered that the graph"
+               <> " was paused already, or if nothing syncs the graph"
+           ]
+        <> rest
+    directories =
       [ "Quit all programs that use the graph",
         "Move the graph's old directory away as a whole: "
           <> moving (pack source) old
@@ -424,30 +450,30 @@ describe source old' target copied request = do
           <> ", or to keep the backup, copy it there: "
           <> copying (pack target) (pack source)
       ]
-        <> if isSynced
-          then
-            [ "Run " <> syncing (pack source) <> ", also if the graph was synced there before",
-              "Run "
-                <> syncing old
-                <> " too, for the newest edits: those that weren't sent are only there. Delete it once"
-                <> " "
-                <> shellCommand ("ge sync status " <> shellWord old)
-                <> " shows that nothing in it waits, and then run "
-                <> shellCommand ("ge sync forget " <> shellWord old)
-                <> ". Otherwise ge sync status goes on saying that the graph is gone"
-            ]
-          else
-            [ "Keep the old directory: what was edited since the backup is only there. If the graph"
-                <> " was synced since then, ge sync add refuses the backup and names the merge that"
-                <> " brings it in"
-            ]
+    rest =
+      if isSynced
+        then
+          [ "Run "
+              <> syncing old
+              <> " too, for the newest edits: those that weren't sent are only there. Delete it once"
+              <> " "
+              <> shellCommand ("ge sync status " <> shellWord old)
+              <> " shows that nothing in it waits, and then run "
+              <> shellCommand ("ge sync forget " <> shellWord old)
+              <> ". Otherwise ge sync status goes on saying that the graph is gone"
+          ]
+        else
+          [ "Keep the old directory: what was edited since the backup is only there. If the graph"
+              <> " was synced since then, ge sync add refuses the backup and names the merge that"
+              <> " brings it in"
+          ]
     -- mv would put it into a directory that is there
     moving = ifFree "mv"
     copying = ifFree "cp -R"
     ifFree program from to =
       shellCommand ("[ ! -e " <> shellWord to <> " ] && " <> program <> " " <> unwords (map shellWord [from, to]))
-    -- without a bucket: each directory knows its own, also if the graph has moved
-    -- since the backup
+    -- without a bucket: add takes the one of the directory's entry, if that is of
+    -- this graph, and else the one that the directory's database names
     syncing directory = shellCommand ("ge sync add " <> shellWord directory)
 
 counted :: Int -> Text -> Text

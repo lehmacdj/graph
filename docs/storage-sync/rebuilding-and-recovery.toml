@@ -961,7 +961,7 @@ ge = "-"
 
 [[rule]]
 section = "the-place-of-a-graph"
-text = "The other way is to move the directory away and to join the entry's graph."
+text = "The other way is to pause the graph, to quit the programs that have it open, to move the directory away and to join the entry's graph."
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#unfinishedJoinWhileItWaits",
 ]
@@ -2050,12 +2050,16 @@ gap = "No merge happened before."
 
 [[rule]]
 section = "backups"
-text = "The user closes the programs that use the graph, moves the old directory away as a whole, moves or copies the backup there, and runs `ge sync add`"
+text = "The user pauses the graph (`ge sync pause`, which fails with `sync-service-not-found` on a Mac without the sync service, and with `not-configured` if the service has no entry for the graph, once no engine has it any more; either is enough), closes the programs that use the graph, moves the old directory away as a whole, moves or copies the backup there, and runs `ge sync add`"
 ge = [
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#names the graph's real directory in the steps of a backup through a link",
   "cli/src/Executable/GraphEditor/BackupSpec.hs#prints commands that put a backup back twice",
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#puts a synced backup back by the steps that it prints",
   "cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks",
 ]
-app = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#pauseWithoutAnEntryWaitsForTheEngine",
+]
 gap = "The tests check printed commands, not the instruction to close every program."
 
 [[rule]]

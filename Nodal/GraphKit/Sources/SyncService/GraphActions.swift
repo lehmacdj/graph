@@ -751,6 +751,7 @@ public struct GraphActions: Sendable {
     public func pause() async throws {
         let configuration = try context.configuration.load()
         if configuration.graph(directory: path) == nil {
+            try await recovery.waitWithoutEntry()
             throw try await lacksEntry(configuration)
         }
         let recovery = recovery

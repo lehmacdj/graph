@@ -291,8 +291,10 @@ remoteChanged dir s recorded wanted waiting =
           "This device hasn't read the whole history of its graph yet, so the graph can't go there. \
           \If the configuration is wrong, "
             <> add
-            <> " corrects it. Otherwise move the directory away, and join the other one again. \
-               \Nothing is lost then, since nothing was written here"
+            <> " corrects it. Otherwise stop its syncing with "
+            <> commandOf "pause" dir ""
+            <> ", quit the programs that have it open, move the directory away, and join the other\
+               \ one again. Nothing is lost then, since nothing was written here"
       | isSame && s.isSynced && not s.isRetired && not isRefused =
           "If the graph was moved there, "
             <> commandOf "repair" dir ""

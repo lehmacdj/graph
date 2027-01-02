@@ -122,9 +122,10 @@ public struct RemoteHasChanged: Error, Sendable, Equatable, CustomStringConverti
         text += ". Nothing is sent or received\(waiting). "
         if isJoining {
             return text + "This device hasn't read the whole history of its graph yet, so the graph "
-                + "can't go there. If the configuration is wrong, \(add) corrects it. Otherwise move "
-                + "the directory away, and join the other one again. Nothing is lost then, since "
-                + "nothing was written here"
+                + "can't go there. If the configuration is wrong, \(add) corrects it. Otherwise stop "
+                + "its syncing with \(shellCommand("ge sync pause", word)), quit the programs that "
+                + "have it open, move the directory away, and join the other one again. Nothing is "
+                + "lost then, since nothing was written here"
         }
         if isSame, isSynced, !isRetired, !isRefused {
             return text + "If the graph was moved there, \(shellCommand("ge sync repair", word)) moves this "

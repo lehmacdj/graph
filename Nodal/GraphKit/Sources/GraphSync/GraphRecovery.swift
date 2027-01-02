@@ -265,6 +265,16 @@ public struct GraphRecovery: Sendable {
         }
     }
 
+    /// Waits until nothing syncs or changes a graph that has no entry. The service can still have
+    /// an engine of an entry that was removed, and whoever hears that nothing syncs the graph
+    /// may move its directory next. Where no program has ever synced the graph there is no lock
+    /// to wait for, and this makes none.
+    public func waitWithoutEntry() async throws {
+        let lock = EngineLock.url(forGraph: store.directory)
+        guard FileManager.default.fileExists(atPath: lock.path) else { return }
+        _ = try await takeLock()
+    }
+
     /// Waits until nothing syncs or changes the paused graph. Throws if another program
     /// has ended the pause meanwhile.
     public func waitForPause() async throws {

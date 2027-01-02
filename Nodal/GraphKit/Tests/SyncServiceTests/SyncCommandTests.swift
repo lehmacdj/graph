@@ -1481,6 +1481,25 @@ func untilEngineLockIsFree(
         withExtendedLifetime(lock) {}
     }
 
+    /// An engine can outlive its entry for a moment. A pause that said at once that nothing syncs
+    /// the graph would let the user move the directory under it.
+    @Test func pauseWithoutAnEntryWaitsForTheEngine() async throws {
+        let mac = Mac { $0.lockPatience = .milliseconds(200) }
+        let store = try await mac.create("g")
+        let file = EngineLock.url(forGraph: store.directory).path
+        let never = try await mac.run(["pause", "g"])
+        #expect(never.status == 1 && never.text.contains("(not-configured)"), "\(never.text)")
+        #expect(!FileManager.default.fileExists(atPath: file))
+        var lock = try await EngineLock.tryAcquire(graph: store.directory)
+        #expect(lock != nil)
+        let busy = try await mac.run(["pause", "g"])
+        #expect(busy.status == 1 && busy.text.contains("(sync-service-busy)"), "\(busy.text)")
+        #expect(!busy.text.contains("(not-configured)"), "\(busy.text)")
+        lock = nil
+        let free = try await mac.run(["pause", "g"])
+        #expect(free.status == 1 && free.text.contains("(not-configured)"), "\(free.text)")
+    }
+
     // MARK: Pauses and marks
 
     /// A graph that is configured and hasn't been synced, whose lock the test has. `others`
@@ -3671,20 +3690,30 @@ func untilEngineLockIsFree(
             }
             #expect(try await backup.nodes().isSuperset(of: nodes))
         } else {
-            #expect(text.contains("Otherwise move the directory away, and join"), "\(text)")
+            let pause = "`ge sync pause \(device.path("d"))`"
+            #expect(
+                text.contains(
+                    "Otherwise stop its syncing with \(pause), quit the programs that have it open, "
+                        + "move the directory away, and join"),
+                "\(text)")
             if !isMerge {
                 let moved = try await mac.whileServing {
                     try await mac.run(["repair", "g", "--yes"] + target)
                 }
                 #expect(moved.status == 0, "\(moved.text)")
             }
-            try FileManager.default.moveItem(atPath: device.path("d"), toPath: device.path("backup"))
-            let joined = try await device.run(["join", "d", graph.hex] + target)
-            #expect(joined.status == 0, "\(joined.text)")
-            let new = try device.store("d")
             try await device.whileServing {
+                let paused = try await device.run(["pause", "d"])
+                #expect(paused.status == 0, "\(paused.text)")
+                try FileManager.default.moveItem(
+                    atPath: device.path("d"), toPath: device.path("backup"))
+                let joined = try await device.run(["join", "d", graph.hex] + target)
+                #expect(joined.status == 0, "\(joined.text)")
+                // The join's entry isn't paused, so nothing has to resume it.
+                let new = try device.store("d")
                 try await eventually { try await new.historyProgress() == nil }
             }
+            let new = try device.store("d")
             #expect(try await new.nodes() == there.nodes())
         }
         let entry = try device.configuration.load().graphs[0]

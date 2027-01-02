@@ -20,7 +20,7 @@ import Executable.GraphEditor.SQLiteGraphSpec (big, geWith, link)
 import Models.NID
 import MyPrelude hiding (at, from, is, link, second, send, to)
 import System.Directory
-import System.Environment (getEnvironment)
+import System.Environment (getEnvironment, lookupEnv)
 import System.FilePath.Glob (glob)
 import System.Posix.Files
   ( createNamedPipe,
@@ -286,7 +286,30 @@ spec_backup = do
       says "file-not-copied" err
       err `shouldSatisfy` (pack (pathOf graph 1) `isInfixOf`)
       out `shouldSatisfy` ("with 2 files" `isInfixOf`)
-  it "says what a backup lacks" $ inScratch \dir -> do
+  it "names the graph's real directory in the steps of a backup through a link" $ inScratch \scratch -> do
+    dir <- canonicalizePath scratch
+    let graph = pack (dir </> "g")
+    graphWith 1 (dir </> "g")
+    createDirectoryLink "g" (dir </> "link")
+    (code, out, _) <- backup (dir </> "link") (dir </> "copy")
+    code `shouldBe` 0
+    -- a pause follows the link, and mv would move the link itself: the graph would
+    -- stay where it is, paused
+    let steps = filter ("  " `isPrefixOf`) (lines out)
+    length steps `shouldBe` 6
+    for_ steps (saysNothingOf (pack (dir </> "link")))
+    out `shouldSatisfy` (("`ge sync pause " <> graph <> "`") `isInfixOf`)
+    out `shouldSatisfy` (("mv " <> graph <> " " <> graph <> ".old-") `isInfixOf`)
+    out `shouldSatisfy` ((" " <> graph <> "`, or to keep the backup") `isInfixOf`)
+    -- on a Mac without the sync service, step 1 fails with the other code that it names
+    environment <- filter ((/= "GRAPH_SYNCD") . fst) . geEnvironment dir <$> getEnvironment
+    (pausing, _, err) <-
+      readProcess (shell (unpack ("ge sync pause " <> graph)) & setStdin nullStream & setEnv environment)
+    pausing `shouldBe` ExitFailure 1
+    err `shouldSatisfy` ("(sync-service-not-found)" `isInfixOf`)
+  it "says what a backup lacks" $ inScratch \scratch -> do
+    -- the steps name the real directory
+    dir <- canonicalizePath scratch
     let graph = dir </> "g"
         run name = do
           (code, out, err) <- backup graph (dir </> name)
@@ -375,21 +398,50 @@ spec_backup = do
     let place id' prefix = "{\"graph\": \"" <> replicate 32 id' <> "\", \"endpoint\": \"https://e\", \"bucket\": \"b\", \"prefix\": \"" <> prefix <> "\"}" :: String
         service = dir </> "Library/Application Support/graph-syncd"
     createDirectoryIfMissing True service
-    writeFile (service </> "config.json") . encodeUtf8 . pack $
-      "{\"graphs\": [{\"directory\": \""
-        <> graph
-        <> "\", \"region\": \"auto\", "
-        <> drop 1 (place 'b' "q" & initEx)
-        <> ", \"origin\": {\"kind\": \"merge\", \"key\": \""
-        <> replicate 32 'c'
-        <> "\", \"device\": \""
-        <> replicate 32 'd'
-        <> "\", \"from\": "
-        <> place 'a' "p"
-        <> ", \"to\": "
-        <> place 'b' "q"
-        <> "}}]}"
+    let configure more =
+          writeFile (service </> "config.json") . encodeUtf8 . pack $
+            "{\"graphs\": [{\"directory\": \""
+              <> graph
+              <> "\", \"region\": \"auto\", "
+              <> drop 1 (place 'b' "q" & initEx)
+              <> more
+              <> ", \"origin\": {\"kind\": \"merge\", \"key\": \""
+              <> replicate 32 'c'
+              <> "\", \"device\": \""
+              <> replicate 32 'd'
+              <> "\", \"from\": "
+              <> place 'a' "p"
+              <> ", \"to\": "
+              <> place 'b' "q"
+              <> "}}]}"
+        pausing =
+          "1. Run `ge sync pause "
+            <> pack graph
+            <> "`, so that the sync service lets go of the graph. If it answers that the sync service isn't"
+            <> " installed (sync-service-not-found), or has no configuration for the directory"
+            <> " (not-configured), nothing syncs the graph: go on\n"
+        resuming =
+          ". Run `ge sync resume "
+            <> pack graph
+            <> "`, which starts its syncing again. Leave this out if step 1 answered that the graph was"
+            <> " paused already, or if nothing syncs the graph\n"
+    configure ""
     waiting <- lackingIn [("HOME", dir)] "waiting"
+    configure ", \"pausedSince\": \"2027-01-01T00:00:00Z\""
+    paused <- lackingIn [("HOME", dir)] "paused"
+    -- Whatever the entry says, and without one: the steps are followed later, when
+    -- it can say something else. So a pause that ends for a move that waits is
+    -- asked for again.
+    let before =
+          "To put the backup back, take these steps in order, and stop at an error that a step doesn't"
+            <> " name. If `ge sync status "
+            <> pack graph
+            <> "` shows a move or a merge that isn't finished (move-pending), let it end before the"
+            <> " first step:\n  "
+    for_ [local, synced, waiting, paused] \out ->
+      for_ [before <> pausing, resuming] \step -> out `shouldSatisfy` (step `isInfixOf`)
+    paused `shouldSatisfy` (("`ge sync resume " <> pack graph <> "` starts syncing again, which finishes it") `isInfixOf`)
+    configure ""
     says "move-pending" waiting
     waiting `shouldSatisfy` ("let this end: a merge of this graph, aaaa" `isInfixOf`)
     waiting `shouldSatisfy` ("isn't finished yet. The sync service finishes it" `isInfixOf`)
@@ -532,6 +584,55 @@ spec_backup = do
     (_, third, _) <- backup graph (dir </> "g.old")
     traverse run (moves third) `shouldReturn` [True, True]
     names `shouldReturn` 2
+  it "puts a synced backup back by the steps that it prints" $
+    -- with a sync service that keeps its keys in files, if there is one
+    lookupEnv "GRAPH_SYNCD_FOR_TESTS" >>= traverse_ \program -> inScratch \scratch -> do
+      dir <- canonicalizePath scratch
+      let graph = dir </> "g"
+          home = dir </> "home"
+          config = home </> "Library/Application Support/graph-syncd/config.json"
+          -- (not in a .app, for the reason in SQLiteGraphSpec)
+          service = dir </> "service" </> "graph-syncd"
+          word w = "'" <> w <> "'"
+          names at = length <$> opened at (named . (.database))
+      for_ [home, dir </> "service"] (createDirectoryIfMissing True)
+      for_ ["keys.json", "credentials.json"] \name -> writeFile (home </> name) ("{}" :: ByteString)
+      -- the printed commands name nothing of what keeps this service away from
+      -- the Keychain and from launchd
+      writeFile service . encodeUtf8 . pack $
+        "#!/bin/sh\nexec "
+          <> word program
+          <> " \"$@\" --no-launchctl --config "
+          <> word config
+          <> " --keys-file "
+          <> word (home </> "keys.json")
+          <> " --credentials-file "
+          <> word (home </> "credentials.json")
+          <> "\n"
+      setFileMode service 0o755
+      environment <- (("GRAPH_SYNCD", service) :) . geEnvironment home <$> getEnvironment
+      let run command = do
+            (code, out, err) <- readProcess (shell (unpack command) & setStdin nullStream & setEnv environment)
+            (command, code, out <> err) `shouldSatisfy` \(_, code', _) -> code' == ExitSuccess
+      graphWith 1 graph
+      run . pack $ "ge sync add " <> graph <> " --endpoint file://" <> dir <> "/remote/ --bucket b --prefix p"
+      -- through a link, which the steps don't name
+      createDirectoryLink "g" (dir </> "link")
+      (_, out, _) <- backupAt [("HOME", home)] (dir </> "link") (dir </> "one")
+      -- the first command of each step: the second of a step is another way, or comes later
+      let commands = [command | line <- lines out, "  " `isPrefixOf` line, _ : command : _ <- [T.splitOn "`" line]]
+      map (unwords . take 3 . words) commands
+        `shouldBe` ["ge sync pause", "[ ! -e", "[ ! -e", "ge sync add", "ge sync resume", "ge sync add"]
+      -- what is edited after the backup is only in the old directory
+      opened graph (`addData` 2)
+      traverse_ run commands
+      names graph `shouldReturn` 1
+      [old] <- filter ("g.old-" `isPrefixOf`) <$> listDirectory dir
+      names (dir </> old) `shouldReturn` 2
+      -- both sync, and the pause is over
+      configuration <- decodeUtf8 <$> readFile config :: IO Text
+      length (T.splitOn "\"directory\"" configuration) `shouldBe` 3
+      configuration `shouldSatisfy` (not . ("pausedSince" `isInfixOf`))
   it "makes no backup of a graph that was moved or replaced meanwhile" $ inScratch \dir -> do
     let graph = dir </> "g"
         -- so long that the backup is still copying it when the graph is moved,
