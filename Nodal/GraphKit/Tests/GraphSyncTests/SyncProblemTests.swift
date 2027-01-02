@@ -274,7 +274,15 @@ import Testing
         #expect(line { ($0.unsent, $0.activity.held, $0.activity.waitingForWiFi) = (3, held, 12) }
             == "\(waits). 12 files to download wait for Wi-Fi")
         let ofRepair = Held(changes: 0, files: 2, size: 50_000_000)
+        let rest = {
+            var held = ofRepair
+            held.isRestOfRepair = true
+            return held
+        }()
+        // It doesn't know yet what else the bucket lacks.
         #expect(line { ($0.repair, $0.activity.held) = (.sending, ofRepair) }
+            == "Repairing the bucket. 2 large files (50 MB) wait for Wi-Fi")
+        #expect(line { ($0.repair, $0.activity.held) = (.sending, rest) }
             == "2 large files (50 MB) wait for Wi-Fi")
         #expect("\(Held(changes: 1_234, files: 1_000, size: 1_500_000_000))"
             == "1,234 changes wait for Wi-Fi because of 1,000 large files (1.5 GB)")

@@ -450,7 +450,8 @@ extension GraphSyncState {
         if let history {
             return "Getting the graph" + (history.percent.map { ", \($0)% read" } ?? "")
         }
-        let isHeld = repair == .sending && activity.held != nil && activity.sending == nil
+        let isHeld = repair == .sending && activity.held?.isRestOfRepair == true
+            && activity.sending == nil
         if isRepairing, !isHeld {
             return ["Repairing the bucket", unsynced, activity.sending.map(Self.progress)]
                 .compactMap(\.self).joined(separator: ", ")

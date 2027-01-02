@@ -461,6 +461,96 @@ final class TestConditions: Sendable {
         await #expect(throws: LogStoreError.self) { try await store.sendAnywhere() }
     }
 
+    /// What the repair of a graph finds that has one film. Its change waits with it, or only the bucket
+    /// has lost the film, and an earlier repair has found that.
+    private func repairing(_ device: TestDevice, isSent: Bool) async throws -> ContentHash {
+        conditions.set(.init(isMetered: !isSent))
+        let film = try await addFile(device, 1)
+        #expect(try await device.engine.completeCycle().error == nil)
+        if isSent {
+            try await bucket.delete(key(film))
+            conditions.set(.init(isMetered: true))
+            try await device.store.requestRepair()
+            #expect(try await device.engine.completeCycle().errors == [])
+        }
+        #expect(try await unsent(device) == (isSent ? 0 : 1))
+        #expect(await !isThere(film))
+        return film
+    }
+
+    /// A repair first reads all that the bucket holds, which can take longer than anyone waits for it.
+    /// At each of its requests it is known what waits.
+    @Test(arguments: [false, true]) func aRepairKnowsAllTheTimeWhatWaits(isSent: Bool) async throws {
+        let device = try await device()
+        _ = try await repairing(device, isSent: isSent)
+        let films = EngineActivity.Held(
+            changes: isSent ? 0 : 1, files: 1, size: Int64(Self.limit) + 1)
+        let (stages, known) = (Shared<[RepairStage?]>([]), Shared<[EngineActivity.Held?]>([]))
+        front.before { [engine = device.engine, store = device.store] _, _ in
+            let stage = try await store.syncState().repair
+            var held = try await engine.whatIsHeld()
+            held?.isRestOfRepair = false
+            stages.change { $0.append(stage) }
+            known.change { [held] in $0.append(held) }
+        }
+        try await device.store.requestRepair()
+        #expect(try await device.engine.completeCycle().errors == [])
+        #expect(stages.value.contains(.reading) && stages.value.contains(.sending))
+        #expect(known.value.allSatisfy { $0 == films }, "\(known.value)")
+        #expect(try await device.engine.whatIsHeld()?.isRestOfRepair == true)
+    }
+
+    /// Another device has sent the film while it waited here. The repair finds that out.
+    @Test(arguments: [false, true]) func aRepairFindsAFilmThatHasCome(isSent: Bool) async throws {
+        let device = try await device()
+        let film = try await repairing(device, isSent: isSent)
+        let other = try await self.device { $0.conditions = nil }
+        #expect(try await addFile(other, 1) == film)
+        #expect(try await other.engine.completeCycle().error == nil)
+        #expect(await isThere(film))
+
+        try await device.store.requestRepair()
+        #expect(try await device.engine.completeCycle().errors == [])
+        #expect(try await unsent(device) == 0)
+        #expect(try await device.store.syncState().repair == nil)
+        #expect(try await device.engine.whatIsHeld() == nil)
+    }
+
+    /// The user lets the film go while the repair lists the bucket's files. It can't go before the
+    /// end of that, but waits for nothing else any more.
+    @Test func allowedWhileTheRepairReads() async throws {
+        let device = try await device { $0.now = { .now } }, store = device.store
+        let film = try await addFile(device, 1)
+        let engine = Task { await device.engine.run() }
+        defer { engine.cancel() }
+        try await eventually { try await store.activity().held != nil }
+        let (isListing, isHeld) = (Shared(false), Shared(true))
+        front.before { request, key in
+            guard request == .list, key.contains("blobs/v1/"),
+                try await store.syncState().repair == .sending
+            else { return }
+            isListing.change { $0 = true }
+            while isHeld.value { try await Task.sleep(for: .milliseconds(1)) }
+        }
+        try await store.requestRepair()
+        await device.engine.wake(.now)
+        try await eventually { isListing.value }
+        #expect(try await store.obstacleToSending(store.syncState())
+            == EngineActivity.Held.advice(store.directory))
+        #expect(try await GraphSyncState(of: store, nil).line([])
+            == "1 change waits for Wi-Fi because of 1 large file (20 kB)")
+
+        try await store.sendAnywhere()
+        try await eventually { try await store.activity().held == nil }
+        #expect(isHeld.value)
+        #expect(await !isThere(film))
+        isHeld.change { $0 = false }
+        try await eventually { await isThere(film) }
+        try await eventually { try await store.syncState().repair == nil }
+        await device.engine.stop()
+        await engine.value
+    }
+
     // MARK: Who waits for it
 
     /// Whoever waits until something is sent learns at once what is in the way.

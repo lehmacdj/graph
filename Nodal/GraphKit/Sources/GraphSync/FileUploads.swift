@@ -227,15 +227,25 @@ actor FileUploads {
 
     // MARK: For the repair
 
-    /// Forgets which files the bucket has, since it may have lost them.
+    /// Forgets which files the bucket has, since it may have lost them. What waits for Wi-Fi goes on
+    /// waiting: no file is tried before `followListing`, which can take longer than anyone waits for
+    /// the engine, and until then nothing else would say what is in the way.
     func beginAgain() async {
         await cancelAll()
         for (hash, file) in files.all {
             var file = file
-            (file.outcome, file.isOfRepair, file.isHeld) = (nil, false, false)
-            files[hash] = file.changes.isEmpty ? nil : file
+            file.isHeld = files.held.contains(hash)
+            (file.outcome, file.isOfRepair) = (nil, false)
+            files[hash] = file.changes.isEmpty && !file.isHeld ? nil : file
         }
         missingOfRepair = []
+    }
+
+    /// The bucket's files are listed. One that waits for Wi-Fi may be there by now.
+    func followListing() async throws {
+        for hash in files.held where try await store.hasListedBlob(tag(hash)) == true {
+            files[hash]?.isHeld = false
+        }
     }
 
     func endRepair() { missingOfRepair = [] }

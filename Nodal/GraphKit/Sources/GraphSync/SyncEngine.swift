@@ -1134,8 +1134,11 @@ public actor SyncEngine {
         await endNotes()
     }
 
-    private func whatIsHeld() async throws -> EngineActivity.Held? {
-        guard let parts, var held = await parts.files.activityOfHeld else { return nil }
+    func whatIsHeld() async throws -> EngineActivity.Held? {
+        guard let parts else { return nil }
+        // While a repair reads the bucket, no file begins, which would follow it too.
+        try await parts.files.followPermission()
+        guard var held = await parts.files.activityOfHeld else { return nil }
         if try await store.syncState().repair == .sending {
             held.isRestOfRepair = try await parts.repair.onlyWaitsForWiFi(
                 heldBack: await parts.uploader.heldBack)

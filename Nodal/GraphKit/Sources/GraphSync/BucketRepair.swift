@@ -89,6 +89,7 @@ actor BucketRepair {
             })
         }
         await store.finishBlobListing()
+        try await files.followListing()
         var held = 0
         var last: Int64? = 0
         while let from = last {
