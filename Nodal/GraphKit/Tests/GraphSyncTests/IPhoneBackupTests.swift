@@ -389,15 +389,72 @@ import Testing
         try await expectAllLeftOut(machine, count: 2)
     }
 
-    /// Whatever stops the step to another bucket, no file is left out there before that has it.
+    /// Whatever stops the step to another bucket, no file is left out there before that has it. An
+    /// older version can have written the request while the files were still left out.
     @Test(arguments: [false, true]) func leavesTheBucket(isMerge: Bool) async throws {
         try await stopAtEachStep(files: 2) {
             if isMerge { _ = try await $0.world.synced(targetGraph, newOptions, 50) }
             let machine = try await $0.world.synced(testGraph, oldOptions)
+            let origin = try await machine.plan(into: isMerge ? targetGraph : nil).origin
+            await machine.set(ConfiguredGraph(origin.to.graph, remote: newOptions, origin: origin))
             try await $0.expectAllLeftOut(machine, count: 2)
-            try await machine.ask(into: isMerge ? targetGraph : nil)
             return machine
         }
+    }
+
+    /// The app ends between the request and the step, and the iPhone is restored from a backup of
+    /// that moment. The step doesn't look at the old bucket again, which the user may delete.
+    @Test(arguments: [false, true]) func backupBeforeTheStep(isMerge: Bool) async throws {
+        if isMerge { _ = try await world.synced(targetGraph, newOptions, 50) }
+        let machine = try await world.synced(testGraph, oldOptions)
+        try await expectAllLeftOut(machine, count: 2)
+        let files = try await machine.heldFiles()
+        let looks = Shared(0)
+        world.event.change {
+            $0 = {
+                guard await machine.read()?.origin != nil else { return }
+                looks.change { $0 += 1 }
+                let files = try await leftOut(machine)
+                #expect(files == [])
+            }
+        }
+        try await machine.ask(into: isMerge ? targetGraph : nil)
+        world.event.change { $0 = {} }
+        #expect(looks.value > 0)
+        #expect(try await machine.store.syncState().remote == testRemote)
+
+        let phone = try await restored(copy: machine.restarted())
+        #expect(try await phone.heldFiles() == files)
+        try await world.settle([phone])
+        let graph = isMerge ? targetGraph : testGraph
+        #expect(try await phone.store.syncState().place == GraphPlace(graph, otherRemote))
+        for file in files {
+            #expect(await world.new.bucket.object(key(file, graph)) != nil)
+        }
+        try await expectAllLeftOut(phone, count: 2)
+    }
+
+    /// A file that can't be taken into the backup again keeps the graph where it is.
+    @Test func requestFails() async throws {
+        var world = world
+        let isFailing = Shared(false)
+        world.setBackupMark = { file, isLeftOut in
+            if isFailing.value, !isLeftOut { throw POSIXError(.EIO) }
+            try Self.setBackupMark(file, isLeftOut)
+        }
+        let machine = try await world.synced(testGraph, oldOptions)
+        let entry = await machine.read()
+        isFailing.change { $0 = true }
+        await #expect(throws: POSIXError.self) { try await machine.ask(into: nil) }
+        #expect(await machine.read() == entry)
+        try await machine.addNode()
+        try await world.settle([machine])
+        #expect(try await machine.store.unsentIDs() == [])
+        #expect(try await machine.store.syncState().remote == testRemote)
+        isFailing.change { $0 = false }
+        try await machine.leave(into: nil)
+        #expect(try await machine.store.syncState().remote == otherRemote)
+        #expect(try await leftOut(machine) == [])
     }
 
     /// The files are back in the backup when the step is done, and also if its transaction fails.

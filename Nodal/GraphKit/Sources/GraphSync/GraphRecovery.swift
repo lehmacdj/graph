@@ -150,6 +150,9 @@ public struct GraphRecovery: Sendable {
                 if let report, try await store.hasChanged(since: report) {
                     throw LogStoreError.lookAgain
                 }
+                // The iPhone can be restored from a backup that it makes before the step, which then
+                // doesn't look again for what only the old bucket has.
+                try store.blobs.markNoneAsInBucket()
                 try Task.checkCancellation()
                 var new = entry ?? ConfiguredGraph(plan.graph, remote: plan.remote)
                 (new.graph, new.remote) = (plan.graph, plan.remote)

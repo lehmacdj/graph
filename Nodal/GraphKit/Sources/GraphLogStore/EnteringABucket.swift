@@ -47,7 +47,8 @@ extension LogStore {
             }
             announceLongWrite()
             // The new place may lack them. Before the commit, so that a crash can't leave one out of
-            // the backup there. The repair marks those that it finds.
+            // the backup there. An older version can have asked for this without doing so. The repair
+            // marks those that it finds.
             try blobs.markNoneAsInBucket()
             if let key {
                 try tables.enterBucket(remote, graph: graph, key: key, isFirstSync: false)

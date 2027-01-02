@@ -1898,9 +1898,11 @@ app = [
 
 [[rule]]
 section = "backups"
-text = "all files before the commit that takes the graph to another bucket, and a single one when the bucket turns out to lack it, or when the user adds its content again"
+text = "all files before the request is written that takes the graph to another bucket, and a single one when the bucket turns out to lack it, or when the user adds its content again"
 ge = "-"
 app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#backupBeforeTheStep",
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#requestFails",
   "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#leavesTheBucket",
   "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#leavingFails",
   "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#repairFindsALostFile",
@@ -1913,12 +1915,21 @@ section = "backups"
 text = "So a crash can leave a file in the backup that could be left out, but never the other way round."
 ge = "-"
 app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#backupBeforeTheStep",
   "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#uploadIsStopped",
   "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#downloadIsStopped",
   "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#leavesTheBucket",
   "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#leavingFails",
 ]
 gap = "A loss of power that takes back only the change of a mark is unchecked."
+
+[[rule]]
+section = "backups"
+text = "The step to the new place would be too late for all files: a backup that the iPhone made before it has the request, and after restoring, the step runs without another look at the old bucket."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/IPhoneBackupTests.swift#backupBeforeTheStep",
+]
 
 [[rule]]
 section = "backups"
