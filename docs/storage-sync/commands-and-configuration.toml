@@ -1285,7 +1285,7 @@ gap = "Not built yet."
 
 [[rule]]
 section = "settings-in-the-app"
-text = "**The sync settings list the kept nodes,** each with its size and with \"all here\" or \"12 of 214 to come\""
+text = "**The sync settings list the kept nodes,** each with its depth, its size and with \"all here\" or \"12 of 214 to come\""
 ge = "-"
 gap = "Not built yet."
 

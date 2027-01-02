@@ -4,7 +4,7 @@ This is the specification of the storage backend that keeps a graph's metadata i
 
 `ge` and Nodal create and edit SQLite graphs, and graphs of node files stay the default. The sync engine is in `Nodal/GraphKit/`, and the service `graph-syncd` runs it, so far only with test data. [Implementation plan](storage-sync/implementation-plan.md) says what is left.
 
-**The format is frozen as version 1** (owner, 2026-12-26). The rules marked (permanent) and the bytes in the shared vectors, except `writer-tags.json`, no longer change without a new format version. The tables of the local database can still change with a migration.
+**The format is frozen as version 1** (owner, 2026-12-26). The rules marked (permanent) and the bytes in the shared vectors, except `writer-tags.json`, no longer change without a new format version. A new system node needs none: it adds an entry to `system-nodes.json`, and the entries that are there stay. The tables of the local database can still change with a migration.
 
 Both programs refuse databases of the prototype that came before this design. Its specification is only in the history (`git show 809106c0:docs/storage-sync.md`), and so are the log of decisions (`git show c19a5389:docs/storage-sync-decisions.md`) and the design drafts (`docs/storage-sync-drafts/` of the same commit).
 

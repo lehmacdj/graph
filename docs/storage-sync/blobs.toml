@@ -1531,13 +1531,13 @@ gap = "Not built yet."
 
 [[rule]]
 section = "keeping-nodes"
-text = "**What keeping a node covers:** the current data of the node, and that of each node that a live edge leads to from it, under any label."
+text = "**What keeping a node covers:** the current data of the node, and that of each node that live edges lead to from it in at most as many steps as the keep's **depth**, under any label."
 ge = "-"
 gap = "Not built yet."
 
 [[rule]]
 section = "keeping-nodes"
-text = "It goes one step and no further"
+text = "A node that several keeps reach is covered as soon as one of them covers it."
 ge = "-"
 gap = "Not built yet."
 
@@ -1573,25 +1573,25 @@ gap = "Not built yet."
 
 [[rule]]
 section = "keeping-nodes"
-text = "**A node that is tagged `#offline` counts as kept itself** on each device that keeps `offline`, so with the nodes that it links to."
+text = "It is a kept node like any other, of depth 1"
 ge = "-"
 gap = "Not built yet."
 
 [[rule]]
 section = "keeping-nodes"
-text = "**The list is `meta.keep`,** a JSON array of node ids, ascending, that clients write."
+text = "**The list is `meta.keep`,** a JSON object that clients write, with the id of each kept node, ascending, and its depth, an integer from 0."
 ge = "-"
 gap = "Not built yet."
 
 [[rule]]
 section = "keeping-nodes"
-text = "Without the key, the device keeps `offline` and nothing else"
+text = "Without the key, the device keeps `offline` at depth 1 and nothing else"
 ge = "-"
 gap = "Not built yet."
 
 [[rule]]
 section = "keeping-nodes"
-text = "Once the user has changed the list, it names every kept node, `offline` included if the device still keeps it, and `[]` means none."
+text = "Once the user has changed the list, it names every kept node, `offline` included if the device still keeps it, and `{}` means none."
 ge = "-"
 gap = "Not built yet."
 

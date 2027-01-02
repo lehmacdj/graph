@@ -565,7 +565,7 @@ gap = "The node isn't built yet."
 
 [[rule]]
 section = "the-tag-offline"
-text = "So each node that has this tag stays with its own file, and what those nodes link to doesn't."
+text = "What has that tag isn't kept by this."
 ge = "-"
 gap = "The node isn't built yet."
 

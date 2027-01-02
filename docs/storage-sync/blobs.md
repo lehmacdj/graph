@@ -137,16 +137,16 @@ A reader that displays label texts doesn't wait for missing ones (see Labels and
 
 A device can keep nodes: it downloads their files by itself, and they stay when the user removes downloaded files (see Removing downloaded files). Each device has its own list of kept nodes, so a small iPhone doesn't get what an iPad wants.
 
-**What keeping a node covers:** the current data of the node, and that of each node that a live edge leads to from it, under any label. So a kept tag covers what is tagged, also what gets the tag later, and a kept photo covers the photo. It goes one step and no further, since links also lead back and across, and one tap could then mean the whole graph.
+**What keeping a node covers:** the current data of the node, and that of each node that live edges lead to from it in at most as many steps as the keep's **depth**, under any label. [AGENT CHOICE: depth-of-a-keep] At depth 0 that is the node alone, such as one photo. At depth 1 it is also what the node links to, so a kept tag covers what is tagged, also what gets the tag later. At depth 2, a tag of albums covers their photos too. Every keep has a limit, since links also lead back and across, and one tap could otherwise mean the whole graph. A fixed depth of 1 would leave no way to keep a single file, or the photos of all albums that have one tag. [AGENT CHOICE: depth-of-a-keep]
 
+- The app offers the depths 0, 1 and 2, and 1 unless the user chooses another. [OPEN: depths-to-offer]
+- A node that several keeps reach is covered as soon as one of them covers it. [AGENT CHOICE: what-is-kept]
 - If data is in conflict, each of its current versions counts. Replaced versions don't. [AGENT CHOICE: what-is-kept]
 - A kept node that was merged away stands for its survivor, like any stored id of a stub (see Commands that rearrange facts: Stubs). One that was deleted covers nothing, and the app still lists it, so that the user notices and can take it off. [AGENT CHOICE: what-is-kept]
 
-**The system node `offline` is kept by default on every device.** It is a tag (see Labels and system nodes: The tag `offline`), so a node that gets it on one device is on all of them. Each device can take it off its own list.
+**The system node `offline` is kept by default on every device.** It is a tag (see Labels and system nodes: The tag `offline`), so a node that gets it on one device is on all of them. Each device can take it off its own list. It is a kept node like any other, of depth 1, as if it were a folder that is always kept: what is tagged stays with its own file, and what the tagged node links to doesn't. Whoever wants the photos of an album tags them, or keeps the album. Keeping a tagged node with its links as well would be a rule for this one tag, and a tagged node that links to many others would bring all their files to every device.
 
-**A node that is tagged `#offline` counts as kept itself** on each device that keeps `offline`, so with the nodes that it links to. [OPEN: what-offline-covers]
-
-**The list is `meta.keep`,** a JSON array of node ids, ascending, that clients write. Without the key, the device keeps `offline` and nothing else, so a database needs no migration for the default. Once the user has changed the list, it names every kept node, `offline` included if the device still keeps it, and `[]` means none. A setting of its own for `offline` would be a second thing that says what is kept. [AGENT CHOICE: list-of-kept-nodes]
+**The list is `meta.keep`,** a JSON object that clients write, with the id of each kept node, ascending, and its depth, an integer from 0. Without the key, the device keeps `offline` at depth 1 and nothing else, so a database needs no migration for the default. Once the user has changed the list, it names every kept node, `offline` included if the device still keeps it, and `{}` means none. A setting of its own for `offline` would be a second thing that says what is kept. [AGENT CHOICE: list-of-kept-nodes]
 
 **To the engine, a kept file is a pinned one.** It makes bit 2 match when it starts, and after every change of the list, of `pin_all` and of the graph, whichever program made it. It sets the bit for each file that a kept node covers, and while the device doesn't keep all files, it clears the bit of every other. [AGENT CHOICE: kept-files-are-pinned]
 

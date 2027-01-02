@@ -138,7 +138,7 @@ Searches that walk backwards from a node, such as the one that finds its tags, d
 
 ### The tag `offline`
 
-The system node `offline` is also a tag. Every device keeps the files of what has this tag, unless the user turned that off for the device (see Blobs: Keeping nodes). One edge from `tags` makes it both a tag and a part of the hierarchy, so `#offline` is typed, listed and taken off like any other tag.
+The system node `offline` is also a tag. Every device keeps the file of each node that has this tag, unless the user turned that off for the device (see Blobs: Keeping nodes). One edge from `tags` makes it both a tag and a part of the hierarchy, so `#offline` is typed, listed and taken off like any other tag.
 
 - **Only the node with this id counts,** since no program finds a system node by its name. [AGENT CHOICE: offline-by-id]
 - **A graph that exists gets it** as it gets any system node that it lacks: the next time that a program which knows it opens the graph to write. Nothing is downloaded by that, since nothing has the tag yet.
@@ -146,7 +146,7 @@ The system node `offline` is also a tag. Every device keeps the files of what ha
 - **If the user has a tag named `offline` already,** it stays a node of its own. The two are read as one tag, as tag nodes of one name are, but only what hangs from the system node is kept. The user may have meant something else by theirs, and it can be many GB. [AGENT CHOICE: offline-by-id] What is tagged from then on goes to the system node, since writers use the first tag node by id. Its id begins with two zeros for that, which puts it before all but about one in 5,000 random ids. [AGENT CHOICE: offline-by-id] `mg #offline` merges the two, and then what had the old tag is kept too.
 - **Merging and deleting.** Other nodes can be merged into it. A program that knows it refuses to merge it away or to delete it, as for any system node. If its edge from `tags` is removed, the next program that opens the graph adds it again. What is tagged stays kept meanwhile.
 - **Renaming.** If `rn` gives that edge another label, the edge with the name `offline` comes back in the same way, and the tag has both names. The text of its label can be edited like that of any label in the hierarchy. Neither changes what is kept.
-- **A tag that is tagged `#offline`** counts as a kept node like any other. So each node that has this tag stays with its own file, and what those nodes link to doesn't. [OPEN: what-offline-covers]
+- **A tag that is tagged `#offline`** is covered like any other node, so with its own data only. What has that tag isn't kept by this. To keep it, the user keeps the tag itself.
 
 ### Naming system nodes in `ge`
 

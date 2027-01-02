@@ -75,9 +75,9 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 -- send_anywhere (integer: change.n of the last change whose large files
 --   the user let go up over any connection; absent while they wait for
 --   Wi-Fi),
--- keep (text: the ids of the nodes that this device keeps, as a JSON
---   array, ascending, which clients write; without it, the device keeps
---   the system node offline)
+-- keep (text: a JSON object with the id of each node that this device
+--   keeps, ascending, and the depth of the keep, which clients write;
+--   without it, the device keeps the system node offline at depth 1)
 
 CREATE TABLE change (               -- the log (see The log), and every
                                     --   change that something names

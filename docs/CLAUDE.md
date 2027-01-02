@@ -12,7 +12,7 @@
 
 - An invariant that two programs or later versions must keep, such as what is stored, belongs here, even if the code of one of them shows it.
 - Check claims about what is built against the code and its tests.
-- Changing a rule marked `(permanent)`, or the bytes in the shared vectors (except `writer-tags.json`), takes a new format version, which only the owner decides.
+- Changing a rule marked `(permanent)`, or the bytes in the shared vectors (except `writer-tags.json`, and new entries in `system-nodes.json`), takes a new format version, which only the owner decides.
 - State only the current rule, with the reason and the rejected alternatives that somebody might suggest again. How it changed goes into the commit message.
 - Keep paragraphs short, so that diffs are easy to check. Use descriptive names, not letter-and-number codes.
 - A marker (`[OPEN: name]`, `[AGENT CHOICE: name]`, `(permanent)`) covers only the sentence or bullet that it ends, so put decided and undecided claims in separate ones. A `(permanent)` claim that depends on an open question needs its `[OPEN: name]` marker too.
