@@ -122,8 +122,8 @@ public final class LogTransaction {
     private func writeRow(of change: Int64) throws {
         if buffer.isEmpty { return }
         becameLarge()
+        try tables.storePart(buffer, rows + 1, of: change)
         rows += 1
-        try tables.storePart(buffer, rows, of: change)
         buffer = Data()
     }
 

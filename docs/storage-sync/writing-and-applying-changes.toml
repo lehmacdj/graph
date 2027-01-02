@@ -159,8 +159,12 @@ ge = [
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/WrittenChangeTests.swift#writesNoInvalidChange",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/FullDatabaseTests.swift#anEdit",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/FullDatabaseTests.swift#otherStatementsAfterIt",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/FullDatabaseTests.swift#aRowThatFails",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/FullDatabaseTests.swift#aPartThatIsNotUndone",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FullDiskTests.swift#anEditIsWholeOrNotThere",
 ]
-gap = "The app crashes instead, without an error, if the disk becomes full during an edit of several steps that has filled a row already (LogTables.part). Nothing of the edit is written."
 
 [[rule]]
 section = "writing-a-change"

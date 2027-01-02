@@ -1,5 +1,6 @@
 #if os(macOS)
 import Foundation
+import GraphStore
 import Testing
 @testable import GraphLogStore
 @testable import GraphSync
@@ -126,6 +127,34 @@ private final class SmallDisk {
         #expect(try await goOn().sent == unsent)
         #expect(try await device.store.unsentChanges().count == 0)
         #expect(try await device.store.syncState().lastErrors == [])
+    }
+
+    /// The disk gets full in the middle of a change, not only at its COMMIT, since the change is larger
+    /// than what SQLite keeps in memory. It also has rows of its own for its parts.
+    @Test(.timeLimit(.forHangs)) func anEditIsWholeOrNotThere() async throws {
+        let disk = try SmallDisk()
+        var options = LogStore.Options.test()
+        options.itemCap = 10_000
+        let store = try LogStore.create(
+            at: disk.directory.appending(path: "graph"), mode: .local, graph: testGraph,
+            options: options)
+        let node = try await store.edit { try $0.createNode() }
+        @Sendable func addMany(_ graph: GraphEditor) throws {
+            for _ in 0..<8_000 {
+                let new = try graph.createNode()
+                try graph.setData(.inline(Data(count: 1_000)), of: new)
+                try graph.insertEdge(from: node, .node(node), to: new)
+            }
+        }
+        let unsent = try await store.unsentChanges()
+        try disk.fill()
+        let error = await #expect(throws: GraphStoreError.self) { try await store.edit(addMany) }
+        #expect(error?.description.contains("full") == true)
+        #expect(try await store.view(of: node).outgoing.isEmpty)
+        #expect(try await store.unsentChanges() == unsent)
+        try disk.empty()
+        try await store.edit(addMany)
+        #expect(try await store.view(of: node).outgoing.count == 8_000)
     }
 }
 #endif

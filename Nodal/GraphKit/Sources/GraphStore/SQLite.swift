@@ -62,6 +62,12 @@ package final class SQLiteConnection {
     /// waited for it to move the directory away. The connection closes when the last one lets
     /// go of it, which can be a task that nobody waits for, so nobody else can keep that order.
     package var engineLock: EngineLock?
+    /// Whether the body of a transaction runs, in which every statement has to be.
+    private var isInBody = false
+    /// The last error of a statement in it.
+    private var failure: GraphStoreError?
+    /// Whether a part of it that failed couldn't be undone.
+    private var isHalfUndone = false
 
     /// - Parameter isReadOnly: whether nothing writes the database through this connection, which
     ///   otherwise moves the WAL into it if it is the last one to close.
@@ -102,11 +108,32 @@ package final class SQLiteConnection {
     private func error(_ rc: Int32, _ context: String) -> GraphStoreError {
         let message = String(cString: sqlite3_errmsg(handle))
         Self.logger.info("sqlite-error \(rc): \(message, privacy: .public); in \(context, privacy: .public)")
-        return .sqlite(code: rc, message: message, context: context)
+        let error = GraphStoreError.sqlite(code: rc, message: message, context: context)
+        if isInBody { failure = error }
+        return error
+    }
+
+    /// Runs the body of a transaction that has begun.
+    private func inBody<T>(_ body: () throws -> T) throws -> T {
+        isInBody = true
+        defer { (isInBody, failure, isHalfUndone) = (false, nil, false) }
+        let result = Result { try body() }
+        try checkBody()
+        return try result.get()
+    }
+
+    /// Comes before each statement and at the end of a body. SQLite can end the whole transaction by
+    /// itself, as when the disk is full or fails. What ran after that would be written at once, without
+    /// the rest, so nothing runs anymore, whoever has caught the error.
+    private func checkBody() throws(GraphStoreError) {
+        guard isInBody, isHalfUndone || !isInTransaction else { return }
+        throw failure ?? .sqlite(
+            code: SQLITE_ABORT, message: "abort due to ROLLBACK", context: "the body of a transaction")
     }
 
     /// Runs one or more statements without parameters.
     package func execute(_ sql: String) throws(GraphStoreError) {
+        try checkBody()
         let rc = sqlite3_exec(handle, sql, nil, nil, nil)
         guard rc == SQLITE_OK else { throw error(rc, sql) }
     }
@@ -131,6 +158,7 @@ package final class SQLiteConnection {
         _ sql: String, _ arguments: [any SQLBindable] = [],
         _ row: (SQLRow) throws -> Void
     ) throws {
+        try checkBody()
         let statement = try prepared(sql)
         statementsRun += 1
         defer {
@@ -177,6 +205,7 @@ package final class SQLiteConnection {
 
     /// The next row, or nil after the last one.
     private func step(_ statement: OpaquePointer, _ sql: String) throws(GraphStoreError) -> SQLRow? {
+        try checkBody()
         let rc = sqlite3_step(statement)
         if rc == SQLITE_DONE { return nil }
         guard rc == SQLITE_ROW else { throw error(rc, sql) }
@@ -220,6 +249,7 @@ package final class SQLiteConnection {
 
         fileprivate init(_ connection: SQLiteConnection, _ sql: String) throws(GraphStoreError) {
             (self.connection, self.sql) = (connection, sql)
+            try connection.checkBody()
             statement = try connection.prepare(sql)
         }
 
@@ -276,7 +306,7 @@ package final class SQLiteConnection {
     /// Commits the transaction that has begun after `body`, or rolls it back if that throws.
     package func finishTransaction<T>(_ body: () throws -> T) throws -> T {
         do {
-            let result = try body()
+            let result = try inBody(body)
             try execute("COMMIT")
             return result
         } catch {
@@ -286,8 +316,7 @@ package final class SQLiteConnection {
     }
 
     /// Runs `body` within a transaction. If it throws, only its own writes are
-    /// undone, unless SQLite had to end the whole transaction (see
-    /// `isInTransaction`).
+    /// undone, or the whole transaction fails if that isn't possible.
     package func savepoint<T>(_ body: () throws -> T) throws -> T {
         try execute("SAVEPOINT part")
         do {
@@ -295,7 +324,7 @@ package final class SQLiteConnection {
             try execute("RELEASE part")
             return result
         } catch {
-            try? execute("ROLLBACK TO part; RELEASE part")
+            do { try execute("ROLLBACK TO part; RELEASE part") } catch { isHalfUndone = isInBody }
             throw error
         }
     }
@@ -306,6 +335,6 @@ package final class SQLiteConnection {
     package func readTransaction<T>(_ body: () throws -> T) throws -> T {
         try execute("BEGIN DEFERRED")
         defer { try? execute("COMMIT") }
-        return try body()
+        return try inBody(body)
     }
 }
