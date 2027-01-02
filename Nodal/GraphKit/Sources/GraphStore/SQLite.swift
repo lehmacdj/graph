@@ -56,6 +56,12 @@ package final class SQLiteConnection {
     private let handle: OpaquePointer
     private var statements: [String: OpaquePointer] = [:]
     let path: String
+    /// The engine lock of the graph, for a connection of whoever holds that lock. It is let go
+    /// once the database is closed, and not before: a close moves the WAL into the database and
+    /// removes the `-wal` and `-shm` by their path, and whoever gets the lock next may have
+    /// waited for it to move the directory away. The connection closes when the last one lets
+    /// go of it, which can be a task that nobody waits for, so nobody else can keep that order.
+    package var engineLock: EngineLock?
 
     /// - Parameter isReadOnly: whether nothing writes the database through this connection, which
     ///   otherwise moves the WAL into it if it is the last one to close.
@@ -80,6 +86,7 @@ package final class SQLiteConnection {
     deinit {
         for statement in statements.values { sqlite3_finalize(statement) }
         sqlite3_close_v2(handle)
+        engineLock = nil
     }
 
     /// Statements with parameters or results run so far (counted work, for tests).

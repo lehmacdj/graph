@@ -203,6 +203,17 @@ func eventually(
     #expect(try await condition(), comment, sourceLocation: sourceLocation)
 }
 
+/// Waits until a graph's engine lock is free. The lock goes when the service's database is closed,
+/// which can be a moment after the service has ended: a task that nobody waits for can be the
+/// last to hold the store.
+func untilEngineLockIsFree(
+    of directory: URL, sourceLocation: SourceLocation = #_sourceLocation
+) async throws {
+    try await eventually("the database is closed", sourceLocation: sourceLocation) {
+        try !EngineLock.isHeld(graph: directory)
+    }
+}
+
 @Suite struct SyncCommandTests {
     // MARK: Adding
 
@@ -1353,7 +1364,7 @@ func eventually(
             try await store.write { _ = try $0.createNode() }
             try await eventually { try await mac.run(["status"]).text.contains(", behind") }
         }
-        #expect(try !EngineLock.isHeld(graph: store.directory))
+        try await untilEngineLockIsFree(of: store.directory)
         let status = try await mac.run(["status"]).text
         #expect(status.contains("engine: not running"))
         #expect(try await mac.run(["repair", "g"]).status == 0)
@@ -2904,7 +2915,7 @@ func eventually(
         var lock = try await EngineLock.tryAcquire(graph: store.directory)
         #expect(lock != nil)
         try await mac.whileServing {
-            try await eventually { mac.log.contains("Waiting until another program stops syncing") }
+            try await eventually { mac.log.contains("Waiting for \(mac.path("g")): another program") }
             try await store.setMaintenance(.removing)
             lock = nil
             try await eventually { mac.log.contains("(graph-in-maintenance: removing)") }
@@ -3251,7 +3262,7 @@ func eventually(
         var lock = try await EngineLock.tryAcquire(graph: store.directory)
         #expect(lock != nil)
         try await mac.whileServing {
-            try await eventually { mac.log.contains("Waiting until another program stops") }
+            try await eventually { mac.log.contains("Waiting for \(mac.path("g")): another program") }
             try mac.configuration.change { $0.graphs[0].pausedSince = .now }
             lock = nil
             try await eventually { mac.log.contains("Another program has changed \(mac.path("g"))") }
@@ -3290,7 +3301,7 @@ func eventually(
                 news.continuation.yield()
                 try await eventually { starts() == 2 }
             } else {
-                try await eventually { mac.log.contains("Waiting until another program stops") }
+                try await eventually { mac.log.contains("Waiting for \(mac.path("g")): another program") }
                 #expect(lock != nil)
                 try mac.configuration.change { $0.graphs[0].region = "r" }
                 lock = nil

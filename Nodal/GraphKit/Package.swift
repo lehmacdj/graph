@@ -114,7 +114,7 @@ let package = Package(
             name: "SyncServiceTests",
             dependencies: [
                 "SyncService", "GraphSync", "GraphLogStore", "GraphLog", "GraphEncryption",
-                "GraphStore", "ObjectStoreTesting", "SQLiteWithoutTotals",
+                "GraphStore", "ObjectStoreTesting", "SQLiteWithoutTotals", "CSQLite",
             ]
         ),
         .testTarget(

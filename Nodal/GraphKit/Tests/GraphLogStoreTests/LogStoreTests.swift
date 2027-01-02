@@ -129,6 +129,25 @@ import Testing
         #expect(try Data(contentsOf: file) == Data("x".utf8))
     }
 
+    /// Whoever asks has no lock of the graph, and a close that moved the WAL into the database
+    /// would remove the `-wal` by its path, where another graph can be by then.
+    @Test func askingWhetherADirectoryIsFreeRemovesNoFiles() async throws {
+        let store = try scratch.store("g")
+        try await store.write { try $0.addNode(node(1)) }
+        // What a program leaves that ends without closing its database.
+        let left = scratch.root.appending(path: "left")
+        try FileManager.default.createDirectory(at: left, withIntermediateDirectories: true)
+        for name in ["graph.sqlite3", "graph.sqlite3-wal"] {
+            try FileManager.default.copyItem(
+                at: store.directory.appending(path: name), to: left.appending(path: name))
+        }
+        let wal = try Data(contentsOf: left.appending(path: "graph.sqlite3-wal"))
+        #expect(!wal.isEmpty)
+        #expect(try !LogStore.isFree(left))
+        #expect(try Data(contentsOf: left.appending(path: "graph.sqlite3-wal")) == wal)
+        #expect(try await LogStore(at: left, options: scratch.options).nodeExists(node(1)))
+    }
+
     /// `ge` has the same cases (SQLiteGraphSpec.hs).
     @Test func tellsAGraphWithoutItsDatabase() throws {
         let hash = String(repeating: "ab", count: 32)
@@ -1204,6 +1223,41 @@ import Testing
         #expect(await store.applyChangesThatWaitedForAnUpdate().devices == [])
         await changes.next()
         #expect(try await store.notices().count == 1)
+    }
+
+    /// A stream of changes that has ended, and what another program announces, hold the store for
+    /// nothing: its database closes when the one who has the store lets go of it, and not later
+    /// in a task that nobody waits for.
+    @Test func followersDoNotHoldTheStore() async throws {
+        struct Held { weak var store: LogStore? }
+        var store: LogStore? = try scratch.store("g")
+        let held = Held(store: store)
+        let ended = await store!.changes()
+        let follower = Task { for await _ in ended {} }
+        follower.cancel()
+        await follower.value
+        let kept = await store!.changes()
+        DarwinNotification.post()
+        store = nil
+        #expect(held.store == nil)
+        withExtendedLifetime(kept) {}
+    }
+
+    /// Followers end while a change is announced to them, and neither waits for the other for
+    /// good.
+    @Test(.timeLimit(.minutes(1))) func followersEndWhileAChangeIsAnnounced() async throws {
+        let store = try scratch.store("g")
+        for _ in 0..<100 {
+            var followers = [Task<Void, Never>]()
+            for _ in 0..<50 {
+                let changes = await store.changes()
+                followers.append(Task { for await _ in changes {} })
+            }
+            let announcing = Task { for _ in 0..<20 { await store.announceChange() } }
+            for follower in followers { follower.cancel() }
+            await announcing.value
+            for follower in followers { await follower.value }
+        }
     }
 
     /// A removal arrives before what it removes, which waits for an update meanwhile.

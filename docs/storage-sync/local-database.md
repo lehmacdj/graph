@@ -2,6 +2,8 @@
 
 Each device keeps one copy of each graph, as a directory. It can be moved as one thing and given on the command line.
 
+**A directory is moved only while no program has its graph open.** A program that closes a graph removes the `-wal` and `-shm` files by their path. If the directory was moved away before that and another graph is at the path, such as a backup that was put back, that graph's files go: what was committed there can be lost, or a program that has it open fails with a disk I/O error. So the user pauses the graph's syncing and quits the programs that use it before moving its directory. The sync service opens a graph's database only once it holds the engine lock, and the lock is free only once that database is closed. Until then a pause gives up with `sync-service-busy`, and the service waits before it syncs the graph again.
+
 ```
 <name>/
   graph.sqlite3        the database (plus -wal and -shm while open)

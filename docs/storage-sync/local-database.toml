@@ -1,5 +1,24 @@
 [[rule]]
 section = "local-database"
+text = "The sync service opens a graph's database only once it holds the engine lock, and the lock is free only once that database is closed."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/DatabaseCloseTests.swift#opensNoDatabaseBeforeItHasTheLock",
+  "Nodal/GraphKit/Tests/SyncServiceTests/DatabaseCloseTests.swift#keepsTheLockUntilTheDatabaseIsClosed",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#askingWhetherADirectoryIsFreeRemovesNoFiles",
+]
+gap = "In a removal by the app, a close of ge or of the app that has already looked at the path, but not yet asked for its lock, can be overtaken by the rename and by the remover's own close. No run was forced, and the app doesn't wait for its own stores to close before it renames."
+
+[[rule]]
+section = "local-database"
+text = "Until then a pause gives up with `sync-service-busy`, and the service waits before it syncs the graph again."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/DatabaseCloseTests.swift#keepsTheLockUntilTheDatabaseIsClosed",
+]
+
+[[rule]]
+section = "local-database"
 text = "A directory that contains `graph.sqlite3` is a SQLite graph. Any other directory is a node-file graph, unless its database is gone."
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#creates a SQLite graph with --new --sqlite, and opens it as one",

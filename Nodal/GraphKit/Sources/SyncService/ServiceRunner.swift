@@ -340,22 +340,31 @@ private actor EntryRunner {
         }
     }
 
+    /// Syncs until the engine ends. The store is opened only once this has the engine lock, and
+    /// its connection keeps the lock until the database is closed (`SQLiteConnection.engineLock`).
+    /// Whoever gets the lock after that, or has waited for it as a pause does, may move the
+    /// directory away next, and no connection of the service is left then that would remove
+    /// files at the old path, where another graph can be.
     private func sync() async throws {
         directory = FileID(entry.directory)
         defer { directory = nil }
+        // Before the lock, which would make its file where there is no graph.
         try checkGraph(of: entry)
         let url = URL(filePath: entry.directory, directoryHint: .isDirectory)
-        // Before the lock, which would make its file where there is no graph.
-        let store = try LogStore(at: url, options: context.storeOptions)
-        if try EngineLock.isHeld(graph: url) {
-            log("Waiting until another program stops syncing \(entry.directory)")
+        let lock: EngineLock
+        if let free = try await EngineLock.tryAcquire(graph: url) {
+            lock = free
+        } else {
+            log("Waiting for \(entry.directory): another program syncs or changes it, or this one "
+                + "hasn't closed its database yet")
+            lock = try await EngineLock.acquireCancellably(graph: url)
         }
-        let lock = try await EngineLock.acquireCancellably(graph: url)
         // Whoever had the lock can have changed the entry, before the service has seen it, and
         // the user can have paused the graph meanwhile.
         guard let now = try context.configuration.load().graph(directory: entry.directory),
             own.contains(now), FileID(entry.directory) == directory
         else { throw IsOutOfDate() }
+        let store = try LogStore(at: url, options: context.storeOptions, engineLock: lock)
         // The app marks a graph that it removes while it has the lock.
         if try await store.maintenance() == .removing { throw GraphStoreError.inMaintenance(.removing) }
         try await goToItsPlace(store, now)
@@ -382,7 +391,7 @@ private actor EntryRunner {
         defer { self.engine = nil }
         log("Syncing \(entry.directory)")
         if isOnce { logUnrecorded(try await engine.completeCycle()) } else { await engine.run() }
-        // The lock goes with this engine.
+        // The lock goes when the store's database is closed.
         if let newer = await engine.newerDatabase { throw newer }
         log("Stopped syncing \(entry.directory)")
     }

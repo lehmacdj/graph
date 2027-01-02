@@ -244,7 +244,13 @@ public actor LogStore {
     public static func isFree(_ directory: URL) throws -> Bool {
         guard FileManager.default.fileExists(atPath: directory.path) else { return true }
         guard try hasOnlyDatabase(directory), !lacksDatabase(directory) else { return false }
-        return try !isGraph(directory) || isEmpty(openDatabase(in: directory, create: false))
+        if !isGraph(directory) { return true }
+        // For reading only: such a connection removes no files when it closes, which the sync
+        // service relies on when it asks this without the engine lock.
+        return try isEmpty(
+            SQLiteConnection(
+                path: directory.appending(path: databaseFileName).path, create: false,
+                isReadOnly: true))
     }
 
     /// Whether the directory holds nothing but the database's files and an empty
@@ -319,6 +325,15 @@ public actor LogStore {
     /// Opens an existing graph, unless it is being removed from this device. This writes
     /// nothing, and with `readOnly` nothing else does either.
     public init(at directory: URL, options: Options, readOnly: Bool = false) throws {
+        try self.init(at: directory, options: options, readOnly: readOnly, engineLock: nil)
+    }
+
+    /// The same for the sync service.
+    /// - Parameter engineLock: that of the directory. It is free only once the store's database is
+    ///   closed, so it has to be taken before this.
+    package init(
+        at directory: URL, options: Options, readOnly: Bool = false, engineLock: EngineLock?
+    ) throws {
         guard Self.isGraph(directory) else {
             throw Self.lacksDatabase(directory)
                 ? GraphStoreError.databaseMissing(directory) : .notAGraph(directory)
@@ -333,6 +348,8 @@ public actor LogStore {
         // Before it is opened: if it is replaced in between, nothing can be written.
         databaseFile = Self.databaseFile(in: directory)
         db = try Self.openDatabase(in: directory, create: false)
+        db.engineLock = engineLock
+        followers = Followers(db, on: queue)
         guard try !Self.isEmpty(db) else { throw GraphStoreError.notAGraph(directory) }
         if readOnly { try db.execute("PRAGMA query_only = 1") }
         try Self.checkVersion(db)
@@ -533,47 +550,11 @@ public actor LogStore {
 
     // MARK: Following changes
 
-    private var followers: [UUID: AsyncStream<Void>.Continuation] = [:]
-    private var otherPrograms: Task<Void, Never>?
-    private var lastDataVersion: Int64?
+    private let followers: Followers
 
     /// Yields when the graph has changed, through this store or any other
     /// program. Changes that come before the last one was taken are one.
-    public func changes() -> AsyncStream<Void> {
-        let (stream, continuation) = AsyncStream.makeStream(
-            of: Void.self, bufferingPolicy: .bufferingNewest(1))
-        let id = UUID()
-        followers[id] = continuation
-        continuation.onTermination = { [weak self] _ in
-            Task { await self?.removeFollower(id) }
-        }
-        if otherPrograms == nil {
-            lastDataVersion = try? db.row("PRAGMA data_version")?.int(0)
-            let notifications = DarwinNotification.observe()
-            otherPrograms = Task { [weak self] in
-                for await _ in notifications { await self?.lookForOtherChanges() }
-            }
-        }
-        return stream
-    }
-
-    private func removeFollower(_ id: UUID) {
-        followers[id] = nil
-        if followers.isEmpty {
-            otherPrograms?.cancel()
-            otherPrograms = nil
-        }
-    }
-
-    /// The notification is for every graph, and comes for this store's own
-    /// changes too. The data version changes when another connection commits.
-    private func lookForOtherChanges() {
-        guard let version = try? db.row("PRAGMA data_version")?.int(0),
-            version != lastDataVersion
-        else { return }
-        lastDataVersion = version
-        for follower in followers.values { follower.yield() }
-    }
+    public func changes() -> AsyncStream<Void> { followers.follow() }
 
     /// Announces what only programs that show how the graph syncs want to know. An engine that
     /// woke from its own news would never rest.
@@ -581,13 +562,10 @@ public actor LogStore {
 
     func announceChange() {
         tellOtherPrograms()
-        for follower in followers.values { follower.yield() }
+        followers.tell()
     }
 
-    deinit {
-        otherPrograms?.cancel()
-        for follower in followers.values { follower.finish() }
-    }
+    deinit { followers.storeEnds() }
 
     // MARK: Received changes
 

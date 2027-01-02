@@ -183,7 +183,7 @@ private final class HangingBucket: PassingObjectStore {
         try await store.write { _ = try $0.createNode() }
         await service.stop().value
         #expect(try await store.unsentChanges().count == 0)
-        #expect(try !EngineLock.isHeld(graph: store.directory))
+        try await untilEngineLockIsFree(of: store.directory)
         await service.stop().value
 
         try await store.write { _ = try $0.createNode() }
@@ -406,7 +406,7 @@ private final class HangingBucket: PassingObjectStore {
         service.hurry()
         await stopped.value
         #expect(ContinuousClock.now - start < .seconds(10))
-        #expect(try !EngineLock.isHeld(graph: store.directory))
+        try await untilEngineLockIsFree(of: store.directory)
         #expect(try await store.unsentChanges().count == 1)
 
         app.bucket.hangs.withLock { $0 = false }
@@ -456,7 +456,7 @@ private final class HangingBucket: PassingObjectStore {
             app.bucket.hangs.withLock { $0 = false }
         }
         #expect(ContinuousClock.now - start < .seconds(10))
-        #expect(try !EngineLock.isHeld(graph: copy.directory))
+        try await untilEngineLockIsFree(of: copy.directory)
         let left = try FileManager.default.contentsOfDirectory(atPath: copy.blobs.root.path)
         #expect(left.allSatisfy { !$0.hasPrefix(".") })
         let wants = try await copy.wants()
@@ -487,7 +487,7 @@ private final class HangingBucket: PassingObjectStore {
         #expect(try await copy.unsentChanges().count == 0)
         await service.refresh().value
         #expect(try await store.nodes() == copy.nodes())
-        #expect(try !EngineLock.isHeld(graph: store.directory))
+        try await untilEngineLockIsFree(of: store.directory)
 
         // It ends when the time is up, or when the app comes to the foreground.
         for isUp in [true, false] {
