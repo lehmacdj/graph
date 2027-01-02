@@ -1301,6 +1301,11 @@ import Testing
         try await other.edit { try $0.insertEdge(from: node(1), .text("a"), to: node(3)) }
         await changes.next()
         #expect(try await store.view(of: node(1)).outgoing.count == 2)
+        // The sync service hears of what it has to send by the same. (Any program's notification
+        // would do for an edit of the other store.)
+        try await store.run("UPDATE meta SET value = 'synced' WHERE key = 'mode'")
+        try await store.edit { try $0.insertEdge(from: node(1), .text("a"), to: node(4)) }
+        await changes.next()
     }
 }
 

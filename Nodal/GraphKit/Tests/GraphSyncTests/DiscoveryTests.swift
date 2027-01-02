@@ -1146,6 +1146,7 @@ import Testing
         #expect(try await notices(.changesMissing)[0].contains("holds 2 of them"))
         #expect(try await notices(.changesMissing)[0].contains("ge sync repair"))
         #expect(try await store.syncText("missing_changes") == "[[1,2]]")
+        for table in ["segment", "segment_change"] { #expect(try await store.count(table) == 0) }
 
         // Dismissed, it comes back only for something else.
         try await store.setNotices(.changesMissing, [])
@@ -1166,7 +1167,14 @@ import Testing
             "a device that holds a change back shows why"))
         #expect(try await store.syncText("missing_dismissed") == "[[1,2]]")
 
-        // It is back.
+        // One of the dismissed ones is back. If it is lost again, that is something else.
+        try await remote.putSegment(1, from: 1, Array(all[..<1]))
+        clock.advance(by: .seconds(86_400))
+        _ = try await discovery.run()
+        #expect(try await notices(.changesMissing)[0].contains("lacks 2 changes"))
+        #expect(try await store.syncText("missing_dismissed") == "[[1,1]]")
+
+        // They are all back.
         try await remote.putSegment(1, from: 1, all)
         clock.advance(by: .seconds(86_400))
         _ = try await discovery.run()

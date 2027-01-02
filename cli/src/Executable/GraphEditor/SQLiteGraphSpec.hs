@@ -1417,9 +1417,13 @@ spec_sqliteGraph = againIfGeIsKilled do
             | otherwise = pure (big "first")
       servingHttpWith answering \port -> do
         let url name = "http://127.0.0.1:" <> show port <> "/" <> name
-        (code, _, err) <-
+        (code, out, err) <-
           ge dir ["-e", "ls (x/@ & b)/(c & d) ++ " <> url "first" <> " ++ " <> url "second"]
         code `shouldBe` 0
+        -- what it lists, too
+        let listed = lines (decodeUtf8 out :: Text)
+        listed `shouldNotBe` []
+        listed `shouldBe` ordNub listed
         length (T.breakOnAll "(JoinDoesNothing)" (decodeUtf8 err)) `shouldBe` 1
       readIORef removed `shouldReturn` True
       sort . map snd <$> dataIn dir `shouldReturn` [big "first", big "second"]
@@ -2036,6 +2040,14 @@ spec_sqliteGraph = againIfGeIsKilled do
       geWith [("EDITOR", editor)] dir ["-e", "at a vi"] `shouldReturn` (0, "", "")
       -- it replaces the version that the editor began with
       map snd <$> dataIn dir `shouldReturn` ["edited\n"]
+  -- what the user wrote there couldn't be stored
+  it "starts no editor while the graph can't be written" $ inScratch \scratch -> do
+    let (dir, started) = (scratch </> "g", scratch </> "started")
+    _ <- geNew ["--new", "--sqlite", dir, "-e", "mk a"]
+    withLogGraph "ge test" (pure ()) dir (maintaining . (.database))
+    (code, _, err) <- geWith [("EDITOR", "touch '" <> started <> "'")] dir ["-e", "at a vi"]
+    (code, inMaintenance err) `shouldBe` (1, True)
+    doesFileExist started `shouldReturn` False
   it "keeps what the editor saved when vi can't set it, and says where" $
     inScratch \scratch -> do
       let dir = scratch </> "g"
@@ -3591,6 +3603,12 @@ spec_labelsInCommands = do
                            <> command "resume"
                            <> " starts syncing again (recovery-unfinished)\n"
                        )
+      -- also one of a newer program
+      configure (T.replace "\"rebuild\"" "\"polish\"" (entry dir marked))
+      opening dir
+        >>= ( `shouldSatisfy`
+                ("warning: syncing this graph waits for the end of a polish that began on" `isPrefixOf`)
+            )
       -- a move that waits, and then the same entry without its request
       let place prefix = "\"graph\": \"" <> graph <> "\", \"endpoint\": \"https://e\", \"bucket\": \"b\", \"prefix\": \"" <> prefix <> "\""
           moved = entryWith (", " <> place "q" <> ", \"region\": \"auto\"")

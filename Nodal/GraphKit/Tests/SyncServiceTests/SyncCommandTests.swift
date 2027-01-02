@@ -22,6 +22,11 @@ extension LogStore {
         }
     }
 
+    /// An interrupted rebuild goes on with what is left.
+    fileprivate func loseChanges() throws {
+        try db.execute("DELETE FROM change; INSERT INTO meta VALUES ('maintenance', 'rebuilding')")
+    }
+
     fileprivate func setMaintenance(_ maintenance: Maintenance?) async throws {
         try await transaction(by: .engine) { try tables.setMaintenance(maintenance) }
     }
@@ -303,7 +308,8 @@ func eventually(
         try await store.go(to: new, of: state.graph, key: nil, from: state.place, as: state.device)
         _ = try mac.configuration.change { $0.graphs.removeAll { $0.directory == mac.path("g") } }
         #expect(try await mac.run(["add", "g"]).status == 0)
-        #expect(try mac.configuration.load().graph(directory: mac.path("g"))?.bucket == "d")
+        let entry = try mac.configuration.load().graph(directory: mac.path("g"))
+        #expect(entry?.bucket == "d" && entry?.region == "auto")
     }
 
     @Test func addRefuses() async throws {
@@ -1070,10 +1076,13 @@ func eventually(
             let content = try store.content(Data(repeating: 7, count: 60_000))
             let file = store.blobs.url(for: try #require(content.hash)).path
             chmod(file, 0)
+            let move = mac.remote.dropLast() + ["new"]
+            // A look can take long, and nobody could answer after it.
+            let unasked = try await mac.run(["repair", "g"] + move)
+            #expect(unasked.status == 1 && unasked.text.contains("(needs-confirmation)"))
+            #expect(!unasked.text.contains("Looking whether"), "\(unasked.text)")
             let looks = Mutex(0)
-            let moved = try await mac.run(
-                ["repair", "g", "--yes"] + mac.remote.dropLast() + ["new"]
-            ) { text in
+            let moved = try await mac.run(["repair", "g", "--yes"] + move) { text in
                 guard text.contains("What the graph's other devices")
                     || text.contains("This device has everything")
                     || text.contains("What stays behind") else { return }
@@ -1429,6 +1438,17 @@ func eventually(
         #expect(!FileManager.default.fileExists(atPath: mac.configuration.url.path))
     }
 
+    /// The rebuild has worked, and yet the graph isn't what it was.
+    @Test func rebuildSaysThatChangesAreLost() async throws {
+        let mac = Mac()
+        let store = try await mac.create("g")
+        try await store.loseChanges()
+        let (status, text) = try await mac.run(["rebuild", "g"])
+        #expect(status == 0)
+        #expect(
+            text.hasSuffix("Rebuilt \(mac.path("g"))\nBut \(LogStore.lostChanges)\n"), "\(text)")
+    }
+
     /// The service doesn't let go of the graph, so the entry is as it was.
     @Test func rebuildGivesUp() async throws {
         let mac = Mac { $0.lockPatience = .milliseconds(200) }
@@ -1765,6 +1785,26 @@ func eventually(
         }
     }
 
+    /// Whoever stops waiting would otherwise think that the repair had stopped.
+    @Test(.timeLimit(.minutes(5))) func interruptedRepair() async throws {
+        try await withBusyEngine { mac, store, _ in
+            let (waits, wait) = AsyncStream.makeStream(of: Void.self)
+            let command = Task {
+                try await mac.run(["repair", "g"]) { text in
+                    if text.contains("Reading what the bucket holds") { wait.yield() }
+                }
+            }
+            for await _ in waits { break }
+            command.cancel()
+            let (status, text) = try await command.value
+            #expect(status == 130)
+            #expect(text.contains("The repair goes on when the sync service runs, and "), "\(text)")
+            #expect(text.contains(
+                "`ge sync status \(mac.path("g"))` shows how far it is (interrupted)"))
+            #expect(try await store.syncState().repair == .reading)
+        }
+    }
+
     /// Another command holds the lock of the configuration, for another graph perhaps.
     @Test func saysThatItWaitsForAnotherCommand() async throws {
         let mac = Mac()
@@ -1949,6 +1989,9 @@ func eventually(
         #expect(text.contains("  problem: syncing this graph is paused since "))
         #expect(text.contains("the directory is gone, so there is nothing to sync"))
         #expect(text.contains("  not sent: 1 change\n"))
+        let one = try await mac.run(["status", "g"])
+        #expect(one.text.contains(mac.path("g")), "\(one.text)")
+        #expect(!one.text.contains(mac.path("old")), "\(one.text)")
         #expect(text.contains(
             "  engine: not running. Turn on “Sync service” in the sync settings of Nodal, or off and on "
                 + "again if it is on\n"))

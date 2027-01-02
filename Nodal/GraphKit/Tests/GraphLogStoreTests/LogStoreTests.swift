@@ -566,6 +566,24 @@ import Testing
         #expect(try await id(a.ownChanges()[0]) != id(b.ownChanges()[0]))
     }
 
+    /// The sync service can make this device a new one, or write a change, while another program
+    /// has the graph open. What that writes under the old id may never reach the bucket.
+    @Test func writesAsTheDeviceThatTheGraphHasNow() async throws {
+        let store = try scratch.store("g")
+        try await store.write { try $0.addNode(node(1)) }
+        let other = try LogStore(at: store.directory, options: scratch.options)
+        try await other.write { try $0.addNode(node(2)) }
+        // (as a rejoin does)
+        let new = DeviceID.random()
+        try await other.run("UPDATE meta SET value = x'\(new.hex)' WHERE key = 'device_id'")
+        try await store.write { try $0.addNode(node(3)) }
+        let changes = try await store.ownChanges()
+        #expect(changes.count == 1)
+        #expect(changes.first.flatMap { LogOperation.decode($0).valid?.device } == new)
+        #expect(try await store.column("SELECT previous FROM change ORDER BY n")
+            == [.null, .integer(1), .integer(2)])
+    }
+
     /// Own changes are on stable storage when `write` returns.
     @Test func ownChangesAreFlushed() async throws {
         let store = try scratch.store("g")

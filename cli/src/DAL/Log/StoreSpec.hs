@@ -110,6 +110,23 @@ spec_logStore = do
     let Hlc wall _ = op.hlc
     wall `shouldSatisfy` (>= floor (released * 1000))
 
+  -- (the sync service can do both while this program has the graph open, and what
+  -- is written under the old id may never reach the bucket)
+  it "writes as the device that the graph has now, after another program's change" $
+    inGraph \g -> do
+      withChange g False \c -> addNode c n1 Nothing
+      withLogGraph "ge test" (pure ()) g.directory \other -> do
+        withChange other False \c -> addNode c n2 Nothing
+        -- as a rejoin does
+        execute
+          other.database
+          "UPDATE meta SET value = ? WHERE key = 'device_id'"
+          [SQLBlob (replicate 16 7)]
+      (before, _) <- operationOf g 2
+      withChange g False \c -> addNode c n3 Nothing
+      (_, op) <- operationOf g 3
+      (op.device, op.previous) `shouldBe` (replicate 16 7, Just before)
+
   it "names what the same change created by its index, and leaves no tombstone" $
     inGraph \g -> do
       withChange g False \c -> do
@@ -265,6 +282,12 @@ spec_logStore = do
       `shouldReturn` Just (NodeTimes (Just (Hlc 1000 0)) (Just edit.hlc))
     -- a label isn't touched
     reading g (`nodeTimes` n2) `shouldReturn` Just (NodeTimes Nothing Nothing)
+    -- the times outlive the node
+    void $ withChange g False (`deleteNode` n3)
+    (_, deletion) <- operationOf g 3
+    reading g (`nodeExists` n3) `shouldReturn` False
+    reading g (`nodeTimes` n3)
+      `shouldReturn` Just (NodeTimes (Just op.hlc) (Just deletion.hlc))
 
   it "keeps a large change in rows, which hold the operation's bytes" $ inGraph \g -> do
     let actions c = do
@@ -602,6 +625,20 @@ spec_logStore = do
       writeFile (blobsDirectory dir) ""
       createLogGraph dir `shouldThrow` \(_ :: IOException) -> True
       doesFileExist (dir </> databaseFileName) `shouldReturn` True
+
+  -- Else a loss of power could take a new graph with the edits in it. Here the
+  -- first directory that is there can't be opened for a flush, while others can be
+  -- made and found in it.
+  it "flushes the names of the directories that it makes, and no others" $
+    withSystemTempDirectory "log-store" \root -> do
+      let parent = root </> "p"
+          there = parent </> "there"
+      traverse_ createDirectory [parent, there]
+      bracket_ (setFileMode parent 0o300) (setFileMode parent 0o700) do
+        for_ ["g", "a/b/g"] \name ->
+          createLogGraph (parent </> name)
+            `shouldThrow` \(e :: IOException) -> isPermissionError e
+        createLogGraph there
 
   it "sets on every connection what makes commits durable" $
     withSystemTempDirectory "log-store" \dir -> do
