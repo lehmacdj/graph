@@ -71,4 +71,4 @@ A device that isn't retired can do the same, for example to tell a copy from its
 
 **A recovery's mark** stops syncing in the same way. While an entry has one, every command that refuses on a paused graph refuses too, and names `ge sync resume`. [AGENT CHOICE: recovery-marks]
 
-A paused engine neither uploads nor downloads. `ge sync status` and the sync page show "paused since <date>". The status object has no field for pausing, so other devices see a paused device only as one that has not synced for a while. A recovery stops the engine by a mark of its own (see Rebuilding and recovery: Running a recovery).
+A paused engine neither uploads nor downloads, once its last upload has ended (see Processes on one device: The macOS service). `ge sync status` and the sync page show "paused since <date>". The status object has no field for pausing, so other devices see a paused device only as one that has not synced for a while. A recovery stops the engine by a mark of its own (see Rebuilding and recovery: Running a recovery).
