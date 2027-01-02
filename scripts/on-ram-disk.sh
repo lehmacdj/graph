@@ -12,7 +12,8 @@
 # Only `kill -9` of this script leaves the disk, and the command running.
 # `diskutil list` then shows a volume ram-disk-of-<the script's process id>, and
 # `diskutil eject force <its identifier>` removes it. That takes the disk from a
-# running script too: do it only if `ps -p <that id>` finds none. If the script
+# running script too: do it only if `ps -p <that id>` finds none, and `lsof
+# <its directory>` shows no open file, with which the eject can hang. If the script
 # was still making the disk, it is a disk image of that size without a volume:
 # remove one only if no on-ram-disk.sh runs and you know that it is yours. An
 # empty directory stays.
@@ -75,6 +76,13 @@ if [[ -z $directory ]]; then
   exit 1
 fi
 
+# Of a script that is gone. Whether something uses it still, a person has to see.
+while read -r script left; do
+  ps -p "$script" > /dev/null || say "$left is left by a run that was killed" \
+    "(ram-disk-of-$script); the head of this script says how to remove it"
+done < <(apart diskutil list \
+  | sed -nE 's/.* ram-disk-of-([0-9]+) .* (disk[0-9s]+)$/\1 \2/p')
+
 label=ram-disk-of-$$
 disk=$(apart diskutil image attach --noMount "ram://$size")
 disk=${disk%%[[:space:]]*}
@@ -103,13 +111,42 @@ fi
 apart "$@" < /dev/null &
 command=$!
 
-waited=0
-while kill -0 "$command" 2> /dev/null \
-  || { [[ -n $signal ]] && kill -0 -- "-$command" 2> /dev/null; }; do
+# The command and all that it started. `swift test` puts its test process in a
+# group of its own, so a signal to the command's group misses it. It would stay,
+# and if it has a file open on the disk, the `eject force` can hang, and with it
+# each later mount on this Mac.
+started() {
+  ps -axo pid=,ppid= | awk -v top="$command" '{ parent[$1] = $2 } END {
+    for (each in parent) {
+      for (p = each; p != top && p > 1 && p in parent;) p = parent[p]
+      if (p == top) print each
+    }
+  }'
+}
+
+# Sends a signal to each of `all`, and to the group, which can have new ones.
+send() {
+  local each
+  for each in "-$command" $all; do
+    kill -s "$1" -- "$each" 2> /dev/null || true
+  done
+}
+
+is_left() {
+  local each
+  for each in "-$command" $all; do
+    ! kill -0 -- "$each" 2> /dev/null || return 0
+  done
+  return 1
+}
+
+waited=0 all=''
+while kill -0 "$command" 2> /dev/null || { [[ -n $signal ]] && is_left; }; do
   if [[ -n $signal ]]; then
     case $((waited++)) in
-      0) kill -s "$signal" -- "-$command" 2> /dev/null || true ;;
-      20) kill -s KILL -- "-$command" 2> /dev/null || true ;;
+      # Once their parent has ended, nothing tells whose they were.
+      0) all=$(started) || true; send "$signal" ;;
+      20) send KILL ;;
     esac
   fi
   measure
