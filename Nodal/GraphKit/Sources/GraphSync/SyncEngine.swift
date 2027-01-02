@@ -1063,8 +1063,8 @@ public actor SyncEngine {
                 answer.yield()
             }
         }
-        let limit = Task { [options] in
-            try? await options.sleep(Self.longestWaitForConditions)
+        let limit = Task { [sleep = options.sleep] in
+            try? await sleep(Self.longestWaitForConditions)
             answer.finish()
         }
         for await _ in answers { break }
@@ -1073,6 +1073,9 @@ public actor SyncEngine {
     }
 
     // MARK: Running
+
+    // Nobody waits for the tasks that only sleep. They outlast the engine for a moment, so they don't
+    // hold its options: `didCycle` can hold the store, and the graph is to be free once `run` is over.
 
     private let cycleSignals = AsyncStream.makeStream(
         of: Void.self, bufferingPolicy: .bufferingNewest(1))
@@ -1184,8 +1187,8 @@ public actor SyncEngine {
                 return cycle
             }
             current = task
-            let limit = !isLast ? nil : Task { [options] in
-                try await options.sleep(Self.longestLastUpload)
+            let limit = !isLast ? nil : Task { [sleep = options.sleep] in
+                try await sleep(Self.longestLastUpload)
                 task.cancel()
             }
             defer { limit?.cancel() }
@@ -1252,8 +1255,8 @@ public actor SyncEngine {
         _ time: ContinuousClock.Instant?, _ signal: AsyncStream<Void>.Continuation
     ) -> Task<Void, any Error>? {
         guard let time else { return nil }
-        return Task { [options] in
-            try await options.sleep(max(.zero, time - options.now()))
+        return Task { [sleep = options.sleep, now = options.now] in
+            try await sleep(max(.zero, time - now()))
             signal.yield()
         }
     }

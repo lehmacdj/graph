@@ -1651,6 +1651,49 @@ extension LogStore {
         #expect(try await device.store.unsentChanges().count == 1)
     }
 
+    private final class Kept: Sendable {}
+    private struct Weak<Value: AnyObject> { weak var value: Value? }
+
+    /// Nobody waits for the tasks that only sleep. Whoever takes the graph next relies on that it is free,
+    /// also if such a task hasn't ended yet.
+    @Test(.timeLimit(.forHangs)) func noTimerKeepsTheStore() async throws {
+        let isOver = Shared(false), isStopping = Shared(false)
+        let cycles = Shared(0), pauses = Shared(0), sleeps = Shared<[Duration]>([])
+        defer { isOver.change { $0 = true } }
+        // No cancellation ends it.
+        let sleep = { @Sendable in
+            await Task { while !isOver.value { try? await Task.sleep(for: .milliseconds(1)) } }.value
+        }
+        var kept: Kept? = Kept()
+        let options = Weak(value: kept)
+        var device: TestDevice? = try await TestDevice(front, clock) { [kept] in
+            $0.didCycle = { _ in withExtendedLifetime(kept) { cycles.change { $0 += 1 } } }
+            $0.sleep = { time in
+                sleeps.change { $0.append(time) }
+                await sleep()
+            }
+            $0.activityPause = {
+                pauses.change { $0 += 1 }
+                await sleep()
+            }
+        }
+        kept = nil
+        let store = Weak(value: device?.store)
+        front.sending { key, _ in
+            while key.contains("/blobs/"), !isStopping.value { try await Task.sleep(for: .milliseconds(1)) }
+        }
+        let content = try device!.store.content(Data(repeating: 1, count: 5_000))
+        try await device!.store.write { try $0.setData(content, of: $0.createNode()) }
+        let run = Task { [engine = device!.engine] in await engine.run() }
+        try await eventually { pauses.value > 0 && cycles.value > 0 && !sleeps.value.isEmpty }
+        isStopping.change { $0 = true }
+        await device!.engine.stop()
+        await run.value
+        #expect(sleeps.value.contains(SyncEngine.longestLastUpload))
+        device = nil
+        try await eventually { options.value == nil && store.value == nil }
+    }
+
     /// An engine that hangs without an error doesn't keep a command waiting.
     @Test(.timeLimit(.forHangs)) func waitWithoutAProblem() async throws {
         let device = try await TestDevice(front, clock)

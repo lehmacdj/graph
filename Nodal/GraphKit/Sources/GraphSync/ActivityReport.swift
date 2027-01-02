@@ -29,6 +29,12 @@ actor ActivityReport {
         signals.continuation.yield()
     }
 
+    private func endPause() {
+        if Task.isCancelled { return }
+        isPauseOver = true
+        signals.continuation.yield()
+    }
+
     /// Until the task is cancelled.
     /// - Parameter files: what goes up and down at the moment, and what waits.
     func run(_ files: @Sendable () async -> EngineActivity) async {
@@ -48,11 +54,10 @@ actor ActivityReport {
                 timer = nil
             } else if timer == nil || isPauseOver {
                 if timer == nil { (activity.sending, activity.receiving) = (nil, nil) }
-                timer = Task {
+                // It can outlast the engine for a moment, and doesn't keep the store then.
+                timer = Task { [weak self, pause] in
                     try await pause()
-                    try Task.checkCancellation()
-                    isPauseOver = true
-                    signals.continuation.yield()
+                    await self?.endPause()
                 }
             } else {
                 (activity.sending, activity.receiving) = (said?.sending, said?.receiving)
