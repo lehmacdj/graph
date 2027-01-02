@@ -67,11 +67,38 @@ private let directoryOfTheRun: URL = {
         .appending(path: "GraphSyncTests-\(UUID().uuidString)")
 }()
 
+/// Lets so many test cases run at the same time, in the order in which they ask.
+private final class Places: Sendable {
+    private let state: Mutex<(free: Int, waiting: [CheckedContinuation<Void, Never>])>
+
+    init(_ count: Int) { state = Mutex((count, [])) }
+
+    func take() async {
+        await withCheckedContinuation { place in
+            let isFree = state.withLock {
+                if $0.free == 0 { $0.waiting.append(place) } else { $0.free -= 1 }
+                return $0.waiting.isEmpty
+            }
+            if isFree { place.resume() }
+        }
+    }
+
+    func giveBack() {
+        state.withLock {
+            if $0.waiting.isEmpty { $0.free += 1 } else { $0.waiting.removeFirst().resume() }
+        }
+    }
+}
+
 /// Gives each test a directory of its own, and removes it when the test ends, also if it failed: the
 /// graphs of all tests together would fill a disk in memory. What still has a file open there goes on
 /// with it. What such a one makes after that goes with the directory of the run.
+///
+/// Swift Testing starts all test cases at once. Without a limit they have more than 10,240 files open
+/// together, and posix_spawn then starts no program. The wait for a place counts towards a time limit.
 struct RemovingGraphs: SuiteTrait, TestTrait, TestScoping {
     @TaskLocal fileprivate static var directoryOfTheTest: URL?
+    private static let places = Places(200)
 
     var isRecursive: Bool { true }
 
@@ -79,7 +106,10 @@ struct RemovingGraphs: SuiteTrait, TestTrait, TestScoping {
         for test: Test, testCase: Test.Case?,
         performing function: @Sendable () async throws -> Void
     ) async throws {
-        if testCase == nil { return try await function() }
+        // A suite within a suite brings the trait a second time, and would wait for itself.
+        if testCase == nil || Self.directoryOfTheTest != nil { return try await function() }
+        await Self.places.take()
+        defer { Self.places.giveBack() }
         let directory = directoryOfTheRun.appending(path: UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: directory) }
         try await Self.$directoryOfTheTest.withValue(directory) { try await function() }
