@@ -761,6 +761,35 @@ import Testing
         #expect(await bucket.requestCounts[.list] == before)
     }
 
+    /// A page of a device's log counts for a program that waits if no look before got as far. The log
+    /// is listed again in each look as long as its segments can't be fetched.
+    @Test func countsEachPageOfALogOnce() async throws {
+        let counted = Shared(0), pages = Shared(0), failing = Shared<Int?>(nil)
+        let remote = RemoteGraph(
+            store: front, prefix: "", keys: testKeys(), retries: RetryPolicy(attempts: 1) { _ in },
+            onProgress: { counted.change { $0 += 1 } })
+        let log = "/ops/v1/\(testDevice(2).hex)/"
+        for (number, operation) in try changes(2, 1...6).enumerated() {
+            try await remote.putSegment(2, from: UInt64(number) + 1, [operation])
+        }
+        try await announce(testStatus(2, count: 6))
+        let discovery = Discovery(remote: remote, store: store, options: testOptions(clock))
+        front.before { request, key in
+            if request == .get, key.contains(log) { throw InMemoryObjectStore.Fault(.get).error }
+            guard request == .list, key.hasSuffix(log) else { return }
+            if pages.change({ $0 += 1; return $0 }) == failing.value {
+                throw InMemoryObjectStore.Fault(.list).error
+            }
+        }
+        // All logs are listed in three pages too, but only in the first look.
+        for (failure, all) in [(3, 2), (3, 2), (nil, 3), (nil, 3)] as [(Int?, Int)] {
+            pages.change { $0 = 0 }
+            failing.change { $0 = failure }
+            _ = try await discovery.run()
+            #expect(counted.value == 3 + all)
+        }
+    }
+
     /// Three segments of a device, which are listed in two pages: those of its log once
     /// a status announces them, or those of all logs in a complete listing.
     func putTwoPages(ofAll: Bool) async throws -> [Data] {

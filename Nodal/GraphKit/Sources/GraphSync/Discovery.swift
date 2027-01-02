@@ -50,6 +50,10 @@ actor Discovery {
     /// How many pages of all logs the listings since the last whole one have shown. Only more is
     /// progress, so that a listing that always fails at one page doesn't keep a program waiting.
     private var pagesOfFailed = 0
+    /// The same for the logs of single devices, which are listed in each look until all in them is read.
+    private var pagesOfUnread = 0
+    /// The same for the parts of large segments that aren't stored yet.
+    private var partsOfUnread: [RemoteSegment: Int] = [:]
     /// Whether segments that a listing had shown were gone in a later one.
     private var hasLostSegments = false
     /// Why the last `mendUnsentMarks` failed. The next is a day later, and the user is told until then.
@@ -245,9 +249,16 @@ actor Discovery {
     /// that waits.
     private func readLogs(_ report: inout Report) async throws {
         var listed: [LogStore.UnreadLog] = []
+        var pages = 0
         for log in try await store.unreadLogs() {
             do {
-                try await list(log.device, above: log.readTo)
+                try await list(log.device, above: log.readTo) {
+                    pages += 1
+                    if pages > pagesOfUnread {
+                        pagesOfUnread = pages
+                        remote.onProgress()
+                    }
+                }
                 listed.append(log)
             } catch {
                 try note(error, of: "the listing of ops/v1/\(log.device.hex)/", in: &report)
@@ -255,15 +266,19 @@ actor Discovery {
         }
         try await fetchAll(&report)
         try await store.finishReading(listed)
+        if report.failures.isEmpty { pagesOfUnread = 0 }
     }
 
-    private func list(_ device: DeviceID, above position: UInt64) async throws {
+    private func list(
+        _ device: DeviceID, above position: UInt64, onPage: () -> Void = {}
+    ) async throws {
         counter += 1
         let listing = counter
         var otherNames: [String] = []
         try await remote.forEachSegmentPage(of: device, above: position) { segments, others in
             try await store.add(segments, listing: listing)
             otherNames += unreported(others)
+            onPage()
         }
         if try await store.finishListing(listing, of: device, above: position) {
             hasLostSegments = true
@@ -403,7 +418,10 @@ actor Discovery {
                         do {
                             return (
                                 segment,
-                                .success(try await remote.fetch(segment, cache: options.cache)))
+                                .success(
+                                    try await remote.fetch(segment, cache: options.cache) {
+                                        await self.hasArrived($0, of: segment)
+                                    }))
                         } catch {
                             return (segment, .failure(error))
                         }
@@ -451,6 +469,12 @@ actor Discovery {
             }
         }
         return gone
+    }
+
+    private func hasArrived(_ parts: Int, of segment: RemoteSegment) {
+        if parts <= partsOfUnread[segment] ?? 0 { return }
+        partsOfUnread[segment] = parts
+        remote.onProgress()
     }
 
     /// Whether a segment that failed was junk for the second time. Otherwise it is tried again.
@@ -513,6 +537,7 @@ actor Discovery {
             switch verdict {
             case .valid:
                 try await store.setListed(segment, .read)
+                partsOfUnread[segment] = nil
                 try await store.dropNotices(.invalidSegment, about: remote.key(segment.name))
             case .newerVersion:
                 try await store.setListed(segment, .newer)

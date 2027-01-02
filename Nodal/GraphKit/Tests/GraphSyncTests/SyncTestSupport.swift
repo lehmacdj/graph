@@ -208,17 +208,21 @@ final class SlowPages: Sendable {
     /// When the last page began to get through.
     private let began = Shared<Int64>(0)
     var pages: Int { count.value }
+    var isOver: Bool { hasEnded.value }
 
     init(_ store: LogStore, _ clock: TimeBox) { (self.store, self.clock) = (store, clock) }
 
     /// To be called before the request for each page. The program looks several times before it comes.
-    func wait() async throws {
-        // The page before this one has to be noted first, which happens beside the listing.
-        while pages > 0, !hasEnded.value, try await store.uploadProgress() ?? 0 < began.value {
+    /// - Parameter isAfterProgress: whether the page before this one counts. It has to be noted first,
+    ///   which happens beside the listing.
+    func wait(_ time: Duration = .seconds(60), isAfterProgress: Bool = true) async throws {
+        while isAfterProgress, pages > 0, !hasEnded.value, try await store.uploadProgress() ?? 0 < began.value {
             try await Task.sleep(for: .milliseconds(1))
         }
+        // The patience begins here.
+        if pages == 0 { try await store.noteUploadProgress() }
         count.change { $0 += 1 }
-        clock.advance(by: .seconds(60))
+        clock.advance(by: time)
         began.change { [clock] in $0 = clock.wall }
         let before = looks.value
         while looks.value < before + 5, !hasEnded.value { try await Task.sleep(for: .milliseconds(1)) }
@@ -229,9 +233,8 @@ final class SlowPages: Sendable {
         defer { hasEnded.change { $0 = true } }
         let wait = try await LogStore.waitForEngine(
             of: store, patience: Self.patience,
-            sleep: { [looks] _ in
-                await Task.yield()
-                try Task.checkCancellation()
+            sleep: { [looks, count] _ in
+                repeat { try await Task.sleep(for: .milliseconds(1)) } while count.value == 0
                 looks.change { $0 += 1 }
             }
         ) { [store] in

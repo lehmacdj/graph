@@ -108,6 +108,53 @@ import VectorBytes
         #expect(try await a.store.devices().count == 2)
     }
 
+    /// The log of the other device is listed page by page too, each of which takes more than half the
+    /// time after which a program that waits for the history gives up.
+    @Test(.timeLimit(.forHangs)) func slowListingOfALog() async throws {
+        let a = try await first(10)
+        let log = "/ops/v1/\(try await a.store.deviceID().hex)/"
+        let b = try await join()
+        let slow = SlowPages(b.store, clock)
+        front.before { request, key in
+            if request == .list, key.hasSuffix(log) { try await slow.wait() }
+        }
+        async let isSeen = slow.seesTheEnd { $0.maintenance != .joining }
+        #expect(try await b.engine.completeCycle().error == nil)
+        #expect(try await isSeen)
+        #expect(slow.pages > 2)
+    }
+
+    /// A change of more than 12 MB, as an import can be, arrives in four parts. Each takes that long.
+    /// If always the same part fails, the program gives up in the second try, although parts arrive.
+    @Test(.timeLimit(.forHangs), arguments: [false, true])
+    func slowPartsOfASegment(isFailing: Bool) async throws {
+        let a = try await first(0)
+        try await a.store.write { change in
+            for number in UInt8(0)..<7 {
+                let data = DataContent.inline(Data(repeating: number, count: 2 * 1_024 * 1_024))
+                try change.setData(data, of: try change.createNode())
+            }
+        }
+        #expect(try await a.engine.completeCycle().error == nil)
+        let b = try await join()
+        let slow = SlowPages(b.store, clock)
+        front.before { request, key in
+            guard request == .get, key.contains("/ops/v1/") else { return }
+            try await slow.wait(
+                .seconds(isFailing ? 45 : 60), isAfterProgress: slow.pages < 3 || !isFailing)
+            if isFailing, slow.pages % 3 == 0 { throw Stopped() }
+        }
+        async let isSeen = slow.seesTheEnd { $0.maintenance != .joining }
+        if isFailing {
+            while !slow.isOver, slow.pages < 12 { _ = await b.engine.cycle(.now) }
+            front.before(nil)
+        }
+        #expect(try await b.engine.completeCycle().error == nil)
+        #expect(try await isSeen == !isFailing)
+        #expect(isFailing ? 5...6 ~= slow.pages : slow.pages == 4)
+        try await test.expectEqual([a, b])
+    }
+
     /// The graph has a device, and nothing was ever written.
     @Test func emptyGraph() async throws {
         let a = try await first(0)

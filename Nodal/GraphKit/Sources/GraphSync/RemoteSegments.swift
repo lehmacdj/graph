@@ -102,14 +102,16 @@ extension RemoteGraph {
     /// for `LogSegment.read` to say.
     ///
     /// - Parameter cache: an existing directory for the file of a large one.
+    /// - Parameter onPart: called with the number of parts that have arrived of a large one.
     public func fetch(
-        _ segment: RemoteSegment, cache: URL
+        _ segment: RemoteSegment, cache: URL, onPart: @Sendable (Int) async -> Void = { _ in }
     ) async throws -> SegmentReading {
-        try await fetch(segment, cache: cache, partSize: Self.partSize)
+        try await fetch(segment, cache: cache, partSize: Self.partSize, onPart: onPart)
     }
 
     func fetch(
-        _ segment: RemoteSegment, cache: URL, partSize: Int64
+        _ segment: RemoteSegment, cache: URL, partSize: Int64,
+        onPart: @Sendable (Int) async -> Void = { _ in }
     ) async throws -> SegmentReading {
         guard segment.size <= Self.largestSegment else { return .tooLarge }
         do {
@@ -123,7 +125,7 @@ extension RemoteGraph {
                 guard let info = try await store.head(key(segment.name)) else { return .absent }
                 guard info.size <= Self.largestSegment else { return .tooLarge }
                 let (reading, file, count) = try await fetchParts(
-                    segment.name, of: info, cache: cache, partSize: partSize)
+                    segment.name, of: info, cache: cache, partSize: partSize, onPart: onPart)
                 switch reading {
                 case .read: return .opened(SegmentContent(file, count: count))
                 case .absent: return .absent
@@ -137,7 +139,8 @@ extension RemoteGraph {
     }
 
     private func fetchParts(
-        _ name: ObjectName, of info: ObjectInfo, cache: URL, partSize: Int64
+        _ name: ObjectName, of info: ObjectInfo, cache: URL, partSize: Int64,
+        onPart: @Sendable (Int) async -> Void
     ) async throws -> (PartsResult, LocalFile, count: Int) {
         let file = try LocalFile(
             cache.appending(path: "segment-\(UUID().uuidString)").path,
@@ -146,12 +149,15 @@ extension RemoteGraph {
         unlink(file.path)
         var count = 0
         var parts = try ObjectParts(name, of: info, partSize: partSize, keys: keys)
+        var arrived = 0
         while !parts.isComplete {
             let result = try await parts.readNext(from: self) {
                 try file.write($0)
                 count += $0.count
             }
             guard result == .read else { return (result, file, count) }
+            arrived += 1
+            await onPart(arrived)
         }
         return (.read, file, count)
     }
