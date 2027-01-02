@@ -592,10 +592,9 @@ app = ["Nodal/GraphKit/Tests/GraphSyncTests/ObjectStoreTests.swift#racingWriters
 
 [[rule]]
 section = "what-a-provider-must-offer"
-text = "Objects are encrypted there too, with a fixed test key."
+text = "Objects are encrypted there too, with the graph's own key as elsewhere."
 ge = "-"
 app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#usedWithGe"]
-gap = "No key is fixed: the key there is made for the graph, as elsewhere."
 
 [[rule]]
 section = "what-a-provider-must-offer"
@@ -736,10 +735,22 @@ ge = "-"
 
 [[rule]]
 section = "conditional-writes"
-text = "if that write is still allowed"
+text = "If it still matches the original read, the writer may retry the original proposal."
 formal = ["tla/StatusRetry.tla#Retired"]
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#pausesBeforeEveryRepetition"]
 ge = "-"
-gap = "Only a retirement asks again before it repeats a write. Any other status write is repeated also if a repair or a retirement was asked for during the pause."
+
+[[rule]]
+section = "conditional-writes"
+text = "Before it repeats a retirement, it looks whether that is still asked for."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#sleepsBeforeTheNextAttempt"]
+ge = "-"
+
+[[rule]]
+section = "conditional-writes"
+text = "Another status needs no such look when a repair or a retirement is asked for meanwhile"
+ge = "-"
+gap = "Read from the code: a repair marks what the bucket lacks only after its listing, which comes after the write."
 
 [[rule]]
 section = "conditional-writes"
