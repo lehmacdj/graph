@@ -88,6 +88,8 @@ final class RowSearch {
     private var tagReading = TagReading.begun
     /// Changes whenever `readTags(of:)` has to begin again.
     private(set) var tagReadings = 0
+    /// How long the result waits for the tags before it shows what the links alone find.
+    @ObservationIgnored var patience = Duration.milliseconds(600)
 
     /// Keeps the result up to date. Worked out in the body of a view, it would have the view follow
     /// every row, which takes long for thousands.
@@ -105,11 +107,11 @@ final class RowSearch {
     func readTags(of node: some NodeVM) async {
         let filter = tagFilter
         if filter.isEmpty { return }
-        let patience = Task {
-            try await Task.sleep(for: .milliseconds(600))
+        let timeout = Task {
+            try await Task.sleep(for: patience)
             if tagReading == .begun { tagReading = .slow }
         }
-        defer { patience.cancel() }
+        defer { timeout.cancel() }
         do {
             // most often another key follows
             try await Task.sleep(for: .milliseconds(150))

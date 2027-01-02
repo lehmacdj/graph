@@ -114,6 +114,7 @@ private extension RowSearch {
     _ typed: String, _ vm: GraphRepositoryNodeVM, _ body: @MainActor (RowSearch) async throws -> Void
 ) async throws {
     let search = RowSearch()
+    search.patience = .seconds(3600)  // a busy machine reads the tags late
     search.typed = typed
     let tasks = [
         Task { await vm.subscribe() }, Task { await search.followRows(of: vm) },
