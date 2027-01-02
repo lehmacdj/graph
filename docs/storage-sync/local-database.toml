@@ -116,8 +116,10 @@ text = "The database is in WAL mode, with `foreign_keys` off"
 ge = [
   "cli/src/DAL/Log/StoreSpec.hs#sets on every connection what makes commits durable",
 ]
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#everyConnectionFlushesFully"]
-gap = "For GraphKit, only that `foreign_keys` is off."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#everyConnectionFlushesFully",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#journals",
+]
 
 [[rule]]
 section = "connections-and-transactions"
@@ -145,7 +147,7 @@ ge = ["cli/src/DAL/Log/StoreSpec.hs#sets on every connection what makes commits 
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#connectionSettings",
 ]
-gap = "No test of the app looks at the busy timeout. What the limit does to the WAL is for SQLite to test."
+gap = "What the limit does to the WAL is for SQLite to test."
 
 [[rule]]
 section = "connections-and-transactions"
@@ -188,8 +190,12 @@ section = "connections-and-transactions"
 text = "The writer also reads the device id, the clock and its previous change inside the transaction"
 ge = [
   "cli/src/DAL/Log/StoreSpec.hs#reads the time only when it holds the write lock",
+  "cli/src/DAL/Log/StoreSpec.hs#writes as the device that the graph has now, after another program's change",
 ]
-gap = "No test changes the device id or the previous change by another program right before a write."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#timeIsReadUnderTheWriteLock",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#writesAsTheDeviceThatTheGraphHasNow",
+]
 
 [[rule]]
 section = "connections-and-transactions"
@@ -301,8 +307,8 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FirstSyncTests.swift#isFlushed",
   "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#request",
   "Nodal/GraphKit/Tests/GraphSyncTests/PlaceOfAGraphTests.swift#order",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#oneIDForARequest",
 ]
-gap = "The step to a new place is checked, and not a new device id before its status is written."
 
 [[rule]]
 section = "durability"
@@ -317,6 +323,9 @@ app = [
 section = "durability"
 text = "the program that creates a graph flushes the graph's directory, and then the parent of each directory that it made"
 formal = ["flushes/check.py#test_join"]
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#flushes the names of the directories that it makes, and no others",
+]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#flushesTheNamesOfWhatItMakes"]
 
 [[rule]]
@@ -328,6 +337,9 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/BlobFlushTests.swift#flushesTheN
 [[rule]]
 section = "durability"
 text = "The parent of a directory that was there isn't flushed"
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#flushes the names of the directories that it makes, and no others",
+]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#flushesTheNamesOfWhatItMakes"]
 
 [[rule]]
@@ -368,10 +380,13 @@ app = [
 [[rule]]
 section = "schema"
 text = "A program that fails to create a graph deletes only files that it made itself."
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#leaves the database first when creating a graph is cut short",
+]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#otherDatabasesStay",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#interruptedCreation",
 ]
-gap = "The test has a foreign database, and no other files."
 
 [[rule]]
 section = "schema"
@@ -438,11 +453,20 @@ formal = ["merge.json#deletion"]
 ge = [
   "cli/src/DAL/Log/StoreSpec.hs#deletes a node's data with it, if it has any",
 ]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#deletingANode",
+]
 
 [[rule]]
 section = "schema"
 text = "It keeps a row for every node that an applied action touched, whether or not the node still exists."
 formal = ["merge.json#deletion"]
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#knows when nodes were created and changed",
+]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#times",
+]
 
 [[rule]]
 section = "schema"
@@ -489,15 +513,14 @@ text = "An invalid segment, and one of an unknown format version, gets no row."
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#invalidSegmentsAndChangesWithoutAnID",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#newerSegmentIsFetchedAfterAnUpdate",
 ]
-gap = "The test has no segment of an unknown version."
 
 [[rule]]
 section = "schema"
 text = "When a complete listing no longer holds a segment, its row goes, with its `segment_change` rows."
 ge = "-"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#losses"]
-gap = "The test sees only that the lost changes count as missing then."
 
 [[rule]]
 section = "schema"
@@ -540,8 +563,8 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#reportAfterStops",
   "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#requestDuringTheRepair",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#waitsForOthers",
 ]
-gap = "No test looks for an upload or a status in the first stage of a repair."
 
 [[rule]]
 section = "sync-state"
@@ -549,8 +572,8 @@ text = "The client that asks for a repair deletes the key in the same transactio
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#requestDropsTheReport",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#request",
 ]
-gap = "That it is one transaction is not looked at together with the report."
 
 [[rule]]
 section = "sync-state"
@@ -630,7 +653,6 @@ section = "sync-state"
 text = "the engine takes out those that are no longer missing, and deletes the key when none is left"
 ge = "-"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#losses"]
-gap = "No test has some of the dismissed changes come back and others stay away."
 
 [[rule]]
 section = "sync-state"
@@ -744,7 +766,7 @@ section = "modes"
 text = "Every write makes a change in both modes, and the writer posts the change notification in both"
 ge = ["cli/src/DAL/Log/StoreSpec.hs#posts the notification also when it is interrupted as it commits"]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#changes"]
-gap = "The notification is tried only in local graphs."
+gap = "In ge, the notification is tried only in a local graph, and one of any other program passes the test."
 
 [[rule]]
 section = "modes"

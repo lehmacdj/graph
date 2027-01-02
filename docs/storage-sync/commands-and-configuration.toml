@@ -7,11 +7,13 @@ section = "opening-and-creating-graphs"
 text = "the first one's graph is never changed"
 ge = [
   "cli/src/DAL/Log/StoreSpec.hs#creates a graph once, when several programs do it at once",
+  "cli/src/DAL/Log/StoreSpec.hs#goes on with a creation that was interrupted",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#simultaneousCreations",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#createsAndOpens",
 ]
-gap = "The content isn't compared, and in ge the id isn't either."
+gap = "Of creations at the same moment, only the id is compared, and in ge nothing."
 
 [[rule]]
 section = "opening-and-creating-graphs"
@@ -66,7 +68,7 @@ ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#warns of a path once when the transaction of a command with URLs runs again",
 ]
 app = "-"
-gap = "The test looks at a warning, and not at the standard output. No blob has to be downloaded there."
+gap = "No blob has to be downloaded there."
 
 [[rule]]
 section = "how-ge-behaves"
@@ -74,9 +76,10 @@ text = "before it reads files, asks a question, fetches a URL or starts an edito
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses :import while the graph can't be written, before it reads a file",
   "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#refuses ls and cd of a path with a URL while the graph is maintained, before it fetches",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#asks before it merges a node with very many edges, unless told not to",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#starts no editor while the graph can't be written",
 ]
 app = "-"
-gap = "Questions and the editor are not tried."
 
 [[rule]]
 section = "how-ge-behaves"
@@ -166,8 +169,8 @@ text = "Interrupting a command that waits for a repair, a move or a merge stops 
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#interruptions",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#interruptedRepair",
 ]
-gap = "That the command says that the work goes on isn't checked."
 
 [[rule]]
 section = "ge-sync"
@@ -206,8 +209,8 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#movesAndGoesBack",
   "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#mergesALocalGraph",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#showsEveryLook",
 ]
-gap = "The refusal is tested, but not that it comes before the look."
 
 [[rule]]
 section = "ge-sync"
@@ -275,8 +278,8 @@ text = "takes the one of another entry with the same endpoint and bucket, and ot
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addsWithTheRecordedBucket",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SharedCredentialTests.swift#triesCredentialsWithTheRegion",
 ]
-gap = "The test has another entry's region, not `auto`."
 
 [[rule]]
 section = "ge-sync"
@@ -356,7 +359,6 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#statusOfSeveral",
 ]
-gap = "That it leaves other configured graphs out isn't tried."
 
 [[rule]]
 section = "ge-sync"
@@ -378,8 +380,8 @@ text = "it says how many changes aren't sent, and how many of them wait for a fi
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#statusCountsWhatTheIndexLacks",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#statusOfAChangeThatWaitsForItsFile",
 ]
-gap = "No test reads the number that waits for a file in what is printed."
 
 [[rule]]
 section = "credentials"
@@ -481,12 +483,12 @@ section = "sync-configuration"
 text = "A mark of a kind that a program doesn't know counts like any other."
 ge = [
   "cli/src/DAL/Log/ServiceConfigurationSpec.hs#reads the shared entry: ",
+  "cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#says why the sync service doesn't sync a graph, by its configuration",
 ]
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncServiceTests.swift#marks",
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceFollowsMarks",
 ]
-gap = "What ge says of such a mark isn't tried."
 
 [[rule]]
 section = "sync-configuration"
