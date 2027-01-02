@@ -49,7 +49,8 @@ gap = "The resulting ids are checked independently of which table was used."
 [[rule]]
 section = "identifiers"
 text = "Every other new node gets a random id, plain label nodes included."
-gap = "No test looks at the ids of new nodes."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#newIDsAreRandom"]
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives every new graph, its device and its nodes ids of their own"]
 
 [[rule]]
 section = "identifiers"
@@ -101,9 +102,12 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#anyOrder"]
 [[rule]]
 section = "identifiers"
 text = "16 random bytes, generated for each new database and stored in it"
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#createsAndOpens"]
 formal = ["operations.json#device-short"]
-gap = "Persistence and length do not establish fresh randomness."
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#createsAndOpens",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#newIDsAreRandom",
+]
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives every new graph, its device and its nodes ids of their own"]
 
 [[rule]]
 section = "identifiers"
@@ -123,7 +127,8 @@ gap = "Only the distinct edits are checked here."
 section = "identifiers"
 text = "16 random bytes, generated when the graph is created"
 formal = ["operations.json#graph-short"]
-gap = "Only the encoded length is covered."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#newIDsAreRandom"]
+ge = ["cli/src/Executable/GraphEditor/SQLiteGraphSpec.hs#gives every new graph, its device and its nodes ids of their own"]
 
 [[rule]]
 section = "identifiers"
@@ -234,13 +239,14 @@ formal = [
 [[rule]]
 section = "integers"
 text = "milliseconds since the Unix epoch"
-ge = [
-  "cli/src/DAL/Log/StoreSpec.hs#reads the time only when it holds the write lock",
-]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#oneChangeIsOneOperation",
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#systemClockIsInMilliseconds",
 ]
-gap = "The unit of the real clock isn't looked at."
+ge = [
+  "cli/src/DAL/Log/StoreSpec.hs#reads the time only when it holds the write lock",
+  "cli/src/DAL/Log/StoreSpec.hs#leaves a time that is far ahead, even the last one",
+]
 
 [[rule]]
 section = "integers"
@@ -518,12 +524,12 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#timesOfAWron
 [[rule]]
 section = "drift"
 text = "The engine records the offset between its clock and the `Date` header"
+ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/HTTPObjectStoreTests.swift#clockSkew",
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#clockOffsets",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#newCredentialsReachTheService",
 ]
-ge = "-"
-gap = "Measurement and storage are tested separately."
 
 [[rule]]
 section = "drift"
@@ -573,5 +579,4 @@ app = [
 [[rule]]
 section = "drift"
 text = "It is never used to stamp changes."
-app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#timesOfAWrongClock"]
-gap = "The test is of the clock alone, without an offset from a bucket."
+app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#clockOffsetStampsNothing"]
