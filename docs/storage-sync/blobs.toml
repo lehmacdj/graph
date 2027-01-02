@@ -1871,6 +1871,7 @@ gap = "Not built yet."
 [[rule]]
 section = "removing-downloaded-files"
 text = "A copy is deleted only if a listing of `blobs/v1/`, made for this request, has the object of the file, with the length that sealing a file of this length gives"
+formal = ["lean/Files.lean#no_file_left_behind"]
 ge = "-"
 gap = "Not built yet."
 

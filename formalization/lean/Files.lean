@@ -9,6 +9,7 @@ or leaves it alone. Every request is a step of its own, so that other devices
 come between an answer and what a device does with it.
 
 Files can disappear from devices, and a backup can come back without its files.
+A device can also delete its copy of a file (Removing downloaded files in Blobs).
 
 Left out: buckets that lose something, for which there is the repair, files
 that can't be read, which hold their changes back (so no step), damaged
@@ -76,6 +77,10 @@ inductive Step [DecidableEq Id] (look : Prop) (w : World Id Place) (i : Id) :
   | copyWithoutFiles (j : Id) : Step look w i
       { w.set i { w.device j with
           file := False, there := False, lacks := False } with lost := True }
+  /-- The device deletes its copy, since the bucket has answered that it has the
+  file. -/
+  | drop (there : (w.device i).there) : Step look w i
+      (w.set i { w.device i with file := False })
   | lose : Step look w i
       { w.set i { w.device i with file := False } with lost := True }
 
