@@ -282,6 +282,16 @@ import Testing
         #expect(joining.path == [])
     }
 
+    /// There are no sync settings before there is a graph.
+    @Test func asksForCredentialsWhereTheirFieldsAre() async throws {
+        let joining = GraphJoining(context: context("here")) { nil }
+        joining.look(in: RemoteOptions(endpoint: "https://e.example", bucket: "b", prefix: ""), CredentialsEntry())
+        await joining.task?.value
+        #expect(joining.problem == "No credentials for bucket b are stored on this device. If another of your "
+            + "devices has them, iCloud Keychain brings them. Otherwise enter them under “Credentials” "
+            + "(no-credentials)")
+    }
+
     @Test func saysWhyNothingIsFound() async throws {
         try await FileSystemObjectStore(directory: root.appending(path: "remote/b")).create()
         let joining = GraphJoining(context: context("here")) { nil }

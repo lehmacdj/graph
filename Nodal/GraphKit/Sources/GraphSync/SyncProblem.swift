@@ -11,14 +11,48 @@ public enum SyncAdvice: Sendable, Equatable {
 }
 
 extension SyncAdvice {
-    /// What the sync settings call the same as a command of `ge sync`.
+    /// What the app calls the same as a command of `ge sync`. All but "Look now" are in the sync
+    /// settings.
     private static let names = [
         ("add", "Enable sync"), ("set-credentials", "Credentials"), ("status", "Status"),
         ("now", "Look now"),
         ("dismiss", "Dismiss notices"), ("repair", "Repair the bucket"),
         ("rebuild", "Rebuild this graph"), ("pause", "Pause"), ("resume", "Resume"),
-        ("retire", "Retire"), ("rejoin", "Rejoin as a new device"),
+        ("retire", "Retire this device"), ("rejoin", "Rejoin as a new device"),
         ("all-files", "Keep all files on this device"),
+    ]
+
+    /// What the app says in place of a text that isn't only about the name of a command: what
+    /// `ge sync status` shows is in several sections of the sync settings, and the app has fields
+    /// where a command asks.
+    private static let sentences = [
+        ("\\bge sync status on the device that wrote (it|them) says\\b",
+            "The sync settings of the device that wrote $1 say"),
+        ("\\bge sync status on a device that syncs it shows it\\b",
+            "the sync settings of a device that syncs it show it"),
+        ("\\bge sync status lists\\b", "“Devices” in the sync settings lists"),
+        ("\\. ge sync status shows what it has\\b", ""),
+        ("\\bgive (it|the SAS) to ge sync set-credentials when it asks for it(?:, and|\\.) "
+            + "[Rr]emove it from the history of your shell\\b", "enter $1 under “Credentials”"),
+        ("\\bge sync retire without a device\\b", "ge sync retire"),
+        ("\\brun ge sync add with its new path\\b", "open the graph where it is now and choose ge sync add"),
+        ("\\bthis command stopped waiting\\b", "this app stopped waiting"),
+    ]
+
+    /// What iOS says of the sync service, which it doesn't have: the app itself syncs while it is
+    /// open. The last ones hold for whatever the ones before leave.
+    private static let withoutService = [
+        ("\\bWaiting for the sync service to begin (the \\w+)", "Waiting for $1 to begin"),
+        ("\\bWaiting for the sync service\\b", "Waiting until that is done"),
+        ("\\bThe sync service isn't running\\b", "Sync isn't running"),
+        ("\\bLet the sync service run first\\b", "Let the graph sync first"),
+        (": the sync service is stopped, or the graph is paused\\b", ". The graph may be paused"),
+        ("\\bThe sync service doesn't say what is in its way\\b", "Nothing says what is in the way"),
+        ("\\bThe sync service tries it again by itself, at least once an hour\\b",
+            "This app tries it again by itself while it is open"),
+        ("\\bwhen the sync service runs\\b", "while this app is open"),
+        ("\\bthis computer slept\\b", "this device slept"),
+        ("\\bThe sync service\\b", "This app"), ("\\bthe sync service\\b", "this app"),
     ]
 
     /// What the app says of a rebuild into a new graph, for which it has no action yet. Whoever has
@@ -85,6 +119,12 @@ extension SyncAdvice {
         let region = "(?: \\(and --region[^)]*\\))?"
         let options = "(?: --(?:endpoint|bucket|prefix|region) (?:'[^'`]*'|[^\\s`]+))*" + region
         let end = "[\"`]?\(region)"
+        replace("\\bge sync status \(path) shows it\\b", "The sync settings show it")
+        for (pattern, sentence) in Self.sentences { replace(pattern, sentence) }
+        // The app can't move a graph that has no entry.
+        replace("\\bRun ge sync repair \(path)\(options), or move the directory back\\b",
+            "Move the directory back")
+        replace("[\"`]?\\bge sync retire \(path) [0-9a-f]{6}\\b\(end)", "“Retire” in the sync settings")
         replace("[\"`]?\\bge sync join --merge \(path) ([0-9a-f]+)\(options)\(end)",
             "“Merge into another graph” in the sync settings (graph id $1)")
         // Only a graph that is configured already is told the bucket.
@@ -98,8 +138,9 @@ extension SyncAdvice {
         replace("\\bge sync now(?: \(path))? --large-files\\b",
             "“Send over mobile data” in the sync settings")
         for (command, name) in Self.names {
-            replace("[\"`]?\\bge sync \(command)\\b(?: \(path))?(?: [0-9a-f]{6}\\b)?\(options)\(end)",
-                "“\(name)” in the sync settings")
+            replace("[\"`]?\\bge sync \(command)\\b(?: \(path))?\(options)\(end)",
+                "“\(name)” "
+                    + (command == "now" ? "behind the cloud symbol in the toolbar" : "in the sync settings"))
         }
         replace(": give --merge to do that\\b", ". Choose another name for the new one")
         replace("--force\\b", "“Retire without sending”")
@@ -107,6 +148,9 @@ extension SyncAdvice {
         // On iOS nobody can read it.
         replace(", and its log has the reason if that takes long", "")
         replace("\\bon this Mac\\b", "on this device")
+        if !hasTerminal {
+            for (pattern, sentence) in Self.withoutService { replace(pattern, sentence) }
+        }
         replace(path, NSRegularExpression.escapedTemplate(for: "“\(directory.lastPathComponent)”"))
         return text
     }

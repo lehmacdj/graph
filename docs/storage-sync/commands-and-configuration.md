@@ -127,7 +127,7 @@ A Mac Catalyst app can use no other keychain, so this group is the only way for 
 
 ## Settings in the app
 
-The app's sync settings carry out their actions with the same code as `ge sync`. On iOS, they use the embedded engine. Before "Enable sync" or joining a graph turns the sync service on, the app says so. "Rejoin as a new device" is offered on a retired device too. Rebuilding, merging and repairing each ask for confirmation and say what they do.
+The app's sync settings carry out their actions with the same code as `ge sync`. On iOS, they use the embedded engine. Where a text of `ge sync` names a command, the app says which of its buttons does the same, and where that is. An iPhone and an iPad have no sync service, so there the app says what it does itself. [AGENT CHOICE: names-in-the-app] Before "Enable sync" or joining a graph turns the sync service on, the app says so. "Rejoin as a new device" is offered on a retired device too. Rebuilding, merging and repairing each ask for confirmation and say what they do.
 
 **Joining a graph.** On a device that has the credentials of a bucket, the app offers that bucket and the graphs in it, so that nothing has to be typed. It finds them by listing the bucket, and stores no list of its own that could be out of date. [AGENT CHOICE: join-in-the-app] The app stores the credentials only after the bucket has accepted them, since another graph may already use that bucket with good ones. If the graph's key isn't on the device, it says that the key may still arrive through the iCloud Keychain, and takes the key code. The graph's id can also be entered. [AGENT CHOICE: join-in-the-app] A merge asks for the key code of the other graph in the same way. [AGENT CHOICE: join-in-the-app]
 

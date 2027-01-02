@@ -175,6 +175,11 @@ final class GraphJoining {
                 if !Task.isCancelled {
                     if case SyncSetupError.keyNotHere = error { isKeyMissing = true }
                     problem = SyncAdvice.app.adapted(describe(error), of: directory)
+                    // there are no sync settings without a graph, but fields for them
+                    if case ServiceError.noCredentials = error {
+                        problem = problem?.replacing(
+                            "“Credentials” in the sync settings stores them", with: "enter them under “Credentials”")
+                    }
                     // That text helps a graph that has synced there.
                     if case ObjectStoreError.folderMissing(let path) = error {
                         problem = """

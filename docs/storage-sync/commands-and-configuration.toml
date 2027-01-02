@@ -607,6 +607,25 @@ app = [
 
 [[rule]]
 section = "settings-in-the-app"
+text = "Where a text of `ge sync` names a command, the app says which of its buttons does the same, and where that is."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#namesTheSettingsInsteadOfCommands",
+  "Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#saysWhereTheAppHasIt",
+  "Nodal/NodalTests/GraphJoiningTests.swift#asksForCredentialsWhereTheirFieldsAre",
+]
+gap = "No test compares the names and places with the app's screens."
+
+[[rule]]
+section = "settings-in-the-app"
+text = "An iPhone and an iPad have no sync service, so there the app says what it does itself."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#namesNoServiceOnIOS",
+]
+
+[[rule]]
+section = "settings-in-the-app"
 text = "turns the sync service on, the app says so"
 ge = "-"
 app = [

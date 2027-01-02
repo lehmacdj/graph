@@ -723,4 +723,99 @@ extension LogStore {
         let command = "`ge sync resume '/graphs/my notes'` does it"
         #expect(SyncAdvice.ge.adapted(command, of: directory) == command)
     }
+
+    /// Not everything that `ge sync` names by a command is in "Status", or in the sync settings at all.
+    @Test func saysWhereTheAppHasIt() {
+        let directory = URL(filePath: "/graphs/my notes", directoryHint: .isDirectory)
+        func app(_ text: String) -> String { SyncAdvice.app.adapted(text, of: directory) }
+        #expect(app("or at once after `ge sync now '/graphs/my notes'`")
+            == "or at once after “Look now” behind the cloud symbol in the toolbar")
+        #expect(app(LogStoreError.deviceNotFound("x").description)
+            == "This graph has no device with the id or name x. “Devices” in the sync settings lists its "
+                + "devices, and an id needs at least its first 6 digits (device-not-found)")
+        #expect(app(LogStoreError.ownDevice.description)
+            == "This is the device itself. To retire it, run “Retire this device” in the sync settings "
+                + "(own-device)")
+        #expect(app("Its old id 0a1b2c isn't retired. `ge sync retire '/graphs/my notes' 0a1b2c` does that")
+            == "Its old id 0a1b2c isn't retired. “Retire” in the sync settings does that")
+        #expect(app("\(RecoveryError.placeChanged(directory))")
+            == "Another program has changed meanwhile which graph or bucket “my notes” syncs with, so "
+                + "nothing was changed. The sync settings show it (configuration-changed)")
+        let graph = GraphID.random(), remote = SyncRemote(endpoint: "https://e", bucket: "b", prefix: "p")
+        #expect(app("\(SyncSetupError.graphNotFound(graph, remote))").hasPrefix(
+            "Graph \(graph.hex) has nothing at \(remote) (graph-not-found): check the id (the sync settings "
+                + "of a device that syncs it show it), or wait for"))
+        #expect(app("ge sync status on the device that wrote them says when everything is sent")
+            == "The sync settings of the device that wrote them say when everything is sent")
+        #expect(app(ServiceError.nothingToForget("/graphs/my notes").description)
+            == "The sync configuration has nothing for “my notes”, so there is nothing to forget "
+                + "(not-configured)")
+        #expect(app(ServiceError.endpointWithQuery.description).hasSuffix(
+            "If that was a shared access signature (SAS) of Azure, enter it under “Credentials” "
+                + "(endpoint-with-query)"))
+        #expect(app(ServiceError.stoppedWaiting(problem: "x").description).hasPrefix(
+            "Nothing has got on for a while, so this app stopped waiting."))
+        let origin = GraphOrigin(
+            .move, from: GraphPlace(graph, remote),
+            to: GraphPlace(graph, SyncRemote(endpoint: "https://e", bucket: "c", prefix: "p")), device: .random())
+        #expect(app("\(RecoveryError.movePendingElsewhere(directory, path: "/graphs/old", origin))").hasSuffix(
+            "with the place that it was to leave. Move the directory back if nothing is at /graphs/old now "
+                + "(move-pending)"))
+        var entry = ConfiguredGraph(graph, remote: RemoteOptions(endpoint: "https://e", bucket: "b", prefix: "p"))
+        entry.origin = origin
+        #expect(app(ServiceError.noGraphOfEntry(GraphConfiguration(directory: "/graphs/my notes", entry)).description)
+            .contains("If the directory was moved, move it back, or open the graph where it is now and choose "
+                + "“Enable sync” in the sync settings, which says how to go on there. If the graph was deleted "
+                + "on purpose, “Forget” in the list of graphs removes"))
+        #expect(app(ServiceError.secretAsAccessKeyID.description).hasSuffix(
+            "Leave it out, and enter the SAS under “Credentials” (secret-as-access-key-id)"))
+    }
+
+    /// There, the app itself syncs.
+    @Test func namesNoServiceOnIOS() {
+        let directory = URL(filePath: "/graphs/my notes", directoryHint: .isDirectory)
+        func app(_ text: String, hasTerminal: Bool = false) -> String {
+            SyncAdvice.app.adapted(text, of: directory, hasTerminal: hasTerminal)
+        }
+        #expect(app("The sync service keeps every file", hasTerminal: true)
+            == "The sync service keeps every file")
+        var waiting = DeviceRequest.Waiting()
+        waiting.hasAsked = true
+        let status = "`ge sync status '/graphs/my notes'`"
+        for (text, onIOS) in [
+            ("\(waiting)", "Waiting until that is done"),
+            ("Waiting for the sync service to begin the merge", "Waiting for the merge to begin"),
+            ("The repair goes on when the sync service runs, and \(status) shows how far it is",
+                "The repair goes on while this app is open, and “Status” in the sync settings shows how far it is"),
+            (ServiceError.engineNotRunning("/graphs/my notes").description,
+                "This app doesn't sync “my notes” now. “Status” in the sync settings says more "
+                    + "(sync-service-not-running)"),
+            (ServiceError.lookNotEnded("/graphs/my notes").description,
+                "The look into the bucket of “my notes” hasn't ended yet. Sync goes on by itself. “Status” in "
+                    + "the sync settings says what this app does (look-not-ended)"),
+            ("The sync service isn't running. \(status) says more (sync-service-not-running)",
+                "Sync isn't running. “Status” in the sync settings says more (sync-service-not-running)"),
+            ("\(DeviceRequestError.dropped)",
+                "This app didn't carry this out, since another program took the request back or this device "
+                    + "slept meanwhile. Try again (request-dropped)"),
+            ("\(RecoveryError.firstSyncPending(directory))",
+                "The first sync of “my notes” hasn't ended, so it isn't known yet whether the bucket holds "
+                    + "another copy of the graph. Let the graph sync first, and then try again "
+                    + "(first-sync-pending)"),
+            ("\(RecoveryError.notConfigured(directory))",
+                "This app has no configuration for “my notes”, so it doesn't sync it. “Enable sync” in the "
+                    + "sync settings sets that up (not-configured)"),
+            ("Sync isn't running, so nothing can look into the bucket: the sync service is stopped, or the "
+                + "graph is paused or not configured (sync-service-not-running)",
+                "Sync isn't running, so nothing can look into the bucket. The graph may be paused or not "
+                    + "configured (sync-service-not-running)"),
+            ("The sync service doesn't say what is in its way", "Nothing says what is in the way"),
+            ("can't be read: x. The sync service tries it again by itself, at least once an hour. If",
+                "can't be read: x. This app tries it again by itself while it is open. If"),
+            ("the sync service had something else to do first (not-looked)",
+                "this app had something else to do first (not-looked)"),
+            ("The sync service finishes it, and its log has the reason if that takes long",
+                "This app finishes it"),
+        ] { #expect(app(text) == onIOS) }
+    }
 }
