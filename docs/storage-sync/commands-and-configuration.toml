@@ -274,7 +274,7 @@ gap = "The database is not compared as a whole."
 
 [[rule]]
 section = "ge-sync"
-text = "takes the one of another entry with the same endpoint and bucket, and otherwise `auto`"
+text = "takes the one of another entry with the same endpoint and bucket, or the one that Amazon's endpoint names, and otherwise `auto`"
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addsWithTheRecordedBucket",
