@@ -1980,6 +1980,12 @@ app = [
 
 [[rule]]
 section = "backups"
+text = "So whoever has removed some moves the graph, which fetches them, or first turns on \"Keep all files\" and waits until all are here."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "backups"
 text = "A file that the bucket has can stay in the backup until a repair finds it in its listing."
 ge = "-"
 app = [

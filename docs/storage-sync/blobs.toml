@@ -1943,6 +1943,16 @@ gap = "Not built yet."
 
 [[rule]]
 section = "removing-downloaded-files"
+text = "**After a removal, a look before a move or a merge no longer counts** (see Rebuilding and recovery: Before a graph leaves a bucket), and the move or the merge looks again."
+formal = [
+  "lean/Files.lean#no_file_left_behind",
+  "lean/Files.lean#look_ends_with_drop",
+]
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
 text = "**The engine carries it out** under its lock, once it may upload, so not before a repair has marked what the bucket lacks."
 ge = "-"
 gap = "Not built yet."

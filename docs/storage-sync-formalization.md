@@ -345,7 +345,7 @@ Two cases remain in which a device can retire late. The computer sleeps in the i
 **Proved in Lean.** [Files.lean](../formalization/lean/Files.lean) has any number of devices and buckets. While no bucket loses anything:
 
 - **No change is in a bucket without its file, unless the device that sent it said so** (`missing_is_said`), also if files disappear from devices and copies come back without them.
-- **If no device loses a file, every bucket that has a change has its file** (`no_file_left_behind`), also after moves and merges, and if devices delete copies of files that their bucket has. The look before leaving a bucket is needed for that (`look_is_needed`): otherwise a device that has another one's change, but not yet its file, brings the change alone into the new bucket.
+- **If no device loses a file, every bucket that has a change has its file** (`no_file_left_behind`), also after moves and merges, and if devices delete copies of files that their bucket has. The look before leaving a bucket is needed for that (`look_is_needed`): otherwise a device that has another one's change, but not yet its file, brings the change alone into the new bucket. A device that deletes its copy after the look has to look again (`look_ends_with_drop`).
 
 The model of two devices also has buckets that lose something, repairs, and files that can't be read:
 

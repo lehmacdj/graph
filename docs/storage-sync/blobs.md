@@ -200,6 +200,8 @@ All others go, those of replaced versions included. [AGENT CHOICE: files-that-st
 - A request whose time is more than a day from the engine's clock, before or after, is deleted without an effect. Otherwise a restored database could remove files long after anybody asked. [AGENT CHOICE: request-to-remove]
 - "Cancel" deletes the request, and so does turning "Keep all files" on. What is gone by then comes back when it is opened, or by that setting. [AGENT CHOICE: request-to-remove]
 
+**After a removal, a look before a move or a merge no longer counts** (see Rebuilding and recovery: Before a graph leaves a bucket), and the move or the merge looks again. Otherwise the files could go after the look has found them all here. The new bucket would then get the changes without them, and the old one, which the user may delete, would have the only copies. `ends` in `formalization/lean/Files.lean` is this rule. [AGENT CHOICE: removal-ends-a-look]
+
 **The engine carries it out** under its lock, once it may upload, so not before a repair has marked what the bucket lacks. The lock keeps the graph from going to another bucket meanwhile. For each page of the listing, one write transaction does all of this: [AGENT CHOICE: steps-of-removal]
 
 1. It checks that the same request still stands, that the engine may still upload, and that the database is still at the place that was listed.
