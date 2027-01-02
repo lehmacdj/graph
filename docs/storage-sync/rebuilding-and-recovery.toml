@@ -134,8 +134,9 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#changesThatWaitForAnUpdate",
   "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#singleObjects",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#invalidChanges",
 ]
-gap = "Invalid changes and atomic marking are unchecked."
+gap = "That it happens in one transaction is unchecked."
 
 [[rule]]
 section = "the-repair"
@@ -458,8 +459,10 @@ app = ["Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#replacesAnOld
 section = "new-devices"
 text = "the join is refused, since the move or the merge would be forgotten."
 ge = "-"
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addEndsARequest"]
-gap = "Tried with a graph in the directory, not with an entry that is left alone."
+app = [
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#addEndsARequest",
+  "Nodal/GraphKit/Tests/SyncServiceTests/GraphJoinTests.swift#keepsARequestThatWaits",
+]
 
 [[rule]]
 section = "new-devices"
@@ -597,9 +600,11 @@ ge = "-"
 [[rule]]
 section = "the-place-of-a-graph"
 text = "It records `remote-changed` in `last_error`, also for a local graph"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#mistypedBucket"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#mistypedBucket",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#localGraphAtAnotherPlace",
+]
 ge = "-"
-gap = "The local case is unchecked."
 
 [[rule]]
 section = "the-place-of-a-graph"
@@ -618,15 +623,19 @@ ge = "-"
 [[rule]]
 section = "the-place-of-a-graph"
 text = "The message names both places and the ways out"
-app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#repairAsksAboutAnotherBucket"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#repairAsksAboutAnotherBucket",
+]
+ge = ["cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: "]
 formal = ["test_places.py#test_each_rule_is_needed"]
-gap = "The model checks choices, not the printed place details."
 
 [[rule]]
 section = "the-place-of-a-graph"
 text = "It is named only if the graph is the same and the database is synced, and neither retired nor stopped by `graph-already-exists`."
 formal = ["test_places.py#test_each_rule_is_needed"]
-gap = "The model abstracts away the displayed wording."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
+ge = ["cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: "]
 
 [[rule]]
 section = "the-place-of-a-graph"
@@ -656,7 +665,8 @@ app = [
 section = "the-place-of-a-graph"
 text = "Otherwise `ge sync join --merge` with the entry's graph and bucket, for a graph that was merged there."
 formal = ["test_places.py#test_each_rule_is_needed"]
-gap = "The precise command arguments are unchecked."
+app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases"]
+ge = ["cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: "]
 
 [[rule]]
 section = "the-place-of-a-graph"
@@ -869,8 +879,9 @@ section = "the-place-of-a-graph"
 text = "it says that the move or the merge isn't finished, that the sync service finishes it, and, in `ge` and `ge sync`, that the service's log has the reason if that takes long."
 app = [
   "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#serviceDoesTheStep",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncProblemTests.swift#sharedCases",
 ]
-gap = "That the service's log has the reason isn't checked."
+ge = ["cli/src/DAL/Log/SyncWarningsSpec.hs#warns as in the shared case: "]
 
 [[rule]]
 section = "the-place-of-a-graph"
@@ -1379,9 +1390,12 @@ ge = "-"
 [[rule]]
 section = "moving-a-graph"
 text = "deletes `listed_ms`, `looked_ms`, `activity`, `repair_unread`, `missing_changes`, `missing_dismissed`, `unusable_objects` and the notices about the old bucket, which are those of the kinds `changes missing`, `invalid segment`, `invalid device status`, `retirement lost` and `repair again`."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgetting", "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#forgetsTheLastLookIntoAnotherBucket"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgetting",
+  "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#forgetsTheLastLookIntoAnotherBucket",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#unusableAfterTheLook",
+]
 ge = "-"
-gap = "The unusable_objects key is unchecked."
 
 [[rule]]
 section = "moving-a-graph"
@@ -1417,8 +1431,6 @@ section = "moving-a-graph"
 text = "deletes `last_error`, and in a merge also the `retired` notice, since the device id is new;"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/MergingTests.swift#merges"]
 ge = "-"
-gap = "Removal of the retired notice is unchecked."
-
 [[rule]]
 section = "moving-a-graph"
 text = "records the new bucket in `remote`, sets `repair = 1`, and deletes `repair_report`."
@@ -1526,8 +1538,6 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#losses",
 ]
 ge = "-"
-gap = "Immediate classification of damage versus loss is unchecked."
-
 [[rule]]
 section = "moving-a-graph"
 text = "The program then says that it isn't complete."
@@ -1583,7 +1593,6 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#outOfReach",
 ]
 ge = "-"
-gap = "The missing-entry case is unchecked."
 
 [[rule]]
 section = "moving-a-graph"
@@ -1796,9 +1805,9 @@ text = "That includes each file that isn't here and can't come from anywhere els
 ge = [
   "cli/src/Executable/GraphEditor/BackupSpec.hs#leaves out damaged and unreadable files, and copies the rest",
   "cli/src/Executable/GraphEditor/BackupSpec.hs#says what a backup lacks",
+  "cli/src/Executable/GraphEditor/BackupSpec.hs#misses a file of replaced data too, in a graph that isn't synced",
 ]
 app = "-"
-gap = "A missing superseded local file is unchecked."
 
 [[rule]]
 section = "backups"
@@ -2803,10 +2812,12 @@ ge = "-"
 [[rule]]
 section = "running-a-recovery"
 text = "For a merge or a move, the entry has no origin, and the entry and the database each still name the place that they named at the check."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#movedMeanwhile"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#movedMeanwhile",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#unfinishedMeanwhile",
+]
 formal = ["test_recovery_marks.py#test_each_rule_is_needed"]
 ge = "-"
-gap = "The Swift test changes the destination, not an origin."
 
 [[rule]]
 section = "running-a-recovery"
@@ -3002,9 +3013,10 @@ text = "That is so in a local graph, on a retired device, and while the graph is
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/LostChangesTests.swift#unreachable",
   "Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#paused",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LostChangeTests.swift#onItsWayElsewhere",
 ]
 ge = "-"
-gap = "No test has a graph that waits for a move or a merge."
+gap = "Tried with a move that waits, not with a merge."
 
 [[rule]]
 section = "rebuilding"

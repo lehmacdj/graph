@@ -279,9 +279,11 @@ gap = "The notice is checked, not all uses of the absent status."
 [[rule]]
 section = "the-status-object"
 text = "The last ids that it named before go on counting, since they only show losses."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#knownLoss"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#knownLoss",
+  "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#lastIDsOutliveTheStatus",
+]
 ge = "-"
-gap = "Only the device's own lost status is checked."
 
 [[rule]]
 section = "the-status-object"
@@ -525,8 +527,8 @@ text = "It adds its own id, if it is missing, before any other status write."
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#updatesTheStatus",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#statusIsGone",
 ]
-gap = "Only for the first status."
 
 [[rule]]
 section = "the-directory"
@@ -537,7 +539,10 @@ ge = "-"
 [[rule]]
 section = "the-directory"
 text = "So does an engine that finds the directory missing or junk, except while `sync_state.first_sync_pending` is set (then it makes the first-sync check instead, see Encryption)."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#missingAndDamagedDirectories"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RemoteGraphTests.swift#missingAndDamagedDirectories",
+  "Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#directoryIsGone",
+]
 ge = "-"
 gap = "The first-sync exception is unchecked here."
 
@@ -556,8 +561,6 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/DiscoveryTests.swift#completesTheDirectory",
 ]
-gap = "That it is never fetched is checked only under `ops/v1/`."
-
 [[rule]]
 section = "the-directory"
 text = "A device without the graph's key writes neither the directory nor a status."
@@ -658,6 +661,7 @@ app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#namesOfDevic
 [[rule]]
 section = "device-names"
 text = "an empty name shows as the short id"
+ge = ["cli/src/DAL/Log/StoreSpec.hs#tells devices apart whose names look the same"]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#namesOfDevices"]
 
 [[rule]]
@@ -665,8 +669,6 @@ section = "device-names"
 text = "A device is labelled `<name>` when no other device in the local `device` table has the same name, retired devices included."
 ge = ["cli/src/DAL/Log/StoreSpec.hs#tells devices apart whose names look the same"]
 app = ["Nodal/GraphKit/Tests/GraphLogStoreTests/LogStoreTests.swift#namesOfDevices"]
-gap = "Retired names are unchecked."
-
 [[rule]]
 section = "device-names"
 text = "Names are compared trimmed and in NFC, so two that look the same count as the same."
