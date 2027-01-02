@@ -945,15 +945,3 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/ActivityReportTests.swift#ofAnEngineThatWasKilledBeforeARebuild",
 ]
 ge = "-"
-
-[[rule]]
-section = "sync-state"
-text = "the time in ms at which the user asked this device to remove downloaded files. A client sets it, and the engine deletes it at the end, or if it is more than a day from its clock"
-ge = "-"
-gap = "Not built yet."
-
-[[rule]]
-section = "sync-state"
-text = "what the last such request did, as a JSON object: `files` and `bytes` are what was removed"
-ge = "-"
-gap = "Not built yet."

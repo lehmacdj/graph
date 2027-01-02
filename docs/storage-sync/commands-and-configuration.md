@@ -173,6 +173,7 @@ The app's sync settings carry out their actions with the same code as `ge sync`.
 **Removing downloaded files** (see Blobs: Removing downloaded files). On an iPhone and an iPad, the sync settings say how much space the files take, and have the button "Remove downloaded files…".
 
 - **Its question says that the bucket may then have the only copy** of a file, and that turning on "Keep all files" on a Mac guards against that.
+- **Before the bucket is deleted,** the graph has to be moved, or "Keep all files" turned on until all files are here. This question says so, and so does the one before this device is retired, since retiring fetches no file. [AGENT CHOICE: freeing-space-in-the-app]
 - It also says how much can go at most, that what is kept or isn't in the bucket stays, and, if sync is failing, since when. The bucket is asked only afterwards, so the size is an upper bound. [AGENT CHOICE: freeing-space-in-the-app]
-- At the end, the app says how many files and bytes went, and how many stayed for which reason. [AGENT CHOICE: freeing-space-in-the-app]
+- At the end, the app says how many files and bytes went, and how many stayed for which reason, also if the user has left the screen meanwhile. [AGENT CHOICE: freeing-space-in-the-app]
 - The errors `not-enough-space` and `disk-full` lead to this button, since nothing is removed by itself. [AGENT CHOICE: freeing-space-in-the-app]

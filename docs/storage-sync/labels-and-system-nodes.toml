@@ -547,7 +547,7 @@ gap = "The node isn't built yet."
 
 [[rule]]
 section = "the-tag-offline"
-text = "other nodes can be merged into it, but it is never merged away or deleted"
+text = "A program that knows it refuses to merge it away or to delete it, as for any system node."
 ge = "-"
 gap = "The node isn't built yet."
 

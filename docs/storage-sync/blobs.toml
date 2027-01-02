@@ -1864,13 +1864,7 @@ gap = "No test lets the space get short or time pass, and removing on request is
 
 [[rule]]
 section = "removing-downloaded-files"
-text = "Only an iPhone and an iPad remove files so far."
-ge = "-"
-gap = "Not built yet."
-
-[[rule]]
-section = "removing-downloaded-files"
-text = "A copy is deleted only if a listing of `blobs/v1/`, made for this request, has the object of the file, with the length that sealing a file of this length gives"
+text = "A copy is deleted only if a listing of `blobs/v1/`, made after the tap, has the object of the file, with the length that sealing a file of this length gives"
 formal = ["lean/Files.lean#no_file_left_behind"]
 ge = "-"
 gap = "Not built yet."
@@ -1901,43 +1895,7 @@ gap = "Not built yet."
 
 [[rule]]
 section = "removing-downloaded-files"
-text = "a file that a client waits for, or that the engine is sending or receiving"
-ge = "-"
-gap = "Not built yet."
-
-[[rule]]
-section = "removing-downloaded-files"
 text = "All others go, those of replaced versions included."
-ge = "-"
-gap = "Not built yet."
-
-[[rule]]
-section = "removing-downloaded-files"
-text = "A client sets `sync_state.free_space` to the time, deletes `sync_state.free_space_report` in the same transaction, and posts the change notification."
-ge = "-"
-gap = "Not built yet."
-
-[[rule]]
-section = "removing-downloaded-files"
-text = "It refuses if the device keeps all files, and names that setting."
-ge = "-"
-gap = "Not built yet."
-
-[[rule]]
-section = "removing-downloaded-files"
-text = "It also refuses, and names what ends it, where the engine couldn't look into the bucket"
-ge = "-"
-gap = "Not built yet."
-
-[[rule]]
-section = "removing-downloaded-files"
-text = "A request whose time is more than a day from the engine's clock, before or after, is deleted without an effect."
-ge = "-"
-gap = "Not built yet."
-
-[[rule]]
-section = "removing-downloaded-files"
-text = "\"Cancel\" deletes the request, and so does turning \"Keep all files\" on."
 ge = "-"
 gap = "Not built yet."
 
@@ -1953,72 +1911,78 @@ gap = "Not built yet."
 
 [[rule]]
 section = "removing-downloaded-files"
-text = "**The engine carries it out** under its lock, once it may upload, so not before a repair has marked what the bucket lacks."
-ge = "-"
-gap = "Not built yet."
-
-[[rule]]
-section = "removing-downloaded-files"
-text = "It checks that the same request still stands, that the engine may still upload, and that the database is still at the place that was listed."
-ge = "-"
-gap = "Not built yet."
-
-[[rule]]
-section = "removing-downloaded-files"
 text = "It takes the kept nodes from `meta` and the tables, not from the rows of `blob_want`, which lag behind when a node was kept a moment ago."
 ge = "-"
 gap = "Not built yet."
 
 [[rule]]
 section = "removing-downloaded-files"
-text = "It checks that the graph's path still leads to this database, as before storing a file"
-ge = "-"
-gap = "Not built yet."
-
-[[rule]]
-section = "removing-downloaded-files"
-text = "No file is ever cut short or written over."
-ge = "-"
-gap = "Not built yet."
-
-[[rule]]
-section = "removing-downloaded-files"
-text = "If a check fails, nothing more is removed."
-ge = "-"
-gap = "Not built yet."
-
-[[rule]]
-section = "removing-downloaded-files"
-text = "**At the end,** one transaction writes the report and deletes the request."
-ge = "-"
-gap = "Not built yet."
-
-[[rule]]
-section = "removing-downloaded-files"
-text = "If the listing fails, the report says why, and nobody tries again by itself."
-ge = "-"
-gap = "Not built yet."
-
-[[rule]]
-section = "removing-downloaded-files"
-text = "the request still stands, and the next engine begins with a new listing"
-ge = "-"
-gap = "Not built yet."
-
-[[rule]]
-section = "removing-downloaded-files"
-text = "**A program that has the file open** reads it to the end"
-ge = "-"
-gap = "Not built yet."
-
-[[rule]]
-section = "removing-downloaded-files"
-text = "One that opens it later finds no file, which is the ordinary state of a file that isn't on this device, and asks for it."
-ge = "-"
-gap = "Not built yet."
-
-[[rule]]
-section = "removing-downloaded-files"
 text = "If it found the file here and the file then goes, its change names one that the bucket has"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "**Only an iPhone and an iPad remove files so far,** since there the app runs the engine itself."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "a removal that was interrupted goes on only when the user taps again"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "a file that came here after the tap, since somebody may be about to open it"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "In the app, it is enough that no removal runs between the start of such a look and the end of the move or the merge."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "The app refuses if the device keeps all files, or if the engine may not upload now, and says what has to end first"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "It ends the removal unless all of that still holds."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "Of a pause and a recovery's mark only the configuration entry tells, so it reads that too."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "It deletes the others, each as a whole, with their rows of `blob_want`."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "If the listing fails, the app says why."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "A view that has the file open reads it to the end"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "One that opens it later finds no file, and asks for it like for any that isn't on this device."
 ge = "-"
 gap = "Not built yet."

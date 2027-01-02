@@ -4,7 +4,7 @@ Every program on a device opens the same copy of a graph. On a Mac these are `ge
 
 ## The database is the channel
 
-**The database is the only channel between processes.** There are no other message formats, sockets or XPC interfaces. Edits are rows of `change` in both modes. Wants, and requests to retire, to rejoin, to repair or to remove downloaded files, are database state too. Clients can read the engine's progress as state: `not_sent` marks, blob files, and errors on wants. A client changes the state, commits it and posts the notification. If it needs the result, it watches the database until the state it wants holds.
+**The database is the only channel between processes.** There are no other message formats, sockets or XPC interfaces. Edits are rows of `change` in both modes. Wants, and requests to retire, to rejoin or to repair, are database state too. Clients can read the engine's progress as state: `not_sent` marks, blob files, and errors on wants. A client changes the state, commits it and posts the notification. If it needs the result, it watches the database until the state it wants holds.
 
 **Notifications.** The Darwin notification `io.github.lehmacdj.graph.changed` means only "the database changed, look again" and has no data. A process posts it after it commits something that another process may care about. An engine posts `io.github.lehmacdj.graph.engine-started` when it begins, except for a refresh in the background of iOS, so that a program which shows that syncing isn't running looks again. It posts the same one when the disk becomes full or has room again, which the database can't always tell.
 

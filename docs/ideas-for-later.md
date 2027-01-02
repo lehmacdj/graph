@@ -18,7 +18,7 @@ Features that might be built after version 1. Nothing here is a rule or a decisi
 ## Files and types
 
 - **Keeping one single file** on a device, without what its node links to (see [Keeping nodes](storage-sync/blobs.md#keeping-nodes)). Left out for simplicity.
-- **Removing downloaded files on a Mac,** as an iPhone does. To solve: a running `ge backup` copies files that it expects to stay.
+- **Removing downloaded files on a Mac,** as an iPhone does. To solve: a running `ge backup` expects files to stay, the tap has to reach the engine in another program, and the user can put another graph at the directory's path meanwhile, whose files would go.
 - **Deleting files from the bucket** that no version uses any more (`ge blob gc`). Known to be hard: a device that is offline may copy an old version of a node and so need the file again after it was deleted.
 - **Splitting large files into chunks,** as a new action. Devices that aren't upgraded would wait with such changes.
 - **Remembering downloads for a session,** in memory only and as long as the response's cache headers allow, so that a later command doesn't download the same URL again.

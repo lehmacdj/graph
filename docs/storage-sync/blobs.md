@@ -177,9 +177,9 @@ Version 1 deletes no change, and nothing in the bucket. But a device can delete 
 
 **Files go only when the user asks for it.** Nothing removes them by itself, neither after some time nor when space gets short. **The bucket may then hold the only copy of a file.** The app says so before it removes anything (see Commands and configuration: Settings in the app).
 
-**Only an iPhone and an iPad remove files so far.** On a Mac, a running `ge backup` relies on files that stay. [AGENT CHOICE: removal-only-on-ios]
+**Only an iPhone and an iPad remove files so far,** since there the app runs the engine itself. So nothing is stored for it, neither a request nor a report, and a removal that was interrupted goes on only when the user taps again. [AGENT CHOICE: removal-only-on-ios] On a Mac, the engine is in another program, and a running `ge backup` relies on files that stay. [AGENT CHOICE: removal-only-on-ios]
 
-**The bucket is asked first.** A copy is deleted only if a listing of `blobs/v1/`, made for this request, has the object of the file, with the length that sealing a file of this length gives (see Encryption). [AGENT CHOICE: proof-before-removal]
+**The bucket is asked first.** A copy is deleted only if a listing of `blobs/v1/`, made after the tap, has the object of the file, with the length that sealing a file of this length gives (see Encryption). [AGENT CHOICE: proof-before-removal]
 
 - Nothing else counts: not that all changes are sent, not the mark that leaves a file out of the iPhone's backup, not what another device says, and not an earlier listing. The bucket could have been deleted since, and this copy could be the last. So removing files needs a connection, and a request for each 1,000 files of the graph. [AGENT CHOICE: proof-before-removal]
 - The length shows an object that was cut short. It doesn't show one of the right length with damaged content: only a download would, which costs as much as the file. [AGENT CHOICE: proof-before-removal]
@@ -190,28 +190,19 @@ Version 1 deletes no change, and nothing in the bucket. But a device can delete 
 - the files of kept nodes, which is what keeping means (see Keeping nodes);
 - a file of which this device knows that the bucket's object is damaged, since a repair may need this copy: one in `sync_state.unusable_files`, or whose want failed with `blob-damaged`; [AGENT CHOICE: files-that-stay]
 - the current data of a node that labels an edge, so that lists can be read offline; [AGENT CHOICE: files-that-stay]
-- a file that a client waits for, or that the engine is sending or receiving. [AGENT CHOICE: files-that-stay]
+- a file that came here after the tap, since somebody may be about to open it. [AGENT CHOICE: files-that-stay]
 
 All others go, those of replaced versions included. [AGENT CHOICE: files-that-stay]
 
-**The request.** A client sets `sync_state.free_space` to the time, deletes `sync_state.free_space_report` in the same transaction, and posts the change notification. [AGENT CHOICE: request-to-remove]
+**After a removal, a look before a move or a merge no longer counts** (see Rebuilding and recovery: Before a graph leaves a bucket), and the move or the merge looks again. Otherwise the files could go after the look has found them all here. The new bucket would then get the changes without them, and the old one, which the user may delete, would have the only copies. `ends` in `formalization/lean/Files.lean` is this rule. [AGENT CHOICE: removal-ends-a-look] In the app, it is enough that no removal runs between the start of such a look and the end of the move or the merge. [AGENT CHOICE: removal-ends-a-look]
 
-- It refuses if the device keeps all files, and names that setting. It also refuses, and names what ends it, where the engine couldn't look into the bucket: if the graph is local, paused, retired, in maintenance or stopped by a recovery's mark, or if its entry names another place than the database. [AGENT CHOICE: request-to-remove]
-- A request whose time is more than a day from the engine's clock, before or after, is deleted without an effect. Otherwise a restored database could remove files long after anybody asked. [AGENT CHOICE: request-to-remove]
-- "Cancel" deletes the request, and so does turning "Keep all files" on. What is gone by then comes back when it is opened, or by that setting. [AGENT CHOICE: request-to-remove]
+**How it goes.** The app refuses if the device keeps all files, or if the engine may not upload now, and says what has to end first, such as a pause or a repair that still reads the bucket. Then the engine lists the files. For each page of the listing, one write transaction does all of this: [AGENT CHOICE: steps-of-removal]
 
-**After a removal, a look before a move or a merge no longer counts** (see Rebuilding and recovery: Before a graph leaves a bucket), and the move or the merge looks again. Otherwise the files could go after the look has found them all here. The new bucket would then get the changes without them, and the old one, which the user may delete, would have the only copies. `ends` in `formalization/lean/Files.lean` is this rule. [AGENT CHOICE: removal-ends-a-look]
-
-**The engine carries it out** under its lock, once it may upload, so not before a repair has marked what the bucket lacks. The lock keeps the graph from going to another bucket meanwhile. For each page of the listing, one write transaction does all of this: [AGENT CHOICE: steps-of-removal]
-
-1. It checks that the same request still stands, that the engine may still upload, and that the database is still at the place that was listed.
+1. It ends the removal unless all of that still holds. Of a pause and a recovery's mark only the configuration entry tells, so it reads that too.
 2. It works out which files of the page stay. It takes the kept nodes from `meta` and the tables, not from the rows of `blob_want`, which lag behind when a node was kept a moment ago.
-3. It checks that the graph's path still leads to this database, as before storing a file (see The local store). Otherwise the paths could lead to the files of a backup or another graph that was put there, of which the listing says nothing.
-4. It deletes the other files of the page, each as a whole. No file is ever cut short or written over.
+3. It deletes the others, each as a whole, with their rows of `blob_want`. A row that says that the file is here would make the next engine fetch it again.
 
-If a check fails, nothing more is removed. [AGENT CHOICE: steps-of-removal]
-
-- **At the end,** one transaction writes the report and deletes the request. If the listing fails, the report says why, and nobody tries again by itself. What earlier pages had proved is gone by then. [AGENT CHOICE: steps-of-removal]
-- **After a crash,** the request still stands, and the next engine begins with a new listing. A deletion isn't flushed: if a power failure undoes one, the file is merely here again. [AGENT CHOICE: steps-of-removal]
-- **A program that has the file open** reads it to the end, and its space is free after that. One that opens it later finds no file, which is the ordinary state of a file that isn't on this device, and asks for it. [AGENT CHOICE: steps-of-removal]
-- **A program that refers to the content at that moment** needs no lock against this. If it found the file here and the file then goes, its change names one that the bucket has, which is all that the change promises (see Inline content and references). [AGENT CHOICE: steps-of-removal]
+- The engine lock keeps the graph from going to another bucket meanwhile. [AGENT CHOICE: steps-of-removal]
+- If the listing fails, the app says why. What earlier pages had proved is gone by then. [AGENT CHOICE: steps-of-removal]
+- A view that has the file open reads it to the end, and its space is free after that. One that opens it later finds no file, and asks for it like for any that isn't on this device. [AGENT CHOICE: steps-of-removal]
+- An edit that refers to the content at that moment needs no lock. If it found the file here and the file then goes, its change names one that the bucket has, which is all that the change promises (see Inline content and references). [AGENT CHOICE: steps-of-removal]

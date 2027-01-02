@@ -1315,12 +1315,18 @@ gap = "Not built yet."
 
 [[rule]]
 section = "settings-in-the-app"
-text = "At the end, the app says how many files and bytes went, and how many stayed for which reason."
+text = "At the end, the app says how many files and bytes went, and how many stayed for which reason, also if the user has left the screen meanwhile."
 ge = "-"
 gap = "Not built yet."
 
 [[rule]]
 section = "settings-in-the-app"
 text = "The errors `not-enough-space` and `disk-full` lead to this button"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "settings-in-the-app"
+text = "**Before the bucket is deleted,** the graph has to be moved, or \"Keep all files\" turned on until all files are here. This question says so, and so does the one before this device is retired, since retiring fetches no file."
 ge = "-"
 gap = "Not built yet."

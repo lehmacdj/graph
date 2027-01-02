@@ -1613,6 +1613,12 @@ app = ["Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#mergesWitho
 ge = "-"
 
 [[rule]]
+section = "moving-a-graph"
+text = "**If they don't all fit with 1 GB of the disk left free,** the look fetches none of them, and the report says how much space they need (`not-enough-space`)."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
 section = "backups"
 text = "It is a database with its whole log, and holds every file that the device had."
 ge = [

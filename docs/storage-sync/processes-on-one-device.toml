@@ -18,7 +18,7 @@ gap = "The tests sample individual modes."
 
 [[rule]]
 section = "the-database-is-the-channel"
-text = "Wants, and requests to retire, to rejoin, to repair or to remove downloaded files, are database state too."
+text = "Wants, and requests to retire, to rejoin or to repair, are database state too."
 ge = ["cli/src/DAL/Log/Wants.hs#waits until the engine has stored the blob"]
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#renewal",

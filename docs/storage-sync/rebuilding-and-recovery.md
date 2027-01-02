@@ -124,7 +124,9 @@ If the entry was changed by hand or with `ge sync add`, the old bucket isn't loo
 
 **Names of retired devices stay behind.** In the new bucket, each device writes only its own status. A device that was retired before the move has none there, and neither has an id that a device gave up when it rejoined. Their changes come along, and each names the device that wrote it. But the device's name and the time of its retirement are only in the old bucket, and the devices show its short id.
 
-**A device that keeps all files is best moved first.** The look below downloads every file that a device lacks, also those that the user removed from it to free space. On an iPhone they may not fit, and the report then names what didn't come. [AGENT CHOICE: look-before-leaving]
+**A device that keeps all files is best moved first.** The look below downloads every file that a device lacks, also those that the user removed from it to free space. On an iPhone they may not fit. [AGENT CHOICE: look-before-leaving]
+
+**If they don't all fit with 1 GB of the disk left free,** the look fetches none of them, and the report says how much space they need (`not-enough-space`). The user can then go on at their own risk, as after any look that isn't complete. The look has to check this itself, since it asks for files as a client does, which that limit doesn't hold back (see Blobs: Wants and pins). [AGENT CHOICE: look-before-leaving]
 
 The order doesn't matter for safety. A device that isn't paused goes on syncing the old bucket until its entry changes, and its repair then brings along what it holds.
 
