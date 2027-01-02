@@ -1394,13 +1394,14 @@ ge = "-"
 
 [[rule]]
 section = "moving-a-graph"
-text = "deletes `listed_ms`, `looked_ms`, `activity`, `repair_unread`, `missing_changes`, `missing_dismissed`, `unusable_objects` and the notices about the old bucket, which are those of the kinds `changes missing`, `invalid segment`, `invalid device status`, `retirement lost` and `repair again`."
+text = "deletes `listed_ms`, `looked_ms`, `activity`, `repair_unread`, `missing_changes`, `missing_dismissed`, `unusable_objects`, `unusable_files` and the notices about the old bucket, which are those of the kinds `changes missing`, `invalid segment`, `invalid device status`, `retirement lost`, `repair again` and `file unusable`."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#forgetting",
   "Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#forgetsTheLastLookIntoAnotherBucket",
   "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#unusableAfterTheLook",
 ]
 ge = "-"
+gap = "Deleting unusable_files and its notice isn't built yet."
 
 [[rule]]
 section = "moving-a-graph"
@@ -1614,7 +1615,13 @@ ge = "-"
 
 [[rule]]
 section = "moving-a-graph"
-text = "**If they don't all fit with 1 GB of the disk left free,** the look fetches none of them, and the report says how much space they need (`not-enough-space`)."
+text = "While less is free, it asks for no more files."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "moving-a-graph"
+text = "It doesn't wait for space: it goes on to its end, and the report names what didn't come (`not-enough-space`)."
 ge = "-"
 gap = "Not built yet."
 

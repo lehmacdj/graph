@@ -653,7 +653,13 @@ app = [
 
 [[rule]]
 section = "sync-state"
-text = "A file goes when it is here, when nobody wants it any more, or when the bucket turns out to lack it and nothing of it is here"
+text = "A file goes only when the bucket's own object was opened without an error, or when the bucket lacks it."
+ge = "-"
+gap = "Not built yet. A file also goes when a good copy from elsewhere is here, or when nobody wants it any more."
+
+[[rule]]
+section = "sync-state"
+text = "The `file unusable` notice covers those of them that are wanted and of which no usable copy is here."
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#noticesFilesThatAreOfNoUse",
@@ -663,7 +669,7 @@ app = [
 
 [[rule]]
 section = "sync-state"
-text = "It outlives the notice, so that a dismissed one stays away"
+text = "The key outlives the notice, so that a dismissed one stays away"
 ge = "-"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#noticesFilesThatAreOfNoUse"]
 

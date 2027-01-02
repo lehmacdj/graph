@@ -486,6 +486,12 @@ ge = "-"
 
 [[rule]]
 section = "uploading"
+text = "The device remembers longer than the notice that the bucket's object is of no use, since a good copy that came from elsewhere must then stay here"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "uploading"
 text = "Such a file isn't missing, so it gets no `file missing` notice."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAFileThatCannotBeRead"]
 ge = "-"
@@ -1883,7 +1889,7 @@ gap = "Not built yet."
 
 [[rule]]
 section = "removing-downloaded-files"
-text = "a file of which this device knows that the bucket's object is damaged, since a repair may need this copy"
+text = "a file of which this device knows that the bucket's object is of no use, since a repair may need this copy"
 ge = "-"
 gap = "Not built yet."
 
@@ -1935,25 +1941,43 @@ gap = "Not built yet."
 
 [[rule]]
 section = "removing-downloaded-files"
-text = "a file that came here after the tap, since somebody may be about to open it"
+text = "a file that wasn't found here at the tap, since somebody may be about to open it"
 ge = "-"
 gap = "Not built yet."
 
 [[rule]]
 section = "removing-downloaded-files"
-text = "In the app, it is enough that no removal runs between the start of such a look and the end of the move or the merge."
+text = "for each graph, no removal runs between the start of such a look and the end of the move or the merge."
 ge = "-"
 gap = "Not built yet."
 
 [[rule]]
 section = "removing-downloaded-files"
-text = "The app refuses if the device keeps all files, or if the engine may not upload now, and says what has to end first"
+text = "The app refuses, and says what has to end first, unless all of this holds"
 ge = "-"
 gap = "Not built yet."
 
 [[rule]]
 section = "removing-downloaded-files"
-text = "It ends the removal unless all of that still holds."
+text = "It holds that engine and its lock until its last page, ends with it, and is never handed to the next engine."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "That holds in the whole app, whichever window asks, since an iPad can show two, and also for a removal that is under way when the look is to start."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "a repair, if one is under way, knows already which files the bucket lacks"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "It ends the removal unless all of that still holds, also that the database is still at the place that was listed."
 ge = "-"
 gap = "Not built yet."
 

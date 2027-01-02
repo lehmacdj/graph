@@ -41,7 +41,7 @@ The engine checks with HEAD which blobs of the changes that aren't sent are miss
 - **Can't be read.** A file that exists but can't be read, because of permissions or an I/O error, isn't lost. The upload fails and is retried with backoff, and an `upload blocked` notice names the file and the error. Only the changes that need this file wait, since uploading them without it would lose data on other devices although it still exists here. Other changes go on. On other devices, this one can then show as missing or not sent yet (see Discovery and upload: What the bucket lacks). [AGENT CHOICE: held-back-changes] The notice says that the engine tries again by itself, that what keeps the file from being read has to be corrected if that lasts, since this may be the only copy, and that deleting the file lets the changes go without it.
 - **Junk in the remote.** Only a device that wants the blob notices it, after two downloads about a second apart (see Encryption: Sealing and opening in pieces). The error names the object, and says: if the file still opens on another device, delete the object in the bucket, then run the repair on that device. [AGENT CHOICE: junk-blob-advice] A repair can only send an intact file, and every program compares a file with its hash before it opens it. Otherwise delete nothing, since the object may be all that is left of the file, or only the downloads of this device may be damaged. [AGENT CHOICE: junk-blob-advice]
 - **Wanted, but can't be read here.** The engine fetches the file again, and puts the copy in its place only once it is checked against its hash. Until then the unreadable file stays untouched, since it may be the only copy, such as one that isn't uploaded yet. Before the engine asks the bucket for any file, it looks whether the folder for it can be written: otherwise it would download the whole file for nothing at each try. [AGENT CHOICE: replacing-unreadable-files]
-- **Of no use here or there.** If the bucket has only junk for a wanted file, or if a file here can't be read and no copy can take its place, a `file unusable` notice says what is wrong on each side, since nobody may be waiting who would see the want's error. Such a file isn't missing, so it gets no `file missing` notice. One notice covers up to 100 of them, with their number, the first nodes and the error of the first file. It goes when they are here, when nobody wants them any more, or when the bucket turns out to lack them and nothing of them is here, which `file missing` then says. Once the user has dismissed it, it comes back only for another file. [AGENT CHOICE: unusable-file-notice]
+- **Of no use here or there.** If the bucket has only junk for a wanted file, or if a file here can't be read and no copy can take its place, a `file unusable` notice says what is wrong on each side, since nobody may be waiting who would see the want's error. Such a file isn't missing, so it gets no `file missing` notice. One notice covers up to 100 of them, with their number, the first nodes and the error of the first file. It goes when they are here, when nobody wants them any more, or when the bucket turns out to lack them and nothing of them is here, which `file missing` then says. Once the user has dismissed it, it comes back only for another file. [AGENT CHOICE: unusable-file-notice] The device remembers longer than the notice that the bucket's object is of no use, since a good copy that came from elsewhere must then stay here (see Removing downloaded files). [AGENT CHOICE: unusable-file-notice]
 
 ### Blobs the remote lacks
 
@@ -188,21 +188,31 @@ Version 1 deletes no change, and nothing in the bucket. But a device can delete 
 **These stay too,** whatever the bucket has:
 
 - the files of kept nodes, which is what keeping means (see Keeping nodes);
-- a file of which this device knows that the bucket's object is damaged, since a repair may need this copy: one in `sync_state.unusable_files`, or whose want failed with `blob-damaged`; [AGENT CHOICE: files-that-stay]
+- a file of which this device knows that the bucket's object is of no use, since a repair may need this copy: one in `sync_state.unusable_files`, where it stays when a good copy comes from elsewhere; [AGENT CHOICE: files-that-stay]
 - the current data of a node that labels an edge, so that lists can be read offline; [AGENT CHOICE: files-that-stay]
-- a file that came here after the tap, since somebody may be about to open it. [AGENT CHOICE: files-that-stay]
+- a file that wasn't found here at the tap, since somebody may be about to open it. [AGENT CHOICE: files-that-stay]
 
 All others go, those of replaced versions included. [AGENT CHOICE: files-that-stay]
 
-**After a removal, a look before a move or a merge no longer counts** (see Rebuilding and recovery: Before a graph leaves a bucket), and the move or the merge looks again. Otherwise the files could go after the look has found them all here. The new bucket would then get the changes without them, and the old one, which the user may delete, would have the only copies. `ends` in `formalization/lean/Files.lean` is this rule. [AGENT CHOICE: removal-ends-a-look] In the app, it is enough that no removal runs between the start of such a look and the end of the move or the merge. [AGENT CHOICE: removal-ends-a-look]
+**After a removal, a look before a move or a merge no longer counts** (see Rebuilding and recovery: Before a graph leaves a bucket), and the move or the merge looks again. Otherwise the files could go after the look has found them all here. The new bucket would then get the changes without them, and the old one, which the user may delete, would have the only copies. `ends` in `formalization/lean/Files.lean` is this rule. [AGENT CHOICE: removal-ends-a-look]
 
-**How it goes.** The app refuses if the device keeps all files, or if the engine may not upload now, and says what has to end first, such as a pause or a repair that still reads the bucket. Then the engine lists the files. For each page of the listing, one write transaction does all of this: [AGENT CHOICE: steps-of-removal]
+In the app, no look has to be repeated for this, since it keeps the two apart: for each graph, no removal runs between the start of such a look and the end of the move or the merge. [AGENT CHOICE: removal-ends-a-look] That holds in the whole app, whichever window asks, since an iPad can show two, and also for a removal that is under way when the look is to start. [AGENT CHOICE: removal-ends-a-look] Whichever comes second is refused, and the app says why. [AGENT CHOICE: removal-ends-a-look]
 
-1. It ends the removal unless all of that still holds. Of a pause and a recovery's mark only the configuration entry tells, so it reads that too.
-2. It works out which files of the page stay. It takes the kept nodes from `meta` and the tables, not from the rows of `blob_want`, which lag behind when a node was kept a moment ago.
-3. It deletes the others, each as a whole, with their rows of `blob_want`. A row that says that the file is here would make the next engine fetch it again.
+**A removal is a part of the engine's run.** [AGENT CHOICE: steps-of-removal] It holds that engine and its lock until its last page, ends with it, and is never handed to the next engine. [AGENT CHOICE: steps-of-removal] So the graph can't go to another bucket meanwhile. [AGENT CHOICE: steps-of-removal]
 
-- The engine lock keeps the graph from going to another bucket meanwhile. [AGENT CHOICE: steps-of-removal]
+**How it goes.** The app refuses, and says what has to end first, unless all of this holds: [AGENT CHOICE: steps-of-removal]
+
+- the device doesn't keep all files; [AGENT CHOICE: steps-of-removal]
+- the engine may upload, and neither a pause nor a recovery's mark stops it; [AGENT CHOICE: steps-of-removal]
+- the database is at the place that the engine lists, since an engine also exists if the configuration entry names another place. Only its cycle refuses that, and the removal would go by a bucket that this graph isn't in; [AGENT CHOICE: steps-of-removal]
+- a repair, if one is under way, knows already which files the bucket lacks. [AGENT CHOICE: steps-of-removal]
+
+Then the engine notes which files are here, with their blob tags, and lists the bucket after that. For each page of the listing, one write transaction does all of this: [AGENT CHOICE: steps-of-removal]
+
+1. It ends the removal unless all of that still holds, also that the database is still at the place that was listed. Of a pause and a recovery's mark only the configuration entry tells, so it reads that too. [AGENT CHOICE: steps-of-removal]
+2. It works out which files of the page stay. It takes the kept nodes from `meta` and the tables, not from the rows of `blob_want`, which lag behind when a node was kept a moment ago. [AGENT CHOICE: steps-of-removal]
+3. It deletes the others, each as a whole, with their rows of `blob_want`. A row that says that the file is here would make the next engine fetch it again. [AGENT CHOICE: steps-of-removal]
+
 - If the listing fails, the app says why. What earlier pages had proved is gone by then. [AGENT CHOICE: steps-of-removal]
 - A view that has the file open reads it to the end, and its space is free after that. One that opens it later finds no file, and asks for it like for any that isn't on this device. [AGENT CHOICE: steps-of-removal]
 - An edit that refers to the content at that moment needs no lock. If it found the file here and the file then goes, its change names one that the bucket has, which is all that the change promises (see Inline content and references). [AGENT CHOICE: steps-of-removal]

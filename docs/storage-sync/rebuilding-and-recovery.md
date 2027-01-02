@@ -126,7 +126,7 @@ If the entry was changed by hand or with `ge sync add`, the old bucket isn't loo
 
 **A device that keeps all files is best moved first.** The look below downloads every file that a device lacks, also those that the user removed from it to free space. On an iPhone they may not fit. [AGENT CHOICE: look-before-leaving]
 
-**If they don't all fit with 1 GB of the disk left free,** the look fetches none of them, and the report says how much space they need (`not-enough-space`). The user can then go on at their own risk, as after any look that isn't complete. The look has to check this itself, since it asks for files as a client does, which that limit doesn't hold back (see Blobs: Wants and pins). [AGENT CHOICE: look-before-leaving]
+**The look leaves 1 GB of the disk free,** by the same rule as for pinned files (see Blobs: Wants and pins). [AGENT CHOICE: look-before-leaving] While less is free, it asks for no more files. [AGENT CHOICE: look-before-leaving] It doesn't wait for space: it goes on to its end, and the report names what didn't come (`not-enough-space`). [AGENT CHOICE: look-before-leaving] The user can then go on at their own risk, as after any look that isn't complete. [AGENT CHOICE: look-before-leaving] Fetching nothing if not everything fits would leave behind what would have fitted. [AGENT CHOICE: look-before-leaving]
 
 The order doesn't matter for safety. A device that isn't paused goes on syncing the old bucket until its entry changes, and its repair then brings along what it holds.
 
@@ -134,7 +134,7 @@ The order doesn't matter for safety. A device that isn't paused goes on syncing 
 
 - marks every change that the database holds as not sent, since the new bucket may lack it;
 - deletes the rows of `segment`, `segment_change` and `device`. Of the row of the device's own id it keeps the retirement, if that id stays;
-- deletes `listed_ms`, `looked_ms`, `activity`, `repair_unread`, `missing_changes`, `missing_dismissed`, `unusable_objects` and the notices about the old bucket, which are those of the kinds `changes missing`, `invalid segment`, `invalid device status`, `retirement lost` and `repair again`. `joining_total` goes too. `look_requested`, `look_of_person` and `look_answer` stay, and the engine answers a request in the new bucket. `missing_files` stays, since the new bucket lacks these files too unless a complete listing shows them;
+- deletes `listed_ms`, `looked_ms`, `activity`, `repair_unread`, `missing_changes`, `missing_dismissed`, `unusable_objects`, `unusable_files` and the notices about the old bucket, which are those of the kinds `changes missing`, `invalid segment`, `invalid device status`, `retirement lost`, `repair again` and `file unusable`. `joining_total` goes too. `look_requested`, `look_of_person` and `look_answer` stay, and the engine answers a request in the new bucket. `missing_files` stays, since the new bucket lacks these files too unless a complete listing shows them;
 - deletes `meta.send_anywhere` (see Blobs: Blobs the remote lacks); [AGENT CHOICE: large-uploads-wait]
 - drops requests to retire or rejoin, which were made for the old bucket, and `retiring` with them;
 - deletes `last_error`, and in a merge also the `retired` notice, since the device id is new;
