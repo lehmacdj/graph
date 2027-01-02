@@ -126,7 +126,7 @@ extension LogStore {
     /// announced, since that would wake every engine: those that wait look when they are about to
     /// give up.
     public func noteUploadProgress() async throws {
-        try await transaction(by: .engine) {
+        try await transaction(by: .passing) {
             try tables.setSyncState(SyncStateKey.uploadProgress, options.now())
         }
     }

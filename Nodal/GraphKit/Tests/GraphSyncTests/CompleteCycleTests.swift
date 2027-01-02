@@ -471,6 +471,89 @@ import Testing
         #expect(try await files.unsent(device) == 0)
     }
 
+    // MARK: What outlasts it
+
+    /// Is set for what the progress of an upload begins.
+    @TaskLocal private static var isNote = false
+
+    /// The note of an upload's progress is being written when the engine is cut short. Whoever then
+    /// suspends the app or takes the graph relies on that nothing of the engine writes any more.
+    @Test(.timeLimit(.forHangs), arguments: [false, true])
+    func endsAfterTheNoteOfProgress(isRun: Bool) async throws {
+        let isHeld = Shared(false), hasEnded = Shared(false)
+        let device = try await TestDevice(
+            front, files.clock, change: { $0.sleep = { try await Task.sleep(for: $0) } })
+        _ = try await device.engine.completeCycle()
+        files.clock.advance(by: .seconds(60))
+        try await files.addFile(device)
+        device.didCommit.change {
+            $0 = {
+                guard Self.isNote else { return }
+                isHeld.change { $0 = true }
+                for _ in 0..<300 where !hasEnded.value { usleep(1_000) }
+                isHeld.change { $0 = false }
+            }
+        }
+        front.sending { key, onProgress in
+            guard key.contains("/blobs/") else { return }
+            Self.$isNote.withValue(true) { onProgress(1) }
+            try await Task.sleep(for: .seconds(1_000))
+        }
+        let call = Task {
+            if isRun { await device.engine.run() } else { _ = try? await device.engine.completeCycle() }
+            hasEnded.change { $0 = true }
+            return isHeld.value
+        }
+        while !isHeld.value { try await Task.sleep(for: .milliseconds(1)) }
+        call.cancel()
+        #expect(await !call.value)
+    }
+
+    /// Another program can write for a long time, and the end of the engine waits for the note.
+    @Test func theNoteOfProgressWaitsForNobody() async throws {
+        let tries = Shared(0)
+        let device = try await TestDevice(
+            front, files.clock, ofStore: { $0.betweenTries = { tries.change { $0 += 1 } } })
+        let holder = try SQLiteConnection(
+            path: device.store.directory.appending(path: LogStore.databaseFileName).path,
+            create: false)
+        try holder.execute("BEGIN IMMEDIATE")
+        await #expect(throws: GraphStoreError.self) { try await device.store.noteUploadProgress() }
+        #expect(tries.value == 0)
+        try holder.execute("ROLLBACK")
+        try await device.store.noteUploadProgress()
+        #expect(try await device.store.uploadProgress() == files.clock.wall)
+    }
+
+    /// The task that follows the connection has the engine, and so the graph's lock.
+    @Test(.timeLimit(.forHangs)) func endsAfterWhatFollowsTheConnection() async throws {
+        let isHeld = Shared(false), hasEnded = Shared(false), isFirst = Shared(true)
+        let device = try await TestDevice(front, files.clock) {
+            $0.conditions = {
+                AsyncStream {
+                    if isFirst.change({ defer { $0 = false }; return $0 }) {
+                        return DeviceConditions(isMetered: false)
+                    }
+                    isHeld.change { $0 = true }
+                    for _ in 0..<300 where !hasEnded.value {
+                        await Task { try? await Task.sleep(for: .milliseconds(1)) }.value
+                    }
+                    isHeld.change { $0 = false }
+                    return nil
+                }
+            }
+        }
+        front.before { _, _ in
+            while !isHeld.value { try await Task.sleep(for: .milliseconds(1)) }
+        }
+        let call = Task {
+            _ = try await device.engine.completeCycle()
+            hasEnded.change { $0 = true }
+            return isHeld.value
+        }
+        #expect(try await !call.value)
+    }
+
     // MARK: What it sends
 
     /// The time of an app in the background can end during a large file.

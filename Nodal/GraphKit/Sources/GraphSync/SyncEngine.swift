@@ -459,7 +459,7 @@ public actor SyncEngine {
             try await store.setNotices(.keyNeeded, [])
             let remote = RemoteGraph(
                 store: bucket, prefix: self.remote.prefix, keys: keys, retries: options.retries,
-                onProgress: noteProgress())
+                onProgress: { [weak self] in self?.noteProgress() })
             try await makeFirstSyncCheck(remote)
             // It numbers its listings from 1 again. The one before was this engine's, for the device
             // id that it had, or an earlier engine's with the same connection.
@@ -511,18 +511,24 @@ public actor SyncEngine {
 
     /// Notes now and then that parts of uploads get through and that a complete listing gets on,
     /// for programs that wait.
-    private func noteProgress() -> @Sendable () -> Void {
-        let last = Mutex(ContinuousClock.Instant?.none)
-        return { [options, store] in
-            let now = options.now()
-            let isDue = last.withLock { last in
-                if let last, now - last < .seconds(30) { return false }
-                last = now
-                return true
+    private nonisolated func noteProgress() {
+        let now = options.now()
+        progress.withLock { progress in
+            if let last = progress.last, now - last < .seconds(30) { return }
+            progress.last = now
+            progress.note = Task { [store, before = progress.note] in
+                await before?.value
+                try? await store.noteUploadProgress()
             }
-            if isDue { Task { try? await store.noteUploadProgress() } }
         }
     }
+
+    /// Nothing of the engine has a transaction after this, nor the store because of one. A note gives
+    /// up at once if the database isn't free, so this takes no longer than one short write.
+    private func endNotes() async { await progress.withLock { $0.note }?.value }
+
+    /// When `noteProgress` noted something last, and what writes that.
+    private let progress = Mutex<(last: ContinuousClock.Instant?, note: Task<Void, Never>?)>((nil, nil))
 
     private func makeFirstSyncCheck(_ place: RemoteGraph) async throws {
         let state = try await store.syncState()
@@ -974,7 +980,16 @@ public actor SyncEngine {
     /// Throws `CancellationError` if it is cancelled.
     public func completeCycle(_ occasion: Occasion = .now) async throws -> Cycle {
         let following = await followConditions()
-        defer { following?.cancel() }
+        let result: Result<Cycle, any Error>
+        do { result = .success(try await runRounds(occasion)) } catch { result = .failure(error) }
+        following?.cancel()
+        await following?.value
+        await endNotes()
+        return try result.get()
+    }
+
+    /// `completeCycle` without its end.
+    private func runRounds(_ occasion: Occasion) async throws -> Cycle {
         // If it can't be read, the cycle says why.
         let newest = try? await store.syncState().newestChange
         // Without a failure, a few do all, since each does what is known.
@@ -1113,6 +1128,7 @@ public actor SyncEngine {
             group.cancelAll()
         }
         await parts?.files.stop()
+        await endNotes()
     }
 
     private func whatIsHeld() async throws -> EngineActivity.Held? {
