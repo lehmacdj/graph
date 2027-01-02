@@ -471,7 +471,7 @@ app = [
 
 [[rule]]
 section = "the-hierarchy"
-text = "`system-nodes` links directly to each other system node, with an edge labelled by its name. There are five exceptions"
+text = "`system-nodes` links directly to each other system node, with an edge labelled by its name. There are six exceptions"
 formal = ["system-nodes.json#edges"]
 ge = [
   "cli/src/Graph/SystemNodes/Shared.hs#has a parent for every node but the root",
@@ -508,6 +508,66 @@ ge = [
 section = "the-hierarchy"
 text = "do not go through `plain-labels`, `labels` or the other large system nodes"
 gap = "Not tested: another way would only be slower."
+
+[[rule]]
+section = "the-tag-offline"
+text = "One edge from `tags` makes it both a tag and a part of the hierarchy, so `#offline` is typed, listed and taken off like any other tag."
+ge = "-"
+gap = "The node isn't built yet."
+
+[[rule]]
+section = "the-tag-offline"
+text = "**Only the node with this id counts,** since no program finds a system node by its name."
+ge = "-"
+gap = "The node isn't built yet."
+
+[[rule]]
+section = "the-tag-offline"
+text = "the next time that a program which knows it opens the graph to write"
+ge = "-"
+gap = "The node isn't built yet."
+
+[[rule]]
+section = "the-tag-offline"
+text = "The two are read as one tag, as tag nodes of one name are, but only what hangs from the system node is kept."
+ge = "-"
+gap = "The node isn't built yet."
+
+[[rule]]
+section = "the-tag-offline"
+text = "What is tagged from then on goes to the system node, since writers use the first tag node by id."
+ge = "-"
+gap = "The node isn't built yet."
+
+[[rule]]
+section = "the-tag-offline"
+text = "`mg #offline` merges the two, and then what had the old tag is kept too."
+ge = "-"
+gap = "The node isn't built yet."
+
+[[rule]]
+section = "the-tag-offline"
+text = "other nodes can be merged into it, but it is never merged away or deleted"
+ge = "-"
+gap = "The node isn't built yet."
+
+[[rule]]
+section = "the-tag-offline"
+text = "If its edge from `tags` is removed, the next program that opens the graph adds it again."
+ge = "-"
+gap = "The node isn't built yet."
+
+[[rule]]
+section = "the-tag-offline"
+text = "the edge with the name `offline` comes back in the same way, and the tag has both names"
+ge = "-"
+gap = "The node isn't built yet."
+
+[[rule]]
+section = "the-tag-offline"
+text = "So each node that has this tag stays with its own file, and what those nodes link to doesn't."
+ge = "-"
+gap = "The node isn't built yet."
 
 [[rule]]
 section = "naming-system-nodes-in-ge"

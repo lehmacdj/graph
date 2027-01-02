@@ -74,7 +74,10 @@ CREATE TABLE meta (key TEXT PRIMARY KEY, value ANY) STRICT, WITHOUT ROWID;
 --   they wait for Wi-Fi and for power),
 -- send_anywhere (integer: change.n of the last change whose large files
 --   the user let go up over any connection; absent while they wait for
---   Wi-Fi)
+--   Wi-Fi),
+-- keep (text: the ids of the nodes that this device keeps, as a JSON
+--   array, ascending, which clients write; without it, the device keeps
+--   the system node offline)
 
 CREATE TABLE change (               -- the log (see The log), and every
                                     --   change that something names
@@ -179,10 +182,9 @@ CREATE TABLE device (               -- what the bucket says about each device
 CREATE TABLE blob_want (
   hash BLOB PRIMARY KEY,
   wanted_at INTEGER NOT NULL,       -- ms since the Unix epoch
-  pinned INTEGER NOT NULL,          -- why the row exists, as bits: 2 pinned
-                                    --   by the rule "all", 4 a client is
-                                    --   waiting for it, until stored; at
-                                    --   least one bit is set
+  pinned INTEGER NOT NULL,          -- why the row exists, as bits: 2 pinned,
+                                    --   4 a client is waiting for it, until
+                                    --   stored; at least one bit is set
   present_at INTEGER,               -- ms; set when a pinned blob is stored
   error TEXT,                       -- last failure, readable with the code
   attempts INTEGER NOT NULL) STRICT, WITHOUT ROWID;
@@ -221,6 +223,8 @@ Engine caches are not part of the schema. Examples are the retry schedules and E
 | `repair_report` | TEXT: what the last repair found, as a JSON object. `changes` is the number of changes that were marked as not sent in step 2, and is written with the marks. `files` is the number of files that this device holds and the bucket lacked, and is written after the first listing of files that succeeds, once for each request. At the end, those that turned out to be damaged here are taken off it. `files_missing` is the number of files of current versions that the bucket still lacks at the end, whether this device lacks them too or can't read them, `unsent` is the number of changes that are still not sent at the end, and `finished_ms` the time when the repair ended. These three are written in its last transaction. The report calls something uploaded only by these numbers, never because no notice is there, since the user can dismiss a notice. The client that asks for a repair deletes the key in the same transaction. Programs show the report from it, with `missing_changes`, `repair_unread` and the notices, among them `upgrade needed` for a newer format [AGENT CHOICE: repair-report] |
 | `remote` | TEXT: the endpoint, bucket and prefix that this database syncs with, as JSON. With `meta.graph_id`, it is the database's [place](rebuilding-and-recovery.md#the-place-of-a-graph). The step that joins, merges, switches to synced or moves writes it [AGENT CHOICE: remote-changed] |
 | `repair_unread` | INTEGER 1: a repair met changes that wait for an update, so the user is asked for another one after it |
+| `free_space` | INTEGER: the time in ms at which the user asked this device to remove downloaded files. A client sets it, and the engine deletes it at the end, or if it is more than a day from its clock (see [Removing downloaded files](blobs.md#removing-downloaded-files)) [AGENT CHOICE: request-to-remove] |
+| `free_space_report` | TEXT: what the last such request did, as a JSON object: `files` and `bytes` are what was removed, `not_in_bucket` counts the files here that the listing lacks or has with another length, `kept` those that stay for another reason, `finished_ms` is the time of the end, and `error` is there if the listing failed. The client that asks deletes it in the same transaction [AGENT CHOICE: request-to-remove] |
 | `missing_changes` | TEXT: the changes that the last complete listing showed as missing, without those that a segment from the bucket has brought since, as a JSON array of ranges `[first, last]` of `change.n`, ascending and not adjacent. Absent if there are none. `ge sync status` takes its numbers from it: this device holds those that aren't in state 0 |
 | `missing_files` | TEXT: the hashes of the files that the `file missing` notice covers, as a JSON array of lowercase hex. The engine adds one when it sends a change whose file neither it nor the bucket has, or when a wanted file turns out to be missing in the bucket. It removes one once the bucket has it, which it checks at each complete listing. At each discovery, and before this device retires, it looks whether it holds one of them by now, and uploads it. The notice is made from it [AGENT CHOICE: missing-file-notice] |
 | `missing_dismissed` | TEXT: the missing changes whose notice the user dismissed, in the same form. The client that dismisses the notice copies `missing_changes` here. After each complete listing, the engine takes out those that are no longer missing, and deletes the key when none is left [AGENT CHOICE: dismissing-loss-notices] |

@@ -1312,7 +1312,7 @@ ge = "-"
 
 [[rule]]
 section = "wants-and-pins"
-text = "A client writes it together with `pin_all`, and the engine deletes it once it has asked for every pinned file, none of those left failed in a way that can pass by itself, and the device has read the whole history."
+text = "A client writes it together with `pin_all` or a new kept node, and the engine deletes it once it has asked for every pinned file, none of those left failed in a way that can pass by itself, and the device has read the whole history."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#loadsAnywhereUntilAllIsThere",
   "Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#allFilesThatWait",
@@ -1510,6 +1510,114 @@ ge = "-"
 section = "wants-and-pins"
 text = "The row is deleted only when no bit is left, so a client's want survives."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles"]
+
+[[rule]]
+section = "wants-and-pins"
+text = "The engine then sets the bit again for the files of kept nodes."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "keeping-nodes"
+text = "Each device has its own list of kept nodes"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "keeping-nodes"
+text = "**What keeping a node covers:** the current data of the node, and that of each node that a live edge leads to from it, under any label."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "keeping-nodes"
+text = "It goes one step and no further"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "keeping-nodes"
+text = "If data is in conflict, each of its current versions counts. Replaced versions don't."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "keeping-nodes"
+text = "A kept node that was merged away stands for its survivor, like any stored id of a stub"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "keeping-nodes"
+text = "One that was deleted covers nothing, and the app still lists it"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "keeping-nodes"
+text = "**The system node `offline` is kept by default on every device.**"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "keeping-nodes"
+text = "Each device can take it off its own list."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "keeping-nodes"
+text = "**A node that is tagged `#offline` counts as kept itself** on each device that keeps `offline`, so with the nodes that it links to."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "keeping-nodes"
+text = "**The list is `meta.keep`,** a JSON array of node ids, ascending, that clients write."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "keeping-nodes"
+text = "Without the key, the device keeps `offline` and nothing else"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "keeping-nodes"
+text = "Once the user has changed the list, it names every kept node, `offline` included if the device still keeps it, and `[]` means none."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "keeping-nodes"
+text = "It makes bit 2 match when it starts, and after every change of the list, of `pin_all` and of the graph, whichever program made it."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "keeping-nodes"
+text = "It sets the bit for each file that a kept node covers, and while the device doesn't keep all files, it clears the bit of every other."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "keeping-nodes"
+text = "So all that is said of pinned files holds for them"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "keeping-nodes"
+text = "**Ending a keep deletes nothing.**"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "keeping-nodes"
+text = "**What is tagged on another device loads without a question,** also if it is many GB."
+ge = "-"
+gap = "Not built yet."
 
 [[rule]]
 section = "fetching"
@@ -1737,16 +1845,169 @@ formal = ["encryption.json#unknown-key-id"]
 gap = "The vector shows that the object is refused, not that no other key was tried."
 
 [[rule]]
-section = "collection-and-eviction"
-text = "Version 1 keeps all data and all blobs."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#keepsWhatNoNodeHas"]
+section = "removing-downloaded-files"
+text = "Version 1 deletes no change, and nothing in the bucket."
+ge = "-"
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#keepsWhatNoNodeHas",
+]
 gap = "No test looks for a deletion by ge, which has no code for it."
 
 [[rule]]
-section = "collection-and-eviction"
-text = "Version 1 evicts nothing."
+section = "removing-downloaded-files"
+text = "Nothing removes them by itself, neither after some time nor when space gets short."
+ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#keepsAllFiles",
-  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#keepsWhatNoNodeHas",
 ]
+gap = "No test lets the space get short or time pass, and removing on request isn't built yet."
 
+[[rule]]
+section = "removing-downloaded-files"
+text = "Only an iPhone and an iPad remove files so far."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "A copy is deleted only if a listing of `blobs/v1/`, made for this request, has the object of the file, with the length that sealing a file of this length gives"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "So a file stays if it isn't uploaded yet, if the bucket refuses it, or if nothing names it"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "the files of kept nodes, which is what keeping means"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "a file of which this device knows that the bucket's object is damaged, since a repair may need this copy"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "the current data of a node that labels an edge, so that lists can be read offline"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "a file that a client waits for, or that the engine is sending or receiving"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "All others go, those of replaced versions included."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "A client sets `sync_state.free_space` to the time, deletes `sync_state.free_space_report` in the same transaction, and posts the change notification."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "It refuses if the device keeps all files, and names that setting."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "It also refuses, and names what ends it, where the engine couldn't look into the bucket"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "A request whose time is more than a day from the engine's clock, before or after, is deleted without an effect."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "\"Cancel\" deletes the request, and so does turning \"Keep all files\" on."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "**The engine carries it out** under its lock, once it may upload, so not before a repair has marked what the bucket lacks."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "It checks that the same request still stands, that the engine may still upload, and that the database is still at the place that was listed."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "It takes the kept nodes from `meta` and the tables, not from the rows of `blob_want`, which lag behind when a node was kept a moment ago."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "It checks that the graph's path still leads to this database, as before storing a file"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "No file is ever cut short or written over."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "If a check fails, nothing more is removed."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "**At the end,** one transaction writes the report and deletes the request."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "If the listing fails, the report says why, and nobody tries again by itself."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "the request still stands, and the next engine begins with a new listing"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "**A program that has the file open** reads it to the end"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "One that opens it later finds no file, which is the ordinary state of a file that isn't on this device, and asks for it."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "removing-downloaded-files"
+text = "If it found the file here and the file then goes, its change names one that the bucket has"
+ge = "-"
+gap = "Not built yet."

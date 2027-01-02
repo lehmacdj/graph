@@ -32,7 +32,7 @@ A set-data may carry its content inline, of any size that the item cap allows (s
 
 ## Uploading
 
-A blob that a change names must be uploaded before the segment that holds the change, so that a device that gets the change can fetch its blob. This also holds for a segment that is sent again after a refusal, and in a repair, and the check is repeated each time. It covers every blob named, not only those of current versions. Otherwise, a replaced version's content might never reach the bucket and could be lost when its device evicts it. Inline content is never uploaded as a blob by default.
+A blob that a change names must be uploaded before the segment that holds the change, so that a device that gets the change can fetch its blob. This also holds for a segment that is sent again after a refusal, and in a repair, and the check is repeated each time. It covers every blob named, not only those of current versions. Otherwise, a replaced version's content might never reach the bucket and could be lost when its device removes its copy. Inline content is never uploaded as a blob by default.
 
 The engine checks with HEAD which blobs of the changes that aren't sent are missing, and uploads them beside its other work. A change is taken into a segment only once its blobs are there, and other changes go on without it (see Discovery and upload). So a file that takes hours to upload holds up neither discovery nor other edits. [AGENT CHOICE: files-beside-changes] The name is the blob tag (see Encryption).
 
@@ -98,7 +98,7 @@ A row in `blob_want` holds a client's want, a pin, or both. `pinned` has these b
 
 | Bit | Reason |
 |---|---|
-| 2 | pinned by the rule "all" |
+| 2 | pinned: the device keeps all files, or this one belongs to a node that it keeps (see Keeping nodes) |
 | 4 | wanted by a client until it is stored |
 
 Every row has at least one bit set. A blob that is neither pinned nor wanted has no row. Inline content is never wanted as a blob.
@@ -127,11 +127,34 @@ A reader that displays label texts doesn't wait for missing ones (see Labels and
 - **Pinned files wait for Wi-Fi.** While the system calls the connection expensive or constrained, as with mobile data, a personal hotspot or Low Data Mode, the engine requests no file that only a pin wants. Nobody waits for these, and they can be many GB. What a client wants, label texts included, and everything else that the engine receives uses any connection. Of what it sends, only files above 20 MB wait (see Blobs the remote lacks). A large file stops before its next part then, and goes on later where it stopped. The engine goes on by itself when the system says that the connection has changed.
   - **In Low Power Mode on battery they wait too,** also on Wi-Fi, until the mode is off or the device is plugged in. [AGENT CHOICE: waiting-for-power] Everything else goes on, as on mobile data. [AGENT CHOICE: waiting-for-power] The mode alone isn't enough, since a Mac can be in it all the time and would never get its files. [AGENT CHOICE: waiting-for-power]
   - The user can let the files load all the same, when they turn the setting on. One permission holds for both reasons, so the app says that it also covers mobile data if only Low Power Mode is in the way. [AGENT CHOICE: waiting-for-power] That lasts until this loading is done or the setting is turned off.
-  - `meta.load_anywhere` holds this permission, so that it outlasts the engine, which on an iPhone ends whenever the user leaves the app. A client writes it together with `pin_all`, and the engine deletes it once it has asked for every pinned file, none of those left failed in a way that can pass by itself, and the device has read the whole history. A file that the bucket lacks or refuses, or that doesn't fit on the disk, doesn't keep it, since files that are added later would load over mobile data then. One that gets no answer, a cut-off one or a server error keeps it, for ever if that never ends, since the engine can't tell that from trouble that passes. If the engine stops asking because the disk is full, it deletes it at once. The engine deletes only the value that it read before it looked for files, so one that the user gives meanwhile stays. A database that is restored to another device brings the permission along. That isn't prevented, since nothing tells a copy (see Copies and device identity), and it ends with that loading. [AGENT CHOICE: loading-anywhere]
+  - `meta.load_anywhere` holds this permission, so that it outlasts the engine, which on an iPhone ends whenever the user leaves the app. A client writes it together with `pin_all` or a new kept node, and the engine deletes it once it has asked for every pinned file, none of those left failed in a way that can pass by itself, and the device has read the whole history. A file that the bucket lacks or refuses, or that doesn't fit on the disk, doesn't keep it, since files that are added later would load over mobile data then. One that gets no answer, a cut-off one or a server error keeps it, for ever if that never ends, since the engine can't tell that from trouble that passes. If the engine stops asking because the disk is full, it deletes it at once. The engine deletes only the value that it read before it looked for files, so one that the user gives meanwhile stays. A database that is restored to another device brings the permission along. That isn't prevented, since nothing tells a copy (see Copies and device identity), and it ends with that loading. [AGENT CHOICE: loading-anywhere]
   - The graph's status says how many files wait and for what, and not as an error. Those that wait for both reasons are counted once. [AGENT CHOICE: waiting-for-power] It doesn't count those of which the bucket is known to have no usable copy, since the permission wouldn't bring them. On a retired device, which loads nothing, none waits. What failed before is tried at once on the next connection, except a file that the bucket lacks or has only as junk, which keeps its time. [AGENT CHOICE: waiting-for-wifi] Without a connection, and until the system has said how the device is connected, no pinned file is requested either, since the next connection can be mobile data. [AGENT CHOICE: waiting-for-wifi] A `file:` bucket needs no connection, so nothing waits there. [AGENT CHOICE: waiting-for-wifi]
 - **The graph's status says why pinned files don't come,** also if discovery works and only files get no answer. It is one of the graph's errors, of the kind `downloads`. [AGENT CHOICE: errors-of-downloads]
 
-**Pins.** `meta.pin_all` is a setting of the device that clients write. While it is on, the engine adds wants with bit 2 for the blobs of versions that arrive. When it is turned on, the engine does the same for every version in the log, replaced ones included, so that this device then holds all that the graph ever named. That holds each time it is turned on, also shortly after it was turned off. The engine only looks whether a file is there, and makes its name durable before it sets `present_at`: a program that was killed may have left a name that a power failure would take away. It doesn't check the content, since that would mean reading every file at each start. A damaged one is found when a program reads it, and by `ge backup`. **Files that have disappeared:** when an engine starts, and when a client turns the setting on, also if it is on already, `present_at` is cleared for each file that isn't there any more, so that the engine downloads it again. Until then, `present_at` tells `ge fsck` and `ge backup` that this device had the file, so neither takes its absence for a download that hasn't ended. A running engine doesn't look for such files, since that would mean asking for every file again and again. [AGENT CHOICE: files-that-disappeared] Files that only a change waiting for an update names can't be known, so the program says how many such changes there are. [AGENT CHOICE: pinning-commands] Turning the setting off clears only bit 2. The row is deleted only when no bit is left, so a client's want survives. The command and the switch are in Commands and configuration.
+**Pins.** `meta.pin_all` is a setting of the device that clients write. While it is on, the engine adds wants with bit 2 for the blobs of versions that arrive. When it is turned on, the engine does the same for every version in the log, replaced ones included, so that this device then holds all that the graph ever named. That holds each time it is turned on, also shortly after it was turned off. The engine only looks whether a file is there, and makes its name durable before it sets `present_at`: a program that was killed may have left a name that a power failure would take away. It doesn't check the content, since that would mean reading every file at each start. A damaged one is found when a program reads it, and by `ge backup`. **Files that have disappeared:** when an engine starts, and when a client turns the setting on, also if it is on already, `present_at` is cleared for each file that isn't there any more, so that the engine downloads it again. Until then, `present_at` tells `ge fsck` and `ge backup` that this device had the file, so neither takes its absence for a download that hasn't ended. A running engine doesn't look for such files, since that would mean asking for every file again and again. [AGENT CHOICE: files-that-disappeared] Files that only a change waiting for an update names can't be known, so the program says how many such changes there are. [AGENT CHOICE: pinning-commands] Turning the setting off clears only bit 2. The row is deleted only when no bit is left, so a client's want survives. The engine then sets the bit again for the files of kept nodes. The command and the switch are in Commands and configuration.
+
+## Keeping nodes
+
+A device can keep nodes: it downloads their files by itself, and they stay when the user removes downloaded files (see Removing downloaded files). Each device has its own list of kept nodes, so a small iPhone doesn't get what an iPad wants.
+
+**What keeping a node covers:** the current data of the node, and that of each node that a live edge leads to from it, under any label. So a kept tag covers what is tagged, also what gets the tag later, and a kept photo covers the photo. It goes one step and no further, since links also lead back and across, and one tap could then mean the whole graph.
+
+- If data is in conflict, each of its current versions counts. Replaced versions don't. [AGENT CHOICE: what-is-kept]
+- A kept node that was merged away stands for its survivor, like any stored id of a stub (see Commands that rearrange facts: Stubs). One that was deleted covers nothing, and the app still lists it, so that the user notices and can take it off. [AGENT CHOICE: what-is-kept]
+
+**The system node `offline` is kept by default on every device.** It is a tag (see Labels and system nodes: The tag `offline`), so a node that gets it on one device is on all of them. Each device can take it off its own list.
+
+**A node that is tagged `#offline` counts as kept itself** on each device that keeps `offline`, so with the nodes that it links to. [OPEN: what-offline-covers]
+
+**The list is `meta.keep`,** a JSON array of node ids, ascending, that clients write. Without the key, the device keeps `offline` and nothing else, so a database needs no migration for the default. Once the user has changed the list, it names every kept node, `offline` included if the device still keeps it, and `[]` means none. A setting of its own for `offline` would be a second thing that says what is kept. [AGENT CHOICE: list-of-kept-nodes]
+
+**To the engine, a kept file is a pinned one.** It makes bit 2 match when it starts, and after every change of the list, of `pin_all` and of the graph, whichever program made it. It sets the bit for each file that a kept node covers, and while the device doesn't keep all files, it clears the bit of every other. [AGENT CHOICE: kept-files-are-pinned]
+
+- So all that is said of pinned files holds for them: the order, the tries, the wait for Wi-Fi and for power, `load_anywhere`, the 1 GB that stays free, and files that have disappeared. [AGENT CHOICE: kept-files-are-pinned]
+- A bit of its own would only let them come before the others while the device also loads all files, and an older `ge fsck` would take it for damage. [AGENT CHOICE: kept-files-are-pinned]
+- **Ending a keep deletes nothing.** The files stay until the user removes downloaded files. [AGENT CHOICE: kept-files-are-pinned]
+
+**What is tagged on another device loads without a question,** also if it is many GB. It waits for Wi-Fi and for power, and stops while less than 1 GB of the disk is free, which the status then says. [AGENT CHOICE: kept-without-a-question] The user can then take `offline` off this device's list, or the tag off the node, and remove downloaded files. A size limit would leave out files that somebody expects to have offline. [AGENT CHOICE: kept-without-a-question]
 
 ## Fetching
 
@@ -148,6 +171,45 @@ A reader that displays label texts doesn't wait for missing ones (see Labels and
   - The engine deletes the temporary file of a blob that nobody wants any more, that the bucket lacks or has only as junk, or that can't be written. It deletes all of them when the graph goes to another bucket or the device is retired. While less than 1 GB of the disk is free, or the rest doesn't fit, it deletes those that no client waits for, since they may be what fills the disk. [AGENT CHOICE: resumed-downloads]
 - An object that fails as junk is fetched a second time. If that fails too, the want records the error of Encryption: Sealing and opening in pieces, which names the object and says what to do, and is tried again with backoff. Another key is never tried, because the header names the key to use (see Encryption).
 
-## Collection and eviction
+## Removing downloaded files
 
-Version 1 keeps all data and all blobs. Version 1 evicts nothing.
+Version 1 deletes no change, and nothing in the bucket. But a device can delete its own copies of files that the bucket has, to free space. Such a file is then one that isn't on this device, and comes back when it is opened (see Wants and pins).
+
+**Files go only when the user asks for it.** Nothing removes them by itself, neither after some time nor when space gets short. **The bucket may then hold the only copy of a file.** The app says so before it removes anything (see Commands and configuration: Settings in the app).
+
+**Only an iPhone and an iPad remove files so far.** On a Mac, a running `ge backup` relies on files that stay. [AGENT CHOICE: removal-only-on-ios]
+
+**The bucket is asked first.** A copy is deleted only if a listing of `blobs/v1/`, made for this request, has the object of the file, with the length that sealing a file of this length gives (see Encryption). [AGENT CHOICE: proof-before-removal]
+
+- Nothing else counts: not that all changes are sent, not the mark that leaves a file out of the iPhone's backup, not what another device says, and not an earlier listing. The bucket could have been deleted since, and this copy could be the last. So removing files needs a connection, and a request for each 1,000 files of the graph. [AGENT CHOICE: proof-before-removal]
+- The length shows an object that was cut short. It doesn't show one of the right length with damaged content: only a download would, which costs as much as the file. [AGENT CHOICE: proof-before-removal]
+- So a file stays if it isn't uploaded yet, if the bucket refuses it, or if nothing names it, since such a file is never uploaded. [AGENT CHOICE: proof-before-removal]
+
+**These stay too,** whatever the bucket has:
+
+- the files of kept nodes, which is what keeping means (see Keeping nodes);
+- a file of which this device knows that the bucket's object is damaged, since a repair may need this copy: one in `sync_state.unusable_files`, or whose want failed with `blob-damaged`; [AGENT CHOICE: files-that-stay]
+- the current data of a node that labels an edge, so that lists can be read offline; [AGENT CHOICE: files-that-stay]
+- a file that a client waits for, or that the engine is sending or receiving. [AGENT CHOICE: files-that-stay]
+
+All others go, those of replaced versions included. [AGENT CHOICE: files-that-stay]
+
+**The request.** A client sets `sync_state.free_space` to the time, deletes `sync_state.free_space_report` in the same transaction, and posts the change notification. [AGENT CHOICE: request-to-remove]
+
+- It refuses if the device keeps all files, and names that setting. It also refuses, and names what ends it, where the engine couldn't look into the bucket: if the graph is local, paused, retired, in maintenance or stopped by a recovery's mark, or if its entry names another place than the database. [AGENT CHOICE: request-to-remove]
+- A request whose time is more than a day from the engine's clock, before or after, is deleted without an effect. Otherwise a restored database could remove files long after anybody asked. [AGENT CHOICE: request-to-remove]
+- "Cancel" deletes the request, and so does turning "Keep all files" on. What is gone by then comes back when it is opened, or by that setting. [AGENT CHOICE: request-to-remove]
+
+**The engine carries it out** under its lock, once it may upload, so not before a repair has marked what the bucket lacks. The lock keeps the graph from going to another bucket meanwhile. For each page of the listing, one write transaction does all of this: [AGENT CHOICE: steps-of-removal]
+
+1. It checks that the same request still stands, that the engine may still upload, and that the database is still at the place that was listed.
+2. It works out which files of the page stay. It takes the kept nodes from `meta` and the tables, not from the rows of `blob_want`, which lag behind when a node was kept a moment ago.
+3. It checks that the graph's path still leads to this database, as before storing a file (see The local store). Otherwise the paths could lead to the files of a backup or another graph that was put there, of which the listing says nothing.
+4. It deletes the other files of the page, each as a whole. No file is ever cut short or written over.
+
+If a check fails, nothing more is removed. [AGENT CHOICE: steps-of-removal]
+
+- **At the end,** one transaction writes the report and deletes the request. If the listing fails, the report says why, and nobody tries again by itself. What earlier pages had proved is gone by then. [AGENT CHOICE: steps-of-removal]
+- **After a crash,** the request still stands, and the next engine begins with a new listing. A deletion isn't flushed: if a power failure undoes one, the file is merely here again. [AGENT CHOICE: steps-of-removal]
+- **A program that has the file open** reads it to the end, and its space is free after that. One that opens it later finds no file, which is the ordinary state of a file that isn't on this device, and asks for it. [AGENT CHOICE: steps-of-removal]
+- **A program that refers to the content at that moment** needs no lock against this. If it found the file here and the file then goes, its change names one that the bucket has, which is all that the change promises (see Inline content and references). [AGENT CHOICE: steps-of-removal]

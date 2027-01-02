@@ -77,6 +77,7 @@ System nodes are ordinary nodes with fixed ids. Each program has a table of them
 | origin | `000000000000` | the graph's first node |
 | `system-nodes` | `0daCJjMrQel8` | the root of the hierarchy |
 | `tags` | `pbYxBO6fzBQV` | the tag nodes |
+| `offline` | `00gephe9oQob` | the tag of what every device keeps (see [The tag `offline`](#the-tag-offline)) |
 | `import-urls` | `a0fVkm0kR7KE` | URLs that were imported |
 | `historical-special-nodes` | `3JJvxFUHGAA1` | nodes kept from earlier versions |
 | `sequence-ids` | `VEfLhuTgZ88Z` | under `historical-special-nodes` |
@@ -127,13 +128,25 @@ If one of these nodes has data in a node-file graph, the origin included, an imp
 
 ### The hierarchy
 
-`system-nodes` links directly to each other system node, with an edge labelled by its name. There are five exceptions: `system-edges` links to the system labels, `historical-special-nodes` links to `sequence-ids`, `import-urls` links to the scheme nodes, the member label links to its description with `description`, and the hierarchy's own plain labels have only their membership edges.
+`system-nodes` links directly to each other system node, with an edge labelled by its name. There are six exceptions: `system-edges` links to the system labels, `tags` links to `offline`, `historical-special-nodes` links to `sequence-ids`, `import-urls` links to the scheme nodes, the member label links to its description with `description`, and the hierarchy's own plain labels have only their membership edges.
 
 The labels of these edges are plain labels with hard-coded ids. They count as system nodes, so they can't be deleted or merged away, but their texts can be edited. Each has its membership edge and its text. Their texts include `mime-types`, `file-extensions` and `https`.
 
 The hierarchy is the first thing written in every graph, an imported one included. So an edge with one of its texts uses the hierarchy's plain label, and the text has no twin from the first day. If a twin arises later, the usual rules for twins apply, and the hierarchy's label has no precedence. [AGENT CHOICE: hierarchy-texts]
 
 Searches that walk backwards from a node, such as the one that finds its tags, do not go through `plain-labels`, `labels` or the other large system nodes.
+
+### The tag `offline`
+
+The system node `offline` is also a tag. Every device keeps the files of what has this tag, unless the user turned that off for the device (see Blobs: Keeping nodes). One edge from `tags` makes it both a tag and a part of the hierarchy, so `#offline` is typed, listed and taken off like any other tag.
+
+- **Only the node with this id counts,** since no program finds a system node by its name. [AGENT CHOICE: offline-by-id]
+- **A graph that exists gets it** as it gets any system node that it lacks: the next time that a program which knows it opens the graph to write. Nothing is downloaded by that, since nothing has the tag yet.
+- **A program that doesn't know it** sees an ordinary tag. It can tag nodes with it, and can also delete it. A newer program then adds the tag again, without the nodes that had it.
+- **If the user has a tag named `offline` already,** it stays a node of its own. The two are read as one tag, as tag nodes of one name are, but only what hangs from the system node is kept. The user may have meant something else by theirs, and it can be many GB. [AGENT CHOICE: offline-by-id] What is tagged from then on goes to the system node, since writers use the first tag node by id. Its id begins with two zeros for that, which puts it before all but about one in 5,000 random ids. [AGENT CHOICE: offline-by-id] `mg #offline` merges the two, and then what had the old tag is kept too.
+- **Merging and deleting.** As for any system node, other nodes can be merged into it, but it is never merged away or deleted. If its edge from `tags` is removed, the next program that opens the graph adds it again. What is tagged stays kept meanwhile.
+- **Renaming.** If `rn` gives that edge another label, the edge with the name `offline` comes back in the same way, and the tag has both names. The text of its label can be edited like that of any label in the hierarchy. Neither changes what is kept.
+- **A tag that is tagged `#offline`** counts as a kept node like any other. So each node that has this tag stays with its own file, and what those nodes link to doesn't. [OPEN: what-offline-covers]
 
 ### Naming system nodes in `ge`
 

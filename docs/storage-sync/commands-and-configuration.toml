@@ -1270,3 +1270,57 @@ app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#nameOfAFile",
 ]
 ge = "-"
+
+[[rule]]
+section = "settings-in-the-app"
+text = "In a synced graph, the menu of a node has \"Keep on this iPhone\", or iPad or Mac, with a tick while the node is on this device's list."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "settings-in-the-app"
+text = "Before it is turned on, the app says how many files and bytes the node covers and how much of that is still to be downloaded."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "settings-in-the-app"
+text = "**The sync settings list the kept nodes,** each with its size and with \"all here\" or \"12 of 214 to come\""
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "settings-in-the-app"
+text = "Taking it off turns it off for this device alone, and the menu of the tag turns it on again."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "settings-in-the-app"
+text = "**A file that isn't here** is shown with its size, the reason why it doesn't come"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "settings-in-the-app"
+text = "**Its question says that the bucket may then have the only copy** of a file, and that turning on \"Keep all files\" on a Mac guards against that."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "settings-in-the-app"
+text = "It also says how much can go at most, that what is kept or isn't in the bucket stays, and, if sync is failing, since when."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "settings-in-the-app"
+text = "At the end, the app says how many files and bytes went, and how many stayed for which reason."
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
+section = "settings-in-the-app"
+text = "The errors `not-enough-space` and `disk-full` lead to this button"
+ge = "-"
+gap = "Not built yet."

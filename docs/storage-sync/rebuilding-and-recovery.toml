@@ -2155,6 +2155,12 @@ ge = "-"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#anyLoss"]
 
 [[rule]]
+section = "backups"
+text = "Those of kept nodes come by themselves too, since the list of these is in the database"
+ge = "-"
+gap = "Not built yet."
+
+[[rule]]
 section = "rebuilding"
 text = "A rebuild computes the tables again from the device's own log, after a bug has damaged them."
 app = [

@@ -18,7 +18,7 @@ gap = "The tests sample individual modes."
 
 [[rule]]
 section = "the-database-is-the-channel"
-text = "Wants, and requests to retire, to rejoin or to repair, are database state too."
+text = "Wants, and requests to retire, to rejoin, to repair or to remove downloaded files, are database state too."
 ge = ["cli/src/DAL/Log/Wants.hs#waits until the engine has stored the blob"]
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#renewal",
@@ -696,3 +696,9 @@ section = "the-ios-app"
 text = "While those wait for power, what else arrives doesn't count as one of them."
 app = ["Nodal/NodalTests/GraphSyncStatusTests.swift#whetherAllFilesAreAwaited"]
 ge = "-"
+
+[[rule]]
+section = "the-ios-app"
+text = "The files of kept nodes count too."
+ge = "-"
+gap = "Not built yet."
