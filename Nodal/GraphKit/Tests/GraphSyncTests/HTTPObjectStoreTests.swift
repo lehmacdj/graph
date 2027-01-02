@@ -132,7 +132,8 @@ enum LocalServiceKind: CaseIterable {
         try await server.client().put("k", isFile ? .file(file) : .data(data)) { bytes in
             sent.change { $0.append(bytes) }
         }
-        #expect(sent.value.count > 2)
+        // One before the end, which the server waits for. The connection may take the rest at once.
+        #expect(sent.value.count > 1)
         #expect(sent.value == sent.value.sorted() && sent.value.last == 12_000_000)
     }
 
