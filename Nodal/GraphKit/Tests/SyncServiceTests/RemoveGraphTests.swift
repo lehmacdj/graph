@@ -273,11 +273,28 @@ extension LogStore {
 
     /// Wi-Fi wouldn't help a file that the bucket refuses for its size.
     @Test(.timeLimit(.minutes(5))) func saysThatTheBucketRefusesAFile() async throws {
-        let (mac, store, bucket) = try await onMobileData(patience: .seconds(2))
+        let (mac, store, bucket) = try await onMobileData(patience: .milliseconds(10))
         bucket.answer.withLock { $0 = .refuses }
-        let questions = Questions(other: .other(0)) { _ in false }
+        // The removal looks only for as long as its patience lasts. So the engine has done its part before
+        // each look: first it says that the film waits, and then the bucket has refused it.
+        let questions = Questions(other: .other(0)) { asked in
+            if asked > 0 { return false }
+            do {
+                try await store.sendAnywhere()
+                try await eventually(within: .seconds(3_600)) {
+                    let isRefused = try await store.notices().contains { $0.contains("It is too large") }
+                    let isHeld = try await store.activity().held != nil
+                    let isAllowed = try await store.sendingAnywhere() != nil
+                    return isRefused && !isHeld && !isAllowed
+                }
+            } catch {
+                Issue.record(error)
+            }
+            return false
+        }
         try await mac.whileServing {
             try await addFilm(7, to: store)
+            try await eventually(within: .seconds(3_600)) { try await store.activity().held != nil }
             let error = await #expect(throws: ServiceError.self) { try await remove(from: mac, questions) }
             #expect(error?.description == "g stays on this device. Nothing was sent completely by then. "
                 + "Large files are sent only over Wi-Fi again")
