@@ -254,6 +254,14 @@ spec_backup = do
       err' `shouldSatisfy` ((pack directory <> " couldn't be read") `isInfixOf`)
       map (\i -> pack (pathOf graph i) `isInfixOf` err') [3, 4] `shouldBe` [True, False]
       saysNothingOf "files-not-on-device" out'
+  it "misses a file of replaced data too, in a graph that isn't synced" $ inScratch \dir -> do
+    let graph = dir </> "g"
+    graphWith 2 graph
+    opened graph \g -> withTransaction g Writing id \tx -> Store.setBytes tx (smallNID 1) "small"
+    removeFile (pathOf graph 1)
+    (code, _, err) <- backup graph (dir </> "copy")
+    code `shouldBe` 1
+    for_ [pack (pathOf graph 1), "(blob-missing)"] \part -> err `shouldSatisfy` (part `isInfixOf`)
   it "says once that the files can't be read if it may only list their directories" $ inScratch \dir -> do
     let (graph, copy) = (dir </> "g", dir </> "copy")
         blobs = graph </> "blobs"

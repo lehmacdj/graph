@@ -343,6 +343,23 @@ import Testing
         }
     }
 
+    /// Until the directory names all devices again, a new one can't find them without a listing.
+    @Test func directoryIsGone() async throws {
+        let first = try await TestDevice(front, clock), second = try await TestDevice(front, clock)
+        for device in [first, second, first] {
+            try await device.addNode()
+            _ = await device.engine.cycle(.now)
+        }
+        try await bucket.delete(remote.key(.directory))
+        #expect(await first.engine.cycle(.now).error == nil)
+        guard case .found(let version) = try await remote.directory(),
+            case .valid(let content) = version.content
+        else { throw Stopped() }
+        #expect(content.devices == [
+            try await first.store.deviceID(), try await second.store.deviceID(),
+        ])
+    }
+
     // MARK: Notices that go
 
     /// A status that opens again, an invalid segment that is deleted, and names

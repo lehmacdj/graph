@@ -131,6 +131,33 @@ import Testing
         #expect(try await record(1)?.count == 2)
     }
 
+    /// What it named before still shows that the bucket has lost a change.
+    @Test(arguments: ["junk", "newer", "lost"])
+    func lastIDsOutliveTheStatus(what: String) async throws {
+        let all = try changes(1, 1...2)
+        try await remote.putSegment(1, from: 1, Array(all[..<1]))
+        var status = testStatus(1, count: 1)
+        status.lastIDs = [try LogOperation.read(ByteSource(all[1])).id!]
+        try await announce(status)
+        _ = try await discovery.run()
+        #expect(try await notices(.changesMissing).count == 1)
+        switch what {
+        case "junk":
+            try await bucket.put(remote.key(.status(testDevice(1))), .data(Data([0xff])))
+        case "newer":
+            try await put(
+                Data([0x82]) + CBOR.unsigned(2).encoded() + Data([0xff]),
+                as: .status(testDevice(1)))
+        default: try await bucket.delete(remote.key(.status(testDevice(1))))
+        }
+        for _ in 0..<2 {
+            clock.advance(by: .seconds(86_400))
+            _ = try await discovery.run()
+            #expect(try await record(1).map { Set($0.lastIDs) } == status.lastIDs)
+            #expect(try await notices(.changesMissing).count == 1)
+        }
+    }
+
     /// Even if nothing after the version can be read.
     @Test(arguments: [0, 2, UInt64.max]) func newerVersions(version: UInt64) async throws {
         try await announce(testStatus(1, count: 2))
@@ -1071,7 +1098,9 @@ import Testing
         clock.advance(by: .seconds(86_400))
         _ = try await discovery.run()
         #expect(try await notices(.invalidSegment) == [])
-        #expect(front.gets[remote.root + "ops/v1/x"] == nil)
+        for name in ["ops/v1/x", "devices/v1/x"] {
+            #expect(front.gets[remote.root + name] == nil)
+        }
     }
 
     @Test(arguments: ["keys/v1/a", "ops/v2/a", "devices/v2/a", "snapshots/v9/a", "merged/v1/a",

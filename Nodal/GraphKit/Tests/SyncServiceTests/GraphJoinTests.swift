@@ -206,6 +206,25 @@ import Testing
         #expect(try await copy.nodes() == store.nodes())
     }
 
+    /// A graph was moved away while its move waits. The join would end the request for good.
+    @Test func keepsARequestThatWaits() async throws {
+        let mac = Mac(), other = Mac(bucketOf: mac)
+        let graph = try await sync(["g"], mac)[0].graphID()
+        let old = RemoteOptions(endpoint: "https://e", bucket: "old", prefix: "q")
+        var entry = ConfiguredGraph(graph, remote: remote(mac))
+        entry.origin = GraphOrigin(
+            .move, from: GraphPlace(graph, old.remote), to: entry.place,
+            device: DeviceID(uncheckedBytes: Data(repeating: 1, count: 16)))
+        try other.configuration.change { [entry] in
+            $0.set(GraphConfiguration(directory: other.path("new"), entry))
+        }
+        await #expect { try await GraphJoin(from: remote(mac), other.context)
+            .join(graph, at: directory("new", other))
+        } throws: { "\($0)".contains("(move-pending)") }
+        #expect(!FileManager.default.fileExists(atPath: other.path("new")))
+        #expect(try other.configuration.load().graphs.map(\.graph) == [entry])
+    }
+
     /// The bucket can hold the only copy of a graph, so a prefix that no new place can have is no
     /// obstacle.
     @Test func joinsAndMergesUnderAnyPrefix() async throws {

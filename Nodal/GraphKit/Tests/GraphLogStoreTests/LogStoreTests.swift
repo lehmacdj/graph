@@ -392,7 +392,7 @@ import Testing
     }
 
     /// Two that look the same get the first digits of their ids, and one without a name is
-    /// shown by them alone.
+    /// shown by them alone. A retired device keeps its name, and its changes show it.
     @Test func namesOfDevices() async throws {
         let store = try scratch.store("g", mode: .synced)
         for (n, name) in [
@@ -405,6 +405,9 @@ import Testing
                 VALUES (x'\(device)', '\(name)', 0, 0)
                 """)
         }
+        let second = testDevice(2).hex
+        try await store.run(
+            "UPDATE device SET retired_ms = 1, retired_by = device WHERE device = x'\(second)'")
         for (n, label) in [
             (1, "Caf\u{e9} (010101)"), (2, "Cafe\u{301} (020202)"), (3, "Cafe"), (4, "040404"),
             (5, "050505"),

@@ -286,6 +286,23 @@ extension LogStore {
         try await expectWhole([wrong], other)
     }
 
+    /// A local graph has no bucket, and the entry may be there by mistake. Nobody asked to sync it.
+    @Test func localGraphAtAnotherPlace() async throws {
+        let store = try LogStore.create(
+            at: temporaryGraphDirectory(), graph: targetGraph, options: .test())
+        let other = InMemoryObjectStore()
+        let device = try await TestDevice(
+            other, clock, at: store.directory, graph: testGraph, remote: otherRemote)
+        try await device.addNode()
+        for _ in 0..<2 {
+            let cycle = try await device.engine.completeCycle()
+            #expect(cycle.state == .remoteChanged)
+            #expect(try await store.syncText("last_error")?.contains("(remote-changed)") == true)
+        }
+        #expect(await other.requestCounts == [:])
+        #expect(try await store.syncState().mode == .local)
+    }
+
     /// Each part of a place counts.
     @Test func partsOfARemote() async throws {
         let a = try await device()
@@ -940,6 +957,26 @@ extension LogStore {
         #expect(try await repair(updated).waiting == 0)
         #expect(try await !updated.store.notices().contains { $0.contains("(repair-again)") })
         #expect(await bucket.object(blobKey(hash)) != nil)
+    }
+
+    /// It applies as nothing, but another program may find it valid.
+    @Test func invalidChanges() async throws {
+        let devices = try await twoDevices()
+        let store = devices[0].store
+        let change = UnreadableChangesTests().change(testDevice(7), [9: .unsigned(2)])
+        let segment = LogSegment.encode(
+            graph: testGraph, device: testDevice(7), positions: 1...1, operations: [change])
+        #expect(try await store.receive(
+            segment: ByteSource(segment), of: testDevice(7), positions: 1...1,
+            tag: TagPrefix(uncheckedBytes: Data(count: 16))) == .valid)
+        try await store.run("UPDATE change SET state = 4 WHERE device = x'\(testDevice(7).hex)'")
+        let count = try await store.changeIDs().count
+        #expect(try await store.count("change WHERE state = 4") == 1)
+        try await empty(bucket)
+        #expect(try await repair(devices[0]).changes == count)
+        let new = try await device()
+        _ = try await new.engine.completeCycle()
+        #expect(try await new.store.changeIDs() == store.changeIDs())
     }
 
     /// Nobody is asked for another repair before it can tell the files of every change.

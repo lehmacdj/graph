@@ -612,6 +612,29 @@ import Testing
 
     // MARK: The status
 
+    /// A bucket from before this device was there was copied back. The others find a device by the
+    /// directory, so the id goes there again before the status.
+    @Test func statusIsGone() async throws {
+        let store = try makeStore()
+        let uploader = uploader(store)
+        try await addNode(store)
+        _ = try await uploader.sendWithFiles()
+        let id = try await store.deviceID()
+        try await bucket.delete(remote.key(.status(id)))
+        try await bucket.put(remote.key(.directory), .data(testKeys().seal(
+            DeviceDirectory(graph: testGraph, devices: [testDevice(1)]).encoded(), as: .directory)))
+        try await addNode(store)
+        _ = try await uploader.sendWithFiles()
+        #expect(try await isAnnounced(store))
+        guard case .found(let version) = try await remote.directory(),
+            case .valid(let content) = version.content
+        else {
+            Issue.record("no directory")
+            return
+        }
+        #expect(content.devices == [testDevice(1), id])
+    }
+
     @Test func updatesTheStatus() async throws {
         let store = try makeStore()
         let name = Shared("Mac")

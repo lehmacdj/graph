@@ -620,6 +620,45 @@ import Testing
             files: try await a.files().union(b.files()))
     }
 
+    /// In the new bucket, a retired device or an id that was given up would show for ever, and
+    /// someone could wait for its edits. Its changes come along.
+    @Test func retiredDevicesStayBehind() async throws {
+        let (a, b) = try await pair()
+        let retired = try await world.joined(testGraph, oldOptions)
+        for machine in [retired, b] {
+            try await machine.addFile(7)
+            try await machine.cycle()
+        }
+        let gone = [try await retired.id(), try await b.id()]
+        try await world.settle([a, b])
+        try await a.perform(.retire(gone[0]))
+        try await b.perform(.rejoin)
+        try await world.settle([a, b])
+        let ids: Set = [try await a.id(), try await b.id()]
+        #expect(ids.isDisjoint(with: gone))
+        #expect(Set(try await a.store.devices().map(\.device)).isSuperset(of: gone))
+        let changes = try await a.store.changeIDs().union(retired.store.changeIDs())
+        let files = try await a.files().union(retired.files())
+
+        for machine in [a, b] { try await machine.leave(into: nil) }
+        try await world.settle([a, b])
+        let remote = RemoteGraph(store: world.new.bucket, prefix: "", keys: testKeys())
+        guard case .found(let version) = try await remote.directory(),
+            case .valid(let directory) = version.content
+        else { throw Stopped() }
+        #expect(directory.devices == ids)
+        for id in gone {
+            #expect(try await remote.status(of: id) == .absent)
+            for machine in [a, b] {
+                #expect(try await machine.store.label(of: id) == String(id.hex.prefix(6)))
+            }
+        }
+        for machine in [a, b] {
+            #expect(Set(try await machine.store.devices().map(\.device)) == ids)
+        }
+        try await world.expectWhole([a, b], in: testGraph, holding: changes, files: files)
+    }
+
     /// Nothing changes, neither here nor in a bucket.
     @Test func refusedMoves() async throws {
         let (a, b) = try await pair()

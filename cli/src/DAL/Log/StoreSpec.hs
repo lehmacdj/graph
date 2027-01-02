@@ -554,7 +554,7 @@ spec_logStore = do
     ordNub (map (.device) versions) `shouldBe` [replicate 16 7]
 
   it "tells devices apart whose names look the same" $ inGraph \g -> do
-    for_ [(1, "Caf\233"), (2, " Cafe\769\n"), (3, "Cafe")] \(i, name) -> do
+    for_ [(1, "Caf\233"), (2, " Cafe\769\n"), (3, "Cafe"), (4, " ")] \(i, name) -> do
       let device = replicate 16 i
       execute
         g.database
@@ -564,9 +564,14 @@ spec_logStore = do
         storeReceived g.database $
           operationBy device (Hlc (fromIntegral i) 0) [SetData n1 (inlineContent (singleton i)) []]
       applyStored g.database n
+    -- a retired device keeps its name, and its changes show it
+    execute
+      g.database
+      "UPDATE device SET retired_ms = 1, retired_by = device WHERE device = ?"
+      [SQLBlob (replicate 16 2)]
     contents <- withTransaction g Reading id (`dataContents` n1)
     map (.device) contents
-      `shouldBe` ["Caf\233 (010101)", "Cafe\769 (020202)", "Cafe"]
+      `shouldBe` ["Caf\233 (010101)", "Cafe\769 (020202)", "Cafe", "040404"]
 
   it "creates a graph once, when several programs do it at once" $
     for_ [1 .. 20 :: Int] \_ -> withSystemTempDirectory "log-store" \dir -> do
