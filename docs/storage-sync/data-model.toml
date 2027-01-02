@@ -82,8 +82,10 @@ ge = [
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#longLabelTexts",
+  "Nodal/NodalTests/LogGraphRepositoryTests.swift#theTextsOfAllLabelsThatShowAreAskedFor",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#downloadsWhatIsWanted",
 ]
-gap = "No test has a second device fetch the text of a label."
+gap = "Asking for a label's text and downloading a file are tested apart, not with a label from another device."
 
 [[rule]]
 section = "comparing-ids-and-text"
@@ -98,7 +100,10 @@ gap = "Only the order of labels is checked, and not every place that compares te
 [[rule]]
 section = "comparing-ids-and-text"
 text = "Text must be bound to SQLite with its explicit byte length."
-gap = "Labels with U+0000 are tested, but their texts are data and no text values of SQLite."
+app = [
+  "Nodal/GraphKit/Tests/GraphStoreTests/SQLiteTextTests.swift#keepsEveryCodePoint",
+]
+gap = "No test of ge binds a text with U+0000."
 
 [[rule]]
 section = "comparing-ids-and-text"

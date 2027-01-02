@@ -169,6 +169,9 @@ formal = []
 ge = [
   "cli/src/Graph/TypeTree.hs#follows what a type is a kind of as far as it goes, also in a circle",
 ]
+app = [
+  "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#usesTheTypeThatIsNoVariant",
+]
 
 [[rule]]
 section = "media-types-and-file-extensions"
@@ -208,6 +211,7 @@ app = [
 [[rule]]
 section = "media-types-and-file-extensions"
 text = "no program puts back what the user removed"
+ge = ["cli/src/Graph/TypeTree.hs#makes a type with its names and all that it is a kind of"]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#usesTheTypeThatIsNoVariant",
 ]
@@ -282,7 +286,6 @@ ge = [
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/GraphEditorTests.swift#labelsAndTypedNodesGetNoType",
 ]
-gap = "The app's test has no plain label."
 
 [[rule]]
 section = "who-writes-types"
@@ -330,17 +333,16 @@ section = "how-a-type-is-found"
 text = "Text fits every kind of text but a list of URLs"
 ge = [
   "cli/src/Executable/GraphEditor/SQLiteTypesSpec.hs#corrects a type that fitted the old data and contradicts the new, in one change",
+  "cli/src/Graph/TypeTree.hs#takes a Word file for a ZIP and a ZIP for a Word file, and a text for every kind of text but bookmarks",
 ]
-gap = "The test covers only a bookmark that becomes a note."
 
 [[rule]]
 section = "how-a-type-is-found"
 text = "A ZIP fits Word's type, and a Word file fits that of ZIP."
 ge = [
-  "cli/src/Graph/TypeTree.hs#knows what contradicts a type",
+  "cli/src/Graph/TypeTree.hs#takes a Word file for a ZIP and a ZIP for a Word file, and a text for every kind of text but bookmarks",
 ]
 app = "-"
-gap = "Only the own type and a type that is no kind of it are tried."
 
 [[rule]]
 section = "how-a-type-is-found"
@@ -520,7 +522,7 @@ ge = [
   "cli/src/Graph/Import/NodeFilesSpec.hs#refuses data that is no file, and takes links to files",
 ]
 app = "-"
-gap = "The random graphs have no socket and no device."
+gap = "No test has a socket or a device, which count as a pipe does."
 
 [[rule]]
 section = "importing-node-files"
@@ -730,6 +732,9 @@ text = "The date tree and `file-hashes` are not imported."
 formal = [
   "import/check.py#check_seeds",
 ]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#carries over nodes, edges, data, times, types and URLs",
+]
 app = "-"
 
 [[rule]]
@@ -822,6 +827,9 @@ formal = [
   "import/check.py#check_seeds",
   "merge.json#import-without-times",
 ]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#carries over nodes, edges, data, times, types and URLs",
+]
 app = "-"
 
 [[rule]]
@@ -888,6 +896,9 @@ section = "importing-node-files"
 text = "Any label of an edge into a file counts as a name that it came with"
 formal = [
   "import/check.py#check_seeds",
+]
+ge = [
+  "cli/src/Graph/Import/NodeFilesSpec.hs#takes every label of an edge into a file for a name, also a URL",
 ]
 app = "-"
 
