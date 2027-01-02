@@ -1603,8 +1603,10 @@ extension LogStore {
         #expect(!front.gets.keys.contains { $0.contains("/blobs/") })
     }
 
-    /// A bucket that never answers doesn't keep the engine from stopping.
+    /// A bucket that never answers doesn't keep the engine from stopping, before launchd ends the
+    /// service after 20 seconds.
     @Test(.timeLimit(.forHangs)) func lastUploadHasALimit() async throws {
+        #expect(SyncEngine.longestLastUpload == .seconds(15))
         let device = try await TestDevice(front, clock) {
             $0.now = { .now }
             $0.sleep = { time in

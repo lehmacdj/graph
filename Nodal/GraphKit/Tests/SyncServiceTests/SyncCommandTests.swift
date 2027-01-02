@@ -3297,7 +3297,12 @@ func untilEngineLockIsFree(
     @Test(arguments: [false, true]) func changedWithoutNews(whileStopping: Bool) async throws {
         let news = AsyncStream<Void>.makeStream()
         let sleeps = Mutex(0)
+        let regions = Mutex<[String?]>([])
         let mac = Mac {
+            $0.bucket = { [open = $0.bucket] remote, credentials in
+                regions.withLock { $0.append(remote.region) }
+                return try open(remote, credentials)
+            }
             $0.notifications = { news.stream }
             $0.fileChanges = { _ in AsyncStream(Void.self, { _ in }) }
             $0.sleep = { _ in sleeps.withLock { $0 += 1 } }
@@ -3311,6 +3316,7 @@ func untilEngineLockIsFree(
         }
         let store = try await mac.create("g")
         _ = try await mac.run(["add", "g"] + mac.remote)
+        regions.withLock { $0 = [] }
         var lock = whileStopping ? nil : try await EngineLock.tryAcquire(graph: store.directory)
         func starts() -> Int { mac.log.components(separatedBy: "Syncing \(mac.path("g"))\n").count - 1 }
         try await mac.whileServing {
@@ -3325,6 +3331,8 @@ func untilEngineLockIsFree(
                 try mac.configuration.change { $0.graphs[0].region = "r" }
                 lock = nil
                 try await eventually { starts() == 1 }
+                // No engine began with the entry as it was.
+                #expect(regions.withLock { $0 } == ["r"])
             }
         }
         #expect(sleeps.withLock { $0 } == 0)

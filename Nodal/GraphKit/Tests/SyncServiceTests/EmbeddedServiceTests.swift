@@ -1,7 +1,7 @@
 import Foundation
 @testable import GraphLogStore
 import GraphStore
-import GraphSync
+@testable import GraphSync
 import ObjectStoreTesting
 @testable import SyncService
 import Synchronization
@@ -134,6 +134,31 @@ private final class HangingBucket: PassingObjectStore {
     }
 }
 
+/// While it `isMeeting`, no upload of a graph goes on before each of the graphs has begun one.
+private final class MeetingBucket: PassingObjectStore {
+    let base: any ObjectStore
+    let isMeeting = Mutex(false)
+    private let missing: Mutex<Set<String>>
+
+    init(base: any ObjectStore, graphs: Set<String>) {
+        self.base = base
+        missing = Mutex(graphs)
+    }
+
+    func put(
+        _ key: String, _ content: ObjectContent, if condition: WriteCondition,
+        onProgress: @escaping @Sendable (Int64) -> Void
+    ) async throws -> WriteResult {
+        if isMeeting.withLock({ $0 }) {
+            missing.withLock { graphs in graphs = graphs.filter { !key.contains($0) } }
+            while missing.withLock({ !$0.isEmpty }) {
+                try await Task.sleep(for: .milliseconds(10))
+            }
+        }
+        return try await base.put(key, content, if: condition, onProgress: onProgress)
+    }
+}
+
 @MainActor private func eventually(
     _ comment: Comment, sourceLocation: SourceLocation = #_sourceLocation,
     _ condition: @MainActor () async throws -> Bool
@@ -254,6 +279,34 @@ private final class HangingBucket: PassingObjectStore {
         #expect(try await store.unsentChanges().count == 1)
         await service.stop().value
         #expect(try await store.unsentChanges().count == 0)
+    }
+
+    /// The system gives all graphs together little more than what the last upload of one may take.
+    @Test func sendsWhatIsLeftOfAllGraphsAtOnce() async throws {
+        let app = App(), names = ["one", "two"]
+        var stores: [LogStore] = []
+        for name in names { stores.append(try await app.create(name)) }
+        let bucket = MeetingBucket(base: app.bucket, graphs: try await [
+            stores[0].graphID().hex, stores[1].graphID().hex,
+        ])
+        var context = app.context()
+        context.bucket = { _, _ in bucket }
+        // Otherwise the edits would soon be sent without the stop.
+        context.adjustEngine = {
+            $0.sleep = { time in
+                let isLimit = time == SyncEngine.longestLastUpload
+                try await Task.sleep(for: isLimit ? time : .seconds(3_600))
+            }
+        }
+        let service = EmbeddedService(context: context)
+        await service.start().value
+        for store in stores {
+            try await eventually("all is sent") { try await store.unsentChanges().count == 0 }
+        }
+        bucket.isMeeting.withLock { $0 = true }
+        for store in stores { try await store.write { _ = try $0.createNode() } }
+        await service.stop().value
+        for store in stores { #expect(try await store.unsentChanges().count == 0) }
     }
 
     /// Reading works, so nothing else would say why the graph doesn't sync.

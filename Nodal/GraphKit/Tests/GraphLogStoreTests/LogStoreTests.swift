@@ -1214,6 +1214,15 @@ import Testing
         #expect(try await store.state() == state)
     }
 
+    /// On iOS, the engine and what is on the screen use the same store.
+    @Test(.timeLimit(.minutes(1))) func announcesWhatIsReceived() async throws {
+        let store = try scratch.store("g")
+        var changes = await store.changes().makeAsyncIterator()
+        try await store.receive([try operation([.addNode(node(1), created: nil)])])
+        await changes.next()
+        #expect(try await store.nodes() == [.origin, node(1)])
+    }
+
     /// Its state and the notice about it are news too.
     @Test(.timeLimit(.minutes(1))) func announcesAChangeThatTurnsOutInvalid() async throws {
         let store = try scratch.store("g")
@@ -1378,6 +1387,9 @@ import Testing
             try operation([.addNode(node(1), created: nil)]), large,
             try operation([.addNode(node(4), created: nil)]),
         ])
+        #expect(try await store.states() == [3, 1, 3])
+        // It comes again in another segment, and is here already.
+        try await store.receive([large], at: 4)
         #expect(try await store.states() == [3, 1, 3])
         #expect(try await store.syncStatus().pending == 1)
         let settled = await store.applyPendingChanges()

@@ -327,6 +327,27 @@ spec_logStore = do
     withChange g {changeLimit = size} False (fill 4)
     sizes `shouldReturn` [[SQLInteger size], [SQLInteger size]]
 
+  it "announces a large change of its own until it has committed" $ inGraph \g -> do
+    let file = longWriteLockFile g.directory
+        isAnnounced =
+          bracket (openFd file ReadWrite defaultFileFlags {cloexec = True}) closeLocked \fd ->
+            not <$> tryLock Shared fd
+        writes size = do
+          seen <- newIORef []
+          let committing commit = do
+                commit
+                isThere <- doesFileExist file
+                announced <- if isThere then isAnnounced else pure False
+                modifyIORef' seen (announced :)
+          withTransaction g {rowSize = 500} Writing committing \c ->
+            setData c n1 (inlineContent (replicate size 7))
+          readIORef seen
+    file `shouldBe` g.directory </> "long-write.lock"
+    writes 100 `shouldReturn` [False]
+    writes 600 `shouldReturn` [True]
+    isAnnounced `shouldReturn` False
+    writes 200 `shouldReturn` [False]
+
   it "waits for a large change of another program, and for no other" $ inGraph \g -> do
     let file = g.directory </> databaseFileName
     waits <- newEmptyMVar
@@ -741,6 +762,14 @@ spec_logStore = do
     let Hlc wall counter = op.hlc
     counter `shouldBe` 0
     wall `shouldSatisfy` \w -> before <= w && w <= after
+
+  it "gives two changes different times when the system's clock hasn't moved on" $ inGraph \g -> do
+    ahead <- (+ 30000) <$> milliseconds
+    execute g.database "UPDATE meta SET value = ? WHERE key = 'hlc_wall'" [SQLInteger ahead]
+    executeScript g.database "UPDATE meta SET value = 7 WHERE key = 'hlc_counter'"
+    for_ [n1, n2] \n -> withChange g False \c -> addNode c n Nothing
+    times <- for [1, 2] \n -> (.hlc) . snd <$> operationOf g n
+    times `shouldBe` [Hlc ahead 8, Hlc ahead 9]
 
   it "names the program in every change, imports included" $ inGraph \g -> do
     withChange g False \c -> addNode c n1 Nothing
