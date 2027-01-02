@@ -40,6 +40,8 @@ module DAL.SQLite.Database
     query,
     execute,
     executeScript,
+    inTransactionBody,
+    undoPart,
 
     -- * Errors
     SQLError,
@@ -51,6 +53,7 @@ module DAL.SQLite.Database
   )
 where
 
+import Control.Exception qualified as E
 import DAL.SQLite.Operation (Hlc (..), Tag (..))
 import Database.SQLite3
   ( SQLData (..),
@@ -59,7 +62,8 @@ import Database.SQLite3
   )
 import Database.SQLite3 qualified as Direct
 import Database.SQLite3.Bindings.Types (CError (..), encodeError)
-import Error.Interrupt (fromExceptionVia)
+import Database.SQLite3.Direct (getAutoCommit)
+import Error.Interrupt (fromExceptionVia, isAsyncOrInterrupt)
 import Error.UserError
 import GHC.IO.Exception (IOException (ioe_filename))
 import Models.NID
@@ -155,7 +159,7 @@ openConnection :: FilePath -> IO Connection
 openConnection = connectionTo <=< Direct.open . pack
 
 connectionTo :: Direct.Database -> IO Connection
-connectionTo database = Connection database <$> newIORef mempty
+connectionTo database = Connection database <$> newIORef mempty <*> newIORef Nowhere
 
 closeDatabase :: Connection -> IO ()
 closeDatabase conn = do
@@ -180,13 +184,78 @@ data Connection = Connection
     -- preparing one takes longer than most of them run. They are kept until the
     -- connection is closed, so a text must not have values in it, which are
     -- parameters.
-    statements :: IORef (Map Text Direct.Statement)
+    statements :: IORef (Map Text Direct.Statement),
+    place :: IORef Place
   }
+
+-- | Where a statement runs
+data Place
+  = -- | in no 'inTransactionBody'
+    Nowhere
+  | -- | in one, with the last error of a statement in it
+    InBody (Maybe SQLError)
+  | -- | in one of which a part that failed couldn't be undone
+    HalfUndone SQLError
+
+-- | Run the body of a transaction that has begun. SQLite can end the whole
+-- transaction by itself, when the disk is full, say. What ran after that would
+-- be committed at once, without the rest, so no later statement runs, and the
+-- body fails with SQLite's error, whoever catches it. What stops the body from
+-- outside goes on as it is.
+inTransactionBody :: Connection -> IO a -> IO a
+inTransactionBody conn body =
+  bracket_ (writeIORef conn.place (InBody Nothing)) (writeIORef conn.place Nowhere) do
+    result <- E.try body
+    whyEnded conn >>= \case
+      Just e | not (either isStop (const False) result) -> throwIO e
+      _ -> either (E.throwIO @SomeException) pure result
+  where
+    isStop e = isAsyncOrInterrupt e && isNothing (E.fromException @TransactionEnded e)
+
+-- | Undo a part of the body of a transaction, with these statements. If one
+-- fails, the whole body does.
+undoPart :: Connection -> Text -> IO ()
+undoPart conn sql =
+  whenM (isNothing <$> whyEnded conn) $
+    executeScript conn sql `catch` \(e :: SQLError) ->
+      writeIORef conn.place (HalfUndone e)
+
+-- | Why no more statements may run in the body of a transaction, if so
+whyEnded :: Connection -> IO (Maybe SQLError)
+whyEnded conn =
+  readIORef conn.place >>= \case
+    Nowhere -> pure Nothing
+    HalfUndone e -> pure (Just e)
+    InBody known -> do
+      hasEnded <- getAutoCommit conn.database
+      pure $ guard hasEnded $> fromMaybe unknown known
+  where
+    unknown = Direct.SQLError Direct.ErrorAbort "abort due to ROLLBACK" "the body of a transaction"
+
+-- | Why the transaction of an 'inTransactionBody' has ended
+newtype TransactionEnded = TransactionEnded SQLError
+  deriving stock (Show)
+
+-- | Asynchronous, so that what handles the failures of a part leaves it alone
+-- ('Error.Interrupt.isAsyncOrInterrupt')
+instance Exception TransactionEnded where
+  toException = E.asyncExceptionToException
+  fromException = E.asyncExceptionFromException
+
+-- | Run a statement where it may run
+inPlace :: Connection -> IO a -> IO a
+inPlace conn statement = do
+  whyEnded conn >>= traverse_ (E.throwIO . TransactionEnded)
+  statement `catch` \(e :: SQLError) -> do
+    modifyIORef' conn.place \case
+      InBody _ -> InBody (Just e)
+      place -> place
+    throwIO e
 
 -- | Run a statement with these parameters; its rows
 query :: Connection -> Text -> [SQLData] -> IO [[SQLData]]
 query conn sql parameters =
-  mask \restore -> do
+  inPlace conn . mask $ \restore -> do
     statement <-
       atomicModifyIORef' conn.statements (\free -> (deleteMap sql free, lookup sql free))
         >>= maybe (Direct.prepare conn.database sql) pure
@@ -213,7 +282,7 @@ execute conn sql = void . query conn sql
 
 -- | Run statements that take no parameters
 executeScript :: Connection -> Text -> IO ()
-executeScript = Direct.exec . (.database)
+executeScript conn = inPlace conn . Direct.exec conn.database
 
 -- | Refuse a database whose schema is newer than the version given, which is
 -- the one that this program knows

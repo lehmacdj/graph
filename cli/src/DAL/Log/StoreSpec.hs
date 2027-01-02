@@ -14,6 +14,7 @@ import DAL.SQLite.Database
   ( Connection (..),
     Hlc (..),
     SQLData (..),
+    SQLError,
     closeDatabase,
     connectionSettings,
     databaseFileName,
@@ -448,16 +449,57 @@ spec_logStore = do
                  ]
     rows g "SELECT count(*) FROM change" `shouldReturn` [[SQLInteger 1]]
 
-  it "writes nothing more once SQLite has ended the transaction in an inner one" $
-    inGraph \g -> do
-      -- as it does itself on some errors
-      let ending inner = executeScript (connection inner) "ROLLBACK" >> void (fail "disk full")
-          nested action = withChange g False \_ -> withChange g False action
-      withChange g False (\c -> tryAny (nested ending) >> addNode c n1 Nothing)
-        `shouldThrow` \(e :: IOException) -> "disk full" `isInfixOf` show e
-      reading g allNodes `shouldReturn` setFromList [nilNID]
-      withChange g False \c -> addNode c n2 Nothing
-      reading g allNodes `shouldReturn` setFromList [nilNID, n2]
+  -- SQLite ends the whole transaction by itself there, in any statement
+  let ways = ["stops", "goes on", "goes on in inner ones", "fails in another way"]
+  for_ ((,) <$> [500, itemCap] <*> ways) \(size, way) ->
+    it ("writes all of a change or nothing on a full disk: " <> show size <> ", " <> way) $
+      inGraph \g' -> do
+        let g = g' {rowSize = size}
+            contents =
+              traverse (rows g . ("SELECT * FROM " <>)) ["change", "edge", "node", "change_part"]
+            goingOn step = void (E.try @SomeException step)
+            write = withChange g False \c -> for_ [10 .. 149] \n -> do
+              let edge = Edge (smallNID n) n2 n3
+              case way of
+                "stops" -> insertEdge c edge
+                "goes on" -> goingOn (insertEdge c edge)
+                "goes on in inner ones" -> goingOn (withChange g False (`insertEdge` edge))
+                _ -> insertEdge c edge `E.catch` \(_ :: SomeException) -> fail "another error"
+            withRoomFor pages failures = do
+              before <- contents
+              _ <- rows g ("PRAGMA max_page_count = " <> tshow (pages + failures))
+              try write >>= \case
+                Right () -> pure failures
+                Left (e :: SQLError) -> do
+                  Direct.sqlError e `shouldBe` Direct.ErrorFull
+                  contents `shouldReturn` before
+                  withRoomFor pages (failures + 1)
+        withChange g False \c -> insertEdge c (Edge n1 n2 n3)
+        pages <-
+          rows g "PRAGMA page_count" >>= \case
+            [[SQLInteger n]] -> pure n
+            other -> fail (show other)
+        failures <- withRoomFor pages 0
+        failures `shouldSatisfy` (> 5)
+        withChange g False \c -> addNode c n1 Nothing
+
+  it "writes nothing if it can't undo an inner transaction" $ inGraph \g -> do
+    -- (without the savepoint, as if there were no memory to undo it)
+    let inner c = addNode c n1 Nothing >> executeScript (connection c) "RELEASE scope" >> fail "no"
+    withChange g False (\c -> tryAny (withChange g False inner) >> addNode c n2 Nothing)
+      `shouldThrow` \(_ :: SQLError) -> True
+    withChange g False (\_ -> void . tryAny $ withChange g False inner)
+      `shouldThrow` \(_ :: SQLError) -> True
+    reading g allNodes `shouldReturn` setFromList [nilNID]
+    withChange g False \c -> addNode c n2 Nothing
+    reading g allNodes `shouldReturn` setFromList [nilNID, n2]
+
+  it "writes nothing after an interrupt that hid the end of the transaction" $ inGraph \g -> do
+    let ending c = executeScript (connection c) "ROLLBACK" >> E.throwIO E.UserInterrupt
+    withChange g False (\_ -> withChange g False ending) `shouldThrow` (== E.UserInterrupt)
+    withChange g False (\c -> withChange g False ending `onException` addNode c n1 Nothing)
+      `shouldThrow` \(_ :: SomeException) -> True
+    reading g allNodes `shouldReturn` setFromList [nilNID]
 
   it "begins the change again after an inner transaction that began it failed" $
     inGraph \g -> do

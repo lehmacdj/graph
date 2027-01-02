@@ -155,7 +155,9 @@ section = "writing-a-change"
 text = "If anything fails, it rolls the change back and gives a readable error that keeps the code."
 ge = [
   "cli/src/DAL/Log/StoreSpec.hs#writes no change that a reader would refuse",
-  "cli/src/DAL/Log/StoreSpec.hs#writes nothing more once SQLite has ended the transaction in an inner one",
+  "cli/src/DAL/Log/StoreSpec.hs#writes all of a change or nothing on a full disk: ",
+  "cli/src/DAL/Log/StoreSpec.hs#writes nothing if it can't undo an inner transaction",
+  "cli/src/DAL/Log/StoreSpec.hs#writes nothing after an interrupt that hid the end of the transaction",
 ]
 app = [
   "Nodal/GraphKit/Tests/GraphLogStoreTests/WrittenChangeTests.swift#writesNoInvalidChange",
