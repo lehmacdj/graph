@@ -26,6 +26,9 @@ actor BucketRepair {
         var isAtEnd = false
     }
     private var search: Search?
+    /// How many pages of files the listings since the last comparison have shown. Only more is
+    /// progress, so that one that always fails at one page doesn't keep a program waiting.
+    private var pagesOfFailed = 0
 
     /// So many missing files are in memory at once.
     private let mostFiles: Int
@@ -80,6 +83,7 @@ actor BucketRepair {
     private func compareFiles() async throws -> Search {
         var search = Search(newest: try await store.syncState().newestChange)
         try await store.beginBlobListing()
+        var pages = 0
         try await remote.store.forEachPage(prefix: remote.root + "blobs/v1/") { page in
             try await store.addListedBlobs(page.objects.compactMap {
                 guard case .blob(let tag) = ObjectName(
@@ -87,6 +91,11 @@ actor BucketRepair {
                 else { return nil }
                 return tag
             })
+            pages += 1
+            if pages > pagesOfFailed {
+                pagesOfFailed = pages
+                remote.onProgress()
+            }
         }
         await store.finishBlobListing()
         try await files.followListing()
@@ -108,6 +117,7 @@ actor BucketRepair {
             last = found.next
         }
         try await store.recordRepair(files: held)
+        pagesOfFailed = 0
         return search
     }
 

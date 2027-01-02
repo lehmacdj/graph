@@ -788,6 +788,65 @@ extension LogStore {
         #expect(try await device.store.syncStatus().unsentWithFiles == 0)
     }
 
+    /// Each page of the listing of files takes more than half the time after which a program that
+    /// waits for the repair gives up, and all of them take longer than that.
+    @Test(.timeLimit(.forHangs)) func slowListingOfFiles() async throws {
+        let device = try await device(), store = device.store
+        for number in 0..<10 {
+            let content = try store.content(Data("\(number) ".utf8) + Data(count: 1_500))
+            try await store.write { try $0.setData(content, of: try $0.createNode()) }
+        }
+        #expect(try await device.engine.completeCycle().error == nil)
+        let slow = SlowPages(store, clock)
+        front.before { request, key in
+            if request == .list, key.hasSuffix("/blobs/v1/") { try await slow.wait() }
+        }
+        try await store.requestRepair()
+        async let isSeen = slow.seesTheEnd { $0.repair == nil }
+        #expect(try await device.engine.completeCycle().error == nil)
+        #expect(try await isSeen)
+        #expect(slow.pages == 4)
+    }
+
+    /// A page counts once it has got through, and no more if the listing begins again. So one that
+    /// always fails at the same page doesn't keep a program waiting.
+    @Test func countsEachPageOfFilesOnce() async throws {
+        let device = try await device()
+        for number in 0..<10 {
+            let content = try device.store.content(Data("\(number) ".utf8) + Data(count: 1_500))
+            try await device.store.write { try $0.setData(content, of: try $0.createNode()) }
+        }
+        #expect(try await device.engine.completeCycle().error == nil)
+        let (counted, pages, failing) = (Shared(0), Shared(0), Shared<Int?>(3))
+        let remote = RemoteGraph(
+            store: front, prefix: "", keys: testKeys(), onProgress: { counted.change { $0 += 1 } })
+        let repair = BucketRepair(
+            remote: remote, store: device.store,
+            files: FileUploads(
+                remote: remote, store: device.store, options: testOptions(clock, cache: device.cache)),
+            mostFiles: 1_000)
+        front.before { request, key in
+            guard request == .list, key.hasSuffix("/blobs/v1/") else { return }
+            if pages.change({ $0 += 1; return $0 }) == failing.value {
+                throw InMemoryObjectStore.Fault(.list).error
+            }
+        }
+        for (failure, all) in [(3, 2), (3, 2), (4, 3), (nil, 4)] as [(Int?, Int)] {
+            pages.change { $0 = 0 }
+            failing.change { $0 = failure }
+            do {
+                try await repair.findFiles()
+                #expect(failure == nil)
+            } catch { #expect(failure != nil) }
+            #expect(counted.value == all)
+        }
+        // Another repair lists them anew.
+        try await repair.beginAgain()
+        pages.change { $0 = 0 }
+        try await repair.findFiles()
+        #expect(counted.value == 8)
+    }
+
     /// More than are known at a time.
     @Test func manyFiles() async throws {
         let test = RepairTests(pageSize: 1_000)

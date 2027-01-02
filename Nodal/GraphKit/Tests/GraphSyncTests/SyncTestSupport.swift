@@ -199,6 +199,49 @@ final class Alarms: Sendable {
     }
 }
 
+/// A program waits for the engine while each page of a listing takes longer than half of its patience,
+/// without real time.
+final class SlowPages: Sendable {
+    static let patience = Duration.seconds(100)
+    private let clock: TimeBox, store: LogStore
+    private let count = Shared(0), looks = Shared(0), hasEnded = Shared(false)
+    /// When the last page began to get through.
+    private let began = Shared<Int64>(0)
+    var pages: Int { count.value }
+
+    init(_ store: LogStore, _ clock: TimeBox) { (self.store, self.clock) = (store, clock) }
+
+    /// To be called before the request for each page. The program looks several times before it comes.
+    func wait() async throws {
+        // The page before this one has to be noted first, which happens beside the listing.
+        while pages > 0, !hasEnded.value, try await store.uploadProgress() ?? 0 < began.value {
+            try await Task.sleep(for: .milliseconds(1))
+        }
+        count.change { $0 += 1 }
+        clock.advance(by: .seconds(60))
+        began.change { [clock] in $0 = clock.wall }
+        let before = looks.value
+        while looks.value < before + 5, !hasEnded.value { try await Task.sleep(for: .milliseconds(1)) }
+    }
+
+    /// - Returns: whether the program saw the end. Otherwise it has given up.
+    func seesTheEnd(_ isDone: @escaping @Sendable (SyncState) -> Bool) async throws -> Bool {
+        defer { hasEnded.change { $0 = true } }
+        let wait = try await LogStore.waitForEngine(
+            of: store, patience: Self.patience,
+            sleep: { [looks] _ in
+                await Task.yield()
+                try Task.checkCancellation()
+                looks.change { $0 += 1 }
+            }
+        ) { [store] in
+            (isDone(try await store.syncState()) ? .ended(()) : .waiting(problem: nil), left: 0)
+        }
+        if case .ended = wait { return true }
+        return false
+    }
+}
+
 /// Passes requests on to a bucket, and runs hooks around them.
 final class HookedStore: ObjectStore {
     typealias Request = InMemoryObjectStore.Request
