@@ -118,9 +118,11 @@ app = [
 [[rule]]
 section = "requests-end-with-their-command"
 text = "**A request that is gone.** If a waiting program finds its request gone and not carried out, it fails with `request-dropped`, which says to try again."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#renewal"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#renewal",
+  "Nodal/GraphKit/Tests/SyncServiceTests/GraphActionsTests.swift#namesNoServiceOnIOS",
+]
 ge = "-"
-gap = "The retry instructions are unchecked."
 
 [[rule]]
 section = "requests-end-with-their-command"
@@ -229,9 +231,11 @@ ge = "-"
 [[rule]]
 section = "retiring-another-device"
 text = "The retired device's log stays in the bucket as history, and the id stays in the directory."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#retiresAnother"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#retiresAnother",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#deletesNothingInTheBucket",
+]
 ge = "-"
-gap = "The retained directory entry is checked, not preservation of every segment."
 
 [[rule]]
 section = "retiring-another-device"
@@ -291,9 +295,11 @@ gap = "The callback is checked, not the displayed progress."
 [[rule]]
 section = "retiring-this-device"
 text = "If it cannot upload, it says how many changes are not uploaded yet, or that the repair hasn't ended, and the device is not retired."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#changeThatCannotBeSent"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#changeThatCannotBeSent",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#duringTheRepair",
+]
 ge = "-"
-gap = "The repair-specific explanation is unchecked."
 
 [[rule]]
 section = "retiring-this-device"
@@ -380,7 +386,6 @@ section = "retiring-this-device"
 text = "If the write definitely fails, the command refuses and names `ge sync pause` and retiring this device from another one"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#failedStatus"]
 ge = "-"
-gap = "The alternative of retiring remotely is unchecked."
 
 [[rule]]
 section = "retiring-this-device"
@@ -410,6 +415,7 @@ text = "If there are such changes, with or without `--force`, the command ends b
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#forced",
   "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#editMeanwhile",
+  "Nodal/GraphKit/Tests/GraphSyncTests/UnsentIndexTests.swift#forcedWhileSomethingElseHasItsName",
 ]
 ge = "-"
 gap = "Without force only the count is checked."
@@ -740,8 +746,10 @@ formal = ["test_recovery_marks.py#test_only_the_accepted_cases_occur"]
 ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RecoveryMarkTests.swift#pausedDuringARebuild",
+  "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#finishesInterruptedRecoveries",
+  "Nodal/GraphKit/Tests/SyncServiceTests/SyncCommandTests.swift#pausedDuringAnotherJoin",
 ]
-gap = "The model doesn't check that nothing else sets the flag."
+gap = "No check covers every other program path that could set the flag."
 
 [[rule]]
 section = "pausing"
@@ -846,7 +854,6 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#bucketLacksAChange",
   "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#duringTheRepair",
 ]
-gap = "While one is under way, only the wait is checked."
 
 [[rule]]
 section = "retiring-this-device"
@@ -867,8 +874,10 @@ app = [
 [[rule]]
 section = "retiring-this-device"
 text = "It doesn't refuse because of changes that the bucket is known to lack."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#forcedWhileTheBucketLacksAChange"]
-gap = "The case that only it helps, a change whose stored bytes are damaged, isn't tried."
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#forcedWhileTheBucketLacksAChange",
+  "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#damagedChangeThatTheBucketLacks",
+]
 
 [[rule]]
 section = "retiring-this-device"

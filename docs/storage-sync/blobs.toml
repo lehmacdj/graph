@@ -310,9 +310,11 @@ ge = "-"
 [[rule]]
 section = "uploading"
 text = "The engine checks with HEAD which blobs of the changes that aren't sent are missing, and uploads them beside its other work."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#otherChangesGoOn"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#otherChangesGoOn",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#filesThatAreThereEndNoPause",
+]
 ge = "-"
-gap = "The HEAD requests are unchecked."
 
 [[rule]]
 section = "uploading"
@@ -341,7 +343,6 @@ section = "uploading"
 text = "The engine computes the SHA-256 hash of the bytes as it seals them"
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#changesWhileItIsSealed"]
 ge = "-"
-gap = "The test requires detecting a change during sealing, not the exact hash algorithm."
 
 [[rule]]
 section = "uploading"
@@ -352,7 +353,10 @@ ge = "-"
 [[rule]]
 section = "uploading"
 text = "A blob that a change names, that this device doesn't hold and that the bucket lacks doesn't stop the segment"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#missingFiles"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#missingFiles",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#filesThatAreThereEndNoPause",
+]
 ge = "-"
 
 [[rule]]
@@ -366,7 +370,6 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#missingFiles",
 ]
-gap = "The notice's repair advice is unchecked."
 
 [[rule]]
 section = "uploading"
@@ -390,7 +393,10 @@ ge = "-"
 [[rule]]
 section = "uploading"
 text = "it looks for them here before it sends a segment that names them"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#missingFileReturns"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/EngineFaultsTests.swift#missingFileReturns",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#fileThatTurnsUpBeforeItsSegment",
+]
 ge = "-"
 
 [[rule]]
@@ -416,12 +422,14 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#failures",
 ]
 ge = "-"
-gap = "Permission-specific retry timing is unchecked."
 
 [[rule]]
 section = "uploading"
 text = "Only the changes that need this file wait, since uploading them without it would lose data on other devices although it still exists here."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#unreadableFiles"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/UploaderTests.swift#unreadableFiles",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#fileThatTurnsUpBeforeItsSegment",
+]
 formal = ["test_files_of_changes.py#test_controls"]
 ge = "-"
 
@@ -1051,8 +1059,8 @@ section = "wants-and-pins"
 text = "sets `attempts` to 0. It then posts the notification."
 app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#retriesLater",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#pinnedOnesPauseForAClient",
 ]
-gap = "The notification isn't checked."
 ge = ["cli/src/DAL/Log/Wants.hs#keeps the pins of a blob"]
 
 [[rule]]
@@ -1179,7 +1187,6 @@ section = "wants-and-pins"
 text = "If it has no usable key, or can't reach the bucket to find it, it records that as the error of the clients' wants, so that they don't wait in vain."
 app = ["Nodal/GraphKit/Tests/GraphSyncTests/SyncEngineTests.swift#neverUsesAWrongKey"]
 ge = "-"
-gap = "An unreachable bucket during key discovery is unchecked."
 
 [[rule]]
 section = "wants-and-pins"
@@ -1327,7 +1334,6 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#endsWithoutAFile",
 ]
 ge = "-"
-gap = "A cut-off answer is unchecked."
 
 [[rule]]
 section = "wants-and-pins"
@@ -1371,7 +1377,6 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#endsWithoutAFile",
 ]
 ge = "-"
-gap = "The known junk is unchecked."
 
 [[rule]]
 section = "wants-and-pins"
@@ -1390,7 +1395,6 @@ app = [
   "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#aMissingFileKeepsItsTime",
 ]
 ge = "-"
-gap = "Junk is unchecked."
 
 [[rule]]
 section = "wants-and-pins"
@@ -1523,8 +1527,8 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/GraphEncryptionTests/EnvelopeTests.swift#largeObjectsArePiecewise",
   "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#cancelledInTheMiddle",
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#tornFile",
 ]
-gap = "No test sees where the opened chunks go."
 
 [[rule]]
 section = "fetching"
@@ -1719,9 +1723,11 @@ ge = "-"
 [[rule]]
 section = "fetching"
 text = "If that fails too, the want records the error of Encryption: Sealing and opening in pieces, which names the object and says what to do, and is tried again with backoff."
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/BlobTransfersTests.swift#damagedObjects",
+  "Nodal/GraphKit/Tests/GraphSyncTests/MeteredConnectionTests.swift#aMissingFileKeepsItsTime",
+]
 ge = "-"
-gap = "The retry delay after corruption is unchecked."
 
 [[rule]]
 section = "fetching"
