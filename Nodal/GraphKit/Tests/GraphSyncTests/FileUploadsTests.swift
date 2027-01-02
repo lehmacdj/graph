@@ -1050,6 +1050,68 @@ import Testing
         #expect(await bucket.object(file) != nil)
     }
 
+    /// Of a file that is uploaded now, and whether its request still runs.
+    private func hang(_ file: String) -> (isSending: Shared<Bool>, started: AsyncStream<Void>) {
+        let isSending = Shared(false)
+        let (started, signal) = AsyncStream.makeStream(of: Void.self)
+        front.before { request, key in
+            guard request == .put, key == file else { return }
+            isSending.change { $0 = true }
+            defer { isSending.change { $0 = false } }
+            signal.yield()
+            try await Task.sleep(for: .seconds(3_600))
+        }
+        return (isSending, started)
+    }
+
+    /// Once the graph has another place, the engine of the one before sends it nothing more, also
+    /// not the rest of a file.
+    @Test(.timeLimit(.forHangs)) func stopsWhenTheGraphHasMoved() async throws {
+        let device = try await TestDevice(front, clock)
+        let file = blobKey(try await addFile(device))
+        #expect(await device.engine.cycle(.now).error == nil)
+        let (isSending, started) = hang(file)
+        let serving = Task { try await device.engine.serveFiles() }
+        for await _ in started { break }
+        try await device.store.move(
+            to: SyncRemote(endpoint: "https://other.example", bucket: "b", prefix: ""))
+        #expect(await device.engine.cycle(.now).state == .remoteChanged)
+        #expect(!isSending.value)
+        serving.cancel()
+        _ = await serving.result
+        front.before(nil)
+        #expect(try await device.engine.serveFiles() == nil)
+        #expect(await bucket.object(file) == nil)
+    }
+
+    /// An engine that stops, such as for a pause, ends a file's upload before it sends the last
+    /// edits, which have only 15 seconds.
+    @Test(.timeLimit(.forHangs)) func stopsBeforeTheLastUpload() async throws {
+        let device = try await TestDevice(front, clock)
+        let file = blobKey(try await addFile(device, size: Self.large))
+        let (isSending, started) = hang(file)
+        let running = Task { await device.engine.run() }
+        for await _ in started { break }
+
+        let isStopping = Shared(false)
+        let wasSending = Shared<[Bool]>([])
+        let (editStarted, signal) = AsyncStream.makeStream(of: Void.self)
+        front.before { request, key in
+            guard request == .put, key.contains("/ops/v1/") else { return }
+            if isStopping.value { return wasSending.change { $0.append(isSending.value) } }
+            signal.yield()
+            try await Task.sleep(for: .seconds(3_600))
+        }
+        try await device.addNode()
+        for await _ in editStarted { break }
+        isStopping.change { $0 = true }
+        await device.engine.stop()
+        await running.value
+        #expect(wasSending.value == [false])
+        #expect(try await unsent(device) == 1)
+        #expect(await bucket.object(file) == nil)
+    }
+
     // MARK: Bounds and stops
 
     func files(_ store: LogStore, inFlight: Int) throws -> FileUploads {

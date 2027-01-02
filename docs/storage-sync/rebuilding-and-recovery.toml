@@ -593,7 +593,10 @@ app = [
 [[rule]]
 section = "the-place-of-a-graph"
 text = "While the two differ, the engine makes no request"
-app = ["Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#partsOfARemote"]
+app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RepairTests.swift#partsOfARemote",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#stopsWhenTheGraphHasMoved",
+]
 formal = ["test_places.py#test_nothing_goes_wrong"]
 ge = "-"
 

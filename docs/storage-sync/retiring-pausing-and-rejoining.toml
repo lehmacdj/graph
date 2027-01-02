@@ -785,8 +785,8 @@ ge = "-"
 app = [
   "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#severalNames",
   "Nodal/GraphKit/Tests/SyncServiceTests/EmbeddedServiceTests.swift#endsDownloads",
+  "Nodal/GraphKit/Tests/GraphSyncTests/FileUploadsTests.swift#stopsBeforeTheLastUpload",
 ]
-gap = "A running download is checked, not a running upload."
 
 [[rule]]
 section = "pausing"
