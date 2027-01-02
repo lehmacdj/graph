@@ -132,7 +132,7 @@ The order doesn't matter for safety. A device that isn't paused goes on syncing 
 - deletes the rows of `segment`, `segment_change` and `device`. Of the row of the device's own id it keeps the retirement, if that id stays;
 - deletes `listed_ms`, `looked_ms`, `activity`, `repair_unread`, `missing_changes`, `missing_dismissed`, `unusable_objects` and the notices about the old bucket, which are those of the kinds `changes missing`, `invalid segment`, `invalid device status`, `retirement lost` and `repair again`. `joining_total` goes too. `look_requested`, `look_of_person` and `look_answer` stay, and the engine answers a request in the new bucket. `missing_files` stays, since the new bucket lacks these files too unless a complete listing shows them;
 - deletes `meta.send_anywhere` (see Blobs: Blobs the remote lacks); [AGENT CHOICE: large-uploads-wait]
-- drops requests to retire or rejoin, which were made for the old bucket;
+- drops requests to retire or rejoin, which were made for the old bucket, and `retiring` with them;
 - deletes `last_error`, and in a merge also the `retired` notice, since the device id is new;
 - records the new bucket in `remote`, sets `repair = 1`, and deletes `repair_report`.
 

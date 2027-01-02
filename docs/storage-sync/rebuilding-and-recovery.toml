@@ -1281,9 +1281,11 @@ gap = "The app settings action is unchecked."
 [[rule]]
 section = "moving-a-graph"
 text = "A device that was retired before the move has none there, and neither has an id that a device gave up when it rejoined."
-app = ["Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#bucketIsReadWithoutOurPrograms"]
+app = [
+  "Nodal/GraphKit/Tests/EndToEndTests/EndToEndTests.swift#bucketIsReadWithoutOurPrograms",
+  "Nodal/GraphKit/Tests/GraphSyncTests/LeavingTests.swift#retiredDevicesStayBehind",
+]
 ge = "-"
-gap = "The id that a device gave up is unchecked."
 
 [[rule]]
 section = "moving-a-graph"
@@ -1419,9 +1421,10 @@ ge = "-"
 
 [[rule]]
 section = "moving-a-graph"
-text = "drops requests to retire or rejoin, which were made for the old bucket;"
+text = "drops requests to retire or rejoin, which were made for the old bucket, and `retiring` with them;"
 ge = "-"
 app = [
+  "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#moveDuringTheWrite",
   "Nodal/GraphKit/Tests/GraphSyncTests/RequestTests.swift#waitsThroughAMove",
   "Nodal/GraphKit/Tests/GraphSyncTests/RetiringTests.swift#openWhenTheGraphIsMerged",
 ]
